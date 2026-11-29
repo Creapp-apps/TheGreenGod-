@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays, FileCheck, Inbox, LogOut, Stethoscope, Users } from "lucide-react";
+import { CalendarDays, ClipboardList, FileCheck, Inbox, LogOut, Stethoscope, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/roles";
 import { signOut } from "@/app/login/actions";
 
@@ -26,6 +26,13 @@ export default async function AdminLayout({
           >
             <Inbox className="size-4" />
             Bandeja
+          </Link>
+          <Link
+            href="/admin/leads-lista"
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-neutral-100"
+          >
+            <ClipboardList className="size-4" />
+            Leads
           </Link>
           <Link
             href="/admin/socios"

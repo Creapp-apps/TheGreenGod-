@@ -73,7 +73,8 @@ export async function getLeads(filters: LeadFilters): Promise<{
     .from("leads")
     .select(`${LEAD_COLS},${contactEmbed},${ASSIGNEE}`, { count: "exact" });
 
-  if (filters.channel) query = query.eq("channel_source", filters.channel);
+  if (filters.channel === "none") query = query.is("channel_source", null);
+  else if (filters.channel) query = query.eq("channel_source", filters.channel);
   if (filters.status) query = query.eq("status", filters.status);
   if (filters.classification)
     query = query.eq("classification", filters.classification);
@@ -231,6 +232,7 @@ export async function assignLead(
   if (error || !data || data.length === 0)
     return { ok: false, error: "No se pudo asignar el lead." };
 
+  // Auditoría deliberadamente best-effort: se loguea y no es fatal.
   await recordEvent(supabase, {
     lead_id: leadId,
     actor_id: actorId,
@@ -272,6 +274,7 @@ export async function setLeadStatus(
   if (error || !data || data.length === 0)
     return { ok: false, error: "No se pudo cambiar el estado." };
 
+  // Auditoría deliberadamente best-effort: se loguea y no es fatal.
   await recordEvent(supabase, {
     lead_id: leadId,
     actor_id: actorId,

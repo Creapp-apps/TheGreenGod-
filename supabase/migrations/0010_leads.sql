@@ -17,4 +17,4 @@ alter table public.lead_events enable row level security;
 
 -- Historial inmutable: sin policies de update/delete (borrado solo por cascade / service_role).
 create policy "staff_read_lead_events"   on public.lead_events for select to authenticated using (true);
-create policy "staff_insert_lead_events" on public.lead_events for insert to authenticated with check (true);
+create policy "staff_insert_lead_events" on public.lead_events for insert to authenticated with check (actor_id = auth.uid());
