@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
@@ -214,12 +214,21 @@ describe("runBot", () => {
 describe("horario de atención en handoff", () => {
   const closed = { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } };
   const open = { tz: "UTC", days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, { open: "00:00", close: "23:59" }])) };
+  const NORMAL = /te atiende una persona del equipo/;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    seedConv({ last_inbound_at: new Date().toISOString() });
+  });
+  afterEach(() => vi.useRealTimers());
 
   test("fuera de horario: avisa horario, lead queda en handoff", async () => {
     db.tables.business_settings = [{ key: "business_hours", value: closed }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
     expect(sendText.mock.calls[0][2]).toMatch(/horario de atención/);
+    expect(sendText.mock.calls[0][2]).not.toMatch(NORMAL);
     expect(db.tables.leads[0].status).toBe("handoff");
     expect(db.tables.conversations[0].handled_by).toBe("human");
   });
@@ -228,12 +237,22 @@ describe("horario de atención en handoff", () => {
     db.tables.business_settings = [{ key: "business_hours", value: open }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
+    expect(sendText.mock.calls[0][2]).toMatch(NORMAL);
     expect(sendText.mock.calls[0][2]).not.toMatch(/fuera del horario/);
+  });
+
+  test("tz inválida: no tira, se comporta como siempre abierto", async () => {
+    db.tables.business_settings = [{ key: "business_hours", value: { ...closed, tz: "No/Existe" } }];
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "4");
+    expect(sendText.mock.calls[0][2]).toMatch(NORMAL);
+    expect(db.tables.leads[0].status).toBe("handoff");
   });
 
   test("sin config: siempre abierto (respuesta normal)", async () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
+    expect(sendText.mock.calls[0][2]).toMatch(NORMAL);
     expect(sendText.mock.calls[0][2]).not.toMatch(/fuera del horario/);
   });
 });

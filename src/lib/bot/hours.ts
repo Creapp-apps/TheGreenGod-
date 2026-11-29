@@ -3,6 +3,8 @@
  * - `days`: 0=domingo ... 6=sábado; `null` (o día ausente) = cerrado.
  * - Zona horaria: se resuelve con Intl (sin librerías) convirtiendo `now` a
  *   día de semana + minutos del día en `cfg.tz`; independiente de la tz del servidor.
+ * - No soporta ventanas que cruzan medianoche (close < open) ni "24:00"; usar 00:00-23:59
+ *   o partir en dos días. Una ventana invertida nunca matchea (cerrado).
  * - Bordes: apertura INCLUSIVA, cierre EXCLUSIVO ([open, close)).
  */
 export type BusinessHours = {

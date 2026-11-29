@@ -39,7 +39,9 @@ async function loadBusinessHours(admin: ReturnType<typeof createAdminClient>): P
   try {
     const { data } = await admin.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
     const v = (data as { value?: BusinessHours } | null)?.value;
-    return v && typeof v.tz === "string" && v.days ? v : null;
+    if (!v || typeof v.tz !== "string" || !v.days) return null;
+    new Intl.DateTimeFormat(undefined, { timeZone: v.tz }); // tz inválida => RangeError => null
+    return v;
   } catch {
     return null;
   }
@@ -149,11 +151,16 @@ export async function runBot(conversationId: string, inboundText: string | null)
     leadUpdate = { ...leadUpdate, status: "handoff" };
     // Fuera de horario: el lead queda en cola (status handoff) y el aviso lo aclara.
     const hours = await loadBusinessHours(admin);
-    if (hours && !isWithinBusinessHours(new Date(), hours)) {
-      const normal = getNode("handoff").prompt;
+    let closed = false;
+    try {
+      closed = !!hours && !isWithinBusinessHours(new Date(), hours);
+    } catch {
+      closed = false; // un error de horario nunca corta el handoff
+    }
+    if (hours && closed) {
+      // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
       const msg = outOfHoursReply(hours);
-      const i = replies.indexOf(normal);
-      if (i >= 0) replies[i] = msg;
+      if (replies.length) replies[replies.length - 1] = msg;
       else replies.push(msg);
     }
   }

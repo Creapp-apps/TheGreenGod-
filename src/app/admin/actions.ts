@@ -5,6 +5,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText } from "@/lib/meta/send";
 import { recordOutbound } from "@/lib/meta/inbox";
+import { requireRole } from "@/lib/auth/roles";
 import { CHANNELS, type Channel } from "@/lib/meta/types";
 
 export type Message = {
@@ -115,8 +116,8 @@ export async function assignConversation(
   conversationId: string,
   userId: string,
 ): Promise<void> {
-  const { supabase, user } = await getUser();
-  if (!user) return;
+  await requireRole("agente");
+  const { supabase } = await getUser();
   await supabase
     .from("conversations")
     .update({ assigned_to: userId })
