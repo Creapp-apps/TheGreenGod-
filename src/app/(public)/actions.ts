@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { rateLimit } from "@/lib/publico/rate-limit";
-import { leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
+import { asociacionSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
@@ -152,6 +152,49 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
   const { error: le } = await db
     .from("leads")
     .insert({ contact_id: c.contactId, channel_source: "web", notes: v.mensaje ?? null })
+    .select("id")
+    .single();
+  if (le) return { ok: false, error: "error" };
+  return { ok: true };
+}
+
+// Camino A: solicitud de asociación (socio con REPROCANN activo). Crea un lead
+// con channel_source='asociacion' y los campos REPROCANN. No crea socio ni notifica.
+export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; error?: string }> {
+  const raw = (input ?? {}) as { website?: string | null };
+  if (checkHoneypot(raw.website)) return { ok: true };
+  const parsed = asociacionSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "datos_invalidos" };
+  const v = parsed.data;
+
+  const ident = (v.telefono || v.email || "").toLowerCase();
+  if (await rateLimit("asociacion", await clientIpHash(), ident ? hashId(ident) : null)) {
+    return { ok: false, error: "demasiados_intentos" };
+  }
+
+  const db = createAdminClient();
+  const c = await resolveContactId(db, {
+    email: v.email ?? null,
+    phone: v.telefono ?? null,
+    display: `${v.nombre} ${v.apellido}`,
+  });
+  if (c.error || !c.contactId) return { ok: false, error: "error" };
+  const { error: ce } = await db.from("consents").insert({
+    contact_id: c.contactId,
+    kind: "asociacion_web",
+    accepted_at: new Date().toISOString(),
+  });
+  if (ce) return { ok: false, error: "error" };
+  const { error: le } = await db
+    .from("leads")
+    .insert({
+      contact_id: c.contactId,
+      channel_source: "asociacion",
+      codigo_vinculacion: v.codigo_vinculacion,
+      numero_tramite: v.numero_tramite,
+      dni: v.dni,
+      edad: v.edad,
+    })
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };

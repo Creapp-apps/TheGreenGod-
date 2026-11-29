@@ -74,6 +74,7 @@ import {
   getPublicAvailability,
   getPublicDoctors,
   publicBookAppointment,
+  submitAsociacion,
   submitLead,
 } from "./actions";
 
@@ -148,6 +149,52 @@ describe("submitLead", () => {
     const sub = writes("public_submissions")[0].payload as Record<string, string>;
     expect(JSON.stringify(sub)).not.toContain("1155550000");
     expect(JSON.stringify(sub)).not.toContain("1.2.3.4");
+  });
+});
+
+const asoc = (over: Record<string, unknown> = {}) => ({
+  nombre: "Ana",
+  apellido: "García",
+  edad: "34",
+  telefono: "1155550000",
+  email: "ana@x.com",
+  dni: "30111222",
+  codigo_vinculacion: "CV-1",
+  numero_tramite: "TR-1",
+  consentimiento: true,
+  ...over,
+});
+
+describe("submitAsociacion", () => {
+  test("honeypot relleno: ok silencioso y cero escrituras", async () => {
+    expect(await submitAsociacion(asoc({ website: "x" }))).toEqual({ ok: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("sin codigo_vinculacion: datos_invalidos, sin escrituras", async () => {
+    const { codigo_vinculacion: _omit, ...rest } = asoc();
+    expect(await submitAsociacion(rest)).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("rate limited: demasiados_intentos", async () => {
+    state.tables.public_submissions = { count: 99 };
+    expect(await submitAsociacion(asoc())).toEqual({ ok: false, error: "demasiados_intentos" });
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("ok: crea lead asociacion con campos REPROCANN + consent", async () => {
+    state.tables.contacts = { data: [] };
+    const r = await submitAsociacion(asoc());
+    expect(r.ok).toBe(true);
+    expect(writes("leads")[0].payload).toMatchObject({
+      channel_source: "asociacion",
+      codigo_vinculacion: "CV-1",
+      numero_tramite: "TR-1",
+      dni: "30111222",
+      edad: 34,
+    });
+    expect(writes("consents")[0].payload).toMatchObject({ kind: "asociacion_web" });
   });
 });
 
