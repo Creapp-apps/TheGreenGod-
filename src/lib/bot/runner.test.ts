@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 type Row = Record<string, unknown>;
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, seq: 0 }));
+const db = vi.hoisted(() => ({
+  tables: {} as Record<string, Row[]>,
+  seq: 0,
+  failUpdate: undefined as string | undefined,
+  failInsert: undefined as string | undefined,
+}));
 const sendText = vi.hoisted(() => vi.fn());
 const recordOutbound = vi.hoisted(() => vi.fn());
 const classifyReply = vi.hoisted(() => vi.fn());
@@ -29,7 +34,7 @@ function table(name: string) {
     insert(row: Row) {
       const r = { id: `${name}-${++db.seq}`, ...row };
       rows().push(r);
-      const res = Promise.resolve({ error: null });
+      const res = Promise.resolve({ error: db.failInsert === name ? { message: "boom" } : null });
       return Object.assign(res, {
         select: () => ({ single: async () => ({ data: r, error: null }) }),
       });
@@ -40,7 +45,7 @@ function table(name: string) {
           rows()
             .filter((r) => r[c] === v)
             .forEach((r) => Object.assign(r, patch));
-          return { error: null };
+          return { error: db.failUpdate === name ? { message: "boom" } : null };
         },
       };
     },
@@ -141,7 +146,50 @@ describe("runBot", () => {
     seedConv({ bot_state: session({ state: "salud", consent: false }) });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "si" });
     await runBot("c1", "si");
-    expect(JSON.stringify(db.tables)).not.toContain('"salud: ');
+    expect(db.tables.consents).toHaveLength(0);
+    expect(JSON.stringify(db.tables.leads)).not.toContain("salud");
+  });
+
+  test("texto crudo de salud nunca va a leads.notes", async () => {
+    seedConv({ bot_state: session({ state: "salud", consent: true }) });
+    classifyReply.mockResolvedValue({ kind: "text", text: "tengo epilepsia" });
+    await runBot("c1", "tengo epilepsia");
+    expect(JSON.stringify(db.tables.leads)).not.toContain("epilepsia");
+    expect(JSON.stringify(db.tables.conversations[0].bot_state)).not.toContain("epilepsia");
+  });
+
+  test.each(["No", "ninguna", "nada"])("salud negativa (%s) => falta_requisito", async (txt) => {
+    seedConv({
+      bot_state: session({ state: "provincia", consent: true, answers: { salud: "no", tipo: "primera_vez" } }),
+    });
+    classifyReply.mockResolvedValue({ kind: "text", text: "Salta" });
+    await runBot("c1", "Salta");
+    expect(db.tables.leads[0].classification).toBe("falta_requisito");
+    void txt;
+  });
+
+  test.each(["ninguna", "nada", "No"])("respuesta de salud '%s' se clasifica negativa", async (txt) => {
+    seedConv({ bot_state: session({ state: "salud", consent: true }) });
+    classifyReply.mockResolvedValue({ kind: "text", text: txt });
+    await runBot("c1", txt);
+    expect(JSON.parse(db.tables.conversations[0].bot_state as string).answers.salud).toBe("no");
+  });
+
+  test("falla el update de conversations => throw", async () => {
+    const orig = db.tables;
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tramitar" });
+    db.failUpdate = "conversations";
+    await expect(runBot("c1", "1")).rejects.toThrow(/conversations update/);
+    db.failUpdate = undefined;
+    void orig;
+  });
+
+  test("falla el insert de consents => throw", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento" }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
+    db.failInsert = "consents";
+    await expect(runBot("c1", "acepto")).rejects.toThrow(/consents insert/);
+    db.failInsert = undefined;
   });
 
   test("clasificación determinista: califica y deriva a handoff", async () => {

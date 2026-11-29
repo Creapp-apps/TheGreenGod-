@@ -30,6 +30,9 @@ type Conv = {
 const CONV_COLS =
   "id, channel, external_id, contact_name, last_inbound_at, bot_active, handled_by, bot_state, contact_id, lead_id";
 
+/** "no", "ninguno/a", "nada" => respuesta de salud negativa. */
+const NEGATIVE_HEALTH = /^\s*(no|ningun[oa]?|nada)\b/i;
+
 const freshSession = (): BotSession => ({ state: "inicio", retries: 0, consent: false, answers: {} });
 
 function parseSession(raw: string | null): BotSession | null {
@@ -107,17 +110,13 @@ export async function runBot(conversationId: string, inboundText: string | null)
 
   // Acumula efectos de todos los pasos (incluye el auto-avance de clasificación).
   let leadUpdate: { status?: LeadStatus; classification?: LeadClassification } = { ...outcome.leadUpdate };
-  const sensitive: { kind: string; value: string }[] = [];
-  const noteSensitive = (o: BotOutcome) => {
-    if (o.storeSensitive) sensitive.push(o.storeSensitive);
-  };
-  noteSensitive(outcome);
   let handoff = !!outcome.handoff;
 
-  // Marca no sensible de salud (para clasificar) sin guardar el contenido.
+  // Salud: el texto crudo se usa SOLO acá para derivar un flag si/no (Ley 25.326);
+  // nunca se persiste (ya queda en messages, staff-only por RLS).
   const withHealthFlag = (o: BotOutcome): BotOutcome => {
     if (o.storeSensitive?.kind !== "salud") return o;
-    const positive = !/^\s*no\b/i.test(o.storeSensitive.value);
+    const positive = !NEGATIVE_HEALTH.test(o.storeSensitive.value);
     return { ...o, session: { ...o.session, answers: { ...o.session.answers, salud: positive ? "si" : "no" } } };
   };
   outcome = withHealthFlag(outcome);
@@ -167,27 +166,19 @@ export async function runBot(conversationId: string, inboundText: string | null)
   }
   if (handoff) convPatch.handled_by = "human";
 
-  await admin.from("conversations").update(convPatch).eq("id", conv.id);
+  const { error: upErr } = await admin.from("conversations").update(convPatch).eq("id", conv.id);
+  if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
 
   if (leadId && Object.keys(leadUpdate).length > 0) {
-    await admin.from("leads").update(leadUpdate).eq("id", leadId);
+    const { error: lue } = await admin.from("leads").update(leadUpdate).eq("id", leadId);
+    if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
   }
 
   if (consentJustGiven && contactId) {
-    await admin
+    const { error: cerr } = await admin
       .from("consents")
       .insert({ contact_id: contactId, kind: CONSENT_KIND, text_version: CONSENT_TEXT_VERSION });
-  }
-
-  // Datos sensibles: SOLO con consentimiento vigente. Van a leads.notes.
-  if (sensitive.length > 0 && session.consent && leadId) {
-    const { data: l } = await admin.from("leads").select("notes").eq("id", leadId).single();
-    const base = (l as { notes: string | null } | null)?.notes;
-    const lines = sensitive.map((s) => `${s.kind}: ${s.value}`);
-    await admin
-      .from("leads")
-      .update({ notes: [base, ...lines].filter(Boolean).join("\n") })
-      .eq("id", leadId);
+    if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
   }
 
   // Respuesta.
