@@ -60,13 +60,19 @@ function go(
 }
 
 export function advance(session: BotSession, event: BotEvent): BotOutcome {
-  if (event.kind === "intent" && event.intent === "humano") return toHandoff(session);
-  if (event.kind === "intent") return retry(session);
-
   const node = getNode(session.state);
-  if (TERMINAL.includes(session.state)) return { session, reply: null };
 
-  // Guard de consentimiento: nunca procesar datos sensibles sin consentimiento previo.
+  // Estados terminales primero: ya atiende una persona / conversación cerrada.
+  if (TERMINAL.includes(session.state)) {
+    if (event.kind === "intent" && event.intent === "humano" && session.state !== "handoff") {
+      return toHandoff(session);
+    }
+    return { session: { ...session, answers: { ...session.answers } }, reply: null };
+  }
+
+  if (event.kind === "intent" && event.intent === "humano") return toHandoff(session);
+
+  // Guard de consentimiento: nunca procesar ni re-pedir datos sensibles sin consentimiento previo.
   if (node.sensitive && !session.consent) {
     return {
       session: { ...session, state: "consentimiento", retries: 0 },
@@ -74,6 +80,8 @@ export function advance(session: BotSession, event: BotEvent): BotOutcome {
       needsConsent: true,
     };
   }
+
+  if (event.kind === "intent") return retry(session);
 
   if (event.kind === "text") {
     const text = event.text.trim();
@@ -97,7 +105,7 @@ export function advance(session: BotSession, event: BotEvent): BotOutcome {
         session,
         opt.next,
         { answers: { ...session.answers, motivo: opt.id } },
-        opt.next === "handoff" ? {} : { leadUpdate: { status: "calificando" } },
+        opt.next === "consentimiento" ? { leadUpdate: { status: "calificando" } } : {},
       );
     case "consentimiento":
       return go(session, opt.next, { consent: opt.id === "acepto" });

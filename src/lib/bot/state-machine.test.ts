@@ -77,4 +77,49 @@ describe("advance", () => {
     expect(o.session.answers.provincia).toBe("Mendoza");
     expect(o.session.state).toBe("clasificacion");
   });
+
+  test("salud sin consent: no guarda texto, vuelve a consentimiento con su prompt", () => {
+    const o = advance(s("salud"), { kind: "text", text: "epilepsia" });
+    expect(Object.values(o.session.answers)).not.toContain("epilepsia");
+    expect(o.session.state).toBe("consentimiento");
+    expect(o.reply).toContain("Ley 25.326");
+    const n = advance(s("salud"), { kind: "intent", intent: "no_entendido" });
+    expect(n.needsConsent).toBe(true);
+    expect(n.session.state).toBe("consentimiento");
+    expect(n.reply).not.toContain("diagnóstico");
+  });
+
+  test("no muta la sesión de entrada", () => {
+    const input = Object.freeze({ ...s("provincia"), answers: Object.freeze({ a: "b" }) }) as BotSession;
+    const snap = JSON.stringify(input);
+    advance(input, { kind: "text", text: "Salta" });
+    advance(input, { kind: "intent", intent: "no_entendido" });
+    advance(s("fin"), { kind: "text", text: "x" });
+    expect(JSON.stringify(input)).toBe(snap);
+  });
+
+  test("estados terminales: no_entendido es no-op, humano idempotente en handoff", () => {
+    for (const st of ["handoff", "seguimiento", "fin"] as BotStateId[]) {
+      const sess = s(st, { retries: 1 });
+      const o = advance(sess, { kind: "intent", intent: "no_entendido" });
+      expect(o).toEqual({ session: sess, reply: null });
+      expect(o.session).not.toBe(sess);
+    }
+    const h = advance(s("handoff"), { kind: "intent", intent: "humano" });
+    expect(h.handoff).toBeUndefined();
+    expect(h.leadUpdate).toBeUndefined();
+    expect(h.reply).toBeNull();
+    expect(advance(s("seguimiento"), { kind: "intent", intent: "humano" }).handoff).toBe(true);
+  });
+
+  test("falta_requisito -> status en_seguimiento", () => {
+    const o = advance(s("clasificacion"), { kind: "option", optionId: "falta_requisito" });
+    expect(o.leadUpdate?.status).toBe("en_seguimiento");
+  });
+
+  test("menu otra_consulta: handoff sin status calificando", () => {
+    const o = advance(s("menu"), { kind: "option", optionId: "otra_consulta" });
+    expect(o.handoff).toBe(true);
+    expect(o.leadUpdate?.status).toBe("handoff");
+  });
 });
