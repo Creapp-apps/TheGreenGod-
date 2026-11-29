@@ -8,5 +8,5 @@ const LEAD_ERRORS: Record<string, string> = {
 
 /** Traduce el código de error de submitLead a un mensaje es-AR. */
 export function leadErrorMessage(code?: string): string {
-  return (code && LEAD_ERRORS[code]) || LEAD_ERRORS.error;
+  return code && Object.hasOwn(LEAD_ERRORS, code) ? LEAD_ERRORS[code] : LEAD_ERRORS.error;
 }

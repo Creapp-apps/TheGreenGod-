@@ -10,5 +10,7 @@ describe("leadErrorMessage", () => {
   it("cae al mensaje genérico con código desconocido o ausente", () => {
     expect(leadErrorMessage("xyz")).toMatch(/salió mal/);
     expect(leadErrorMessage()).toMatch(/salió mal/);
+    expect(leadErrorMessage("constructor")).toMatch(/salió mal/);
+    expect(leadErrorMessage("toString")).toMatch(/salió mal/);
   });
 });
