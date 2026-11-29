@@ -33,7 +33,7 @@ function table(name: string) {
     },
     insert(row: Row) {
       const r = { id: `${name}-${++db.seq}`, ...row };
-      rows().push(r);
+      if (db.failInsert !== name) rows().push(r);
       const res = Promise.resolve({ error: db.failInsert === name ? { message: "boom" } : null });
       return Object.assign(res, {
         select: () => ({ single: async () => ({ data: r, error: null }) }),
@@ -158,14 +158,13 @@ describe("runBot", () => {
     expect(JSON.stringify(db.tables.conversations[0].bot_state)).not.toContain("epilepsia");
   });
 
-  test.each(["No", "ninguna", "nada"])("salud negativa (%s) => falta_requisito", async (txt) => {
+  test("salud negativa => falta_requisito", async () => {
     seedConv({
       bot_state: session({ state: "provincia", consent: true, answers: { salud: "no", tipo: "primera_vez" } }),
     });
     classifyReply.mockResolvedValue({ kind: "text", text: "Salta" });
     await runBot("c1", "Salta");
     expect(db.tables.leads[0].classification).toBe("falta_requisito");
-    void txt;
   });
 
   test.each(["ninguna", "nada", "No"])("respuesta de salud '%s' se clasifica negativa", async (txt) => {
@@ -176,12 +175,10 @@ describe("runBot", () => {
   });
 
   test("falla el update de conversations => throw", async () => {
-    const orig = db.tables;
     classifyReply.mockResolvedValue({ kind: "option", optionId: "tramitar" });
     db.failUpdate = "conversations";
     await expect(runBot("c1", "1")).rejects.toThrow(/conversations update/);
     db.failUpdate = undefined;
-    void orig;
   });
 
   test("falla el insert de consents => throw", async () => {
@@ -190,6 +187,11 @@ describe("runBot", () => {
     db.failInsert = "consents";
     await expect(runBot("c1", "acepto")).rejects.toThrow(/consents insert/);
     db.failInsert = undefined;
+    // el estado NO avanzó: sigue en consentimiento y sin consent marcado
+    const st = JSON.parse(db.tables.conversations[0].bot_state as string);
+    expect(st.state).toBe("consentimiento");
+    expect(st.consent).toBe(false);
+    expect(db.tables.consents).toHaveLength(0);
   });
 
   test("clasificación determinista: califica y deriva a handoff", async () => {

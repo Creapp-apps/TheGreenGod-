@@ -166,9 +166,8 @@ export async function runBot(conversationId: string, inboundText: string | null)
   }
   if (handoff) convPatch.handled_by = "human";
 
-  const { error: upErr } = await admin.from("conversations").update(convPatch).eq("id", conv.id);
-  if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
-
+  // Orden: primero evidencia (consents) y lead; recién después el estado de la
+  // conversación, así un fallo no deja bot_state avanzado ni consent marcado.
   if (leadId && Object.keys(leadUpdate).length > 0) {
     const { error: lue } = await admin.from("leads").update(leadUpdate).eq("id", leadId);
     if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
@@ -180,6 +179,9 @@ export async function runBot(conversationId: string, inboundText: string | null)
       .insert({ contact_id: contactId, kind: CONSENT_KIND, text_version: CONSENT_TEXT_VERSION });
     if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
   }
+
+  const { error: upErr } = await admin.from("conversations").update(convPatch).eq("id", conv.id);
+  if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
 
   // Respuesta.
   const text = replies.length ? render(replies.join("\n\n"), session.state) : null;
