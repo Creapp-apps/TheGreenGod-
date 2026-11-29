@@ -222,3 +222,50 @@ export async function listAppointments(filter?: {
   const { data } = await q.order("starts_at");
   return (data ?? []) as AppointmentRow[];
 }
+
+export async function updateAppointmentDetails(
+  id: string,
+  patch: { meeting_url?: string | null; notes?: string | null },
+): Promise<{ ok: boolean; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  const clean = (v?: string | null) => (v && v.trim() !== "" ? v.trim() : null);
+  const update: Record<string, string | null> = {};
+  if (patch.meeting_url !== undefined) update.meeting_url = clean(patch.meeting_url);
+  if (patch.notes !== undefined) update.notes = clean(patch.notes);
+  const { error } = await supabase.from("appointments").update(update).eq("id", id);
+  if (error) return { ok: false, error: "error" };
+  revalidatePath("/admin/turnos");
+  return { ok: true };
+}
+
+export type ContactHit = {
+  id: string;
+  display_name: string | null;
+  email: string | null;
+  phone: string | null;
+};
+
+export async function searchContacts(q: string): Promise<ContactHit[]> {
+  const { supabase, user } = await getUser();
+  if (!user) return [];
+  const term = q.trim().replace(/[,()%*]/g, " ").trim();
+  if (term.length < 2) return [];
+  const { data } = await supabase
+    .from("contacts")
+    .select("id,display_name,email,phone")
+    .or(`display_name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`)
+    .limit(8);
+  return (data ?? []) as ContactHit[];
+}
+
+export async function getContactNames(ids: string[]): Promise<Record<string, string>> {
+  const { supabase, user } = await getUser();
+  if (!user || ids.length === 0) return {};
+  const { data } = await supabase.from("contacts").select("id,display_name,email,phone").in("id", ids);
+  const out: Record<string, string> = {};
+  for (const c of (data ?? []) as ContactHit[]) {
+    out[c.id] = c.display_name || c.email || c.phone || "Sin nombre";
+  }
+  return out;
+}

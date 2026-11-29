@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Inbox, LogOut, Stethoscope, Users } from "lucide-react";
+import { CalendarDays, Inbox, LogOut, Stethoscope, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/roles";
 import { signOut } from "@/app/login/actions";
 
@@ -40,6 +40,13 @@ export default async function AdminLayout({
           >
             <Stethoscope className="size-4" />
             Médicos
+          </Link>
+          <Link
+            href="/admin/turnos"
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-neutral-100"
+          >
+            <CalendarDays className="size-4" />
+            Turnos
           </Link>
         </nav>
         <form action={signOut} className="md:mt-auto">
