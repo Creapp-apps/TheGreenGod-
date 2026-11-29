@@ -7,6 +7,22 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --font-pub-serif: var(--font-source-serif), Georgia, serif;
+  --font-pub-sans: var(--font-public-sans), system-ui, sans-serif;
+}
+
+/* Sitio público: blanco + verde sanitario. Prefijo pub- para no tocar /admin.
+   Contrastes sobre blanco: ink 15:1, muted 6.9:1, green-700 8.3:1, green-600 5.6:1. */
+@theme {
+  --color-pub-paper: #ffffff;
+  --color-pub-mist: #f1f6f3;
+  --color-pub-line: #d3e1d8;
+  --color-pub-ink: #14261e;
+  --color-pub-muted: #46594f;
+  --color-pub-green-800: #174432;
+  --color-pub-green-700: #1f5a43;
+  --color-pub-green-600: #2c7554;
+  --color-pub-green-100: #dcebe2;
 }
 
 :root {
