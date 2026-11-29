@@ -36,6 +36,8 @@ export type MemberRow = {
   status: MemberStatus;
   joined_at: string;
   next_due_date: string | null;
+  fee_amount: number | null;
+  fee_period: FeePeriod | null;
   cultivation_active: boolean;
   display_name: string | null;
   phone: string | null;
@@ -186,7 +188,7 @@ export async function listMembers(filter?: {
   let query = supabase
     .from("members")
     .select(
-      "id,contact_id,first_name,last_name,dni,status,joined_at,next_due_date,cultivation_active,contact:contacts(display_name,phone,email)",
+      "id,contact_id,first_name,last_name,dni,status,joined_at,next_due_date,fee_amount,fee_period,cultivation_active,contact:contacts(display_name,phone,email)",
     )
     .order("last_name", { ascending: true });
   if (filter?.status) query = query.eq("status", filter.status);
