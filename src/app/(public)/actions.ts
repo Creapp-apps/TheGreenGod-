@@ -2,7 +2,8 @@
 
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { checkHoneypot, hashId, isRateLimited } from "@/lib/publico/anti-abuso";
+import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
+import { rateLimit } from "@/lib/publico/rate-limit";
 import { leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
@@ -12,9 +13,6 @@ import type { Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
 const PG_EXCLUSION_VIOLATION = "23P01";
 const DAY_MS = 86_400_000;
 const MAX_WINDOW_DAYS = 45;
-const RATE_WINDOW_MS = 60 * 60 * 1000;
-const IP_LIMIT = 10;
-const IDENTITY_LIMIT = 3;
 const MAX_ACTIVE_APPTS = 2;
 
 type PublicDoctor = { id: string; full_name: string; especialidad: string | null };
@@ -112,36 +110,18 @@ export async function getPublicAvailability(
     .map((s) => ({ starts_at: s.starts_at, ends_at: s.ends_at }));
 }
 
+/**
+ * x-forwarded-for es confiable en Vercel (lo setea la plataforma) pero es
+ * spoofeable en otros entornos; por eso se prefiere x-real-ip / x-vercel-forwarded-for
+ * si están presentes (los pone la plataforma).
+ */
 async function clientIpHash(): Promise<string | null> {
   const h = await headers();
-  const raw = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
+  const raw =
+    h.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    h.get("x-real-ip")?.trim() ||
+    h.get("x-forwarded-for")?.split(",")[0]?.trim();
   return raw ? hashId(raw) : null;
-}
-
-/** true = limitado. Si no, registra el intento en public_submissions. */
-export async function rateLimit(
-  kind: string,
-  ipHash: string | null,
-  identityHash: string | null,
-): Promise<boolean> {
-  const db = createAdminClient();
-  const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-  const count = async (col: "ip_hash" | "identity_hash", val: string) => {
-    const { count: n } = await db
-      .from("public_submissions")
-      .select("id", { count: "exact", head: true })
-      .eq("kind", kind)
-      .eq(col, val)
-      .gte("created_at", since);
-    return n ?? 0;
-  };
-  const [ipN, idN] = await Promise.all([
-    ipHash ? count("ip_hash", ipHash) : 0,
-    identityHash ? count("identity_hash", identityHash) : 0,
-  ]);
-  if (isRateLimited(ipN, IP_LIMIT) || isRateLimited(idN, IDENTITY_LIMIT)) return true;
-  await db.from("public_submissions").insert({ kind, ip_hash: ipHash, identity_hash: identityHash });
-  return false;
 }
 
 export async function submitLead(input: unknown): Promise<{ ok: boolean; error?: string }> {
@@ -163,17 +143,18 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
     display: v.nombre,
   });
   if (c.error || !c.contactId) return { ok: false, error: "error" };
+  const { error: ce } = await db.from("consents").insert({
+    contact_id: c.contactId,
+    kind: "lead_web",
+    accepted_at: new Date().toISOString(),
+  });
+  if (ce) return { ok: false, error: "error" };
   const { error: le } = await db
     .from("leads")
     .insert({ contact_id: c.contactId, channel_source: "web", notes: v.mensaje ?? null })
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };
-  await db.from("consents").insert({
-    contact_id: c.contactId,
-    kind: "lead_web",
-    accepted_at: new Date().toISOString(),
-  });
   return { ok: true };
 }
 
@@ -194,18 +175,6 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
   }
 
   const db = createAdminClient();
-
-  // Tope por teléfono: lectura sola (no crea contacto todavía).
-  const { data: existing } = await db.from("contacts").select("id").eq("phone", phone).limit(1);
-  const existingId = (existing as { id: string }[] | null)?.[0]?.id;
-  if (existingId) {
-    const { count } = await db
-      .from("appointments")
-      .select("id", { count: "exact", head: true })
-      .eq("contact_id", existingId)
-      .in("status", ["pendiente_pago", "confirmado"]);
-    if ((count ?? 0) >= MAX_ACTIVE_APPTS) return { ok: false, error: "limite_turnos" };
-  }
 
   const { data: doctor } = await db
     .from("doctors")
@@ -235,22 +204,33 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
   const c = await resolveContactId(db, { email, phone, display: v.nombre });
   if (c.error || !c.contactId) return { ok: false, error: "error" };
 
-  const { data: leadRow } = await db
-    .from("leads")
-    .insert({ contact_id: c.contactId, channel_source: "web" })
-    .select("id")
-    .single();
+  // Tope por contact_id (matchee por email o teléfono, el mismo contacto siempre cuenta).
+  const { count } = await db
+    .from("appointments")
+    .select("id", { count: "exact", head: true })
+    .eq("contact_id", c.contactId)
+    .in("status", ["pendiente_pago", "confirmado"]);
+  if ((count ?? 0) >= MAX_ACTIVE_APPTS) return { ok: false, error: "limite_turnos" };
 
+  // Consentimiento primero y verificado: es la evidencia legal (Ley 25.326).
+  const { error: ce } = await db.from("consents").insert({
+    contact_id: c.contactId,
+    kind: "booking_web",
+    accepted_at: new Date().toISOString(),
+  });
+  if (ce) return { ok: false, error: "error" };
+
+  const notes = `DNI: ${v.dni.trim()}`;
   const { error } = await db
     .from("appointments")
     .insert({
       doctor_id: v.doctorId,
       contact_id: c.contactId,
-      lead_id: (leadRow as { id: string } | null)?.id ?? null,
       starts_at: new Date(startMs).toISOString(),
       ends_at: new Date(startMs + v.durationMin * 60_000).toISOString(),
       status: "pendiente_pago",
       origin: "web",
+      notes,
       fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
     })
     .select("id")
@@ -259,10 +239,13 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     return { ok: false, error: (error as { code?: string }).code === PG_EXCLUSION_VIOLATION ? "slot_ocupado" : "error" };
   }
 
-  await db.from("consents").insert({
-    contact_id: c.contactId,
-    kind: "booking_web",
-    accepted_at: new Date().toISOString(),
-  });
+  // Lead DESPUÉS del turno (un 23P01 no deja lead huérfano). appointments.lead_id queda
+  // null a propósito: el turno ya existe y es el dato crítico; si el lead falla se loguea.
+  const { error: le } = await db
+    .from("leads")
+    .insert({ contact_id: c.contactId, channel_source: "web", notes })
+    .select("id")
+    .single();
+  if (le) console.error("publicBookAppointment: lead insert failed", le);
   return { ok: true };
 }
