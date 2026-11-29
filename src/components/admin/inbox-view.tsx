@@ -6,6 +6,8 @@ import {
   type Staff,
 } from "@/components/admin/inbox";
 
+type LeadJoin = { status: string; converted_member_id: string | null };
+
 export async function InboxView() {
   const user = await requireUser();
   const supabase = await createServerClient();
@@ -14,7 +16,7 @@ export async function InboxView() {
     supabase
       .from("conversations")
       .select(
-        "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,lead:leads(status)",
+        "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,lead_id,lead:leads(status,converted_member_id)",
       )
       .order("last_message_at", { ascending: false, nullsFirst: false }),
     supabase.from("profiles").select("id,full_name,role"),
@@ -23,13 +25,17 @@ export async function InboxView() {
   return (
     <Inbox
       conversations={(
-        (convs ?? []) as unknown as (Omit<Conversation, "lead_status"> & {
-          lead: { status: string } | { status: string }[] | null;
+        (convs ?? []) as unknown as (Omit<Conversation, "lead_status" | "converted_member_id"> & {
+          lead: LeadJoin | LeadJoin[] | null;
         })[]
-      ).map(({ lead, ...c }) => ({
-        ...c,
-        lead_status: (Array.isArray(lead) ? lead[0]?.status : lead?.status) ?? null,
-      }))}
+      ).map(({ lead, ...c }) => {
+        const l = Array.isArray(lead) ? lead[0] : lead;
+        return {
+          ...c,
+          lead_status: l?.status ?? null,
+          converted_member_id: l?.converted_member_id ?? null,
+        };
+      })}
       staff={(staff ?? []) as Staff[]}
       userEmail={user.email ?? "staff"}
     />

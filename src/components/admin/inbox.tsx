@@ -13,7 +13,10 @@ import {
   Send,
   User,
 } from "lucide-react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { convertCta } from "@/lib/socios/convert-cta";
+import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import {
   getConversationMessages,
@@ -35,7 +38,9 @@ export type Conversation = {
   bot_active: boolean;
   handled_by: "bot" | "human";
   assigned_to: string | null;
+  lead_id: string | null;
   lead_status: string | null;
+  converted_member_id: string | null;
 };
 
 export type Staff = { id: string; full_name: string | null; role: string };
@@ -274,6 +279,8 @@ function Thread({
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [assignedTo, setAssignedTo] = useState(conversation.assigned_to ?? "");
+  const [convertOpen, setConvertOpen] = useState(false);
+  const cta = convertCta(conversation);
   const [sending, startSend] = useTransition();
   const [, startAssign] = useTransition();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -384,10 +391,29 @@ function Thread({
           </p>
         </div>
         <HandledBadge c={conversation} />
+        {cta.kind === "convert" ? (
+          <button
+            type="button"
+            onClick={() => setConvertOpen(true)}
+            className="ml-auto rounded-md border border-neutral-300 px-2 py-1 text-xs"
+          >
+            Convertir a socio
+          </button>
+        ) : cta.kind === "view" ? (
+          <Link
+            href={`/admin/socios/${cta.memberId}`}
+            className="ml-auto rounded-md border border-neutral-300 px-2 py-1 text-xs"
+          >
+            Ver socio
+          </Link>
+        ) : null}
         <button
           type="button"
           onClick={claim}
-          className="ml-auto rounded-md bg-neutral-900 px-2 py-1 text-xs text-white"
+          className={cn(
+            "rounded-md bg-neutral-900 px-2 py-1 text-xs text-white",
+            cta.kind === "none" && "ml-auto",
+          )}
         >
           Tomar
         </button>
@@ -500,6 +526,9 @@ function Thread({
           )}
         </button>
       </div>
+      {convertOpen && cta.kind === "convert" ? (
+        <ConvertDialog leadId={cta.leadId} onClose={() => setConvertOpen(false)} />
+      ) : null}
     </>
   );
 }

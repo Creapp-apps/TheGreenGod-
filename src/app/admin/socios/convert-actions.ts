@@ -1,0 +1,158 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createServerClient } from "@/lib/supabase/server";
+import { canConvertLead } from "@/lib/socios/rules";
+import {
+  memberErrorCode,
+  resolveContactId,
+  splitInput,
+} from "@/lib/socios/contacts";
+import type { MemberInput } from "./actions";
+
+type ConvertResult = {
+  ok: boolean;
+  memberId?: string;
+  error?: string;
+  alreadyConverted?: boolean;
+};
+
+export async function convertLeadToMember(
+  leadId: string,
+  input: MemberInput,
+): Promise<ConvertResult> {
+  const supabase = await createServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+
+  const { data: leadData } = await supabase
+    .from("leads")
+    .select("id,contact_id,status,converted_member_id")
+    .eq("id", leadId)
+    .maybeSingle();
+  const lead = leadData as {
+    id: string;
+    contact_id: string | null;
+    status: string;
+    converted_member_id: string | null;
+  } | null;
+  if (!lead) return { ok: false, error: "lead_inexistente" };
+
+  if (!canConvertLead(lead)) {
+    if (!lead.converted_member_id) return { ok: false, error: "error" };
+    return {
+      ok: true,
+      memberId: lead.converted_member_id,
+      alreadyConverted: true,
+    };
+  }
+
+  const email = input.email?.trim() || null;
+  const phone = input.phone?.trim() || null;
+  const display =
+    input.display_name?.trim() ||
+    `${input.first_name} ${input.last_name}`.trim();
+
+  let contactId = lead.contact_id;
+  if (!contactId) {
+    const resolved = await resolveContactId(supabase, { email, phone, display });
+    if (resolved.error || !resolved.contactId) {
+      return { ok: false, error: "contacto_error" };
+    }
+    contactId = resolved.contactId;
+  }
+
+  const { data: existingData, error: existingError } = await supabase
+    .from("members")
+    .select("id,source_lead_id")
+    .eq("contact_id", contactId)
+    .maybeSingle();
+  if (existingError) return { ok: false, error: "member_error" };
+  const existing = existingData as {
+    id: string;
+    source_lead_id: string | null;
+  } | null;
+  if (existing) {
+    if (existing.source_lead_id !== leadId) {
+      return { ok: false, error: "ya_socio" };
+    }
+    // Reintento tras un update de lead fallido: reparar el lead (self-healing).
+    const { error: healError } = await supabase
+      .from("leads")
+      .update({ status: "socio", converted_member_id: existing.id })
+      .eq("id", leadId)
+      .is("converted_member_id", null);
+    if (healError) {
+      return { ok: false, memberId: existing.id, error: "lead_update_error" };
+    }
+    revalidatePath("/admin/socios");
+    revalidatePath("/admin");
+    return { ok: true, memberId: existing.id, alreadyConverted: true };
+  }
+
+  const { contact: contactData, member: memberData } = splitInput(input);
+
+  // 1) member primero: si falla no se toca el lead.
+  const { data: member, error: memberError } = await supabase
+    .from("members")
+    .insert({
+      ...memberData,
+      contact_id: contactId,
+      origin: "lead",
+      source_lead_id: leadId,
+    })
+    .select("id")
+    .single();
+  if (memberError || !member) {
+    return { ok: false, error: memberErrorCode(memberError) };
+  }
+  const memberId = (member as { id: string }).id;
+
+  // Sincronizar datos de contacto (best effort: el member ya existe).
+  if (Object.keys(contactData).length) {
+    await supabase.from("contacts").update(contactData).eq("id", contactId);
+  }
+
+  // 2) lead después, verificando el error.
+  const { error: leadError } = await supabase
+    .from("leads")
+    .update({ status: "socio", converted_member_id: memberId })
+    .eq("id", leadId);
+  if (leadError) return { ok: false, memberId, error: "lead_update_error" };
+
+  revalidatePath("/admin/socios");
+  revalidatePath("/admin");
+  return { ok: true, memberId };
+}
+
+export async function getConvertPrefill(leadId: string): Promise<{
+  display_name: string | null;
+  phone: string | null;
+  email: string | null;
+  contact_id: string | null;
+}> {
+  const empty = { display_name: null, phone: null, email: null, contact_id: null };
+  const supabase = await createServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return empty;
+  const { data } = await supabase
+    .from("leads")
+    .select("contact_id,contact:contacts(display_name,phone,email)")
+    .eq("id", leadId)
+    .maybeSingle();
+  const row = data as unknown as {
+    contact_id: string | null;
+    contact: { display_name: string | null; phone: string | null; email: string | null } | null;
+  } | null;
+  if (!row) return empty;
+  return {
+    display_name: row.contact?.display_name ?? null,
+    phone: row.contact?.phone ?? null,
+    email: row.contact?.email ?? null,
+    contact_id: row.contact_id,
+  };
+}
