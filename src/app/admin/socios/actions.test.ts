@@ -43,7 +43,14 @@ vi.mock("@/lib/supabase/server", () => ({
 import { createMember, updateMember, setMemberStatus } from "./actions";
 
 const base = { first_name: "Ana", last_name: "Paz", dni: "30.111.222" };
-const dup = { code: "23505", message: "duplicate key" };
+const dup = {
+  code: "23505",
+  message: 'duplicate key value violates unique constraint "members_dni_uidx"',
+};
+const dupContact = {
+  code: "23505",
+  message: 'duplicate key value violates unique constraint "members_contact_id_key"',
+};
 const ops = (table: string, op: string) =>
   calls.filter((c) => c.table === table && c.op === op);
 
@@ -96,7 +103,62 @@ describe("createMember", () => {
   });
 });
 
+describe("createMember lookup", () => {
+  const orFilter = () =>
+    ops("contacts", "select")[0]?.filters.find((f) => f[0] === "or");
+
+  test("email solo -> or con email.eq", async () => {
+    results["contacts.select"] = { data: [] };
+    results["contacts.insert"] = { data: { id: "c9" } };
+    results["members.insert"] = { data: { id: "m" } };
+    await createMember({ ...base, email: "a@b.com" });
+    expect(orFilter()?.[1]).toBe('email.eq."a@b.com"');
+  });
+
+  test("phone solo -> or con phone.eq", async () => {
+    results["contacts.select"] = { data: [] };
+    results["contacts.insert"] = { data: { id: "c9" } };
+    results["members.insert"] = { data: { id: "m" } };
+    await createMember({ ...base, phone: "1155" });
+    expect(orFilter()?.[1]).toBe('phone.eq."1155"');
+  });
+
+  test("ninguno -> no se llama or ni lookup", async () => {
+    results["contacts.insert"] = { data: { id: "c9" } };
+    results["members.insert"] = { data: { id: "m" } };
+    await createMember({ ...base });
+    expect(ops("contacts", "select")).toHaveLength(0);
+  });
+
+  test("error en lookup -> contacto_error, sin crear contacto", async () => {
+    results["contacts.select"] = { error: { message: "boom" } };
+    expect(await createMember({ ...base, email: "a@b.com" })).toEqual({
+      ok: false,
+      error: "contacto_error",
+    });
+    expect(ops("contacts", "insert")).toHaveLength(0);
+    expect(ops("members", "insert")).toHaveLength(0);
+  });
+
+  test("23505 de contact_id -> ya_socio (no dni_duplicado)", async () => {
+    results["contacts.select"] = { data: [] };
+    results["contacts.insert"] = { data: { id: "c9" } };
+    results["members.insert"] = { error: dupContact };
+    expect(await createMember({ ...base, email: "x@y.com" })).toEqual({
+      ok: false,
+      error: "ya_socio",
+    });
+  });
+});
+
 describe("updateMember", () => {
+  test("phone/email/display_name vacíos no tocan contacts", async () => {
+    results["members.select"] = { data: { contact_id: "c1" } };
+    const r = await updateMember("m1", { phone: "", email: "  ", display_name: "" });
+    expect(r.ok).toBe(true);
+    expect(ops("contacts", "update")).toHaveLength(0);
+  });
+
   test("phone nuevo actualiza contacts del contact_id vinculado", async () => {
     results["members.select"] = { data: { contact_id: "c1" } };
     const r = await updateMember("m1", { phone: "1166" });

@@ -77,7 +77,18 @@ async function getUser() {
   return { supabase, user };
 }
 
-const isDup = (e: { code?: string } | null) => e?.code === PG_UNIQUE_VIOLATION;
+type PgError = { code?: string; message?: string; details?: string } | null;
+
+/** Mapea un error de insert/update de members a un código de dominio. */
+function memberErrorCode(e: PgError): string {
+  if (e?.code !== PG_UNIQUE_VIOLATION) return "error";
+  const text = `${e.message ?? ""} ${e.details ?? ""}`;
+  if (text.includes("members_dni_uidx") || /\(dni\)/.test(text)) {
+    return "dni_duplicado";
+  }
+  if (text.includes("contact_id")) return "ya_socio";
+  return "error";
+}
 const quote = (v: string) => `"${v.replace(/(["\\])/g, "\\$1")}"`;
 
 function splitInput(input: Partial<MemberInput>) {
@@ -85,7 +96,11 @@ function splitInput(input: Partial<MemberInput>) {
   const member: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
     if (v === undefined) continue;
-    if ((CONTACT_KEYS as readonly string[]).includes(k)) contact[k] = v;
+    if ((CONTACT_KEYS as readonly string[]).includes(k)) {
+      // vacío/whitespace = sin cambio: no pisar el contacto (rompe el matcheo del inbox)
+      if (typeof v === "string" && v.trim() === "") continue;
+      contact[k] = typeof v === "string" ? v.trim() : v;
+    }
     else member[k] = k === "dni" ? normalizeDni(String(v)) : v;
   }
   return { contact, member };
@@ -106,11 +121,12 @@ export async function createMember(
   if (email) conds.push(`email.eq.${quote(email)}`);
   if (phone) conds.push(`phone.eq.${quote(phone)}`);
   if (conds.length) {
-    const { data } = await supabase
+    const { data, error: lookupError } = await supabase
       .from("contacts")
       .select("id")
       .or(conds.join(","))
       .limit(1);
+    if (lookupError) return { ok: false, error: "contacto_error" };
     contactId = (data as { id: string }[] | null)?.[0]?.id ?? null;
   }
 
@@ -140,7 +156,7 @@ export async function createMember(
     .select("id")
     .single();
   if (error) {
-    return { ok: false, error: isDup(error) ? "dni_duplicado" : "error" };
+    return { ok: false, error: memberErrorCode(error) };
   }
   revalidatePath("/admin/socios");
   return { ok: true, memberId: (data as { id: string }).id };
@@ -161,7 +177,7 @@ export async function updateMember(
       .update(member)
       .eq("id", memberId);
     if (error) {
-      return { ok: false, error: isDup(error) ? "dni_duplicado" : "error" };
+      return { ok: false, error: memberErrorCode(error) };
     }
   }
 
