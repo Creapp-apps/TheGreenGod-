@@ -15,12 +15,15 @@ export default async function TurnosPage() {
   const [doctors, tz] = await Promise.all([getPublicDoctors(), getClubTz()]);
   return (
     <>
-      <section className="border-b border-pub-line bg-pub-mist">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 md:py-16">
-          <h1 className="max-w-2xl font-pub-serif text-4xl font-semibold leading-[1.1] text-pub-ink sm:text-5xl">
+      <section className="bg-pub-night">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 md:py-20">
+          <p className="text-sm font-semibold uppercase tracking-wide text-pub-lime">
+            Club social de cultivo · ONG
+          </p>
+          <h1 className="mt-3 max-w-2xl font-pub-serif text-4xl font-semibold leading-[1.05] text-pub-on-night sm:text-5xl">
             Reservá tu consulta médica
           </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-pub-muted">
+          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-pub-on-night-dim">
             Elegí profesional y horario, y dejanos tus datos. La reserva queda pendiente: una
             persona de nuestro equipo te contacta para confirmarla y coordinar el pago.
           </p>

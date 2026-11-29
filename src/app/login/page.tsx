@@ -3,6 +3,12 @@
 import { useActionState } from "react";
 import { signIn } from "./actions";
 
+// Prefill de conveniencia SOLO en desarrollo. En producción los campos van vacíos.
+const DEV_LOGIN =
+  process.env.NODE_ENV !== "production"
+    ? { email: "admin@thegreengod.dev", password: "TheGreenGod2026!" }
+    : { email: "", password: "" };
+
 export default function LoginPage() {
   const [state, action, pending] = useActionState(signIn, undefined);
 
@@ -23,6 +29,7 @@ export default function LoginPage() {
               name="email"
               type="email"
               autoComplete="email"
+              defaultValue={DEV_LOGIN.email}
               required
               className="rounded-md border bg-transparent px-3 py-2"
             />
@@ -34,6 +41,7 @@ export default function LoginPage() {
               name="password"
               type="password"
               autoComplete="current-password"
+              defaultValue={DEV_LOGIN.password}
               required
               className="rounded-md border bg-transparent px-3 py-2"
             />
