@@ -60,12 +60,12 @@ export async function getLeads(filters: LeadFilters): Promise<{
   await requireRole("agente");
   const supabase = await createServerClient();
 
-  const q = filters.q?.replace(/[,()%*]/g, " ").trim();
+  const q = filters.q?.replace(/[,()%*"\\_]/g, " ").trim();
   // !inner solo con búsqueda: filtra los leads padre (y el count) por el contacto.
   // Sin q se usa join externo para no excluir leads sin contacto.
   const contactEmbed = q
-    ? `contact:contacts!inner(${CONTACT_COLS})`
-    : `contact:contacts(${CONTACT_COLS})`;
+    ? `contacts!inner(${CONTACT_COLS})`
+    : `contacts(${CONTACT_COLS})`;
 
   let query = supabase
     .from("leads")
@@ -95,18 +95,24 @@ export async function getLeads(filters: LeadFilters): Promise<{
   }
 
   const from = (filters.page - 1) * PAGE_SIZE;
-  const { data, count } = await query
+  const { data, count, error } = await query
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .range(from, from + PAGE_SIZE - 1);
 
-  const rows = ((data ?? []) as unknown as LeadRow[]).map((r) => ({
+  if (error) {
+    console.error("[leads-lista] getLeads falló", { filters, error });
+    return { rows: [], total: 0, page: filters.page, pageSize: PAGE_SIZE };
+  }
+
+  type RawRow = Omit<LeadRow, "contact"> & { contacts: LeadRow["contact"] };
+  const rows = ((data ?? []) as unknown as RawRow[]).map((r) => ({
     id: r.id,
     status: r.status,
     classification: r.classification ?? null,
     channel_source: r.channel_source ?? null,
     created_at: r.created_at,
-    contact: r.contact ?? null,
+    contact: r.contacts ?? null,
     assignee: r.assignee ?? null,
     converted_member_id: r.converted_member_id ?? null,
   }));
@@ -119,10 +125,11 @@ export async function getAssignableUsers(): Promise<
 > {
   await requireRole("agente");
   const supabase = await createServerClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("profiles")
     .select("id,full_name")
     .order("full_name", { ascending: true });
+  if (error) console.error("[leads-lista] getAssignableUsers falló", error);
   return (data ?? []) as { id: string; full_name: string | null }[];
 }
 
@@ -132,13 +139,17 @@ export async function getLeadDetail(
   await requireRole("agente");
   const supabase = await createServerClient();
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("leads")
     .select(
       `${LEAD_COLS},contact_id,notes,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
     )
     .eq("id", leadId)
     .maybeSingle();
+  if (error) {
+    console.error("[leads-lista] getLeadDetail falló", { leadId, error });
+    return null;
+  }
   if (!data) return null;
   const lead = data as unknown as Omit<LeadDetail, "consents" | "events">;
 
@@ -148,16 +159,21 @@ export async function getLeadDetail(
         .select("kind,accepted_at")
         .eq("contact_id", lead.contact_id)
         .order("accepted_at", { ascending: true })
-    : Promise.resolve({ data: [] });
+    : Promise.resolve({ data: [], error: null });
 
   const [consents, events] = await Promise.all([
     consentsPromise,
     supabase
       .from("lead_events")
-      .select("kind,data,created_at,actor:profiles(full_name)")
+      .select("kind,data,created_at,actor:profiles!lead_events_actor_id_fkey(full_name)")
       .eq("lead_id", leadId)
       .order("created_at", { ascending: true }),
   ]);
+
+  if ("error" in consents && consents.error)
+    console.error("[leads-lista] consents falló", { leadId, error: consents.error });
+  if (events.error)
+    console.error("[leads-lista] lead_events falló", { leadId, error: events.error });
 
   return {
     ...lead,

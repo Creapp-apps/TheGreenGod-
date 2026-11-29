@@ -83,14 +83,15 @@ describe("getLeads", () => {
   });
 
   test("q -> ilike sobre contacts con inner join y referencedTable", async () => {
-    await getLeads({ page: 1, q: "ju,an*" });
+    await getLeads({ page: 1, q: "ju,an*_" });
     const [sel] = find("leads.select");
-    expect(sel[1][0]).toMatch(/contact:contacts!inner\(/);
+    expect(sel[1][0]).toMatch(/[^:]contacts!inner\(/);
     const [or] = find("leads.or");
     expect(or[1][0]).toMatch(/display_name\.ilike\.\*ju an\*/);
     expect(or[1][0]).toMatch(/email\.ilike/);
     expect(or[1][0]).toMatch(/phone\.ilike/);
     expect(or[1][1]).toEqual({ referencedTable: "contacts" });
+    expect(sel[1][0]).not.toMatch(/contact:/);
   });
 
   test("sin q usa join externo (no excluye leads sin contacto)", async () => {
@@ -102,7 +103,7 @@ describe("getLeads", () => {
   test("mapea a LeadRow con fallbacks null", async () => {
     h.results.leads = {
       data: [
-        { id: "l1", status: "nuevo", classification: null, channel_source: null, created_at: "t", contact: null, assignee: null, converted_member_id: null },
+        { id: "l1", status: "nuevo", classification: null, channel_source: null, created_at: "t", contacts: null, assignee: null, converted_member_id: null },
       ],
       error: null,
       count: 51,
@@ -113,6 +114,18 @@ describe("getLeads", () => {
       id: "l1", status: "nuevo", classification: null, channel_source: null,
       created_at: "t", contact: null, assignee: null, converted_member_id: null,
     });
+  });
+});
+
+describe("errores", () => {
+  test("getLeads con error devuelve vacío y loguea", async () => {
+    h.calls.length = 0;
+    h.results = { leads: { data: null, error: { message: "boom" }, count: null } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await getLeads({ page: 1 });
+    expect(res.rows).toEqual([]);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 
