@@ -25,6 +25,18 @@
   --color-pub-green-100: #dcebe2;
 }
 
+/* Firma oscura premium (Dirección C). Prefijo pub- para no tocar /admin.
+   Contrastes sobre pub-night: on-night 12:1, on-night-dim 7.8:1, lime 11.5:1.
+   lima reservada para acentos/acción y texto grande. */
+@theme {
+  --color-pub-night: #0f2a1e;
+  --color-pub-night-2: #16382a;
+  --color-pub-line-dark: #2c5a42;
+  --color-pub-lime: #b8f24a;
+  --color-pub-on-night: #eaf4ec;
+  --color-pub-on-night-dim: #9fc0ab;
+}
+
 :root {
   --background: #ffffff;
   --foreground: #111111;
