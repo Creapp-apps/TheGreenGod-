@@ -137,6 +137,26 @@ describe("updateCaseDetails", () => {
     expect(ins.map((e) => e.scheduled_for)).toEqual(["2030-05-01", "2030-05-31"]);
   });
 
+  test("aprobado con solo notes -> no re-encola", async () => {
+    results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
+    await updateCaseDetails("k1", { notes: "x" });
+    expect(ops("case_events", "update")).toHaveLength(0);
+    expect(ops("case_events", "insert")).toHaveLength(0);
+  });
+
+  test("aprobado con fechas iguales -> no re-encola", async () => {
+    results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
+    await updateCaseDetails("k1", { approved_at: "2026-01-10", expires_at: "2029-01-10" });
+    expect(ops("case_events", "update")).toHaveLength(0);
+    expect(ops("case_events", "insert")).toHaveLength(0);
+  });
+
+  test("error de select -> error, no no_encontrado", async () => {
+    results["reprocann_cases.select"] = { error: { message: "db" } };
+    expect(await updateCaseDetails("k1", { notes: "x" })).toEqual({ ok: false, error: "error" });
+    expect(await advanceCaseStatus("k1", "avanzar")).toEqual({ ok: false, error: "error" });
+  });
+
   test("caso no aprobado -> no toca eventos", async () => {
     results["reprocann_cases.select"] = { data: { status: "nuevo", approved_at: null, expires_at: null } };
     await updateCaseDetails("k1", { notes: "x" });

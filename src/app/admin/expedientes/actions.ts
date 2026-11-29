@@ -142,11 +142,12 @@ export async function advanceCaseStatus(
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
 
-  const { data } = await supabase
+  const { data, error: selErr } = await supabase
     .from("reprocann_cases")
     .select("status,approved_at")
     .eq("id", caseId)
     .maybeSingle();
+  if (selErr) return { ok: false, error: "error" };
   const row = data as { status: CaseStatus; approved_at: string | null } | null;
   if (!row) return { ok: false, error: "no_encontrado" };
 
@@ -223,11 +224,12 @@ export async function updateCaseDetails(
   for (const [k, v] of Object.entries(fields)) if (v !== undefined) update[k] = v;
   if (Object.keys(update).length === 0) return { ok: true };
 
-  const { data } = await supabase
+  const { data, error: selErr } = await supabase
     .from("reprocann_cases")
     .select("status,approved_at,expires_at")
     .eq("id", caseId)
     .maybeSingle();
+  if (selErr) return { ok: false, error: "error" };
   const cur = data as {
     status: CaseStatus;
     approved_at: string | null;
@@ -241,7 +243,9 @@ export async function updateCaseDetails(
     .eq("id", caseId);
   if (error) return { ok: false, error: "error" };
 
-  const datesChanged = "approved_at" in update || "expires_at" in update;
+  const datesChanged =
+    ("approved_at" in update && update.approved_at !== cur.approved_at) ||
+    ("expires_at" in update && update.expires_at !== cur.expires_at);
   if (cur.status === "aprobado" && datesChanged) {
     const { error: omitErr } = await supabase
       .from("case_events")
