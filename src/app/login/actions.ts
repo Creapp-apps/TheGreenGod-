@@ -14,7 +14,6 @@ export async function signIn(
   const supabase = await createServerClient();
 
   // Si ya hay sesión, no se vuelve a loguear.
-  // Task 6 debe permitir el acceso de rol `agente` al inbox (/admin/leads), no solo admin.
   const {
     data: { user },
   } = await supabase.auth.getUser();

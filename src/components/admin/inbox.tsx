@@ -1,0 +1,438 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  ArrowLeft,
+  AtSign,
+  Bot,
+  Clock,
+  Inbox as InboxIcon,
+  Loader2,
+  MessageCircle,
+  MessageSquare,
+  Send,
+  User,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  assignConversation,
+  getConversationMessages,
+  markConversationRead,
+  sendReply,
+  type Message,
+} from "@/app/admin/actions";
+
+export type Conversation = {
+  id: string;
+  channel: string;
+  external_id: string;
+  contact_name: string | null;
+  contact_handle: string | null;
+  last_message_at: string | null;
+  last_message_preview: string | null;
+  last_inbound_at: string | null;
+  unread: number;
+  bot_active: boolean;
+  handled_by: "bot" | "human";
+  assigned_to: string | null;
+};
+
+export type Staff = { id: string; full_name: string | null; role: string };
+
+const CHANNEL = {
+  instagram: { label: "Instagram", icon: AtSign, color: "text-pink-600" },
+  messenger: { label: "Messenger", icon: MessageSquare, color: "text-blue-600" },
+  whatsapp: { label: "WhatsApp", icon: MessageCircle, color: "text-green-600" },
+} as const;
+type ChannelKey = keyof typeof CHANNEL;
+
+function chan(c: string) {
+  return CHANNEL[c in CHANNEL ? (c as ChannelKey) : "instagram"];
+}
+
+const WINDOW_MS = 24 * 60 * 60 * 1000;
+const fmtTime = new Intl.DateTimeFormat("es-AR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const fmtDay = new Intl.DateTimeFormat("es-AR", {
+  day: "2-digit",
+  month: "short",
+});
+
+function when(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString()
+    ? fmtTime.format(d)
+    : fmtDay.format(d);
+}
+
+function nameOf(c: Conversation) {
+  return c.contact_name || c.contact_handle || c.external_id;
+}
+
+export function Inbox({
+  conversations,
+  staff,
+  userEmail,
+}: {
+  conversations: Conversation[];
+  staff: Staff[];
+  userEmail: string;
+}) {
+  const [filter, setFilter] = useState<"todos" | ChannelKey>("todos");
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const list = useMemo(
+    () =>
+      conversations.filter(
+        (c) =>
+          (filter === "todos" || c.channel === filter) &&
+          (!onlyUnread || c.unread > 0),
+      ),
+    [conversations, filter, onlyUnread],
+  );
+  const selected = conversations.find((c) => c.id === selectedId) ?? null;
+  const totalUnread = conversations.reduce((n, c) => n + (c.unread || 0), 0);
+
+  return (
+    <div className="flex h-[calc(100dvh-5rem)] flex-col">
+      <header className="mb-4">
+        <h1 className="text-2xl font-semibold">Bandeja</h1>
+        <p className="text-sm text-neutral-500">
+          {conversations.length} conversaciones
+          {totalUnread > 0 ? ` · ${totalUnread} sin leer` : ""} · {userEmail}
+        </p>
+      </header>
+
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200">
+        <aside
+          className={cn(
+            "flex w-full flex-col border-r border-neutral-200 md:w-80 lg:w-96",
+            selected && "hidden md:flex",
+          )}
+        >
+          <div className="flex flex-wrap gap-1 border-b border-neutral-200 p-2">
+            {(["todos", "instagram", "messenger", "whatsapp"] as const).map(
+              (f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFilter(f)}
+                  className={cn(
+                    "rounded-md px-2 py-1.5 text-xs capitalize",
+                    filter === f
+                      ? "bg-neutral-900 text-white"
+                      : "text-neutral-600 hover:bg-neutral-100",
+                  )}
+                >
+                  {f}
+                </button>
+              ),
+            )}
+            <button
+              type="button"
+              onClick={() => setOnlyUnread((v) => !v)}
+              className={cn(
+                "ml-auto rounded-md px-2 py-1.5 text-xs",
+                onlyUnread
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-600 hover:bg-neutral-100",
+              )}
+            >
+              Sin leer
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {list.length === 0 ? (
+              <div className="flex flex-col items-center p-10 text-center">
+                <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
+                <p className="mt-2 text-sm text-neutral-500">
+                  No hay conversaciones.
+                </p>
+              </div>
+            ) : (
+              list.map((c) => {
+                const meta = chan(c.channel);
+                const Icon = meta.icon;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedId(c.id)}
+                    className={cn(
+                      "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+                      selectedId === c.id && "bg-neutral-100",
+                    )}
+                  >
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
+                      <Icon className={cn("size-4", meta.color)} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium">{nameOf(c)}</span>
+                        <span className="ml-auto shrink-0 text-xs text-neutral-500">
+                          {when(c.last_message_at)}
+                        </span>
+                      </div>
+                      <p className="truncate text-sm text-neutral-500">
+                        {c.last_message_preview || "—"}
+                      </p>
+                    </div>
+                    {c.unread > 0 ? (
+                      <span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white">
+                        {c.unread}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        <section
+          className={cn(
+            "flex min-w-0 flex-1 flex-col",
+            !selected && "hidden md:flex",
+          )}
+        >
+          {selected ? (
+            <Thread
+              key={selected.id}
+              conversation={selected}
+              staff={staff}
+              onBack={() => setSelectedId(null)}
+            />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center text-neutral-500">
+              <InboxIcon className="size-10" strokeWidth={1.25} />
+              <p className="mt-3 text-sm">Elegí una conversación.</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Thread({
+  conversation,
+  staff,
+  onBack,
+}: {
+  conversation: Conversation;
+  staff: Staff[];
+  onBack: () => void;
+}) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [assignedTo, setAssignedTo] = useState(conversation.assigned_to ?? "");
+  const [sending, startSend] = useTransition();
+  const [, startAssign] = useTransition();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const meta = chan(conversation.channel);
+  const Icon = meta.icon;
+  // Se calcula una vez al abrir el hilo (el servidor revalida al enviar).
+  const [waExpired] = useState(
+    () =>
+      conversation.channel === "whatsapp" &&
+      (!conversation.last_inbound_at ||
+        Date.now() - new Date(conversation.last_inbound_at).getTime() >
+          WINDOW_MS),
+  );
+
+  useEffect(() => {
+    let alive = true;
+    getConversationMessages(conversation.id).then((m) => {
+      if (!alive) return;
+      setMessages(m);
+      setLoading(false);
+    });
+    markConversationRead(conversation.id);
+    return () => {
+      alive = false;
+    };
+  }, [conversation.id]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [messages, loading]);
+
+  function send() {
+    const body = text.trim();
+    if (!body) return;
+    setError(null);
+    startSend(async () => {
+      const res = await sendReply(conversation.id, body);
+      if (!res.ok) {
+        setError(
+          res.error === "ventana_24h"
+            ? "Pasaron más de 24 h desde el último mensaje del contacto. En WhatsApp solo podés enviar plantillas aprobadas."
+            : (res.error ?? "No se pudo enviar el mensaje."),
+        );
+        return;
+      }
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `tmp-${Date.now()}`,
+          direction: "out",
+          text: body,
+          media_url: null,
+          media_type: null,
+          status: "sent",
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      setText("");
+    });
+  }
+
+  function assign(userId: string) {
+    setAssignedTo(userId);
+    if (userId) startAssign(() => assignConversation(conversation.id, userId));
+  }
+
+  const botOn = conversation.bot_active && conversation.handled_by === "bot";
+
+  return (
+    <>
+      <header className="flex items-center gap-3 border-b border-neutral-200 px-4 py-3">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Volver"
+          className="rounded-md p-1 hover:bg-neutral-100 md:hidden"
+        >
+          <ArrowLeft className="size-4" />
+        </button>
+        <span className="flex size-8 items-center justify-center rounded-full bg-neutral-100">
+          <Icon className={cn("size-4", meta.color)} />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate font-medium leading-tight">
+            {nameOf(conversation)}
+          </p>
+          <p className="flex items-center gap-1 text-xs text-neutral-500">
+            {meta.label} ·{" "}
+            {botOn ? (
+              <>
+                <Bot className="size-3" /> Atiende el bot
+              </>
+            ) : (
+              <>
+                <User className="size-3" /> Atiende una persona
+              </>
+            )}
+          </p>
+        </div>
+        {staff.length > 0 ? (
+          <select
+            value={assignedTo}
+            onChange={(e) => assign(e.target.value)}
+            aria-label="Asignar a"
+            className="ml-auto rounded-md border border-neutral-200 bg-white px-2 py-1 text-xs"
+          >
+            <option value="">Sin asignar</option>
+            {staff.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.full_name || s.id.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </header>
+
+      <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-4">
+        {loading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="size-5 animate-spin text-neutral-400" />
+          </div>
+        ) : messages.length === 0 ? (
+          <p className="py-8 text-center text-sm text-neutral-500">
+            Todavía no hay mensajes.
+          </p>
+        ) : (
+          messages.map((m) => {
+            const out = m.direction === "out";
+            return (
+              <div
+                key={m.id}
+                className={cn("flex", out ? "justify-end" : "justify-start")}
+              >
+                <div
+                  className={cn(
+                    "max-w-[75%] rounded-2xl px-3 py-2 text-sm",
+                    out ? "bg-neutral-900 text-white" : "bg-neutral-100",
+                  )}
+                >
+                  {m.text ? (
+                    <p className="break-words whitespace-pre-wrap">{m.text}</p>
+                  ) : m.media_type ? (
+                    <p className="italic opacity-80">[{m.media_type}]</p>
+                  ) : null}
+                  <span
+                    className={cn(
+                      "mt-1 block text-right text-[10px]",
+                      out ? "text-white/70" : "text-neutral-500",
+                    )}
+                  >
+                    {fmtTime.format(new Date(m.created_at))}
+                  </span>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {waExpired || error ? (
+        <div
+          role="alert"
+          className="flex items-center gap-2 border-t border-neutral-200 bg-amber-50 px-4 py-2 text-xs text-neutral-700"
+        >
+          <Clock className="size-3.5 shrink-0" />
+          {error ??
+            "Pasaron más de 24 h desde el último mensaje del contacto. En WhatsApp solo podés enviar plantillas aprobadas."}
+        </div>
+      ) : null}
+
+      <div className="flex items-end gap-2 border-t border-neutral-200 p-3">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          rows={1}
+          placeholder={waExpired ? "Requiere plantilla" : "Escribí una respuesta"}
+          disabled={waExpired || sending}
+          className="max-h-32 min-h-10 flex-1 resize-none rounded-md border border-neutral-200 px-3 py-2 text-sm disabled:bg-neutral-50"
+        />
+        <button
+          type="button"
+          onClick={send}
+          disabled={waExpired || sending || !text.trim()}
+          aria-label="Enviar"
+          className="flex size-10 items-center justify-center rounded-md bg-neutral-900 text-white disabled:opacity-40"
+        >
+          {sending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <Send className="size-4" />
+          )}
+        </button>
+      </div>
+    </>
+  );
+}

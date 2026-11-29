@@ -1,0 +1,117 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createServerClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sendText } from "@/lib/meta/send";
+import { recordOutbound } from "@/lib/meta/inbox";
+import { CHANNELS, type Channel } from "@/lib/meta/types";
+
+export type Message = {
+  id: string;
+  direction: "in" | "out";
+  text: string | null;
+  media_url: string | null;
+  media_type: string | null;
+  status: string | null;
+  created_at: string;
+};
+
+const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+async function getUser() {
+  const supabase = await createServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return { supabase, user };
+}
+
+export async function getConversationMessages(
+  conversationId: string,
+): Promise<Message[]> {
+  const { supabase, user } = await getUser();
+  if (!user) return [];
+  const { data } = await supabase
+    .from("messages")
+    .select("id,direction,text,media_url,media_type,status,created_at")
+    .eq("conversation_id", conversationId)
+    .order("created_at", { ascending: true });
+  return (data ?? []) as Message[];
+}
+
+export async function markConversationRead(
+  conversationId: string,
+): Promise<void> {
+  const { supabase, user } = await getUser();
+  if (!user) return;
+  await supabase
+    .from("conversations")
+    .update({ unread: 0 })
+    .eq("id", conversationId);
+  revalidatePath("/admin/leads");
+}
+
+export async function sendReply(
+  conversationId: string,
+  text: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const body = text.trim();
+  if (!body) return { ok: false, error: "Escribí un mensaje." };
+
+  const { user } = await getUser();
+  if (!user) return { ok: false, error: "No autenticado." };
+
+  const admin = createAdminClient();
+  const { data: conv } = await admin
+    .from("conversations")
+    .select("id, channel, external_id, last_inbound_at")
+    .eq("id", conversationId)
+    .single();
+  if (!conv) return { ok: false, error: "Conversación inexistente." };
+  if (!CHANNELS.includes(conv.channel as Channel)) {
+    return { ok: false, error: "Canal no soportado." };
+  }
+
+  // WhatsApp: fuera de las 24 h del último mensaje entrante, Meta rechaza
+  // texto libre (hace falta plantilla). No se llama a sendText.
+  if (conv.channel === "whatsapp") {
+    const last = conv.last_inbound_at
+      ? new Date(conv.last_inbound_at).getTime()
+      : 0;
+    if (Date.now() - last > WHATSAPP_WINDOW_MS) {
+      return { ok: false, error: "ventana_24h" };
+    }
+  }
+
+  const sent = await sendText(conv.channel as Channel, conv.external_id, body);
+  if (!sent.ok) return { ok: false, error: sent.error ?? "No se pudo enviar." };
+
+  await recordOutbound({
+    conversationId,
+    text: body,
+    messageExternalId: sent.messageId ?? null,
+  });
+
+  // Una respuesta humana corre al bot.
+  await admin
+    .from("conversations")
+    .update({ handled_by: "human", bot_active: false })
+    .eq("id", conversationId);
+
+  revalidatePath("/admin/leads");
+  return { ok: true };
+}
+
+export async function assignConversation(
+  conversationId: string,
+  userId: string,
+): Promise<void> {
+  const { supabase, user } = await getUser();
+  if (!user) return;
+  await supabase
+    .from("conversations")
+    .update({ assigned_to: userId })
+    .eq("id", conversationId);
+  revalidatePath("/admin/leads");
+}
