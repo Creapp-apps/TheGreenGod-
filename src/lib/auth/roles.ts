@@ -40,6 +40,7 @@ export async function requireRole(role: Role): Promise<Profile> {
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!profile || !hasRole(profile as Profile, role)) redirect("/login");
+  // Autenticado pero sin permiso: página de acceso denegado (no /login).
+  if (!profile || !hasRole(profile as Profile, role)) redirect("/acceso-denegado");
   return profile as Profile;
 }

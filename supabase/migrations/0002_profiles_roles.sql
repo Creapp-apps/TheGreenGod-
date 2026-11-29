@@ -23,6 +23,9 @@ as $$
   );
 $$;
 
+revoke execute on function public.is_admin() from public;
+grant execute on function public.is_admin() to authenticated;
+
 create policy "profiles: lee el propio" on public.profiles
   for select to authenticated
   using (id = auth.uid());
@@ -47,6 +50,8 @@ begin
   return new;
 end;
 $$;
+
+revoke execute on function public.handle_new_user() from public;
 
 create trigger on_auth_user_created
   after insert on auth.users
