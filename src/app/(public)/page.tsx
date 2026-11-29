@@ -3,6 +3,9 @@ import { LeadForm } from "@/components/publico/lead-form";
 import { Hero } from "@/components/publico/home/hero";
 import { SocialBand } from "@/components/publico/home/social-band";
 import { ComoFunciona } from "@/components/publico/home/como-funciona";
+import { Alcance } from "@/components/publico/home/alcance";
+import { PorQue } from "@/components/publico/home/por-que";
+import { Reveal } from "@/components/publico/motion/reveal";
 
 const wrap = "mx-auto max-w-6xl px-4 sm:px-6";
 const h2 = "font-pub-serif text-3xl font-semibold leading-tight text-pub-ink";
@@ -13,32 +16,18 @@ export default function LandingPage() {
       <Hero />
       <SocialBand />
       <ComoFunciona />
-
-      <section className="border-y border-pub-line bg-pub-mist py-16" aria-labelledby="por-que">
-        <div className={`${wrap} grid gap-8 md:grid-cols-3`}>
-          <h2 id="por-que" className={`${h2} md:col-span-3`}>
-            Por qué hacerlo con el club
-          </h2>
-          {[
-            ["Médicos inscriptos en el REFEPS", "Te atiende un profesional de la salud con matrícula verificable."],
-            ["Acompañamiento", "Te guiamos en cada paso y respondemos tus dudas del trámite."],
-            ["Confidencialidad", "Tus datos de salud se tratan con reserva, conforme a la Ley 25.326."],
-          ].map(([t, d]) => (
-            <div key={t}>
-              <h3 className="font-semibold text-pub-green-800">{t}</h3>
-              <p className="mt-2 leading-relaxed text-pub-muted">{d}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <Alcance />
+      <PorQue />
 
       <section className={`${wrap} py-16`} aria-labelledby="faq">
-        <h2 id="faq" className={`${h2} mb-6`}>
-          Preguntas frecuentes
-        </h2>
-        <div className="max-w-3xl">
-          <Faq />
-        </div>
+        <Reveal>
+          <h2 id="faq" className={`${h2} mb-6`}>
+            Preguntas frecuentes
+          </h2>
+          <div className="max-w-3xl">
+            <Faq />
+          </div>
+        </Reveal>
       </section>
 
       <section id="contacto" className="scroll-mt-4 bg-pub-mist py-16" aria-labelledby="contacto-t">
