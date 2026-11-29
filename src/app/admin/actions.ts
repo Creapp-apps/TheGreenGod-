@@ -78,26 +78,34 @@ export async function sendReply(
   if (conv.channel === "whatsapp") {
     const last = conv.last_inbound_at
       ? new Date(conv.last_inbound_at).getTime()
-      : 0;
-    if (Date.now() - last > WHATSAPP_WINDOW_MS) {
+      : NaN;
+    // Fail-safe: fecha nula o inválida cuenta como ventana vencida.
+    if (!(Date.now() - last <= WHATSAPP_WINDOW_MS)) {
       return { ok: false, error: "ventana_24h" };
     }
   }
 
-  const sent = await sendText(conv.channel as Channel, conv.external_id, body);
-  if (!sent.ok) return { ok: false, error: sent.error ?? "No se pudo enviar." };
-
-  await recordOutbound({
-    conversationId,
-    text: body,
-    messageExternalId: sent.messageId ?? null,
-  });
-
-  // Una respuesta humana corre al bot.
-  await admin
+  // El humano toma la conversación ANTES de enviar: así el bot nunca
+  // responde sobre un mensaje humano. Si luego sendText falla, el bot queda apagado.
+  const { error: takeErr } = await admin
     .from("conversations")
     .update({ handled_by: "human", bot_active: false })
     .eq("id", conversationId);
+  if (takeErr) return { ok: false, error: "No se pudo tomar la conversación." };
+
+  const sent = await sendText(conv.channel as Channel, conv.external_id, body);
+  if (!sent.ok) return { ok: false, error: sent.error ?? "No se pudo enviar." };
+
+  // El mensaje ya salió: un fallo al registrarlo no debe tirar la acción.
+  try {
+    await recordOutbound({
+      conversationId,
+      text: body,
+      messageExternalId: sent.messageId ?? null,
+    });
+  } catch (e) {
+    console.error("recordOutbound falló", e);
+  }
 
   revalidatePath("/admin/leads");
   return { ok: true };
