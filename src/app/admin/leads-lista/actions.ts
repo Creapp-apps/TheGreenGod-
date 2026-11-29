@@ -1,0 +1,169 @@
+"use server";
+
+import { requireRole } from "@/lib/auth/roles";
+import { createServerClient } from "@/lib/supabase/server";
+import type { LeadFilters } from "@/lib/leads/filters";
+
+const PAGE_SIZE = 25 as const;
+
+export type LeadRow = {
+  id: string;
+  status: string;
+  classification: string | null;
+  channel_source: string | null;
+  created_at: string;
+  contact: {
+    display_name: string | null;
+    phone: string | null;
+    email: string | null;
+  } | null;
+  assignee: { id: string; full_name: string | null } | null;
+  converted_member_id: string | null;
+};
+
+export type LeadDetail = {
+  id: string;
+  status: string;
+  classification: string | null;
+  channel_source: string | null;
+  created_at: string;
+  contact_id: string | null;
+  notes: string | null;
+  converted_member_id: string | null;
+  contact: {
+    display_name: string | null;
+    phone: string | null;
+    email: string | null;
+  } | null;
+  assignee: { id: string; full_name: string | null } | null;
+  consents: { kind: string; accepted_at: string }[];
+  events: {
+    kind: string;
+    data: Record<string, unknown> | null;
+    created_at: string;
+    actor: { full_name: string | null } | null;
+  }[];
+};
+
+// Sin `notes`: puede contener PII ("DNI: …"); solo se ve en el drawer.
+const LEAD_COLS =
+  "id,status,classification,channel_source,created_at,converted_member_id";
+const ASSIGNEE = "assignee:profiles!leads_assigned_to_fkey(id,full_name)";
+const CONTACT_COLS = "display_name,phone,email";
+
+export async function getLeads(filters: LeadFilters): Promise<{
+  rows: LeadRow[];
+  total: number;
+  page: number;
+  pageSize: 25;
+}> {
+  await requireRole("agente");
+  const supabase = await createServerClient();
+
+  const q = filters.q?.replace(/[,()%*]/g, " ").trim();
+  // !inner solo con búsqueda: filtra los leads padre (y el count) por el contacto.
+  // Sin q se usa join externo para no excluir leads sin contacto.
+  const contactEmbed = q
+    ? `contact:contacts!inner(${CONTACT_COLS})`
+    : `contact:contacts(${CONTACT_COLS})`;
+
+  let query = supabase
+    .from("leads")
+    .select(`${LEAD_COLS},${contactEmbed},${ASSIGNEE}`, { count: "exact" });
+
+  if (filters.channel) query = query.eq("channel_source", filters.channel);
+  if (filters.status) query = query.eq("status", filters.status);
+  if (filters.classification)
+    query = query.eq("classification", filters.classification);
+
+  if (filters.assigned === "none") {
+    query = query.is("assigned_to", null);
+  } else if (filters.assigned === "me") {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    query = query.eq("assigned_to", user?.id ?? "");
+  } else if (filters.assigned) {
+    query = query.eq("assigned_to", filters.assigned);
+  }
+
+  if (q) {
+    query = query.or(
+      `display_name.ilike.*${q}*,email.ilike.*${q}*,phone.ilike.*${q}*`,
+      { referencedTable: "contacts" },
+    );
+  }
+
+  const from = (filters.page - 1) * PAGE_SIZE;
+  const { data, count } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, from + PAGE_SIZE - 1);
+
+  const rows = ((data ?? []) as unknown as LeadRow[]).map((r) => ({
+    id: r.id,
+    status: r.status,
+    classification: r.classification ?? null,
+    channel_source: r.channel_source ?? null,
+    created_at: r.created_at,
+    contact: r.contact ?? null,
+    assignee: r.assignee ?? null,
+    converted_member_id: r.converted_member_id ?? null,
+  }));
+
+  return { rows, total: count ?? 0, page: filters.page, pageSize: PAGE_SIZE };
+}
+
+export async function getAssignableUsers(): Promise<
+  { id: string; full_name: string | null }[]
+> {
+  await requireRole("agente");
+  const supabase = await createServerClient();
+  const { data } = await supabase
+    .from("profiles")
+    .select("id,full_name")
+    .order("full_name", { ascending: true });
+  return (data ?? []) as { id: string; full_name: string | null }[];
+}
+
+export async function getLeadDetail(
+  leadId: string,
+): Promise<LeadDetail | null> {
+  await requireRole("agente");
+  const supabase = await createServerClient();
+
+  const { data } = await supabase
+    .from("leads")
+    .select(
+      `${LEAD_COLS},contact_id,notes,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
+    )
+    .eq("id", leadId)
+    .maybeSingle();
+  if (!data) return null;
+  const lead = data as unknown as Omit<LeadDetail, "consents" | "events">;
+
+  const consentsPromise = lead.contact_id
+    ? supabase
+        .from("consents")
+        .select("kind,accepted_at")
+        .eq("contact_id", lead.contact_id)
+        .order("accepted_at", { ascending: true })
+    : Promise.resolve({ data: [] });
+
+  const [consents, events] = await Promise.all([
+    consentsPromise,
+    supabase
+      .from("lead_events")
+      .select("kind,data,created_at,actor:profiles(full_name)")
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  return {
+    ...lead,
+    contact: lead.contact ?? null,
+    assignee: lead.assignee ?? null,
+    consents: (consents.data ?? []) as LeadDetail["consents"],
+    events: (events.data ?? []) as unknown as LeadDetail["events"],
+  };
+}
