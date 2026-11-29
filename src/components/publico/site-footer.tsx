@@ -9,7 +9,7 @@ export function SiteFooter() {
     <footer className="bg-pub-night text-pub-on-night">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-[1.3fr_1fr_1fr]">
         <div className="space-y-3">
-          <BrandMark inverted className="h-8" />
+          <BrandMark className="h-14" />
           <p className="max-w-sm text-sm leading-relaxed text-pub-on-night-dim">
             Club social de cultivo y ONG de la salud. Te acompañamos en tu asociación y en el
             trámite del REPROCANN, dentro del marco de la Ley 27.350.

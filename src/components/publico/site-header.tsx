@@ -11,7 +11,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-pub-line-dark bg-pub-night/95 backdrop-blur supports-[backdrop-filter]:bg-pub-night/80">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
         <Link href="/" aria-label="The Green God, inicio" className={`rounded-sm ${focus}`}>
-          <BrandMark inverted className="h-8" />
+          <BrandMark className="h-11" />
         </Link>
 
         <nav
