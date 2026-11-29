@@ -84,7 +84,7 @@ describe("advanceCaseStatus", () => {
     const r = await advanceCaseStatus("k1", "avanzar");
     expect(r).toEqual({ ok: true });
     expect(rpcCalls).toHaveLength(1);
-    const a = rpcCalls[0].args as Record<string, any>;
+    const a = rpcCalls[0].args as Record<string, unknown>;
     expect(rpcCalls[0].fn).toBe("advance_case");
     expect(a.p_new_status).toBe("aprobado");
     expect(a.p_approved_at).toBe("2026-01-10");
