@@ -66,7 +66,8 @@ create or replace function public.advance_case(
   p_approved_at date,
   p_expires_at date,
   p_events jsonb,
-  p_omit_pending boolean
+  p_omit_pending boolean,
+  p_from_status text
 ) returns void
 language plpgsql
 security definer
@@ -77,10 +78,10 @@ begin
      set status      = p_new_status,
          approved_at = coalesce(p_approved_at, approved_at),
          expires_at  = coalesce(p_expires_at, expires_at)
-   where id = p_case_id;
+   where id = p_case_id and status = p_from_status;
 
   if not found then
-    raise exception 'expediente % no existe', p_case_id;
+    raise exception 'expediente % no existe o cambió de estado', p_case_id;
   end if;
 
   if p_omit_pending then
@@ -98,5 +99,60 @@ begin
 end;
 $$;
 
-revoke execute on function public.advance_case(uuid,text,date,date,jsonb,boolean) from public, anon;
-grant execute on function public.advance_case(uuid, text, date, date, jsonb, boolean) to authenticated;
+revoke execute on function public.advance_case(uuid,text,date,date,jsonb,boolean,text) from public, anon;
+grant execute on function public.advance_case(uuid, text, date, date, jsonb, boolean, text) to authenticated;
+
+-- Alta transaccional: expediente + evento inicial. El 23505 del único parcial se propaga.
+create or replace function public.create_case(p_case jsonb, p_event jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_id uuid;
+begin
+  insert into public.reprocann_cases (contact_id, status, member_id, doctor_id, appointment_id, notes, created_by)
+  values (
+    (p_case->>'contact_id')::uuid,
+    'nuevo',
+    nullif(p_case->>'member_id', '')::uuid,
+    nullif(p_case->>'doctor_id', '')::uuid,
+    nullif(p_case->>'appointment_id', '')::uuid,
+    p_case->>'notes',
+    nullif(p_case->>'created_by', '')::uuid
+  )
+  returning id into v_id;
+
+  insert into public.case_events (case_id, type, from_status, to_status, message)
+  values (v_id, 'cambio_estado', null, 'nuevo', p_event->>'message');
+
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.create_case(jsonb, jsonb) from public, anon;
+grant execute on function public.create_case(jsonb, jsonb) to authenticated;
+
+-- Re-encolado de recordatorios: omite pendientes + inserta nuevos, en una transacción.
+create or replace function public.requeue_reminders(p_case_id uuid, p_events jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.case_events
+     set status = 'omitido'
+   where case_id = p_case_id and type = 'recordatorio_renovacion' and status = 'pendiente';
+
+  if p_events is not null and jsonb_typeof(p_events) = 'array' then
+    insert into public.case_events (case_id, type, scheduled_for, message)
+    select p_case_id, 'recordatorio_renovacion', (e->>'scheduled_for')::date, e->>'message'
+      from jsonb_array_elements(p_events) as e;
+  end if;
+end;
+$$;
+
+revoke execute on function public.requeue_reminders(uuid, jsonb) from public, anon;
+grant execute on function public.requeue_reminders(uuid, jsonb) to authenticated;

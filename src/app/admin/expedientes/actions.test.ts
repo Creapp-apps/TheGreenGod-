@@ -14,7 +14,8 @@ vi.mock("@/lib/supabase/server", () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
-      return { data: null, error: results["rpc"]?.error ?? null };
+      const r = results[`rpc.${fn}`] ?? results["rpc"] ?? {};
+      return { data: r.data ?? null, error: r.error ?? null };
     },
     from: (table: string) => {
       const call: Call = { table, op: "select", filters: [] };
@@ -59,22 +60,23 @@ beforeEach(() => {
 });
 
 describe("createCase", () => {
-  test("23505 en el único parcial -> expediente_activo, sin evento ni rpc", async () => {
-    results["reprocann_cases.insert"] = {
+  test("23505 en el único parcial -> expediente_activo", async () => {
+    results["rpc.create_case"] = {
       error: { code: "23505", message: 'violates "reprocann_cases_one_active"' },
     };
     const r = await createCase({ contact: { contactId: "c1" } });
     expect(r).toEqual({ ok: false, error: "expediente_activo" });
-    expect(ops("case_events", "insert")).toHaveLength(0);
-    expect(rpcCalls).toHaveLength(0);
   });
 
-  test("ok -> inserta caso nuevo + evento inicial", async () => {
-    results["reprocann_cases.insert"] = { data: { id: "k1" } };
+  test("ok -> rpc create_case atómico con caso + evento inicial", async () => {
+    results["rpc.create_case"] = { data: "k1" };
     const r = await createCase({ contact: { contactId: "c1" }, memberId: "m1" });
     expect(r).toEqual({ ok: true, caseId: "k1" });
-    const ev = ops("case_events", "insert")[0].payload as Record<string, unknown>;
-    expect(ev).toMatchObject({ case_id: "k1", type: "cambio_estado", from_status: null, to_status: "nuevo" });
+    expect(rpcCalls[0].fn).toBe("create_case");
+    expect(rpcCalls[0].args.p_case).toMatchObject({ contact_id: "c1", member_id: "m1", created_by: "u1" });
+    expect(rpcCalls[0].args.p_event).toHaveProperty("message");
+    expect(ops("reprocann_cases", "insert")).toHaveLength(0);
+    expect(ops("case_events", "insert")).toHaveLength(0);
   });
 });
 
@@ -90,6 +92,7 @@ describe("advanceCaseStatus", () => {
     expect(a.p_approved_at).toBe("2026-01-10");
     expect(a.p_expires_at).toBe("2029-01-10");
     expect(a.p_omit_pending).toBe(false);
+    expect(a.p_from_status).toBe("en_evaluacion");
     const evs = a.p_events as { type: string; scheduled_for?: string }[];
     expect(evs.filter((e) => e.type === "cambio_estado")).toHaveLength(1);
     const rem = evs.filter((e) => e.type === "recordatorio_renovacion");
@@ -123,32 +126,34 @@ describe("updateCaseDetails", () => {
     expect(ops("reprocann_cases", "update")).toHaveLength(0);
   });
 
-  test("cambiar expires_at en aprobado -> omite viejos + inserta 2 nuevos", async () => {
+  test("cambiar expires_at en aprobado -> rpc requeue_reminders con 2 nuevos", async () => {
     results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
     const r = await updateCaseDetails("k1", { expires_at: "2030-06-30" });
     expect(r).toEqual({ ok: true });
     expect(ops("reprocann_cases", "update")[0].payload).toMatchObject({ expires_at: "2030-06-30" });
-    const omit = ops("case_events", "update")[0];
-    expect(omit.payload).toEqual({ status: "omitido" });
-    expect(omit.filters).toEqual(
-      expect.arrayContaining([["eq", "case_id", "k1"], ["eq", "type", "recordatorio_renovacion"], ["eq", "status", "pendiente"]]),
-    );
-    const ins = ops("case_events", "insert")[0].payload as { scheduled_for: string }[];
-    expect(ins.map((e) => e.scheduled_for)).toEqual(["2030-05-01", "2030-05-31"]);
+    expect(ops("case_events", "update")).toHaveLength(0);
+    expect(rpcCalls[0].fn).toBe("requeue_reminders");
+    expect(rpcCalls[0].args.p_case_id).toBe("k1");
+    const ev = rpcCalls[0].args.p_events as { scheduled_for: string }[];
+    expect(ev.map((e) => e.scheduled_for)).toEqual(["2030-05-01", "2030-05-31"]);
+  });
+
+  test("requeue falla -> recordatorios_error", async () => {
+    results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
+    results["rpc.requeue_reminders"] = { error: { message: "x" } };
+    expect(await updateCaseDetails("k1", { expires_at: "2030-06-30" })).toEqual({ ok: false, error: "recordatorios_error" });
   });
 
   test("aprobado con solo notes -> no re-encola", async () => {
     results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
     await updateCaseDetails("k1", { notes: "x" });
-    expect(ops("case_events", "update")).toHaveLength(0);
-    expect(ops("case_events", "insert")).toHaveLength(0);
+    expect(rpcCalls).toHaveLength(0);
   });
 
   test("aprobado con fechas iguales -> no re-encola", async () => {
     results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
     await updateCaseDetails("k1", { approved_at: "2026-01-10", expires_at: "2029-01-10" });
-    expect(ops("case_events", "update")).toHaveLength(0);
-    expect(ops("case_events", "insert")).toHaveLength(0);
+    expect(rpcCalls).toHaveLength(0);
   });
 
   test("error de select -> error, no no_encontrado", async () => {
@@ -160,7 +165,6 @@ describe("updateCaseDetails", () => {
   test("caso no aprobado -> no toca eventos", async () => {
     results["reprocann_cases.select"] = { data: { status: "nuevo", approved_at: null, expires_at: null } };
     await updateCaseDetails("k1", { notes: "x" });
-    expect(ops("case_events", "update")).toHaveLength(0);
-    expect(ops("case_events", "insert")).toHaveLength(0);
+    expect(rpcCalls).toHaveLength(0);
   });
 });

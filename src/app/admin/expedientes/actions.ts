@@ -64,9 +64,8 @@ async function getUser() {
 const blank = (v: string | null | undefined) =>
   v === undefined ? undefined : v === null || v.trim() === "" ? null : v.trim();
 
-function reminderEvents(caseId: string, expiresAt: string) {
+function reminderEvents(expiresAt: string) {
   return renewalReminderDates(expiresAt).map((d) => ({
-    case_id: caseId,
     type: "recordatorio_renovacion",
     scheduled_for: d,
     message: RENEWAL_MESSAGE,
@@ -101,35 +100,24 @@ export async function createCase(input: {
     contactId = resolved.contactId;
   }
 
-  const { data, error } = await supabase
-    .from("reprocann_cases")
-    .insert({
+  const { data, error } = await supabase.rpc("create_case", {
+    p_case: {
       contact_id: contactId,
-      status: "nuevo",
       member_id: input.memberId ?? null,
       doctor_id: input.doctorId ?? null,
       appointment_id: input.appointmentId ?? null,
       notes: blank(input.notes) ?? null,
       created_by: user.id,
-    })
-    .select("id")
-    .single();
+    },
+    p_event: { message: caseEventMessage("nuevo") },
+  });
   if (error || !data) {
     return {
       ok: false,
       error: error?.code === PG_UNIQUE_VIOLATION ? "expediente_activo" : "error",
     };
   }
-  const caseId = (data as { id: string }).id;
-
-  const { error: evErr } = await supabase.from("case_events").insert({
-    case_id: caseId,
-    type: "cambio_estado",
-    from_status: null,
-    to_status: "nuevo",
-    message: caseEventMessage("nuevo"),
-  });
-  if (evErr) return { ok: false, caseId, error: "error" };
+  const caseId = data as string;
 
   revalidatePath("/admin/expedientes");
   return { ok: true, caseId };
@@ -187,6 +175,7 @@ export async function advanceCaseStatus(
     p_expires_at: expiresAt,
     p_events: events,
     p_omit_pending: next === "vencido" || next === "rechazado",
+    p_from_status: row.status,
   });
   if (error) return { ok: false, error: "error" };
 
@@ -247,21 +236,13 @@ export async function updateCaseDetails(
     ("approved_at" in update && update.approved_at !== cur.approved_at) ||
     ("expires_at" in update && update.expires_at !== cur.expires_at);
   if (cur.status === "aprobado" && datesChanged) {
-    const { error: omitErr } = await supabase
-      .from("case_events")
-      .update({ status: "omitido" })
-      .eq("case_id", caseId)
-      .eq("type", "recordatorio_renovacion")
-      .eq("status", "pendiente");
-    if (omitErr) return { ok: false, error: "recordatorios_error" };
     const expiresAt =
       "expires_at" in update ? (update.expires_at as string | null) : cur.expires_at;
-    if (expiresAt) {
-      const { error: insErr } = await supabase
-        .from("case_events")
-        .insert(reminderEvents(caseId, expiresAt));
-      if (insErr) return { ok: false, error: "recordatorios_error" };
-    }
+    const { error: rqErr } = await supabase.rpc("requeue_reminders", {
+      p_case_id: caseId,
+      p_events: expiresAt ? reminderEvents(expiresAt) : [],
+    });
+    if (rqErr) return { ok: false, error: "recordatorios_error" };
   }
 
   revalidatePath("/admin/expedientes");

@@ -3,7 +3,13 @@ import { cn } from "@/lib/utils";
 import { CASE_STATUS_LABEL } from "./labels";
 
 export function CaseTimeline({ current }: { current: CaseStatus }) {
-  const idx = CASE_STATUSES.indexOf(current);
+  const terminal = current === "vencido" || current === "rechazado";
+  // vencido pasó por aprobado; de rechazado no sabemos hasta dónde llegó.
+  const idx = terminal
+    ? current === "vencido"
+      ? CASE_STATUSES.indexOf("aprobado") + 1
+      : -1
+    : CASE_STATUSES.indexOf(current);
   return (
     <ol className="flex flex-wrap gap-2">
       {CASE_STATUSES.map((s, i) => {
