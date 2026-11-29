@@ -20,6 +20,11 @@ export function channelLabel(source: string | null): string {
   return (source && CHANNELS[source]) || "Sin canal";
 }
 
+// Valores de canal para el filtro del admin (sin "none", que se agrega aparte).
+export function channelOptions(): string[] {
+  return Object.keys(CHANNELS);
+}
+
 export function statusLabel(status: string): string {
   return STATUSES[status] ?? status;
 }

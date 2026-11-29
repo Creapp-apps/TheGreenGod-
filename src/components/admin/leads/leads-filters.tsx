@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
-import { channelLabel, profileName, statusLabel } from "@/lib/leads/labels";
+import { channelLabel, channelOptions, profileName, statusLabel } from "@/lib/leads/labels";
 import { activeFilterKeys, buildLeadsQuery } from "@/lib/leads/query";
 
 type User = { id: string; full_name: string | null };
 
-const CHANNELS = ["web", "instagram", "messenger", "whatsapp", "none"];
+const CHANNELS = [...channelOptions(), "none"];
 const STATUSES = ["nuevo", "calificando", "calificado", "handoff", "en_seguimiento", "fuera", "socio"];
 const CLASSIFICATIONS: [string, string][] = [
   ["calificado", "Calificado"],
