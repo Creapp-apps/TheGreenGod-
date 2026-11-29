@@ -1,0 +1,280 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createServerClient } from "@/lib/supabase/server";
+import { getClubTz } from "@/lib/time/zone";
+import { resolveContactId } from "@/lib/socios/contacts";
+import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
+import { isSafeHttpUrl } from "@/lib/turnos/url";
+import { nextApptStatus } from "@/lib/turnos/status";
+import type { ApptEvent, ApptStatus, Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
+
+export type AppointmentRow = {
+  id: string;
+  doctor_id: string;
+  contact_id: string;
+  lead_id: string | null;
+  member_id: string | null;
+  starts_at: string;
+  ends_at: string;
+  status: ApptStatus;
+  meeting_url: string | null;
+  notes: string | null;
+  fee_amount: number | null;
+  created_by: string | null;
+};
+
+export type BookInput = {
+  doctorId: string;
+  startsAt: string;
+  durationMin: number;
+  contact: { contactId?: string; email?: string; phone?: string; display_name?: string };
+  leadId?: string;
+  memberId?: string;
+  meeting_url?: string;
+  notes?: string;
+};
+
+const PG_EXCLUSION_VIOLATION = "23P01";
+const DAY_MS = 86_400_000;
+
+async function getUser() {
+  const supabase = await createServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return { supabase, user };
+}
+
+type Supa = Awaited<ReturnType<typeof createServerClient>>;
+
+/** Carga disponibilidad, time_off y turnos activos del médico en una ventana UTC. */
+async function loadSchedule(supabase: Supa, doctorId: string, fromIso: string, toIso: string) {
+  const [av, off, appts] = await Promise.all([
+    supabase
+      .from("doctor_availability")
+      .select("weekday,start_time,end_time,slot_minutes")
+      .eq("doctor_id", doctorId)
+      .eq("active", true),
+    supabase.from("doctor_time_off").select("date,start_time,end_time").eq("doctor_id", doctorId),
+    supabase
+      .from("appointments")
+      .select("*")
+      .eq("doctor_id", doctorId)
+      .not("status", "in", "(cancelado,ausente)")
+      .gte("starts_at", fromIso)
+      .lt("starts_at", toIso)
+      .order("starts_at"),
+  ]);
+  const failed = !!(av.error || off.error || appts.error);
+  const norm = (t: string) => t.slice(0, 5); // time pg "09:00:00" -> "09:00"
+  const availability = ((av.data ?? []) as Availability[]).map((a) => ({
+    ...a,
+    start_time: norm(a.start_time),
+    end_time: norm(a.end_time),
+  }));
+  const timeOff = ((off.data ?? []) as TimeOff[]).map((o) => ({
+    ...o,
+    start_time: o.start_time ? norm(o.start_time) : null,
+    end_time: o.end_time ? norm(o.end_time) : null,
+  }));
+  return { failed, availability, timeOff, appointments: (appts.data ?? []) as AppointmentRow[] };
+}
+
+export async function getDoctorAgenda(
+  doctorId: string,
+  range: { from: string; to: string },
+): Promise<{ slots: Slot[]; appointments: AppointmentRow[] }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { slots: [], appointments: [] };
+  const tz = await getClubTz();
+  // Ventana UTC con margen de 1 día a cada lado (el día local difiere del UTC).
+  const fromIso = new Date(Date.parse(`${range.from}T00:00:00Z`) - DAY_MS).toISOString();
+  const toIso = new Date(Date.parse(`${range.to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
+  const { availability, timeOff, appointments } = await loadSchedule(supabase, doctorId, fromIso, toIso);
+  const slots = generateSlots({
+    availability,
+    timeOff,
+    appointments: appointments as ApptSpan[],
+    dateRange: range,
+    tz,
+  });
+  return { slots, appointments };
+}
+
+export async function bookAppointment(
+  input: BookInput,
+): Promise<{ ok: boolean; appointmentId?: string; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  if (input.meeting_url?.trim() && !isSafeHttpUrl(input.meeting_url)) {
+    return { ok: false, error: "url_invalida" };
+  }
+
+  const startMs = Date.parse(input.startsAt);
+  if (Number.isNaN(startMs) || !Number.isFinite(input.durationMin) || input.durationMin <= 0) {
+    return { ok: false, error: "slot_invalido" };
+  }
+
+  const { data: doctor } = await supabase
+    .from("doctors")
+    .select("id,fee_amount,active")
+    .eq("id", input.doctorId)
+    .single();
+  if (!doctor) return { ok: false, error: "medico_no_encontrado" };
+  if (!(doctor as { active?: boolean }).active) return { ok: false, error: "medico_inactivo" };
+
+  const tz = await getClubTz();
+  const sched = await loadSchedule(
+    supabase,
+    input.doctorId,
+    new Date(startMs - DAY_MS).toISOString(),
+    new Date(startMs + 2 * DAY_MS).toISOString(),
+  );
+  if (sched.failed) return { ok: false, error: "agenda_error" };
+  const check = canBookSlot({
+    startsAt: input.startsAt,
+    durationMin: input.durationMin,
+    availability: sched.availability,
+    timeOff: sched.timeOff,
+    appointments: sched.appointments as ApptSpan[],
+    tz,
+  });
+  if (!check.ok) return { ok: false, error: "slot_invalido" };
+
+  let contactId = input.contact.contactId;
+  if (!contactId) {
+    const r = await resolveContactId(supabase, {
+      email: input.contact.email?.trim() || null,
+      phone: input.contact.phone?.trim() || null,
+      display: input.contact.display_name?.trim() || input.contact.email || input.contact.phone || "Paciente",
+    });
+    if (r.error || !r.contactId) return { ok: false, error: r.error ?? "contacto_error" };
+    contactId = r.contactId;
+  }
+
+  const { data, error } = await supabase
+    .from("appointments")
+    .insert({
+      doctor_id: input.doctorId,
+      contact_id: contactId,
+      lead_id: input.leadId ?? null,
+      member_id: input.memberId ?? null,
+      starts_at: new Date(startMs).toISOString(),
+      ends_at: new Date(startMs + input.durationMin * 60_000).toISOString(),
+      status: "pendiente_pago",
+      meeting_url: input.meeting_url?.trim() || null,
+      notes: input.notes ?? null,
+      fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
+      created_by: user.id,
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    if ((error as { code?: string } | null)?.code === PG_EXCLUSION_VIOLATION) {
+      return { ok: false, error: "slot_ocupado" };
+    }
+    return { ok: false, error: "error" };
+  }
+  revalidatePath("/admin/turnos");
+  revalidatePath(`/admin/medicos/${input.doctorId}`);
+  return { ok: true, appointmentId: (data as { id: string }).id };
+}
+
+export async function setAppointmentStatus(
+  id: string,
+  event: ApptEvent,
+): Promise<{ ok: boolean; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+
+  const { data: cur } = await supabase.from("appointments").select("status,doctor_id").eq("id", id).single();
+  if (!cur) return { ok: false, error: "no_encontrado" };
+  let next: ApptStatus;
+  try {
+    next = nextApptStatus((cur as { status: ApptStatus }).status, event);
+  } catch {
+    return { ok: false, error: "transicion_invalida" };
+  }
+  const { error } = await supabase.from("appointments").update({ status: next }).eq("id", id);
+  if (error) return { ok: false, error: "error" };
+  revalidatePath("/admin/turnos");
+  revalidatePath(`/admin/medicos/${(cur as { doctor_id: string }).doctor_id}`);
+  return { ok: true };
+}
+
+export async function getAppointment(id: string): Promise<AppointmentRow | null> {
+  const { supabase, user } = await getUser();
+  if (!user) return null;
+  const { data } = await supabase.from("appointments").select("*").eq("id", id).maybeSingle();
+  return (data as AppointmentRow | null) ?? null;
+}
+
+export async function listAppointments(filter?: {
+  doctorId?: string;
+  status?: ApptStatus;
+  from?: string;
+  to?: string;
+}): Promise<AppointmentRow[]> {
+  const { supabase, user } = await getUser();
+  if (!user) return [];
+  let q = supabase.from("appointments").select("*");
+  if (filter?.doctorId) q = q.eq("doctor_id", filter.doctorId);
+  if (filter?.status) q = q.eq("status", filter.status);
+  if (filter?.from) q = q.gte("starts_at", filter.from);
+  if (filter?.to) q = q.lt("starts_at", filter.to);
+  const { data } = await q.order("starts_at");
+  return (data ?? []) as AppointmentRow[];
+}
+
+export async function updateAppointmentDetails(
+  id: string,
+  patch: { meeting_url?: string | null; notes?: string | null },
+): Promise<{ ok: boolean; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  const clean = (v?: string | null) => (v && v.trim() !== "" ? v.trim() : null);
+  const update: Record<string, string | null> = {};
+  if (patch.meeting_url !== undefined) {
+    const url = clean(patch.meeting_url);
+    if (url && !isSafeHttpUrl(url)) return { ok: false, error: "url_invalida" };
+    update.meeting_url = url;
+  }
+  if (patch.notes !== undefined) update.notes = clean(patch.notes);
+  const { data, error } = await supabase.from("appointments").update(update).eq("id", id).select("id");
+  if (error) return { ok: false, error: "error" };
+  if (!data || data.length === 0) return { ok: false, error: "no_encontrado" };
+  revalidatePath("/admin/turnos");
+  return { ok: true };
+}
+
+export type ContactHit = {
+  id: string;
+  display_name: string | null;
+  email: string | null;
+  phone: string | null;
+};
+
+export async function searchContacts(q: string): Promise<ContactHit[]> {
+  const { supabase, user } = await getUser();
+  if (!user) return [];
+  const term = q.trim().replace(/[,()%*]/g, " ").trim();
+  if (term.length < 2) return [];
+  const { data } = await supabase
+    .from("contacts")
+    .select("id,display_name,email,phone")
+    .or(`display_name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`)
+    .limit(8);
+  return (data ?? []) as ContactHit[];
+}
+
+export async function getContactNames(ids: string[]): Promise<Record<string, string>> {
+  const { supabase, user } = await getUser();
+  if (!user || ids.length === 0) return {};
+  const { data } = await supabase.from("contacts").select("id,display_name,email,phone").in("id", ids);
+  const out: Record<string, string> = {};
+  for (const c of (data ?? []) as ContactHit[]) {
+    out[c.id] = c.display_name || c.email || c.phone || "Sin nombre";
+  }
+  return out;
+}

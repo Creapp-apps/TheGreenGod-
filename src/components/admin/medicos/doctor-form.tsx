@@ -1,0 +1,121 @@
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2 } from "lucide-react";
+import type { DoctorInput } from "@/app/admin/medicos/actions";
+import {
+  doctorSchema,
+  type DoctorFormInput,
+  type DoctorFormOutput,
+} from "./doctor-schema";
+
+type Props = {
+  defaultValues?: Partial<DoctorFormInput>;
+  mode: "alta" | "edicion";
+  onSubmit: (values: DoctorInput) => Promise<{ ok: boolean; error?: string } | void>;
+};
+
+const ERRORS: Record<string, string> = {
+  nombre_requerido: "Ingresá el nombre.",
+  no_autorizado: "Tu sesión expiró. Volvé a iniciar sesión.",
+};
+
+const input =
+  "w-full rounded-md border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900";
+
+function Field({
+  label,
+  error,
+  required,
+  children,
+}: {
+  label: string;
+  error?: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-neutral-600">
+        {label}
+        {required && " *"}
+      </span>
+      {children}
+      {error && <span className="block text-xs text-red-600">{error}</span>}
+    </label>
+  );
+}
+
+export function DoctorForm({ defaultValues, mode, onSubmit }: Props) {
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<DoctorFormInput, unknown, DoctorFormOutput>({
+    resolver: zodResolver(doctorSchema),
+    defaultValues,
+  });
+
+  const submit = handleSubmit(async (values) => {
+    setServerError(null);
+    setSaved(false);
+    const res = await onSubmit(values as DoctorInput);
+    if (res && !res.ok) {
+      setServerError(ERRORS[res.error ?? ""] ?? "No pudimos guardar. Probá de nuevo.");
+    } else if (mode === "edicion") {
+      setSaved(true);
+    }
+  });
+
+  return (
+    <form onSubmit={submit} className="space-y-6" noValidate>
+      <section className="grid gap-4 sm:grid-cols-2">
+        <Field label="Nombre completo" required error={errors.full_name?.message}>
+          <input className={input} {...register("full_name")} />
+        </Field>
+        <Field label="Especialidad" error={errors.especialidad?.message}>
+          <input className={input} {...register("especialidad")} />
+        </Field>
+        <Field label="Matrícula" error={errors.matricula?.message}>
+          <input className={input} {...register("matricula")} />
+        </Field>
+        <Field label="REFEPS" error={errors.refeps?.message}>
+          <input className={input} {...register("refeps")} />
+        </Field>
+        <Field label="Monto de la consulta" error={errors.fee_amount?.message}>
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            className={input}
+            {...register("fee_amount")}
+          />
+        </Field>
+      </section>
+
+      <Field label="Notas" error={errors.notes?.message}>
+        <textarea rows={4} className={input} {...register("notes")} />
+      </Field>
+
+      {serverError && (
+        <p role="alert" className="text-sm text-red-600">
+          {serverError}
+        </p>
+      )}
+      {saved && <p className="text-sm text-green-700">Cambios guardados.</p>}
+
+      <button
+        type="submit"
+        disabled={isSubmitting}
+        className="flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
+      >
+        {isSubmitting && <Loader2 className="size-4 animate-spin" />}
+        {mode === "alta" ? "Crear médico" : "Guardar cambios"}
+      </button>
+    </form>
+  );
+}

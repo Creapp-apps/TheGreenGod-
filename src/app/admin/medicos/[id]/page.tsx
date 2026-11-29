@@ -1,0 +1,92 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  addTimeOff,
+  getDoctor,
+  removeTimeOff,
+  setDoctorActive,
+  setDoctorAvailability,
+  updateDoctor,
+  type AvailabilityBlock,
+  type DoctorInput,
+  type TimeOffInput,
+} from "../actions";
+import { DoctorForm } from "@/components/admin/medicos/doctor-form";
+import { AvailabilityEditor } from "@/components/admin/medicos/availability-editor";
+import { TimeOffEditor } from "@/components/admin/medicos/time-off-editor";
+import { ActiveBadge } from "@/components/admin/medicos/doctors-table";
+
+export const dynamic = "force-dynamic";
+
+export default async function MedicoDetallePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const d = await getDoctor(id);
+  if (!d) notFound();
+
+  async function onSubmit(values: DoctorInput) {
+    "use server";
+    return updateDoctor(id, values);
+  }
+  async function toggleActive() {
+    "use server";
+    await setDoctorActive(id, !d!.active);
+  }
+  async function saveAvailability(blocks: AvailabilityBlock[]) {
+    "use server";
+    return setDoctorAvailability(id, blocks);
+  }
+  async function onAddTimeOff(t: TimeOffInput) {
+    "use server";
+    return addTimeOff(id, t);
+  }
+  async function onRemoveTimeOff(timeOffId: string) {
+    "use server";
+    return removeTimeOff(timeOffId);
+  }
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <Link href="/admin/medicos" className="text-sm text-neutral-500 hover:underline">
+        ← Médicos
+      </Link>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-lg font-semibold">{d.full_name}</h1>
+          <ActiveBadge active={d.active} />
+        </div>
+        <form action={toggleActive}>
+          <button
+            type="submit"
+            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
+          >
+            {d.active ? "Marcar como inactivo" : "Marcar como activo"}
+          </button>
+        </form>
+      </div>
+
+      <DoctorForm
+        mode="edicion"
+        onSubmit={onSubmit}
+        defaultValues={{
+          full_name: d.full_name,
+          matricula: d.matricula,
+          refeps: d.refeps,
+          especialidad: d.especialidad,
+          fee_amount: d.fee_amount,
+          notes: d.notes,
+        }}
+      />
+
+      <AvailabilityEditor
+        initial={d.availability.filter((a) => a.active)}
+        onSave={saveAvailability}
+      />
+      <TimeOffEditor items={d.time_off} onAdd={onAddTimeOff} onRemove={onRemoveTimeOff} />
+    </div>
+  );
+}
