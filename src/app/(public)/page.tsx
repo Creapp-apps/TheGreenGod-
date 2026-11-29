@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Faq } from "@/components/publico/faq";
 import { LeadForm } from "@/components/publico/lead-form";
+import { Hero } from "@/components/publico/home/hero";
+import { SocialBand } from "@/components/publico/home/social-band";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700";
@@ -28,57 +30,11 @@ const STEPS = [
   },
 ];
 
-const ALCANCE = [
-  { t: "Cultivo", d: "Hasta 9 plantas, según lo autorizado." },
-  { t: "Aceites", d: "Elaboración para uso medicinal propio." },
-  { t: "Traslado", d: "Constancia para circular con tu medicación." },
-  { t: "Vigencia", d: "La autorización dura 3 años." },
-];
-
 export default function LandingPage() {
   return (
     <>
-      <section className="border-b border-pub-line bg-pub-mist">
-        <div className={`${wrap} grid gap-10 py-14 md:grid-cols-[1.4fr_1fr] md:py-20`}>
-          <div>
-            <p className="mb-4 text-sm font-medium text-pub-green-700">
-              Registro REPROCANN, Ley 27.350
-            </p>
-            <h1 className="font-pub-serif text-4xl font-semibold leading-[1.1] text-pub-ink sm:text-5xl">
-              Tramitá tu REPROCANN con nosotros
-            </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-pub-muted">
-              Te acompañamos en todo el trámite, con atención médica de profesionales matriculados
-              y el cuidado que merecen tus datos de salud.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/tramitar-reprocann" className={btnPrimary}>
-                Iniciar mi trámite
-              </Link>
-              <Link href="/turnos" className={btnSecondary}>
-                Reservar un turno
-              </Link>
-            </div>
-          </div>
-
-          <aside
-            aria-label="Qué cubre la autorización"
-            className="self-start rounded-md border border-pub-line bg-white p-6"
-          >
-            <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">
-              Qué permite la autorización
-            </h2>
-            <dl className="mt-4 divide-y divide-pub-line">
-              {ALCANCE.map((a) => (
-                <div key={a.t} className="py-3">
-                  <dt className="font-semibold text-pub-green-800">{a.t}</dt>
-                  <dd className="text-sm text-pub-muted">{a.d}</dd>
-                </div>
-              ))}
-            </dl>
-          </aside>
-        </div>
-      </section>
+      <Hero />
+      <SocialBand />
 
       <section className={`${wrap} py-16`} aria-labelledby="como-funciona">
         <h2 id="como-funciona" className={h2}>
