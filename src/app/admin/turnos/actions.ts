@@ -65,6 +65,7 @@ async function loadSchedule(supabase: Supa, doctorId: string, fromIso: string, t
       .lt("starts_at", toIso)
       .order("starts_at"),
   ]);
+  const failed = !!(av.error || off.error || appts.error);
   const norm = (t: string) => t.slice(0, 5); // time pg "09:00:00" -> "09:00"
   const availability = ((av.data ?? []) as Availability[]).map((a) => ({
     ...a,
@@ -76,7 +77,7 @@ async function loadSchedule(supabase: Supa, doctorId: string, fromIso: string, t
     start_time: o.start_time ? norm(o.start_time) : null,
     end_time: o.end_time ? norm(o.end_time) : null,
   }));
-  return { availability, timeOff, appointments: (appts.data ?? []) as AppointmentRow[] };
+  return { failed, availability, timeOff, appointments: (appts.data ?? []) as AppointmentRow[] };
 }
 
 export async function getDoctorAgenda(
@@ -113,10 +114,11 @@ export async function bookAppointment(
 
   const { data: doctor } = await supabase
     .from("doctors")
-    .select("id,fee_amount")
+    .select("id,fee_amount,active")
     .eq("id", input.doctorId)
     .single();
   if (!doctor) return { ok: false, error: "medico_no_encontrado" };
+  if (!(doctor as { active?: boolean }).active) return { ok: false, error: "medico_inactivo" };
 
   const tz = await getClubTz();
   const sched = await loadSchedule(
@@ -125,6 +127,7 @@ export async function bookAppointment(
     new Date(startMs - DAY_MS).toISOString(),
     new Date(startMs + 2 * DAY_MS).toISOString(),
   );
+  if (sched.failed) return { ok: false, error: "agenda_error" };
   const check = canBookSlot({
     startsAt: input.startsAt,
     durationMin: input.durationMin,

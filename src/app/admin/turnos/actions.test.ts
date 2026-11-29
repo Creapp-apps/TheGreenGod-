@@ -33,7 +33,7 @@ function makeClient() {
           return b;
         };
       }
-      for (const m of ["eq", "not", "in", "gte", "lte", "lt", "order", "limit"]) {
+      for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit"]) {
         b[m] = (...args: unknown[]) => {
           call.filters.push([m, ...args]);
           return b;
@@ -73,7 +73,7 @@ beforeEach(() => {
   state.user = true;
   state.insertError = null;
   state.tables = {
-    doctors: { data: { id: "d1", fee_amount: 15000 } },
+    doctors: { data: { id: "d1", fee_amount: 15000, active: true } },
     doctor_availability: { data: AV },
     doctor_time_off: { data: [] },
   };
@@ -104,6 +104,49 @@ describe("bookAppointment", () => {
   test("slot fuera de grilla -> slot_invalido sin insert", async () => {
     const r = await bookAppointment(input({ startsAt: "2026-11-30T12:05:00.000Z" }));
     expect(r).toEqual({ ok: false, error: "slot_invalido" });
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  test("slot invalido con email no crea contacto", async () => {
+    const r = await bookAppointment(
+      input({ startsAt: "2026-11-30T12:05:00.000Z", contact: { email: "x@y.com" } }),
+    );
+    expect(r).toEqual({ ok: false, error: "slot_invalido" });
+    expect(calls.some((c) => c.table === "contacts")).toBe(false);
+  });
+
+  test("email: resuelve/crea contacto e inserta turno", async () => {
+    state.tables.contacts = { data: { id: "c9" } };
+    const r = await bookAppointment(input({ contact: { email: "x@y.com", display_name: "Ana" } }));
+    expect(r).toEqual({ ok: true, appointmentId: "a1" });
+    expect(calls.some((c) => c.table === "contacts" && c.op === "insert")).toBe(true);
+    const ins = calls.find((c) => c.table === "appointments" && c.op === "insert");
+    expect(ins?.payload).toMatchObject({ contact_id: "c9" });
+  });
+
+  test("turno activo solapado -> slot_invalido", async () => {
+    state.tables.appointments = {
+      data: [{ id: "x", starts_at: OK_START, ends_at: "2026-11-30T12:20:00.000Z", status: "confirmado" }],
+    };
+    expect(await bookAppointment(input())).toEqual({ ok: false, error: "slot_invalido" });
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  test("time_off -> slot_invalido", async () => {
+    state.tables.doctor_time_off = { data: [{ date: "2026-11-30", start_time: null, end_time: null }] };
+    expect(await bookAppointment(input())).toEqual({ ok: false, error: "slot_invalido" });
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  test("medico inactivo -> medico_inactivo", async () => {
+    state.tables.doctors = { data: { id: "d1", fee_amount: 1, active: false } };
+    expect(await bookAppointment(input())).toEqual({ ok: false, error: "medico_inactivo" });
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  test("error de DB al cargar agenda -> agenda_error", async () => {
+    state.tables.appointments = { error: { message: "boom" } };
+    expect(await bookAppointment(input())).toEqual({ ok: false, error: "agenda_error" });
     expect(calls.some((c) => c.op === "insert")).toBe(false);
   });
 
