@@ -70,7 +70,7 @@ create or replace function public.advance_case(
 ) returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   update public.reprocann_cases
@@ -78,6 +78,10 @@ begin
          approved_at = coalesce(p_approved_at, approved_at),
          expires_at  = coalesce(p_expires_at, expires_at)
    where id = p_case_id;
+
+  if not found then
+    raise exception 'expediente % no existe', p_case_id;
+  end if;
 
   if p_omit_pending then
     update public.case_events
@@ -94,4 +98,5 @@ begin
 end;
 $$;
 
+revoke execute on function public.advance_case(uuid,text,date,date,jsonb,boolean) from public, anon;
 grant execute on function public.advance_case(uuid, text, date, date, jsonb, boolean) to authenticated;
