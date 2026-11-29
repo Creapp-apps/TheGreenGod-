@@ -1,10 +1,6 @@
--- Gestión de leads: staff lee perfiles (para listar asignables) + historial lead_events.
+-- Gestión de leads: historial lead_events.
 -- Mismo predicado que 0003 (leads): "to authenticated using (true)"; solo staff tiene sesión.
-
--- Se suma a las policies de 0002 ("lee el propio", "admin lee todos"); no las reemplaza.
-create policy "profiles: staff lee todos" on public.profiles
-  for select to authenticated
-  using (true);
+-- La lectura de profiles para asignar ya la provee 0005_business_hours.sql.
 
 create table public.lead_events (
   id         uuid primary key default gen_random_uuid(),
