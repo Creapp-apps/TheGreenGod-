@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkHoneypot, hashId, isRateLimited } from "./anti-abuso";
 
 describe("checkHoneypot", () => {
@@ -21,5 +21,34 @@ describe("hashId", () => {
   it("es estable y distinto del original", () => {
     expect(hashId("abc")).toBe(hashId("abc"));
     expect(hashId("abc")).not.toBe("abc");
+  });
+
+  describe("aviso de pepper en producción", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+      vi.resetModules();
+    });
+
+    it("avisa una sola vez si falta RATE_LIMIT_PEPPER en producción", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("RATE_LIMIT_PEPPER", "");
+      vi.resetModules();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const mod = await import("./anti-abuso");
+      mod.hashId("a");
+      mod.hashId("b");
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it("no avisa si el pepper está seteado en producción", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("RATE_LIMIT_PEPPER", "secreto");
+      vi.resetModules();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const mod = await import("./anti-abuso");
+      mod.hashId("a");
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 });

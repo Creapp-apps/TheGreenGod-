@@ -11,9 +11,21 @@ export function checkHoneypot(value: string | null | undefined): boolean {
  */
 const DEV_PEPPER = "dev-only-pepper-change-me";
 
+let avisoPepperEmitido = false;
+
 /** HMAC-SHA256 hex con pepper: estable, y no reversible por fuerza bruta sin el pepper. */
 export function hashId(raw: string): string {
   const pepper = process.env.RATE_LIMIT_PEPPER || DEV_PEPPER;
+  if (
+    pepper === DEV_PEPPER &&
+    process.env.NODE_ENV === "production" &&
+    !avisoPepperEmitido
+  ) {
+    avisoPepperEmitido = true;
+    console.warn(
+      "RATE_LIMIT_PEPPER no está seteada en producción; usando pepper de desarrollo (inseguro). Configurala.",
+    );
+  }
   return createHmac("sha256", pepper).update(raw).digest("hex");
 }
 
