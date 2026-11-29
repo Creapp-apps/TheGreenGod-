@@ -30,7 +30,7 @@ export const WIZARD_STEPS: WizardStep[] = [
     titulo: "Hacé la consulta con un profesional",
     cuerpo:
       "Un médico o médica habilitado te atiende y, si corresponde, carga la indicación en el sistema usando tu código. Podés reservar tu consulta con nuestro equipo.",
-    cta: { label: "Reservar consulta", href: "/reservar" },
+    cta: { label: "Reservar consulta", href: "/turnos" },
   },
   {
     id: "consentimiento",
