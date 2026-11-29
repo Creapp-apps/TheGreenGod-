@@ -26,8 +26,8 @@ export function splitInput(input: Record<string, unknown>) {
   for (const [k, v] of Object.entries(input)) {
     if (v === undefined) continue;
     if ((CONTACT_KEYS as readonly string[]).includes(k)) {
-      // vacío/whitespace = sin cambio: no pisar el contacto (rompe el matcheo del inbox)
-      if (typeof v === "string" && v.trim() === "") continue;
+      // null/vacío/whitespace = sin cambio: no pisar el contacto (rompe el matcheo del inbox)
+      if (v === null || (typeof v === "string" && v.trim() === "")) continue;
       contact[k] = typeof v === "string" ? v.trim() : v;
     } else member[k] = k === "dni" ? normalizeDni(String(v)) : v;
   }

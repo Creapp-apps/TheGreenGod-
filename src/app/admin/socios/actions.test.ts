@@ -159,6 +159,13 @@ describe("updateMember", () => {
     expect(ops("contacts", "update")).toHaveLength(0);
   });
 
+  test("phone/email/display_name null no tocan contacts", async () => {
+    results["members.select"] = { data: { contact_id: "c1" } };
+    const r = await updateMember("m1", { phone: null, email: null, display_name: null });
+    expect(r.ok).toBe(true);
+    expect(ops("contacts", "update")).toHaveLength(0);
+  });
+
   test("phone nuevo actualiza contacts del contact_id vinculado", async () => {
     results["members.select"] = { data: { contact_id: "c1" } };
     const r = await updateMember("m1", { phone: "1166" });
