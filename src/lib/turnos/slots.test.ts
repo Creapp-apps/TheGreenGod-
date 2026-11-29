@@ -68,6 +68,31 @@ describe("generateSlots", () => {
     }
   });
 
+  it("slot_minutes no entero => 0 slots, sin throw", () => {
+    expect(() => generateSlots({ ...base, availability: [{ ...mon, slot_minutes: 7.5 }] })).not.toThrow();
+    expect(generateSlots({ ...base, availability: [{ ...mon, slot_minutes: 7.5 }] })).toEqual([]);
+  });
+
+  it("bloques solapados no duplican slots", () => {
+    const s = generateSlots({ ...base, availability: [mon, { ...mon, start_time: "09:20", end_time: "10:00" }] });
+    expect(s.map((x) => x.starts_at)).toEqual([
+      "2026-03-02T12:00:00.000Z",
+      "2026-03-02T12:20:00.000Z",
+      "2026-03-02T12:40:00.000Z",
+    ]);
+  });
+
+  it("slot de tarde (22:00 local = 01:00Z del día siguiente) cae en el día local", () => {
+    const av: Availability = { weekday: 1, start_time: "22:00", end_time: "22:30", slot_minutes: 30 };
+    const s = generateSlots({ ...base, availability: [av] });
+    expect(s).toEqual([{ starts_at: "2026-03-03T01:00:00.000Z", ends_at: "2026-03-03T01:30:00.000Z" }]);
+    // time_off del día local 02 lo quita; el del 03 no
+    expect(generateSlots({ ...base, availability: [av], timeOff: [{ date: "2026-03-02", start_time: null, end_time: null }] })).toHaveLength(0);
+    expect(generateSlots({ ...base, availability: [av], timeOff: [{ date: "2026-03-03", start_time: null, end_time: null }] })).toHaveLength(1);
+    // canBookSlot deriva el día local (lunes), no el día UTC (martes)
+    expect(canBookSlot({ availability: [av], timeOff: [], appointments: [], tz: TZ, startsAt: "2026-03-03T01:00:00.000Z", durationMin: 30 }).ok).toBe(true);
+  });
+
   it("rango multi-día, ordenado, respeta weekday", () => {
     const s = generateSlots({ ...base, dateRange: { from: "2026-03-01", to: "2026-03-09" } });
     expect(s).toHaveLength(6); // dos lunes

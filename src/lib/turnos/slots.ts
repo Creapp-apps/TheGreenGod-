@@ -58,7 +58,7 @@ export function generateSlots(p: {
       const start = toMin(av.start_time);
       const end = toMin(av.end_time);
       const step = av.slot_minutes;
-      if (!(step > 0) || !(end > start)) continue;
+      if (!Number.isInteger(step) || step <= 0 || !(end > start)) continue;
       for (let m = start; m + step <= end; m += step) {
         if (offs.some(([s, e]) => overlaps(m, m + step, s, e))) continue;
         const s = zonedTimeToUtc({ date, time: fmt(m) }, p.tz).getTime();
@@ -68,8 +68,9 @@ export function generateSlots(p: {
       }
     }
   }
-  out.sort((a, b) => a.s - b.s);
-  return out.map((x) => ({ starts_at: new Date(x.s).toISOString(), ends_at: new Date(x.e).toISOString() }));
+  out.sort((a, b) => a.s - b.s || a.e - b.e);
+  const uniq = out.filter((x, i) => i === 0 || x.s !== out[i - 1].s || x.e !== out[i - 1].e);
+  return uniq.map((x) => ({ starts_at: new Date(x.s).toISOString(), ends_at: new Date(x.e).toISOString() }));
 }
 
 function localDate(ms: number, tz: string): string {
