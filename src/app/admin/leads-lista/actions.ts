@@ -1,7 +1,9 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
+import { canSetLeadStatus } from "@/lib/leads/status";
 import type { LeadFilters } from "@/lib/leads/filters";
 
 const PAGE_SIZE = 25 as const;
@@ -182,4 +184,122 @@ export async function getLeadDetail(
     consents: (consents.data ?? []) as LeadDetail["consents"],
     events: (events.data ?? []) as unknown as LeadDetail["events"],
   };
+}
+
+type MutationResult = { ok: boolean; error?: string };
+
+async function recordEvent(
+  supabase: Awaited<ReturnType<typeof createServerClient>>,
+  event: {
+    lead_id: string;
+    actor_id: string;
+    kind: "asignacion" | "status" | "nota";
+    data: Record<string, unknown>;
+  },
+): Promise<boolean> {
+  const { error } = await supabase.from("lead_events").insert(event);
+  if (error) console.error("[leads-lista] lead_events insert falló", { event, error });
+  return !error;
+}
+
+/** actor_id siempre sale de la sesión, nunca de un argumento del cliente. */
+async function sessionActorId(
+  supabase: Awaited<ReturnType<typeof createServerClient>>,
+): Promise<string | null> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user?.id ?? null;
+}
+
+export async function assignLead(
+  leadId: string,
+  userId: string | null,
+): Promise<MutationResult> {
+  await requireRole("agente");
+  const supabase = await createServerClient();
+  const actorId = await sessionActorId(supabase);
+  if (!actorId) return { ok: false, error: "sin_sesion" };
+
+  const { data, error } = await supabase
+    .from("leads")
+    .update({ assigned_to: userId })
+    .eq("id", leadId)
+    .select("id");
+  if (error) console.error("[leads-lista] assignLead falló", { leadId, error });
+  // RLS que bloquea devuelve 0 filas sin error.
+  if (error || !data || data.length === 0)
+    return { ok: false, error: "No se pudo asignar el lead." };
+
+  await recordEvent(supabase, {
+    lead_id: leadId,
+    actor_id: actorId,
+    kind: "asignacion",
+    data: { assigned_to: userId },
+  });
+  revalidatePath("/admin/leads-lista");
+  return { ok: true };
+}
+
+export async function setLeadStatus(
+  leadId: string,
+  status: string,
+): Promise<MutationResult> {
+  await requireRole("agente");
+  const supabase = await createServerClient();
+  const actorId = await sessionActorId(supabase);
+  if (!actorId) return { ok: false, error: "sin_sesion" };
+
+  const { data: lead, error: readError } = await supabase
+    .from("leads")
+    .select("status,converted_member_id")
+    .eq("id", leadId)
+    .maybeSingle();
+  if (readError)
+    console.error("[leads-lista] setLeadStatus lectura falló", { leadId, readError });
+  if (readError || !lead) return { ok: false, error: "lead_no_encontrado" };
+
+  // Guard server-side: no se confía en la UI.
+  if (!canSetLeadStatus(lead.status, status, { converted: !!lead.converted_member_id }))
+    return { ok: false, error: "status_invalido" };
+
+  const { data, error } = await supabase
+    .from("leads")
+    .update({ status })
+    .eq("id", leadId)
+    .select("id");
+  if (error) console.error("[leads-lista] setLeadStatus falló", { leadId, error });
+  if (error || !data || data.length === 0)
+    return { ok: false, error: "No se pudo cambiar el estado." };
+
+  await recordEvent(supabase, {
+    lead_id: leadId,
+    actor_id: actorId,
+    kind: "status",
+    data: { from: lead.status, to: status },
+  });
+  revalidatePath("/admin/leads-lista");
+  return { ok: true };
+}
+
+export async function addLeadNote(
+  leadId: string,
+  text: string,
+): Promise<MutationResult> {
+  await requireRole("agente");
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, error: "texto_vacio" };
+  const supabase = await createServerClient();
+  const actorId = await sessionActorId(supabase);
+  if (!actorId) return { ok: false, error: "sin_sesion" };
+
+  const ok = await recordEvent(supabase, {
+    lead_id: leadId,
+    actor_id: actorId,
+    kind: "nota",
+    data: { text: trimmed },
+  });
+  if (!ok) return { ok: false, error: "No se pudo guardar la nota." };
+  revalidatePath("/admin/leads-lista");
+  return { ok: true };
 }

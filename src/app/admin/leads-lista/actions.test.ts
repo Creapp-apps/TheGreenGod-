@@ -10,10 +10,13 @@ const h = vi.hoisted(() => ({
 
 function builder(table: string) {
   const b: Record<string, unknown> = {};
-  const result = () => h.results[table] ?? { data: [], error: null, count: 0 };
-  for (const m of ["select", "eq", "is", "or", "order", "range"]) {
+  let mode = "";
+  const result = () =>
+    h.results[`${table}.${mode}`] ?? h.results[table] ?? { data: [], error: null, count: 0 };
+  for (const m of ["select", "eq", "is", "or", "order", "range", "update", "insert"]) {
     b[m] = (...args: unknown[]) => {
       h.calls.push([`${table}.${m}`, args]);
+      if (m === "update" || m === "insert") mode = m;
       return b;
     };
   }
@@ -22,6 +25,7 @@ function builder(table: string) {
   return b;
 }
 
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({ requireRole: vi.fn(async () => ({})) }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
@@ -34,7 +38,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { requireRole } from "@/lib/auth/roles";
-import { getAssignableUsers, getLeadDetail, getLeads } from "./actions";
+import { revalidatePath } from "next/cache";
+import { addLeadNote, assignLead, getAssignableUsers, getLeadDetail, getLeads, setLeadStatus } from "./actions";
 
 const find = (name: string) => h.calls.filter((c: Call) => c[0] === name);
 
@@ -117,6 +122,19 @@ describe("getLeads", () => {
   });
 });
 
+describe("getLeads contacto poblado", () => {
+  test("mapea contacts -> contact", async () => {
+    const contacts = { display_name: "Ana", phone: "1", email: "a@b.c" };
+    h.calls.length = 0;
+    h.results = {
+      leads: { data: [{ id: "l1", status: "nuevo", created_at: "t", contacts, assignee: { id: "p1", full_name: "Seba" }, converted_member_id: null }], error: null, count: 1 },
+    };
+    const res = await getLeads({ page: 1 });
+    expect(res.rows[0].contact).toEqual(contacts);
+    expect(res.rows[0].assignee).toEqual({ id: "p1", full_name: "Seba" });
+  });
+});
+
 describe("errores", () => {
   test("getLeads con error devuelve vacío y loguea", async () => {
     h.calls.length = 0;
@@ -172,5 +190,122 @@ describe("getLeadDetail", () => {
     const d = await getLeadDetail("l1");
     expect(h.tables).not.toContain("consents");
     expect(d?.consents).toEqual([]);
+  });
+});
+
+describe("mutaciones", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.tables.length = 0;
+    h.userId = "u1";
+    h.results = {};
+    vi.mocked(revalidatePath).mockClear();
+  });
+  const inserts = () => find("lead_events.insert");
+  const updates = () => find("leads.update");
+
+  describe("assignLead", () => {
+    test("ok: update + evento con actor de sesion", async () => {
+      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+      const res = await assignLead("l1", "p9");
+      expect(requireRole).toHaveBeenCalledWith("agente");
+      expect(res).toEqual({ ok: true });
+      expect(updates()[0][1]).toEqual([{ assigned_to: "p9" }]);
+      expect(inserts()[0][1]).toEqual([
+        { lead_id: "l1", actor_id: "u1", kind: "asignacion", data: { assigned_to: "p9" } },
+      ]);
+      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads-lista");
+    });
+    test("0 filas -> error sin evento", async () => {
+      h.results["leads.update"] = { data: [], error: null };
+      const res = await assignLead("l1", "p9");
+      expect(res.ok).toBe(false);
+      expect(res.error).toBeTruthy();
+      expect(inserts()).toHaveLength(0);
+    });
+    test("userId null desasigna", async () => {
+      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+      await assignLead("l1", null);
+      expect(updates()[0][1]).toEqual([{ assigned_to: null }]);
+      expect(inserts()[0][1][0]).toMatchObject({ data: { assigned_to: null } });
+    });
+    test("sin sesion -> error sin update", async () => {
+      h.userId = null;
+      const res = await assignLead("l1", "p9");
+      expect(res.ok).toBe(false);
+      expect(updates()).toHaveLength(0);
+    });
+  });
+
+  describe("setLeadStatus", () => {
+    const lead = (extra = {}) => ({
+      data: { status: "nuevo", converted_member_id: null, ...extra },
+      error: null,
+    });
+    test.each(["socio", "calificando", "handoff", "inventado"])(
+      "rechaza %s sin update ni evento",
+      async (st) => {
+        h.results.leads = lead();
+        const res = await setLeadStatus("l1", st);
+        expect(res).toEqual({ ok: false, error: "status_invalido" });
+        expect(updates()).toHaveLength(0);
+        expect(inserts()).toHaveLength(0);
+      },
+    );
+    test("rechaza lead convertido", async () => {
+      h.results.leads = lead({ converted_member_id: "m1" });
+      const res = await setLeadStatus("l1", "en_seguimiento");
+      expect(res).toEqual({ ok: false, error: "status_invalido" });
+      expect(updates()).toHaveLength(0);
+      expect(inserts()).toHaveLength(0);
+    });
+    test("lead inexistente -> error", async () => {
+      h.results.leads = { data: null, error: null };
+      const res = await setLeadStatus("l1", "en_seguimiento");
+      expect(res.ok).toBe(false);
+      expect(updates()).toHaveLength(0);
+    });
+    test("movimiento valido actualiza y loguea from/to", async () => {
+      h.results.leads = lead();
+      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+      const res = await setLeadStatus("l1", "en_seguimiento");
+      expect(res).toEqual({ ok: true });
+      expect(updates()[0][1]).toEqual([{ status: "en_seguimiento" }]);
+      expect(inserts()[0][1]).toEqual([
+        { lead_id: "l1", actor_id: "u1", kind: "status", data: { from: "nuevo", to: "en_seguimiento" } },
+      ]);
+      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads-lista");
+    });
+    test("update con 0 filas -> error sin evento", async () => {
+      h.results.leads = lead();
+      h.results["leads.update"] = { data: [], error: null };
+      const res = await setLeadStatus("l1", "en_seguimiento");
+      expect(res.ok).toBe(false);
+      expect(inserts()).toHaveLength(0);
+    });
+  });
+
+  describe("addLeadNote", () => {
+    test.each(["", "   \n "])("texto vacio %j -> texto_vacio", async (t) => {
+      const res = await addLeadNote("l1", t);
+      expect(res).toEqual({ ok: false, error: "texto_vacio" });
+      expect(inserts()).toHaveLength(0);
+    });
+    test("ok inserta nota (trim) y no toca leads.notes", async () => {
+      const res = await addLeadNote("l1", "  hola  ");
+      expect(res).toEqual({ ok: true });
+      expect(inserts()[0][1]).toEqual([
+        { lead_id: "l1", actor_id: "u1", kind: "nota", data: { text: "hola" } },
+      ]);
+      expect(updates()).toHaveLength(0);
+      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads-lista");
+    });
+    test("error de insert -> ok false", async () => {
+      h.results["lead_events.insert"] = { data: null, error: { message: "x" } };
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await addLeadNote("l1", "hola");
+      expect(res.ok).toBe(false);
+      spy.mockRestore();
+    });
   });
 });
