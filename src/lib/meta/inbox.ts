@@ -15,7 +15,9 @@ export type InboundMessage = {
 
 // Guarda un mensaje entrante: upsert de la conversación + insert del mensaje.
 // Idempotente por messages.external_id. Usa service_role (lo llama el webhook).
-export async function recordInbound(msg: InboundMessage): Promise<void> {
+// Devuelve true si el mensaje es NUEVO, false si era un duplicado ignorado
+// (el bot solo corre con mensajes nuevos).
+export async function recordInbound(msg: InboundMessage): Promise<boolean> {
   const admin = createAdminClient();
   const at = msg.at ?? new Date();
   const preview = msg.text ?? (msg.mediaType ? `[${msg.mediaType}]` : "");
@@ -41,7 +43,7 @@ export async function recordInbound(msg: InboundMessage): Promise<void> {
     throw new Error(`conversations upsert: ${convErr?.message ?? "sin data"}`);
   }
 
-  const { error: msgErr } = await admin.from("messages").upsert(
+  const { data: inserted, error: msgErr } = await admin.from("messages").upsert(
     {
       conversation_id: conv.id,
       direction: "in",
@@ -52,14 +54,18 @@ export async function recordInbound(msg: InboundMessage): Promise<void> {
       created_at: at.toISOString(),
     },
     { onConflict: "external_id", ignoreDuplicates: true },
-  );
+  ).select("id");
   if (msgErr) throw new Error(`messages insert: ${msgErr.message}`);
+  // Con ignoreDuplicates (ON CONFLICT DO NOTHING) un duplicado no devuelve fila.
+  const isNew = (inserted?.length ?? 0) > 0;
+  if (!isNew) return false;
 
   // unread +1 (no hay RPC; update directo sobre el valor leído arriba).
   await admin
     .from("conversations")
     .update({ unread: (conv.unread ?? 0) + 1 })
     .eq("id", conv.id);
+  return true;
 }
 
 // Registra un mensaje saliente ya enviado (lo usa el envío desde el panel).

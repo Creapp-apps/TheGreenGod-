@@ -1,4 +1,5 @@
 import { recordInbound } from "./inbox";
+import { maybeRunBot } from "@/lib/bot/runner";
 import type { Channel } from "./types";
 
 // Parsers de los payloads de webhook de Meta.
@@ -6,6 +7,18 @@ import type { Channel } from "./types";
 // integrar (Meta cambia nombres/campos). Esto cubre el caso de texto + media.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+// Persiste el inbound y, SOLO si es nuevo (no duplicado de Meta), corre el bot.
+// El bot es best-effort: un error nunca rompe la respuesta 200 del webhook.
+async function ingest(msg: Parameters<typeof recordInbound>[0]): Promise<void> {
+  const isNew = await recordInbound(msg);
+  if (!isNew) return;
+  try {
+    await maybeRunBot(msg.channel, msg.externalId, msg.text ?? null);
+  } catch (e) {
+    console.error("[bot] error en runner", e);
+  }
+}
 
 export async function handleEvent(payload: any): Promise<void> {
   const object = payload?.object;
@@ -27,7 +40,7 @@ async function handleMessaging(payload: any, channel: Channel): Promise<void> {
       const att = m.attachments?.[0];
       const at = ev.timestamp ? new Date(Number(ev.timestamp)) : new Date();
 
-      await recordInbound({
+      await ingest({
         channel,
         externalId: String(senderId),
         messageExternalId: m.mid ?? null,
@@ -63,7 +76,7 @@ async function handleWhatsApp(payload: any): Promise<void> {
         if (msg.type === "text") text = msg.text?.body ?? null;
         else mediaType = msg.type ?? null; // image/audio/document/...
 
-        await recordInbound({
+        await ingest({
           channel: "whatsapp",
           externalId: String(from),
           contactName: names[from] || null,

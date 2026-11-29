@@ -1,0 +1,204 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+type Row = Record<string, unknown>;
+const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, seq: 0 }));
+const sendText = vi.hoisted(() => vi.fn());
+const recordOutbound = vi.hoisted(() => vi.fn());
+const classifyReply = vi.hoisted(() => vi.fn());
+
+// Admin client en memoria: soporta select/eq/single/maybeSingle, insert, update.
+function table(name: string) {
+  const rows = () => (db.tables[name] ??= []);
+  return {
+    select() {
+      const filters: [string, unknown][] = [];
+      const b = {
+        eq(c: string, v: unknown) {
+          filters.push([c, v]);
+          return b;
+        },
+        _find: () => rows().find((r) => filters.every(([c, v]) => r[c] === v)) ?? null,
+        single: async () => {
+          const r = b._find();
+          return r ? { data: r, error: null } : { data: null, error: { message: "not found" } };
+        },
+        maybeSingle: async () => ({ data: b._find(), error: null }),
+      };
+      return b;
+    },
+    insert(row: Row) {
+      const r = { id: `${name}-${++db.seq}`, ...row };
+      rows().push(r);
+      const res = Promise.resolve({ error: null });
+      return Object.assign(res, {
+        select: () => ({ single: async () => ({ data: r, error: null }) }),
+      });
+    },
+    update(patch: Row) {
+      return {
+        eq: async (c: string, v: unknown) => {
+          rows()
+            .filter((r) => r[c] === v)
+            .forEach((r) => Object.assign(r, patch));
+          return { error: null };
+        },
+      };
+    },
+  };
+}
+
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({ from: (t: string) => table(t) }),
+}));
+vi.mock("@/lib/meta/send", () => ({ sendText }));
+vi.mock("@/lib/meta/inbox", () => ({ recordOutbound, recordInbound: vi.fn() }));
+vi.mock("./nlu", () => ({ classifyReply }));
+
+import { runBot } from "./runner";
+
+const session = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({ state: "menu", retries: 0, consent: false, answers: {}, ...over });
+
+function seedConv(over: Row = {}) {
+  db.tables = {
+    conversations: [
+      {
+        id: "c1",
+        channel: "whatsapp",
+        external_id: "5491100000000",
+        contact_name: "Ana",
+        last_inbound_at: new Date().toISOString(),
+        bot_active: true,
+        handled_by: "bot",
+        bot_state: session(),
+        contact_id: null,
+        lead_id: null,
+        ...over,
+      },
+    ],
+    contacts: [],
+    leads: [],
+    consents: [],
+  };
+}
+
+beforeEach(() => {
+  sendText.mockReset().mockResolvedValue({ ok: true, messageId: "wamid.out" });
+  recordOutbound.mockReset().mockResolvedValue(undefined);
+  classifyReply.mockReset();
+  db.seq = 0;
+  seedConv();
+});
+
+describe("runBot", () => {
+  test("bot inactivo no responde", async () => {
+    seedConv({ bot_active: false });
+    await runBot("c1", "hola");
+    expect(sendText).not.toHaveBeenCalled();
+    expect(classifyReply).not.toHaveBeenCalled();
+  });
+
+  test("atiende un humano: bot no responde", async () => {
+    seedConv({ handled_by: "human" });
+    await runBot("c1", "hola");
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  test("responde y persiste el estado avanzado", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tramitar" });
+    await runBot("c1", "1");
+    expect(sendText).toHaveBeenCalledTimes(1);
+    const conv = db.tables.conversations[0];
+    expect(JSON.parse(conv.bot_state as string).state).toBe("consentimiento");
+    expect(recordOutbound).toHaveBeenCalled();
+  });
+
+  test("handoff apaga el bot y marca lead", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "4");
+    const conv = db.tables.conversations[0];
+    expect(conv.handled_by).toBe("human");
+    expect(conv.bot_active).toBe(false);
+    expect(conv.lead_id).toBeTruthy();
+    expect(db.tables.leads[0].status).toBe("handoff");
+  });
+
+  test("no envía por WhatsApp fuera de 24h", async () => {
+    seedConv({ last_inbound_at: new Date(Date.now() - 25 * 3600_000).toISOString() });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tramitar" });
+    await runBot("c1", "1");
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  test("aceptar consentimiento registra consents", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento" }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
+    await runBot("c1", "acepto");
+    expect(db.tables.consents).toHaveLength(1);
+  });
+
+  test("dato sensible sin consentimiento no se guarda", async () => {
+    seedConv({ bot_state: session({ state: "salud", consent: false }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "si" });
+    await runBot("c1", "si");
+    expect(JSON.stringify(db.tables)).not.toContain('"salud: ');
+  });
+
+  test("clasificación determinista: califica y deriva a handoff", async () => {
+    seedConv({
+      bot_state: session({
+        state: "provincia",
+        consent: true,
+        answers: { salud: "si", tipo: "primera_vez" },
+      }),
+    });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot("c1", "Córdoba");
+    const conv = db.tables.conversations[0];
+    expect(conv.handled_by).toBe("human");
+    expect(db.tables.leads[0].status).toBe("handoff");
+    expect(db.tables.leads[0].classification).toBe("calificado");
+  });
+});
+
+describe("webhook duplicado", () => {
+  test("recordInbound NEW=false => no corre el bot (una sola respuesta)", async () => {
+    vi.resetModules();
+    const recordInbound = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const maybeRunBot = vi.fn().mockResolvedValue(undefined);
+    vi.doMock("@/lib/meta/inbox", () => ({ recordInbound }));
+    vi.doMock("./runner", () => ({ maybeRunBot }));
+    const { handleEvent } = await import("@/lib/meta/receive");
+    const payload = {
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          changes: [
+            {
+              field: "messages",
+              value: {
+                messages: [{ from: "549", id: "wamid.1", timestamp: "1700000000", type: "text", text: { body: "hola" } }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    await handleEvent(payload);
+    await handleEvent(payload);
+    expect(maybeRunBot).toHaveBeenCalledTimes(1);
+  });
+
+  test("bot que explota no rompe el webhook", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/meta/inbox", () => ({ recordInbound: vi.fn().mockResolvedValue(true) }));
+    vi.doMock("./runner", () => ({ maybeRunBot: vi.fn().mockRejectedValue(new Error("boom")) }));
+    const { handleEvent } = await import("@/lib/meta/receive");
+    await expect(
+      handleEvent({
+        object: "page",
+        entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m1", text: "hola" } }] }],
+      }),
+    ).resolves.toBeUndefined();
+  });
+});

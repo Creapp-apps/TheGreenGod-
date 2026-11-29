@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const recordInbound = vi.hoisted(() => vi.fn());
 vi.mock("./inbox", () => ({ recordInbound }));
+vi.mock("@/lib/bot/runner", () => ({ maybeRunBot: vi.fn() }));
 
 import { handleEvent } from "./receive";
 
@@ -50,7 +51,9 @@ describe("handleEvent", () => {
 describe("recordInbound idempotencia (admin mockeado)", () => {
   test("webhook duplicado: upsert de messages con ignoreDuplicates sobre external_id", async () => {
     vi.resetModules();
-    const messagesUpsert = vi.fn().mockResolvedValue({ error: null });
+    const messagesUpsert = vi
+      .fn()
+      .mockReturnValue({ select: async () => ({ data: [{ id: "m1" }], error: null }) });
     const update = vi.fn(() => ({ eq: vi.fn().mockResolvedValue({}) }));
     const admin = {
       from: vi.fn((table: string) => {
