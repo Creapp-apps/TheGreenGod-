@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrandMark } from "./brand-mark";
+import Image from "next/image";
 import { NavLink } from "./nav-link";
 import { NAV, HEADER_CTA } from "./nav-items";
 
@@ -11,7 +11,14 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-pub-line-dark bg-pub-night/95 backdrop-blur supports-[backdrop-filter]:bg-pub-night/80">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
         <Link href="/" aria-label="The Green God, inicio" className={`rounded-sm ${focus}`}>
-          <BrandMark className="h-11" />
+          <Image
+            src="/logo-horizontal.png"
+            alt="The Green God"
+            width={2720}
+            height={1530}
+            priority
+            className="h-11 w-auto sm:h-12"
+          />
         </Link>
 
         <nav
