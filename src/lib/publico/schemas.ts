@@ -42,5 +42,23 @@ export const publicBookingSchema = z.object({
   durationMin: z.coerce.number().int().positive(),
 });
 
+const reqStr = (msg: string) => z.string().trim().min(1, msg);
+
+// Camino A: solicitud de asociación de quien ya tiene REPROCANN activo.
+// Código de vinculación y Número de trámite son obligatorios (spec 5.5).
+export const asociacionSchema = z.object({
+  nombre,
+  apellido: reqStr("Ingresá tu apellido."),
+  edad: z.coerce.number().int("Ingresá una edad válida.").positive("Ingresá una edad válida."),
+  telefono: reqStr("Ingresá tu teléfono."),
+  email: z.string().trim().email("Ingresá un email válido."),
+  dni: reqStr("Ingresá tu DNI."),
+  codigo_vinculacion: reqStr("Ingresá tu código de vinculación."),
+  numero_tramite: reqStr("Ingresá tu número de trámite."),
+  consentimiento,
+  website: honeypot,
+});
+
 export type LeadFormInput = z.infer<typeof leadFormSchema>;
 export type PublicBookingInput = z.infer<typeof publicBookingSchema>;
+export type AsociacionInput = z.infer<typeof asociacionSchema>;
