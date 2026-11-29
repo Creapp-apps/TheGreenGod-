@@ -81,7 +81,7 @@ export function LeadsTable({
         </p>
       )}
       {/* Desktop */}
-      <table className={`${rows.length === 0 ? "!hidden" : "hidden"} w-full text-left text-sm md:table`}>
+      {rows.length > 0 && <table className="hidden w-full text-left text-sm md:table">
         <thead className="border-b border-neutral-200 text-xs text-neutral-600">
           <tr>
             <th scope="col" className="py-2 pr-3 font-medium">Nombre</th>
@@ -112,7 +112,7 @@ export function LeadsTable({
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
 
       {/* Mobile */}
       <ul className="space-y-2 md:hidden">

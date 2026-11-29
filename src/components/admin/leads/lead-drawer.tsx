@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Loader2, X } from "lucide-react";
 import {
   addLeadNote,
@@ -34,7 +35,9 @@ type Users = { id: string; full_name: string | null }[];
 export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () => void }) {
   const [detail, setDetail] = useState<LeadDetail | null>(null);
   const [users, setUsers] = useState<Users>([]);
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState("");
   const [convertOpen, setConvertOpen] = useState(false);
@@ -43,19 +46,33 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
   const restoreRef = useRef<Element | null>(null);
 
   const load = useCallback(async () => {
-    const d = await getLeadDetail(leadId);
-    setDetail(d);
-    setLoading(false);
+    try {
+      const d = await getLeadDetail(leadId);
+      setDetail(d);
+      setLoadError(false);
+    } catch (e) {
+      console.error("[lead-drawer] load falló", e);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, [leadId]);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getLeadDetail(leadId), getAssignableUsers()]).then(([d, u]) => {
-      if (!alive) return;
-      setDetail(d);
-      setUsers(u);
-      setLoading(false);
-    });
+    Promise.all([getLeadDetail(leadId), getAssignableUsers()])
+      .then(([d, u]) => {
+        if (!alive) return;
+        setDetail(d);
+        setUsers(u);
+      })
+      .catch((e) => {
+        console.error("[lead-drawer] carga inicial falló", e);
+        if (alive) setLoadError(true);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
     return () => {
       alive = false;
     };
@@ -86,6 +103,7 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
       if (res.ok) {
         setMsg({ ok: true, text: okText });
         await load();
+        router.refresh();
       } else {
         setMsg({ ok: false, text: res.error ?? "No se pudo completar la acción." });
       }
@@ -139,6 +157,10 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
           <div className="flex justify-center py-8">
             <Loader2 className="size-5 animate-spin text-neutral-400" />
           </div>
+        ) : loadError ? (
+          <p role="alert" className="p-4 text-sm text-red-700">
+            No se pudo cargar el lead. Probá de nuevo.
+          </p>
         ) : !detail ? (
           <p className="p-4 text-sm text-neutral-600">No se encontró el lead.</p>
         ) : (
