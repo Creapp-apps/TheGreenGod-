@@ -2,25 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
-import { canConvertLead, normalizeDni } from "@/lib/socios/rules";
+import { canConvertLead } from "@/lib/socios/rules";
+import {
+  memberErrorCode,
+  resolveContactId,
+  splitInput,
+} from "@/lib/socios/contacts";
 import type { MemberInput } from "./actions";
-
-const PG_UNIQUE_VIOLATION = "23505";
-const CONTACT_KEYS = ["display_name", "phone", "email"] as const;
-const quote = (v: string) => `"${v.replace(/(["\\])/g, "\\$1")}"`;
-
-type PgError = { code?: string; message?: string; details?: string } | null;
-
-// Mismo mapeo que actions.ts (no exportable desde un archivo "use server").
-function memberErrorCode(e: PgError): string {
-  if (e?.code !== PG_UNIQUE_VIOLATION) return "error";
-  const text = `${e.message ?? ""} ${e.details ?? ""}`;
-  if (text.includes("members_dni_uidx") || /\(dni\)/.test(text)) {
-    return "dni_duplicado";
-  }
-  if (text.includes("contact_id")) return "ya_socio";
-  return "error";
-}
 
 type ConvertResult = {
   ok: boolean;
@@ -53,9 +41,10 @@ export async function convertLeadToMember(
   if (!lead) return { ok: false, error: "lead_inexistente" };
 
   if (!canConvertLead(lead)) {
+    if (!lead.converted_member_id) return { ok: false, error: "error" };
     return {
       ok: true,
-      memberId: lead.converted_member_id as string,
+      memberId: lead.converted_member_id,
       alreadyConverted: true,
     };
   }
@@ -68,46 +57,42 @@ export async function convertLeadToMember(
 
   let contactId = lead.contact_id;
   if (!contactId) {
-    const conds: string[] = [];
-    if (email) conds.push(`email.eq.${quote(email)}`);
-    if (phone) conds.push(`phone.eq.${quote(phone)}`);
-    if (conds.length) {
-      const { data, error } = await supabase
-        .from("contacts")
-        .select("id")
-        .or(conds.join(","))
-        .limit(1);
-      if (error) return { ok: false, error: "contacto_error" };
-      contactId = (data as { id: string }[] | null)?.[0]?.id ?? null;
+    const resolved = await resolveContactId(supabase, { email, phone, display });
+    if (resolved.error || !resolved.contactId) {
+      return { ok: false, error: "contacto_error" };
     }
-    if (!contactId) {
-      const { data, error } = await supabase
-        .from("contacts")
-        .insert({ display_name: display, phone, email })
-        .select("id")
-        .single();
-      if (error || !data) return { ok: false, error: "contacto_error" };
-      contactId = (data as { id: string }).id;
-    }
+    contactId = resolved.contactId;
   }
 
-  const { data: existing } = await supabase
+  const { data: existingData, error: existingError } = await supabase
     .from("members")
-    .select("id")
+    .select("id,source_lead_id")
     .eq("contact_id", contactId)
     .maybeSingle();
-  if (existing) return { ok: false, error: "ya_socio" };
-
-  // Campos de contacto van al contact (no a members); el resto al member.
-  const memberData: Record<string, unknown> = {};
-  const contactData: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(input)) {
-    if (v === undefined) continue;
-    if ((CONTACT_KEYS as readonly string[]).includes(k)) {
-      if (typeof v === "string" && v.trim() === "") continue;
-      contactData[k] = typeof v === "string" ? v.trim() : v;
-    } else memberData[k] = k === "dni" ? normalizeDni(String(v)) : v;
+  if (existingError) return { ok: false, error: "member_error" };
+  const existing = existingData as {
+    id: string;
+    source_lead_id: string | null;
+  } | null;
+  if (existing) {
+    if (existing.source_lead_id !== leadId) {
+      return { ok: false, error: "ya_socio" };
+    }
+    // Reintento tras un update de lead fallido: reparar el lead (self-healing).
+    const { error: healError } = await supabase
+      .from("leads")
+      .update({ status: "socio", converted_member_id: existing.id })
+      .eq("id", leadId)
+      .is("converted_member_id", null);
+    if (healError) {
+      return { ok: false, memberId: existing.id, error: "lead_update_error" };
+    }
+    revalidatePath("/admin/socios");
+    revalidatePath("/admin");
+    return { ok: true, memberId: existing.id, alreadyConverted: true };
   }
+
+  const { contact: contactData, member: memberData } = splitInput(input);
 
   // 1) member primero: si falla no se toca el lead.
   const { data: member, error: memberError } = await supabase

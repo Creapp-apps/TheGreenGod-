@@ -25,7 +25,7 @@ vi.mock("@/lib/supabase/server", () => ({
           return b;
         };
       }
-      for (const m of ["eq", "or", "limit", "order"]) {
+      for (const m of ["eq", "or", "limit", "order", "is"]) {
         b[m] = (...args: unknown[]) => {
           call.filters.push([m, ...args]);
           return b;
@@ -103,11 +103,46 @@ describe("convertLeadToMember", () => {
     expect(ops("leads", "update")).toHaveLength(0);
   });
 
+  test("falla leads.update: devuelve lead_update_error con memberId", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
+    };
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    results["leads.update"] = { error: { message: "boom" } };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: false, memberId: "M1", error: "lead_update_error" });
+  });
+
+  test("reintento: member ya creado desde este lead repara el lead", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
+    };
+    results["members.select"] = { data: { id: "M1", source_lead_id: "L1" } };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: true, memberId: "M1", alreadyConverted: true });
+    expect(ops("members", "insert")).toHaveLength(0);
+    expect(ops("leads", "update")[0].payload).toEqual({
+      status: "socio",
+      converted_member_id: "M1",
+    });
+  });
+
+  test("error en lookup de member: member_error", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
+    };
+    results["members.select"] = { error: { message: "net" } };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: false, error: "member_error" });
+    expect(ops("members", "insert")).toHaveLength(0);
+  });
+
   test("contacto ya socio", async () => {
     results["leads.select"] = {
       data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
     };
-    results["members.select"] = { data: { id: "M7" } };
+    results["members.select"] = { data: { id: "M7", source_lead_id: "L2" } };
     const r = await convertLeadToMember("L1", base);
     expect(r).toEqual({ ok: false, error: "ya_socio" });
     expect(ops("members", "insert")).toHaveLength(0);

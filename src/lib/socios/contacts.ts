@@ -1,0 +1,72 @@
+// Módulo plano (sin "use server"): helpers compartidos por las actions de socios.
+import { normalizeDni } from "./rules";
+
+export const CONTACT_KEYS = ["display_name", "phone", "email"] as const;
+const PG_UNIQUE_VIOLATION = "23505";
+
+export type PgError = { code?: string; message?: string; details?: string } | null;
+
+/** Mapea un error de insert/update de members a un código de dominio. */
+export function memberErrorCode(e: PgError): string {
+  if (e?.code !== PG_UNIQUE_VIOLATION) return "error";
+  const text = `${e.message ?? ""} ${e.details ?? ""}`;
+  if (text.includes("members_dni_uidx") || /\(dni\)/.test(text)) {
+    return "dni_duplicado";
+  }
+  if (text.includes("contact_id")) return "ya_socio";
+  return "error";
+}
+
+export const quote = (v: string) => `"${v.replace(/(["\\])/g, "\\$1")}"`;
+
+/** Separa el input en campos de contacto y campos de member (dni normalizado). */
+export function splitInput(input: Record<string, unknown>) {
+  const contact: Record<string, unknown> = {};
+  const member: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (v === undefined) continue;
+    if ((CONTACT_KEYS as readonly string[]).includes(k)) {
+      // vacío/whitespace = sin cambio: no pisar el contacto (rompe el matcheo del inbox)
+      if (typeof v === "string" && v.trim() === "") continue;
+      contact[k] = typeof v === "string" ? v.trim() : v;
+    } else member[k] = k === "dni" ? normalizeDni(String(v)) : v;
+  }
+  return { contact, member };
+}
+
+type Db = {
+  from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+};
+
+/** Reusa un contacto por email/phone o lo crea. */
+export async function resolveContactId(
+  supabase: Db,
+  args: {
+    email: string | null;
+    phone: string | null;
+    display: string;
+    extra?: Record<string, unknown>;
+  },
+): Promise<{ contactId?: string; found?: boolean; error?: string }> {
+  const { email, phone, display, extra } = args;
+  const conds: string[] = [];
+  if (email) conds.push(`email.eq.${quote(email)}`);
+  if (phone) conds.push(`phone.eq.${quote(phone)}`);
+  if (conds.length) {
+    const { data, error } = await supabase
+      .from("contacts")
+      .select("id")
+      .or(conds.join(","))
+      .limit(1);
+    if (error) return { error: "contacto_error" };
+    const id = (data as { id: string }[] | null)?.[0]?.id;
+    if (id) return { contactId: id, found: true };
+  }
+  const { data, error } = await supabase
+    .from("contacts")
+    .insert({ ...extra, display_name: display, phone, email })
+    .select("id")
+    .single();
+  if (error || !data) return { error: "contacto_error" };
+  return { contactId: (data as { id: string }).id, found: false };
+}

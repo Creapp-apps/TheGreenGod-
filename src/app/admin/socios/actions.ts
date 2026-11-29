@@ -3,6 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { normalizeDni } from "@/lib/socios/rules";
+import {
+  memberErrorCode,
+  resolveContactId,
+  splitInput,
+} from "@/lib/socios/contacts";
 import type { FeePeriod, MemberOrigin, MemberStatus } from "@/lib/socios/types";
 
 export type MemberInput = {
@@ -66,44 +71,12 @@ export type MemberDetail = {
   lead: { id: string } | null;
 };
 
-const CONTACT_KEYS = ["display_name", "phone", "email"] as const;
-const PG_UNIQUE_VIOLATION = "23505";
-
 async function getUser() {
   const supabase = await createServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   return { supabase, user };
-}
-
-type PgError = { code?: string; message?: string; details?: string } | null;
-
-/** Mapea un error de insert/update de members a un código de dominio. */
-function memberErrorCode(e: PgError): string {
-  if (e?.code !== PG_UNIQUE_VIOLATION) return "error";
-  const text = `${e.message ?? ""} ${e.details ?? ""}`;
-  if (text.includes("members_dni_uidx") || /\(dni\)/.test(text)) {
-    return "dni_duplicado";
-  }
-  if (text.includes("contact_id")) return "ya_socio";
-  return "error";
-}
-const quote = (v: string) => `"${v.replace(/(["\\])/g, "\\$1")}"`;
-
-function splitInput(input: Partial<MemberInput>) {
-  const contact: Record<string, unknown> = {};
-  const member: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(input)) {
-    if (v === undefined) continue;
-    if ((CONTACT_KEYS as readonly string[]).includes(k)) {
-      // vacío/whitespace = sin cambio: no pisar el contacto (rompe el matcheo del inbox)
-      if (typeof v === "string" && v.trim() === "") continue;
-      contact[k] = typeof v === "string" ? v.trim() : v;
-    }
-    else member[k] = k === "dni" ? normalizeDni(String(v)) : v;
-  }
-  return { contact, member };
 }
 
 export async function createMember(
@@ -116,38 +89,26 @@ export async function createMember(
   const email = input.email?.trim() || null;
   const phone = input.phone?.trim() || null;
 
-  let contactId: string | null = null;
-  const conds: string[] = [];
-  if (email) conds.push(`email.eq.${quote(email)}`);
-  if (phone) conds.push(`phone.eq.${quote(phone)}`);
-  if (conds.length) {
-    const { data, error: lookupError } = await supabase
-      .from("contacts")
-      .select("id")
-      .or(conds.join(","))
-      .limit(1);
-    if (lookupError) return { ok: false, error: "contacto_error" };
-    contactId = (data as { id: string }[] | null)?.[0]?.id ?? null;
+  const display =
+    input.display_name?.trim() ||
+    `${input.first_name} ${input.last_name}`.trim();
+  const resolved = await resolveContactId(supabase, {
+    email,
+    phone,
+    display,
+    extra: contactData,
+  });
+  if (resolved.error || !resolved.contactId) {
+    return { ok: false, error: "contacto_error" };
   }
-
-  if (contactId) {
+  const contactId = resolved.contactId;
+  if (resolved.found) {
     const { data: existing } = await supabase
       .from("members")
       .select("id")
       .eq("contact_id", contactId)
       .maybeSingle();
     if (existing) return { ok: false, error: "ya_socio" };
-  } else {
-    const display =
-      input.display_name?.trim() ||
-      `${input.first_name} ${input.last_name}`.trim();
-    const { data, error } = await supabase
-      .from("contacts")
-      .insert({ ...contactData, display_name: display, phone, email })
-      .select("id")
-      .single();
-    if (error || !data) return { ok: false, error: "contacto_error" };
-    contactId = (data as { id: string }).id;
   }
 
   const { data, error } = await supabase
