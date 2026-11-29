@@ -3,6 +3,7 @@ const CHANNELS: Record<string, string> = {
   instagram: "Instagram",
   messenger: "Messenger",
   whatsapp: "WhatsApp",
+  asociacion: "Asociación",
 };
 
 const STATUSES: Record<string, string> = {

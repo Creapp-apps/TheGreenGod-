@@ -178,6 +178,25 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
               <dd>{fmt(detail.created_at)}</dd>
             </dl>
 
+            {(detail.codigo_vinculacion ||
+              detail.numero_tramite ||
+              detail.dni ||
+              detail.edad != null) && (
+              <section>
+                <h3 className="mb-1 font-medium">Datos REPROCANN</h3>
+                <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5">
+                  <dt className="text-neutral-600">Código vinculación</dt>
+                  <dd className="break-all">{detail.codigo_vinculacion || "—"}</dd>
+                  <dt className="text-neutral-600">Número de trámite</dt>
+                  <dd className="break-all">{detail.numero_tramite || "—"}</dd>
+                  <dt className="text-neutral-600">DNI</dt>
+                  <dd>{detail.dni || "—"}</dd>
+                  <dt className="text-neutral-600">Edad</dt>
+                  <dd>{detail.edad ?? "—"}</dd>
+                </dl>
+              </section>
+            )}
+
             {detail.notes && (
               <section>
                 <h3 className="mb-1 font-medium">Notas del formulario</h3>

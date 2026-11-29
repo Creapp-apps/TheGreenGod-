@@ -32,6 +32,10 @@ export type LeadDetail = {
   contact_id: string | null;
   notes: string | null;
   converted_member_id: string | null;
+  codigo_vinculacion: string | null;
+  numero_tramite: string | null;
+  dni: string | null;
+  edad: number | null;
   contact: {
     display_name: string | null;
     phone: string | null;
@@ -145,7 +149,7 @@ export async function getLeadDetail(
   const { data, error } = await supabase
     .from("leads")
     .select(
-      `${LEAD_COLS},contact_id,notes,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
+      `${LEAD_COLS},contact_id,notes,codigo_vinculacion,numero_tramite,dni,edad,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
     )
     .eq("id", leadId)
     .maybeSingle();
