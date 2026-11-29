@@ -117,13 +117,19 @@ export async function runBot(conversationId: string, inboundText: string | null)
 
   // Evento: sesión nueva => arranca por el saludo; si no, NLU sobre el texto.
   let event: BotEvent;
-  if (isFresh) event = { kind: "option", optionId: "continuar" };
-  else if (inboundText && inboundText.trim()) event = await classifyBounded(inboundText, prev);
+  if (isFresh) {
+    // Un pedido de humano en el primer mensaje escala de una; si no, saludo/menú.
+    const first = inboundText && inboundText.trim() ? await classifyBounded(inboundText, prev) : null;
+    event =
+      first?.kind === "intent" && first.intent === "humano"
+        ? first
+        : { kind: "option", optionId: "continuar" };
+  } else if (inboundText && inboundText.trim()) event = await classifyBounded(inboundText, prev);
   else event = NO_ENTENDIDO;
 
   let outcome: BotOutcome = advance(prev, event);
   const replies: string[] = [];
-  if (isFresh) replies.push(getNode("inicio").prompt);
+  if (isFresh && !outcome.handoff) replies.push(getNode("inicio").prompt);
   if (outcome.reply) replies.push(outcome.reply);
 
   // Acumula efectos de todos los pasos (incluye el auto-avance de clasificación).

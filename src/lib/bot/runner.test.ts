@@ -257,6 +257,28 @@ describe("horario de atención en handoff", () => {
   });
 });
 
+describe("sesión fresca", () => {
+  test("pedido de humano en el primer mensaje => handoff sin menú", async () => {
+    seedConv({ bot_state: null });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "humano" });
+    await runBot("c1", "necesito hablar con una persona");
+    const conv = db.tables.conversations[0];
+    expect(conv.handled_by).toBe("human");
+    expect(conv.bot_active).toBe(false);
+    expect(db.tables.leads[0].status).toBe("handoff");
+    const sent = sendText.mock.calls[0][2] as string;
+    expect(sent).not.toContain("¿Qué querés hacer?");
+  });
+
+  test("hola en sesión fresca sigue yendo al menú", async () => {
+    seedConv({ bot_state: null });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot("c1", "hola");
+    expect(sendText.mock.calls[0][2]).toContain("¿Qué querés hacer?");
+    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("menu");
+  });
+});
+
 describe("webhook duplicado", () => {
   test("recordInbound NEW=false => no corre el bot (una sola respuesta)", async () => {
     vi.resetModules();

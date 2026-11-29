@@ -44,6 +44,8 @@ const TRANSITIONS: Record<LeadStatus, Partial<Record<LeadEvent, LeadStatus>>> = 
   socio: {},
 };
 
+// Nota: el BOT es la autoridad de su propio flujo y setea leads.status directo
+// (src/lib/bot/runner.ts); esta función es para edición/validación manual desde el panel.
 export function nextLeadStatus(current: LeadStatus, event: LeadEvent): LeadStatus {
   const next = TRANSITIONS[current][event];
   if (!next) {
