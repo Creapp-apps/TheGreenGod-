@@ -199,7 +199,13 @@ async function recordEvent(
   },
 ): Promise<boolean> {
   const { error } = await supabase.from("lead_events").insert(event);
-  if (error) console.error("[leads-lista] lead_events insert falló", { event, error });
+  if (error) {
+    console.error("[leads-lista] lead_events insert falló", {
+      kind: event.kind,
+      lead_id: event.lead_id,
+      error,
+    });
+  }
   return !error;
 }
 
