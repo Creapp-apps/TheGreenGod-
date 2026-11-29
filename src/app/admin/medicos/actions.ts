@@ -172,6 +172,21 @@ export async function setDoctorAvailability(
   const { user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
 
+  // Validar ANTES de borrar: sin transacción, un insert fallido dejaría al
+  // médico sin disponibilidad.
+  const valid = blocks.every(
+    (b) =>
+      Number.isInteger(b.weekday) &&
+      b.weekday >= 0 &&
+      b.weekday <= 6 &&
+      typeof b.start_time === "string" &&
+      typeof b.end_time === "string" &&
+      b.start_time < b.end_time &&
+      Number.isInteger(b.slot_minutes) &&
+      b.slot_minutes > 0,
+  );
+  if (!valid) return { ok: false, error: "disponibilidad_invalida" };
+
   const admin = createAdminClient();
   const { error: delError } = await admin
     .from("doctor_availability")

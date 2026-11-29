@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 type Call = { client: string; table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
+const auth = vi.hoisted(() => ({ user: true }));
 
 function makeClient(client: string) {
   return {
-    auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+    auth: { getUser: async () => ({ data: { user: auth.user ? { id: "u1" } : null } }) },
     from: (table: string) => {
       const call: Call = { client, table, op: "select", filters: [] };
       calls.push(call);
@@ -43,10 +44,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => makeClient("admin"),
 }));
 
-import { createDoctor, setDoctorActive, setDoctorAvailability } from "./actions";
+import { createDoctor, removeTimeOff, setDoctorActive, setDoctorAvailability } from "./actions";
 
 beforeEach(() => {
   calls.length = 0;
+  auth.user = true;
 });
 
 describe("createDoctor", () => {
@@ -79,5 +81,34 @@ describe("setDoctorActive", () => {
     expect(c[0].op).toBe("update");
     expect(c[0].payload).toEqual({ active: false });
     expect(calls.some((x) => x.op === "delete")).toBe(false);
+  });
+});
+
+describe("setDoctorAvailability validación", () => {
+  const ok = { weekday: 1, start_time: "09:00", end_time: "12:00", slot_minutes: 20 };
+  test.each([
+    ["start >= end", { ...ok, start_time: "12:00" }],
+    ["weekday fuera de rango", { ...ok, weekday: 7 }],
+    ["slot_minutes 0", { ...ok, slot_minutes: 0 }],
+    ["slot_minutes no entero", { ...ok, slot_minutes: 7.5 }],
+  ])("%s -> disponibilidad_invalida sin tocar la DB", async (_n, bad) => {
+    const r = await setDoctorAvailability("d1", [ok, bad]);
+    expect(r).toEqual({ ok: false, error: "disponibilidad_invalida" });
+    expect(calls.some((c) => c.op === "delete" || c.op === "insert")).toBe(false);
+  });
+});
+
+describe("no autenticado", () => {
+  test("setDoctorAvailability -> no_autorizado, sin ops en admin", async () => {
+    auth.user = false;
+    const r = await setDoctorAvailability("d1", []);
+    expect(r).toEqual({ ok: false, error: "no_autorizado" });
+    expect(calls.filter((c) => c.client === "admin")).toHaveLength(0);
+  });
+  test("removeTimeOff -> no_autorizado, sin ops en admin", async () => {
+    auth.user = false;
+    const r = await removeTimeOff("t1");
+    expect(r).toEqual({ ok: false, error: "no_autorizado" });
+    expect(calls.filter((c) => c.client === "admin")).toHaveLength(0);
   });
 });
