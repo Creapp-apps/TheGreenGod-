@@ -1,0 +1,146 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
+const calls = vi.hoisted(() => [] as Call[]);
+const rpcCalls = vi.hoisted(() => [] as { fn: string; args: Record<string, unknown> }[]);
+const results = vi.hoisted(
+  () => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>),
+);
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/time/zone", () => ({ getClubTz: async () => "America/Argentina/Buenos_Aires" }));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      return { data: null, error: results["rpc"]?.error ?? null };
+    },
+    from: (table: string) => {
+      const call: Call = { table, op: "select", filters: [] };
+      calls.push(call);
+      const settle = () => {
+        const r = results[`${table}.${call.op}`] ?? {};
+        return { data: r.data ?? null, error: r.error ?? null };
+      };
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "insert", "update", "delete"]) {
+        b[m] = (payload?: unknown) => {
+          if (m !== "select") {
+            call.op = m;
+            call.payload = payload;
+          }
+          return b;
+        };
+      }
+      for (const m of ["eq", "or", "lte", "limit", "order", "in"]) {
+        b[m] = (...args: unknown[]) => {
+          call.filters.push([m, ...args]);
+          return b;
+        };
+      }
+      b.single = async () => settle();
+      b.maybeSingle = async () => settle();
+      b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
+        Promise.resolve(settle()).then(res, rej);
+      return b;
+    },
+  }),
+}));
+
+import { advanceCaseStatus, createCase, updateCaseDetails } from "./actions";
+
+const ops = (table: string, op: string) => calls.filter((c) => c.table === table && c.op === op);
+
+beforeEach(() => {
+  calls.length = 0;
+  rpcCalls.length = 0;
+  for (const k of Object.keys(results)) delete results[k];
+});
+
+describe("createCase", () => {
+  test("23505 en el único parcial -> expediente_activo, sin evento ni rpc", async () => {
+    results["reprocann_cases.insert"] = {
+      error: { code: "23505", message: 'violates "reprocann_cases_one_active"' },
+    };
+    const r = await createCase({ contact: { contactId: "c1" } });
+    expect(r).toEqual({ ok: false, error: "expediente_activo" });
+    expect(ops("case_events", "insert")).toHaveLength(0);
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  test("ok -> inserta caso nuevo + evento inicial", async () => {
+    results["reprocann_cases.insert"] = { data: { id: "k1" } };
+    const r = await createCase({ contact: { contactId: "c1" }, memberId: "m1" });
+    expect(r).toEqual({ ok: true, caseId: "k1" });
+    const ev = ops("case_events", "insert")[0].payload as Record<string, unknown>;
+    expect(ev).toMatchObject({ case_id: "k1", type: "cambio_estado", from_status: null, to_status: "nuevo" });
+  });
+});
+
+describe("advanceCaseStatus", () => {
+  test("en_evaluacion + avanzar -> rpc aprobado con expiry y 3 eventos", async () => {
+    results["reprocann_cases.select"] = { data: { status: "en_evaluacion", approved_at: "2026-01-10" } };
+    const r = await advanceCaseStatus("k1", "avanzar");
+    expect(r).toEqual({ ok: true });
+    expect(rpcCalls).toHaveLength(1);
+    const a = rpcCalls[0].args as Record<string, any>;
+    expect(rpcCalls[0].fn).toBe("advance_case");
+    expect(a.p_new_status).toBe("aprobado");
+    expect(a.p_approved_at).toBe("2026-01-10");
+    expect(a.p_expires_at).toBe("2029-01-10");
+    expect(a.p_omit_pending).toBe(false);
+    const evs = a.p_events as { type: string; scheduled_for?: string }[];
+    expect(evs.filter((e) => e.type === "cambio_estado")).toHaveLength(1);
+    const rem = evs.filter((e) => e.type === "recordatorio_renovacion");
+    expect(rem.map((e) => e.scheduled_for)).toEqual(["2028-11-11", "2028-12-11"]);
+  });
+
+  test("aprobado + rechazar -> transicion_invalida, sin rpc", async () => {
+    results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10" } };
+    expect(await advanceCaseStatus("k1", "rechazar")).toEqual({ ok: false, error: "transicion_invalida" });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  test("aprobado + vencer -> rpc con p_omit_pending true", async () => {
+    results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10" } };
+    expect((await advanceCaseStatus("k1", "vencer")).ok).toBe(true);
+    expect(rpcCalls[0].args.p_omit_pending).toBe(true);
+    expect(rpcCalls[0].args.p_new_status).toBe("vencido");
+  });
+
+  test("error de rpc -> error", async () => {
+    results["reprocann_cases.select"] = { data: { status: "nuevo", approved_at: null } };
+    results["rpc"] = { error: { message: "boom" } };
+    expect(await advanceCaseStatus("k1", "avanzar")).toEqual({ ok: false, error: "error" });
+  });
+});
+
+describe("updateCaseDetails", () => {
+  test("credential_url insegura -> url_invalida, sin update", async () => {
+    const r = await updateCaseDetails("k1", { credential_url: "javascript:alert(1)" });
+    expect(r).toEqual({ ok: false, error: "url_invalida" });
+    expect(ops("reprocann_cases", "update")).toHaveLength(0);
+  });
+
+  test("cambiar expires_at en aprobado -> omite viejos + inserta 2 nuevos", async () => {
+    results["reprocann_cases.select"] = { data: { status: "aprobado", approved_at: "2026-01-10", expires_at: "2029-01-10" } };
+    const r = await updateCaseDetails("k1", { expires_at: "2030-06-30" });
+    expect(r).toEqual({ ok: true });
+    expect(ops("reprocann_cases", "update")[0].payload).toMatchObject({ expires_at: "2030-06-30" });
+    const omit = ops("case_events", "update")[0];
+    expect(omit.payload).toEqual({ status: "omitido" });
+    expect(omit.filters).toEqual(
+      expect.arrayContaining([["eq", "case_id", "k1"], ["eq", "type", "recordatorio_renovacion"], ["eq", "status", "pendiente"]]),
+    );
+    const ins = ops("case_events", "insert")[0].payload as { scheduled_for: string }[];
+    expect(ins.map((e) => e.scheduled_for)).toEqual(["2030-05-01", "2030-05-31"]);
+  });
+
+  test("caso no aprobado -> no toca eventos", async () => {
+    results["reprocann_cases.select"] = { data: { status: "nuevo", approved_at: null, expires_at: null } };
+    await updateCaseDetails("k1", { notes: "x" });
+    expect(ops("case_events", "update")).toHaveLength(0);
+    expect(ops("case_events", "insert")).toHaveLength(0);
+  });
+});
