@@ -56,7 +56,7 @@ export function LeadsTable({
   const pathname = usePathname();
   const sp = useSearchParams();
 
-  if (rows.length === 0) {
+  if (total === 0) {
     return (
       <p className="rounded-md border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-600">
         No hay leads con estos filtros
@@ -64,8 +64,8 @@ export function LeadsTable({
     );
   }
 
-  const from = (page - 1) * PAGE_SIZE + 1;
-  const to = from + rows.length - 1;
+  const from = rows.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const to = rows.length === 0 ? 0 : from + rows.length - 1;
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   function goto(p: number) {
@@ -75,8 +75,13 @@ export function LeadsTable({
 
   return (
     <div className="space-y-3">
+      {rows.length === 0 && (
+        <p className="rounded-md border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-600">
+          Esta página no tiene resultados. Volvé a la anterior.
+        </p>
+      )}
       {/* Desktop */}
-      <table className="hidden w-full text-left text-sm md:table">
+      <table className={`${rows.length === 0 ? "!hidden" : "hidden"} w-full text-left text-sm md:table`}>
         <thead className="border-b border-neutral-200 text-xs text-neutral-600">
           <tr>
             <th scope="col" className="py-2 pr-3 font-medium">Nombre</th>

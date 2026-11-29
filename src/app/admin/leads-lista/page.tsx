@@ -1,7 +1,8 @@
 import { getAssignableUsers, getLeads } from "./actions";
 import { parseLeadFilters } from "@/lib/leads/filters";
 import { LeadsFilters } from "@/components/admin/leads/leads-filters";
-import { LeadsTable } from "@/components/admin/leads/leads-table";
+import { Suspense } from "react";
+import { LeadsTableWithDrawer } from "@/components/admin/leads/leads-table-with-drawer";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,12 @@ export default async function LeadsListaPage({
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Leads</h1>
-      <LeadsFilters users={users} />
-      <LeadsTable rows={rows} total={total} page={page} />
+      <Suspense fallback={null}>
+        <LeadsFilters users={users} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LeadsTableWithDrawer rows={rows} total={total} page={page} />
+      </Suspense>
     </div>
   );
 }
