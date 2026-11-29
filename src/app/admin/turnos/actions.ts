@@ -22,6 +22,7 @@ export type AppointmentRow = {
   notes: string | null;
   fee_amount: number | null;
   created_by: string | null;
+  origin: "staff" | "web";
 };
 
 export type BookInput = {

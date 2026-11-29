@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BookingFlow } from "@/components/publico/booking-flow";
 import { getPublicDoctors } from "@/app/(public)/actions";
+import { getClubTz } from "@/lib/time/zone";
 
 export const metadata: Metadata = {
   title: "Reservar consulta médica",
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function TurnosPage() {
-  const doctors = await getPublicDoctors();
+  const [doctors, tz] = await Promise.all([getPublicDoctors(), getClubTz()]);
   return (
     <>
       <section className="border-b border-pub-line bg-pub-mist">
@@ -26,7 +27,7 @@ export default async function TurnosPage() {
         </div>
       </section>
       <section className="mx-auto max-w-3xl px-4 py-12 sm:px-6" aria-label="Reserva">
-        <BookingFlow doctors={doctors} />
+        <BookingFlow doctors={doctors} tz={tz} />
       </section>
     </>
   );

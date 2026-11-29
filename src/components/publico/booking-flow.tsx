@@ -26,7 +26,9 @@ const h2Cls = "font-pub-serif text-2xl font-semibold leading-tight text-pub-ink 
 
 type Status = "idle" | "loading" | "ready" | "error";
 
-export function BookingFlow({ doctors }: { doctors: BookingDoctor[] }) {
+const DEFAULT_TZ = "America/Argentina/Buenos_Aires";
+
+export function BookingFlow({ doctors, tz = DEFAULT_TZ }: { doctors: BookingDoctor[]; tz?: string }) {
   const [doctorId, setDoctorId] = useState("");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [status, setStatus] = useState<Status>("idle");
@@ -58,14 +60,14 @@ export function BookingFlow({ doctors }: { doctors: BookingDoctor[] }) {
     },
   });
 
-  const groups = useMemo(() => groupSlotsByDay(slots), [slots]);
+  const groups = useMemo(() => groupSlotsByDay(slots, tz), [slots, tz]);
 
   async function loadSlots(id: string) {
     const mine = ++reqId.current;
     setStatus("loading");
     setSlots([]);
     try {
-      const res = await getPublicAvailability(id, bookingRange(RANGE_DAYS));
+      const res = await getPublicAvailability(id, bookingRange(RANGE_DAYS, Date.now(), tz));
       if (mine !== reqId.current) return; // respuesta vieja
       setSlots(res);
       setStatus("ready");
