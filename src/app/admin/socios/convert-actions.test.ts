@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
+const calls = vi.hoisted(() => [] as Call[]);
+const results = vi.hoisted(() => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+    from: (table: string) => {
+      const call: Call = { table, op: "select", filters: [] };
+      calls.push(call);
+      const settle = () => {
+        const r = results[`${table}.${call.op}`] ?? {};
+        return { data: r.data ?? null, error: r.error ?? null };
+      };
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "insert", "update", "delete"]) {
+        b[m] = (payload?: unknown) => {
+          if (m !== "select" || call.op === "select") {
+            if (m !== "select") call.op = m;
+            if (m !== "select") call.payload = payload;
+          }
+          return b;
+        };
+      }
+      for (const m of ["eq", "or", "limit", "order"]) {
+        b[m] = (...args: unknown[]) => {
+          call.filters.push([m, ...args]);
+          return b;
+        };
+      }
+      b.single = async () => settle();
+      b.maybeSingle = async () => settle();
+      b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
+        Promise.resolve(settle()).then(res, rej);
+      return b;
+    },
+  }),
+}));
+
+import { convertLeadToMember, getConvertPrefill } from "./convert-actions";
+
+const base = { first_name: "Ana", last_name: "Paz", dni: "30.111.222" };
+const dup = {
+  code: "23505",
+  message: 'duplicate key value violates unique constraint "members_dni_uidx"',
+};
+const ops = (table: string, op: string) =>
+  calls.filter((c) => c.table === table && c.op === op);
+
+beforeEach(() => {
+  calls.length = 0;
+  for (const k of Object.keys(results)) delete results[k];
+});
+
+describe("convertLeadToMember", () => {
+  test("lead inexistente", async () => {
+    results["leads.select"] = { data: null };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: false, error: "lead_inexistente" });
+  });
+
+  test("ya convertido: idempotente, sin insert ni update", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "socio", converted_member_id: "M9" },
+    };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: true, memberId: "M9", alreadyConverted: true });
+    expect(ops("members", "insert")).toHaveLength(0);
+    expect(ops("leads", "update")).toHaveLength(0);
+  });
+
+  test("crea member origin=lead y actualiza el lead", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
+    };
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: true, memberId: "M1" });
+    const ins = ops("members", "insert")[0].payload as Record<string, unknown>;
+    expect(ins).toMatchObject({
+      origin: "lead",
+      source_lead_id: "L1",
+      contact_id: "C1",
+      dni: "30111222",
+    });
+    const upd = ops("leads", "update")[0];
+    expect(upd.payload).toEqual({ status: "socio", converted_member_id: "M1" });
+    expect(upd.filters).toContainEqual(["eq", "id", "L1"]);
+  });
+
+  test("dni duplicado: error y lead intacto", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
+    };
+    results["members.select"] = { data: null };
+    results["members.insert"] = { error: dup };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: false, error: "dni_duplicado" });
+    expect(ops("leads", "update")).toHaveLength(0);
+  });
+
+  test("contacto ya socio", async () => {
+    results["leads.select"] = {
+      data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null },
+    };
+    results["members.select"] = { data: { id: "M7" } };
+    const r = await convertLeadToMember("L1", base);
+    expect(r).toEqual({ ok: false, error: "ya_socio" });
+    expect(ops("members", "insert")).toHaveLength(0);
+  });
+});
+
+describe("getConvertPrefill", () => {
+  test("lee contacto del lead", async () => {
+    results["leads.select"] = {
+      data: {
+        contact_id: "C1",
+        contact: { display_name: "Ana", phone: "1", email: "a@b.c" },
+      },
+    };
+    expect(await getConvertPrefill("L1")).toEqual({
+      display_name: "Ana",
+      phone: "1",
+      email: "a@b.c",
+      contact_id: "C1",
+    });
+  });
+});
