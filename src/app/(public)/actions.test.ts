@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+type Call = { table: string; op: string; payload?: unknown; filters: unknown[][]; cols?: unknown };
+const calls = vi.hoisted(() => [] as Call[]);
+const state = vi.hoisted(() => ({
+  tables: {} as Record<string, { data?: unknown; count?: number }>,
+  apptInsertError: null as unknown,
+  insertErrorTables: [] as string[],
+  genArgs: [] as unknown[],
+}));
+
+function makeClient() {
+  return {
+    from: (table: string) => {
+      const call: Call = { table, op: "select", filters: [] };
+      calls.push(call);
+      const settle = (single: boolean) => {
+        if (call.op === "insert") {
+          if (state.insertErrorTables.includes(table)) return { data: null, error: { code: "x" } };
+          if (table === "appointments" && state.apptInsertError) {
+            return { data: null, error: state.apptInsertError };
+          }
+          return { data: single ? { id: `${table}-new` } : null, error: null };
+        }
+        const t = state.tables[table] ?? {};
+        return { data: t.data ?? null, count: t.count ?? 0, error: null };
+      };
+      const b: Record<string, unknown> = {};
+      b.select = (cols?: unknown) => {
+        call.cols = cols;
+        return b;
+      };
+      b.insert = (payload?: unknown) => {
+        call.op = "insert";
+        call.payload = payload;
+        return b;
+      };
+      for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit"]) {
+        b[m] = (...args: unknown[]) => {
+          call.filters.push([m, ...args]);
+          return b;
+        };
+      }
+      b.single = async () => settle(true);
+      b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
+        Promise.resolve(settle(false)).then(res, rej);
+      return b;
+    },
+  };
+}
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient() }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4, 5.6.7.8" }),
+}));
+vi.mock("@/lib/time/zone", async (orig) => ({
+  ...(await orig<typeof import("@/lib/time/zone")>()),
+  getClubTz: async () => "America/Argentina/Buenos_Aires",
+}));
+vi.mock("@/lib/turnos/slots", async (orig) => {
+  const m = await orig<typeof import("@/lib/turnos/slots")>();
+  return {
+    ...m,
+    generateSlots: (p: Parameters<typeof m.generateSlots>[0]) => {
+      state.genArgs.push(p.dateRange);
+      return m.generateSlots(p);
+    },
+  };
+});
+
+import * as actions from "./actions";
+import {
+  getPublicAvailability,
+  getPublicDoctors,
+  publicBookAppointment,
+  submitLead,
+} from "./actions";
+
+const AV = [{ weekday: 1, start_time: "09:00:00", end_time: "10:00:00", slot_minutes: 20 }];
+const OK_START = "2026-11-30T12:00:00.000Z"; // lunes 09:00 ART
+const writes = (table?: string) =>
+  calls.filter((c) => c.op === "insert" && (!table || c.table === table));
+
+const lead = (over: Record<string, unknown> = {}) => ({
+  nombre: "Ana",
+  telefono: "1155550000",
+  email: "ana@x.com",
+  consentimiento: true,
+  ...over,
+});
+const booking = (over: Record<string, unknown> = {}) => ({
+  nombre: "Ana",
+  dni: "30111222",
+  telefono: "1155550000",
+  email: "ana@x.com",
+  consentimiento: true,
+  doctorId: "7b0f6c7e-5a52-4a52-9a3c-1f1d3c1f2a11",
+  startsAt: OK_START,
+  durationMin: 20,
+  ...over,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-29T15:00:00Z"));
+  calls.length = 0;
+  state.genArgs = [];
+  state.apptInsertError = null;
+  state.insertErrorTables = [];
+  state.tables = {
+    doctors: { data: { id: "d1", fee_amount: 15000, active: true } },
+    doctor_availability: { data: AV },
+    doctor_time_off: { data: [] },
+    appointments: { data: [], count: 0 },
+    contacts: { data: [{ id: "c1" }] },
+    public_submissions: { count: 0 },
+  };
+});
+afterEach(() => vi.useRealTimers());
+
+describe("submitLead", () => {
+  test("honeypot relleno: ok silencioso y cero escrituras", async () => {
+    const r = await submitLead(lead({ website: "http://spam" }));
+    expect(r).toEqual({ ok: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("datos invalidos", async () => {
+    expect(await submitLead(lead({ consentimiento: false }))).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("rate limited: demasiados_intentos, sin contact/lead/consent", async () => {
+    state.tables.public_submissions = { count: 99 };
+    const r = await submitLead(lead());
+    expect(r).toEqual({ ok: false, error: "demasiados_intentos" });
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("ok: crea contact + lead web + consent", async () => {
+    state.tables.contacts = { data: [] };
+    const r = await submitLead(lead());
+    expect(r.ok).toBe(true);
+    expect(writes("contacts")).toHaveLength(1);
+    expect(writes("leads")[0].payload).toMatchObject({ channel_source: "web" });
+    expect(writes("consents")[0].payload).toMatchObject({ kind: "lead_web" });
+    const sub = writes("public_submissions")[0].payload as Record<string, string>;
+    expect(JSON.stringify(sub)).not.toContain("1155550000");
+    expect(JSON.stringify(sub)).not.toContain("1.2.3.4");
+  });
+});
+
+describe("publicBookAppointment", () => {
+  test("tope de pendientes: limite_turnos, sin insertar turno", async () => {
+    state.tables.appointments = { data: [], count: 2 };
+    const r = await publicBookAppointment(booking());
+    expect(r).toEqual({ ok: false, error: "limite_turnos" });
+    expect(writes("appointments")).toHaveLength(0);
+    expect(writes("leads")).toHaveLength(0);
+  });
+
+  test("honeypot: ok silencioso sin escrituras", async () => {
+    expect(await publicBookAppointment(booking({ website: "x" }))).toEqual({ ok: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("ok: turno web pendiente_pago + lead web + consent", async () => {
+    const r = await publicBookAppointment(booking());
+    expect(r.ok).toBe(true);
+    expect(writes("appointments")[0].payload).toMatchObject({
+      origin: "web",
+      status: "pendiente_pago",
+      starts_at: OK_START,
+      ends_at: "2026-11-30T12:20:00.000Z",
+    });
+    expect(writes("leads")[0].payload).toMatchObject({ channel_source: "web" });
+    expect(writes("consents")[0].payload).toMatchObject({ kind: "booking_web" });
+  });
+
+  test("23P01 -> slot_ocupado", async () => {
+    state.apptInsertError = { code: "23P01" };
+    expect(await publicBookAppointment(booking())).toEqual({ ok: false, error: "slot_ocupado" });
+    expect(writes("leads")).toHaveLength(0);
+  });
+
+  test("slot fuera de agenda -> slot_invalido, sin turno", async () => {
+    const r = await publicBookAppointment(booking({ startsAt: "2026-11-30T20:00:00.000Z" }));
+    expect(r).toEqual({ ok: false, error: "slot_invalido" });
+    expect(writes("appointments")).toHaveLength(0);
+  });
+});
+
+describe("fix round 1", () => {
+  test("rateLimit no es un server action exportado", () => {
+    expect((actions as Record<string, unknown>).rateLimit).toBeUndefined();
+  });
+
+  test("booking rate limited -> demasiados_intentos", async () => {
+    state.tables.public_submissions = { count: 99 };
+    expect(await publicBookAppointment(booking())).toEqual({ ok: false, error: "demasiados_intentos" });
+    expect(writes("appointments")).toHaveLength(0);
+    expect(writes("contacts")).toHaveLength(0);
+  });
+
+  test("booking hashea telefono e IP en public_submissions", async () => {
+    await publicBookAppointment(booking());
+    const sub = JSON.stringify(writes("public_submissions")[0].payload);
+    expect(sub).not.toContain("1155550000");
+    expect(sub).not.toContain("1.2.3.4");
+  });
+
+  test("medico inactivo -> error, sin turno", async () => {
+    state.tables.doctors = { data: { id: "d1", fee_amount: 1, active: false } };
+    const r = await publicBookAppointment(booking());
+    expect(r.ok).toBe(false);
+    expect(writes("appointments")).toHaveLength(0);
+  });
+
+  test("DNI en notes de turno y lead; lead despues del turno", async () => {
+    await publicBookAppointment(booking());
+    expect(writes("appointments")[0].payload).toMatchObject({ notes: "DNI: 30111222" });
+    expect(writes("leads")[0].payload).toMatchObject({ notes: "DNI: 30111222" });
+    const order = calls.filter((c) => c.op === "insert").map((c) => c.table);
+    expect(order.indexOf("consents")).toBeLessThan(order.indexOf("appointments"));
+    expect(order.indexOf("appointments")).toBeLessThan(order.indexOf("leads"));
+  });
+
+  test("falla de consent -> error, sin turno", async () => {
+    state.insertErrorTables = ["consents"];
+    expect(await publicBookAppointment(booking())).toEqual({ ok: false, error: "error" });
+    expect(writes("appointments")).toHaveLength(0);
+  });
+
+  test("falla de consent en lead -> error", async () => {
+    state.insertErrorTables = ["consents"];
+    expect(await submitLead(lead())).toEqual({ ok: false, error: "error" });
+    expect(writes("leads")).toHaveLength(0);
+  });
+
+  test("cap por contact_id aunque cambie el telefono", async () => {
+    state.tables.appointments = { data: [], count: 2 };
+    const r = await publicBookAppointment(booking({ telefono: "1199990000" }));
+    expect(r).toEqual({ ok: false, error: "limite_turnos" });
+    const q = calls.find((c) => c.table === "appointments" && c.filters.some((f) => f[1] === "contact_id"));
+    expect(q?.filters).toContainEqual(["eq", "contact_id", "c1"]);
+  });
+});
+
+describe("getPublicAvailability", () => {
+  test("clampa rango enorme/pasado y devuelve solo Slot[]", async () => {
+    state.tables.appointments = {
+      data: [{ id: "a", contact_id: "secret", notes: "x", starts_at: "2026-12-01T12:00:00Z", ends_at: "2026-12-01T12:20:00Z", status: "confirmado" }],
+    };
+    const slots = await getPublicAvailability("d1", { from: "2020-01-01", to: "2030-01-01" });
+    expect(state.genArgs[0]).toEqual({ from: "2026-11-29", to: "2027-01-13" });
+    expect(slots.length).toBeGreaterThan(0);
+    for (const s of slots) expect(Object.keys(s).sort()).toEqual(["ends_at", "starts_at"]);
+    expect(JSON.stringify(slots)).not.toContain("secret");
+  });
+
+  test("rango totalmente pasado -> []", async () => {
+    expect(await getPublicAvailability("d1", { from: "2020-01-01", to: "2020-02-01" })).toEqual([]);
+  });
+});
+
+describe("getPublicDoctors", () => {
+  test("solo active y 3 campos", async () => {
+    state.tables.doctors = { data: [{ id: "d1", full_name: "Dra", especialidad: "Clinica" }] };
+    const r = await getPublicDoctors();
+    expect(r).toHaveLength(1);
+    const c = calls[0];
+    expect(c.cols).toBe("id,full_name,especialidad");
+    expect(c.filters).toContainEqual(["eq", "active", true]);
+  });
+});

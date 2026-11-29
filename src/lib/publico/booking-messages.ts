@@ -1,0 +1,17 @@
+export const BOOKING_SUCCESS =
+  "Reservaste tu consulta. Te vamos a contactar para confirmar y coordinar el pago.";
+
+const BOOKING_ERRORS: Record<string, string> = {
+  datos_invalidos: "Revisá los datos ingresados e intentá de nuevo.",
+  demasiados_intentos: "Hiciste muchos intentos seguidos. Probá de nuevo más tarde.",
+  limite_turnos:
+    "Ya tenés reservas pendientes con estos datos. Esperá a que te contactemos para reservar otra.",
+  slot_ocupado:
+    "Ese horario se acaba de ocupar. Actualizamos la lista: elegí otro horario.",
+  error: "Algo salió mal al reservar. Intentá de nuevo en unos minutos.",
+};
+
+/** Traduce el código de error de publicBookAppointment a un mensaje es-AR. */
+export function bookingErrorMessage(code?: string): string {
+  return code && Object.hasOwn(BOOKING_ERRORS, code) ? BOOKING_ERRORS[code] : BOOKING_ERRORS.error;
+}

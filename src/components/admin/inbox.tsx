@@ -41,6 +41,7 @@ export type Conversation = {
   lead_id: string | null;
   lead_status: string | null;
   converted_member_id: string | null;
+  lead_channel_source?: string | null;
 };
 
 export type Staff = { id: string; full_name: string | null; role: string };
@@ -215,6 +216,11 @@ export function Inbox({
                       <div className="flex items-center gap-2">
                         <span className="truncate font-medium">{nameOf(c)}</span>
                         <HandledBadge c={c} />
+                        {c.lead_channel_source === "web" ? (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
+                            Web
+                          </span>
+                        ) : null}
                         {needsAttention(c) ? (
                           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
                             Handoff
