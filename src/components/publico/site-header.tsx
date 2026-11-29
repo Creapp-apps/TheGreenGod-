@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandMark } from "./brand-mark";
+import { NavLink } from "./nav-link";
 
 const NAV = [
   { href: "/", label: "Inicio" },
@@ -23,13 +24,13 @@ export function SiteHeader() {
           className="order-3 flex w-full gap-1 border-t border-pub-line pt-2 md:order-none md:w-auto md:border-0 md:pt-0 md:ml-auto"
         >
           {NAV.map((item) => (
-            <Link
+            <NavLink
               key={item.href}
               href={item.href}
               className={`rounded-md px-3 py-2 text-sm font-medium text-pub-muted hover:bg-pub-mist hover:text-pub-green-800 ${focus}`}
             >
               {item.label}
-            </Link>
+            </NavLink>
           ))}
         </nav>
 
