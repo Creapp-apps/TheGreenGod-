@@ -68,6 +68,7 @@ async function getUser() {
 function revalidate(doctorId?: string) {
   revalidatePath("/admin/medicos");
   if (doctorId) revalidatePath(`/admin/medicos/${doctorId}`);
+  revalidatePath("/admin/medicos/[id]", "page");
 }
 
 export async function createDoctor(
@@ -234,5 +235,6 @@ export async function removeTimeOff(
     .eq("id", timeOffId);
   if (error) return { ok: false, error: "error_licencia" };
   revalidatePath("/admin/medicos");
+  revalidatePath("/admin/medicos/[id]", "page");
   return { ok: true };
 }
