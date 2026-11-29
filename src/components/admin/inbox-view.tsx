@@ -14,7 +14,7 @@ export async function InboxView() {
     supabase
       .from("conversations")
       .select(
-        "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to",
+        "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,lead:leads(status)",
       )
       .order("last_message_at", { ascending: false, nullsFirst: false }),
     supabase.from("profiles").select("id,full_name,role"),
@@ -22,7 +22,14 @@ export async function InboxView() {
 
   return (
     <Inbox
-      conversations={(convs ?? []) as Conversation[]}
+      conversations={(
+        (convs ?? []) as unknown as (Omit<Conversation, "lead_status"> & {
+          lead: { status: string } | { status: string }[] | null;
+        })[]
+      ).map(({ lead, ...c }) => ({
+        ...c,
+        lead_status: (Array.isArray(lead) ? lead[0]?.status : lead?.status) ?? null,
+      }))}
       staff={(staff ?? []) as Staff[]}
       userEmail={user.email ?? "staff"}
     />

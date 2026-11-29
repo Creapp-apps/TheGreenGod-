@@ -211,6 +211,33 @@ describe("runBot", () => {
   });
 });
 
+describe("horario de atención en handoff", () => {
+  const closed = { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } };
+  const open = { tz: "UTC", days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, { open: "00:00", close: "23:59" }])) };
+
+  test("fuera de horario: avisa horario, lead queda en handoff", async () => {
+    db.tables.business_settings = [{ key: "business_hours", value: closed }];
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "4");
+    expect(sendText.mock.calls[0][2]).toMatch(/horario de atención/);
+    expect(db.tables.leads[0].status).toBe("handoff");
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test("dentro de horario: respuesta normal de handoff", async () => {
+    db.tables.business_settings = [{ key: "business_hours", value: open }];
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "4");
+    expect(sendText.mock.calls[0][2]).not.toMatch(/fuera del horario/);
+  });
+
+  test("sin config: siempre abierto (respuesta normal)", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "4");
+    expect(sendText.mock.calls[0][2]).not.toMatch(/fuera del horario/);
+  });
+});
+
 describe("webhook duplicado", () => {
   test("recordInbound NEW=false => no corre el bot (una sola respuesta)", async () => {
     vi.resetModules();

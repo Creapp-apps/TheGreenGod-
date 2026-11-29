@@ -14,8 +14,8 @@ import {
   User,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import {
-  assignConversation,
   getConversationMessages,
   markConversationRead,
   sendReply,
@@ -35,6 +35,7 @@ export type Conversation = {
   bot_active: boolean;
   handled_by: "bot" | "human";
   assigned_to: string | null;
+  lead_status: string | null;
 };
 
 export type Staff = { id: string; full_name: string | null; role: string };
@@ -68,6 +69,23 @@ function when(iso: string | null) {
     : fmtDay.format(d);
 }
 
+/** Handoff pendiente: el lead pasó a humano y nadie lo tomó. */
+const needsAttention = (c: Conversation) => c.lead_status === "handoff" && !c.assigned_to;
+
+function HandledBadge({ c }: { c: Conversation }) {
+  const human = c.handled_by === "human";
+  return (
+    <span
+      className={cn(
+        "rounded px-1.5 py-0.5 text-[10px] font-medium",
+        human ? "bg-emerald-100 text-emerald-800" : "bg-neutral-100 text-neutral-600",
+      )}
+    >
+      {human ? "Humano" : "Bot"}
+    </span>
+  );
+}
+
 function nameOf(c: Conversation) {
   return c.contact_name || c.contact_handle || c.external_id;
 }
@@ -83,6 +101,7 @@ export function Inbox({
 }) {
   const [filter, setFilter] = useState<"todos" | ChannelKey>("todos");
   const [onlyUnread, setOnlyUnread] = useState(false);
+  const [onlyPending, setOnlyPending] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const list = useMemo(
@@ -90,11 +109,13 @@ export function Inbox({
       conversations.filter(
         (c) =>
           (filter === "todos" || c.channel === filter) &&
-          (!onlyUnread || c.unread > 0),
+          (!onlyUnread || c.unread > 0) &&
+          (!onlyPending || needsAttention(c)),
       ),
-    [conversations, filter, onlyUnread],
+    [conversations, filter, onlyUnread, onlyPending],
   );
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
+  const pending = conversations.filter(needsAttention).length;
   const totalUnread = conversations.reduce((n, c) => n + (c.unread || 0), 0);
 
   return (
@@ -134,9 +155,23 @@ export function Inbox({
             )}
             <button
               type="button"
-              onClick={() => setOnlyUnread((v) => !v)}
+              onClick={() => setOnlyPending((v) => !v)}
               className={cn(
                 "ml-auto rounded-md px-2 py-1.5 text-xs",
+                onlyPending
+                  ? "bg-amber-600 text-white"
+                  : pending > 0
+                    ? "bg-amber-100 text-amber-900"
+                    : "text-neutral-600 hover:bg-neutral-100",
+              )}
+            >
+              Pendientes{pending > 0 ? ` (${pending})` : ""}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyUnread((v) => !v)}
+              className={cn(
+                "rounded-md px-2 py-1.5 text-xs",
                 onlyUnread
                   ? "bg-neutral-900 text-white"
                   : "text-neutral-600 hover:bg-neutral-100",
@@ -174,6 +209,12 @@ export function Inbox({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span className="truncate font-medium">{nameOf(c)}</span>
+                        <HandledBadge c={c} />
+                        {needsAttention(c) ? (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                            Handoff
+                          </span>
+                        ) : null}
                         <span className="ml-auto shrink-0 text-xs text-neutral-500">
                           {when(c.last_message_at)}
                         </span>
@@ -297,8 +338,17 @@ function Thread({
 
   function assign(userId: string) {
     setAssignedTo(userId);
-    if (userId) startAssign(() => assignConversation(conversation.id, userId));
+    if (userId) startAssign(() => assignTo(conversation.id, userId));
   }
+
+  function claim() {
+    startAssign(async () => {
+      const res = await claimConversation(conversation.id);
+      if (!res.ok) setError(res.error ?? "No se pudo tomar la conversación.");
+    });
+  }
+
+  const unassignedHandoff = needsAttention(conversation) && !assignedTo;
 
   const botOn = conversation.bot_active && conversation.handled_by === "bot";
 
@@ -333,12 +383,20 @@ function Thread({
             )}
           </p>
         </div>
+        <HandledBadge c={conversation} />
+        <button
+          type="button"
+          onClick={claim}
+          className="ml-auto rounded-md bg-neutral-900 px-2 py-1 text-xs text-white"
+        >
+          Tomar
+        </button>
         {staff.length > 0 ? (
           <select
             value={assignedTo}
             onChange={(e) => assign(e.target.value)}
             aria-label="Asignar a"
-            className="ml-auto rounded-md border border-neutral-200 bg-white px-2 py-1 text-xs"
+            className="rounded-md border border-neutral-200 bg-white px-2 py-1 text-xs"
           >
             <option value="">Sin asignar</option>
             {staff.map((s) => (
@@ -349,6 +407,15 @@ function Thread({
           </select>
         ) : null}
       </header>
+
+      {unassignedHandoff ? (
+        <div
+          role="alert"
+          className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900"
+        >
+          Handoff pendiente: el bot derivó este caso a una persona y nadie lo tomó. Usá &quot;Tomar&quot; o asignalo.
+        </div>
+      ) : null}
 
       <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-4">
         {loading ? (

@@ -4,6 +4,7 @@ import { sendText } from "@/lib/meta/send";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
 import type { LeadClassification, LeadStatus } from "@/lib/crm/types";
 import { getNode } from "./flow";
+import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyReply } from "./nlu";
 import { advance, type BotEvent, type BotOutcome, type BotSession } from "./state-machine";
 
@@ -32,6 +33,21 @@ const CONV_COLS =
 
 /** "no", "ninguno/a", "nada" => respuesta de salud negativa. */
 const NEGATIVE_HEALTH = /^\s*(no|ningun[oa]?|nada)\b/i;
+
+/** Config de horario; sin fila (o con error) => null => siempre abierto. */
+async function loadBusinessHours(admin: ReturnType<typeof createAdminClient>): Promise<BusinessHours | null> {
+  try {
+    const { data } = await admin.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
+    const v = (data as { value?: BusinessHours } | null)?.value;
+    return v && typeof v.tz === "string" && v.days ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+const outOfHoursReply = (cfg: BusinessHours) =>
+  `Gracias. En este momento estamos fuera del horario de atención (${describeBusinessHours(cfg)}). ` +
+  "Una persona de nuestro equipo retomará tu caso dentro del horario de atención y se pondrá en contacto con vos.";
 
 const freshSession = (): BotSession => ({ state: "inicio", retries: 0, consent: false, answers: {} });
 
@@ -129,7 +145,18 @@ export async function runBot(conversationId: string, inboundText: string | null)
     handoff = handoff || !!next.handoff;
     outcome = next;
   }
-  if (handoff) leadUpdate = { ...leadUpdate, status: "handoff" };
+  if (handoff) {
+    leadUpdate = { ...leadUpdate, status: "handoff" };
+    // Fuera de horario: el lead queda en cola (status handoff) y el aviso lo aclara.
+    const hours = await loadBusinessHours(admin);
+    if (hours && !isWithinBusinessHours(new Date(), hours)) {
+      const normal = getNode("handoff").prompt;
+      const msg = outOfHoursReply(hours);
+      const i = replies.indexOf(normal);
+      if (i >= 0) replies[i] = msg;
+      else replies.push(msg);
+    }
+  }
 
   const session = outcome.session;
   const consentJustGiven = session.consent && !prev.consent;
