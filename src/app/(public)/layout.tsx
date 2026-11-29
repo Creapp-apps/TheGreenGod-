@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Public_Sans, Source_Serif_4 } from "next/font/google";
 import { SiteFooter } from "@/components/publico/site-footer";
 import { SiteHeader } from "@/components/publico/site-header";
+import { SplashScreen } from "@/components/publico/splash-screen";
 
 const serif = Source_Serif_4({
   subsets: ["latin"],
@@ -31,6 +32,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       >
         Saltar al contenido
       </a>
+      <SplashScreen />
       <SiteHeader />
       <main id="contenido" className="flex-1">
         {children}
