@@ -9,6 +9,7 @@ const ERRORS: Record<string, string> = {
   no_autorizado: "Tu sesión venció. Volvé a iniciar sesión.",
   contacto_error: "No pudimos crear o encontrar el contacto. Revisá los datos.",
   transicion_invalida: "Ese cambio de estado no está permitido para el turno.",
+  url_invalida: "El link de videollamada debe empezar con http:// o https://.",
   no_encontrado: "No encontramos el turno.",
 };
 

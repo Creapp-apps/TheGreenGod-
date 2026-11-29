@@ -25,7 +25,15 @@ export default async function TurnosPage({
   if (to > maxTo) to = maxTo;
 
   const doctor = doctors.find((d) => d.id === sp.medico);
-  const agenda = doctor ? await getDoctorAgenda(doctor.id, { from, to }) : null;
+  let agenda: Awaited<ReturnType<typeof getDoctorAgenda>> | null = null;
+  let agendaFailed = false;
+  if (doctor) {
+    try {
+      agenda = await getDoctorAgenda(doctor.id, { from, to });
+    } catch {
+      agendaFailed = true;
+    }
+  }
   const names = agenda ? await getContactNames([...new Set(agenda.appointments.map((a) => a.contact_id))]) : {};
 
   return (
@@ -61,7 +69,11 @@ export default async function TurnosPage({
         </button>
       </form>
 
-      {!doctor || !agenda ? (
+      {sp.medico && (!doctor || agendaFailed) ? (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {doctor ? "No pudimos cargar la agenda. Probá de nuevo." : "No encontramos al médico elegido."}
+        </p>
+      ) : !doctor || !agenda ? (
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
           Elegí un médico para ver su agenda.
         </p>

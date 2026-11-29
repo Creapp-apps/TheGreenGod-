@@ -8,6 +8,7 @@ import {
   type AppointmentRow,
 } from "@/app/admin/turnos/actions";
 import type { ApptEvent } from "@/lib/turnos/types";
+import { isSafeHttpUrl } from "@/lib/turnos/url";
 import { allowedEvents, errorMessage, EVENT_LABEL } from "./helpers";
 
 export function AppointmentActions({ appointment }: { appointment: AppointmentRow }) {
@@ -65,11 +66,14 @@ export function AppointmentActions({ appointment }: { appointment: AppointmentRo
       </div>
       {!editing && (appointment.meeting_url || appointment.notes) && (
         <div className="text-xs text-neutral-600">
-          {appointment.meeting_url && (
-            <a href={appointment.meeting_url} target="_blank" rel="noreferrer" className="underline">
-              Videollamada
-            </a>
-          )}
+          {appointment.meeting_url &&
+            (isSafeHttpUrl(appointment.meeting_url) ? (
+              <a href={appointment.meeting_url} target="_blank" rel="noreferrer" className="underline">
+                Videollamada
+              </a>
+            ) : (
+              <span>{appointment.meeting_url}</span>
+            ))}
           {appointment.notes && <p>{appointment.notes}</p>}
         </div>
       )}

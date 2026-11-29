@@ -5,6 +5,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
+import { isSafeHttpUrl } from "@/lib/turnos/url";
 import { nextApptStatus } from "@/lib/turnos/status";
 import type { ApptEvent, ApptStatus, Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
 
@@ -106,6 +107,9 @@ export async function bookAppointment(
 ): Promise<{ ok: boolean; appointmentId?: string; error?: string }> {
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
+  if (input.meeting_url?.trim() && !isSafeHttpUrl(input.meeting_url)) {
+    return { ok: false, error: "url_invalida" };
+  }
 
   const startMs = Date.parse(input.startsAt);
   if (Number.isNaN(startMs) || !Number.isFinite(input.durationMin) || input.durationMin <= 0) {
@@ -159,7 +163,7 @@ export async function bookAppointment(
       starts_at: new Date(startMs).toISOString(),
       ends_at: new Date(startMs + input.durationMin * 60_000).toISOString(),
       status: "pendiente_pago",
-      meeting_url: input.meeting_url ?? null,
+      meeting_url: input.meeting_url?.trim() || null,
       notes: input.notes ?? null,
       fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
       created_by: user.id,
@@ -231,10 +235,15 @@ export async function updateAppointmentDetails(
   if (!user) return { ok: false, error: "no_autorizado" };
   const clean = (v?: string | null) => (v && v.trim() !== "" ? v.trim() : null);
   const update: Record<string, string | null> = {};
-  if (patch.meeting_url !== undefined) update.meeting_url = clean(patch.meeting_url);
+  if (patch.meeting_url !== undefined) {
+    const url = clean(patch.meeting_url);
+    if (url && !isSafeHttpUrl(url)) return { ok: false, error: "url_invalida" };
+    update.meeting_url = url;
+  }
   if (patch.notes !== undefined) update.notes = clean(patch.notes);
-  const { error } = await supabase.from("appointments").update(update).eq("id", id);
+  const { data, error } = await supabase.from("appointments").update(update).eq("id", id).select("id");
   if (error) return { ok: false, error: "error" };
+  if (!data || data.length === 0) return { ok: false, error: "no_encontrado" };
   revalidatePath("/admin/turnos");
   return { ok: true };
 }

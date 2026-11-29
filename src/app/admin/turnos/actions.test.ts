@@ -55,7 +55,7 @@ vi.mock("@/lib/time/zone", async (orig) => ({
   getClubTz: async () => "America/Argentina/Buenos_Aires",
 }));
 
-import { bookAppointment, getDoctorAgenda, setAppointmentStatus } from "./actions";
+import { bookAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
 
 // Lunes 2026-11-30, 09:00-10:00 ART (UTC-3), slots de 20 min.
 const AV = [{ weekday: 1, start_time: "09:00", end_time: "10:00", slot_minutes: 20 }];
@@ -184,5 +184,36 @@ describe("getDoctorAgenda", () => {
       "2026-11-30T12:40:00.000Z",
     ]);
     expect(r.appointments).toHaveLength(1);
+  });
+});
+
+describe("updateAppointmentDetails", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    state.user = true;
+    state.tables = {};
+  });
+  test("0 filas -> no_encontrado", async () => {
+    state.tables.appointments = { data: [] };
+    expect(await updateAppointmentDetails("x", { notes: "n" })).toEqual({ ok: false, error: "no_encontrado" });
+  });
+  test("1 fila -> ok", async () => {
+    state.tables.appointments = { data: [{ id: "a1" }] };
+    expect(await updateAppointmentDetails("a1", { notes: "n" })).toEqual({ ok: true });
+  });
+  test("url peligrosa -> url_invalida, sin update", async () => {
+    const r = await updateAppointmentDetails("a1", { meeting_url: "javascript:alert(1)" });
+    expect(r).toEqual({ ok: false, error: "url_invalida" });
+    expect(calls.length).toBe(0);
+  });
+});
+
+describe("bookAppointment url", () => {
+  test("meeting_url peligrosa -> url_invalida", async () => {
+    state.user = true;
+    expect(await bookAppointment(input({ meeting_url: "javascript:alert(1)" }))).toEqual({
+      ok: false,
+      error: "url_invalida",
+    });
   });
 });
