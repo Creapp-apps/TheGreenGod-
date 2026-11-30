@@ -5,44 +5,55 @@ import { NAV, HEADER_CTA } from "./nav-items";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
+const navItem = `rounded-full px-3 py-2 text-sm font-medium text-pub-on-night-dim transition hover:bg-pub-night hover:text-pub-on-night ${focus}`;
+
+// Opciones repartidas a ambos lados del logo central.
+const mid = Math.ceil(NAV.length / 2);
+const LEFT = NAV.slice(0, mid);
+const RIGHT = NAV.slice(mid);
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-pub-line-dark bg-pub-night/95 backdrop-blur supports-[backdrop-filter]:bg-pub-night/80">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-        <Link href="/" aria-label="The Green God, inicio" className={`rounded-sm ${focus}`}>
+    <header className="fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-3">
+      {/* Isla dinámica: ancho al contenido, centrada; crece si se suman secciones. */}
+      <nav
+        aria-label="Principal"
+        className="flex max-w-full flex-wrap items-center justify-center gap-x-1 gap-y-2 rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/70 px-3 py-2 shadow-lg shadow-black/30 backdrop-blur-md"
+      >
+        {LEFT.map((item) => (
+          <NavLink key={item.href} href={item.href} className={navItem}>
+            {item.label}
+          </NavLink>
+        ))}
+
+        {/* Centro: wordmark */}
+        <Link
+          href="/"
+          aria-label="The Green God, inicio"
+          className={`mx-2 flex shrink-0 justify-center rounded-md ${focus}`}
+        >
           <Image
-            src="/logo-horizontal.png"
+            src="/logo-letras.png"
             alt="The Green God"
-            width={2720}
-            height={1530}
+            width={1223}
+            height={388}
             priority
-            className="h-11 w-auto sm:h-12"
+            className="h-9 w-auto sm:h-10"
           />
         </Link>
 
-        <nav
-          aria-label="Principal"
-          className="order-3 flex w-full gap-1 border-t border-pub-line-dark pt-2 md:order-none md:w-auto md:border-0 md:pt-0 md:ml-auto"
-        >
-          {NAV.map((item) => (
-            <NavLink
-              key={item.href}
-              href={item.href}
-              className={`rounded-md px-3 py-2 text-sm font-medium text-pub-on-night-dim hover:bg-pub-night-2 hover:text-pub-on-night ${focus}`}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-
+        {RIGHT.map((item) => (
+          <NavLink key={item.href} href={item.href} className={navItem}>
+            {item.label}
+          </NavLink>
+        ))}
         <Link
           href={HEADER_CTA.href}
-          className={`inline-flex min-h-11 items-center rounded-md bg-pub-lime px-4 text-sm font-semibold text-pub-night hover:brightness-95 ${focus}`}
+          className={`ml-1 inline-flex min-h-10 items-center rounded-full bg-pub-lime px-5 text-sm font-semibold text-pub-night hover:brightness-95 ${focus}`}
         >
           {HEADER_CTA.label}
         </Link>
-      </div>
+      </nav>
     </header>
   );
 }

@@ -18,7 +18,7 @@ export function NavLink({
     <Link
       href={href}
       aria-current={current ? "page" : undefined}
-      className={`${className ?? ""} aria-[current=page]:bg-pub-mist aria-[current=page]:text-pub-green-800`}
+      className={`${className ?? ""} aria-[current=page]:bg-pub-night-2 aria-[current=page]:text-pub-lime`}
     >
       {children}
     </Link>

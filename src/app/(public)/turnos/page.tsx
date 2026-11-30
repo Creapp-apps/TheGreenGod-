@@ -16,7 +16,7 @@ export default async function TurnosPage() {
   return (
     <>
       <section className="bg-pub-night">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 md:py-20">
+        <div className="mx-auto max-w-6xl px-4 pb-14 pt-28 sm:px-6 md:pb-20 md:pt-32">
           <p className="text-sm font-semibold uppercase tracking-wide text-pub-lime">
             Club social de cultivo · ONG
           </p>
