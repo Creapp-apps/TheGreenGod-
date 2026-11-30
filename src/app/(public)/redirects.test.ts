@@ -13,4 +13,16 @@ describe("redirects del sitio", () => {
       ),
     ).toBe(true);
   });
+
+  it("retira /admin/leads-lista redirigiendo a la Bandeja (/admin/leads)", async () => {
+    const list = (await nextConfig.redirects?.()) ?? [];
+    expect(
+      list.some(
+        (r) =>
+          r.source === "/admin/leads-lista" &&
+          r.destination === "/admin/leads" &&
+          r.permanent === true,
+      ),
+    ).toBe(true);
+  });
 });

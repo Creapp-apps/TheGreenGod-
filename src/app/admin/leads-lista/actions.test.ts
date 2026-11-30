@@ -214,7 +214,7 @@ describe("mutaciones", () => {
       expect(inserts()[0][1]).toEqual([
         { lead_id: "l1", actor_id: "u1", kind: "asignacion", data: { assigned_to: "p9" } },
       ]);
-      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads-lista");
+      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
     });
     test("0 filas -> error sin evento", async () => {
       h.results["leads.update"] = { data: [], error: null };
@@ -274,7 +274,7 @@ describe("mutaciones", () => {
       expect(inserts()[0][1]).toEqual([
         { lead_id: "l1", actor_id: "u1", kind: "status", data: { from: "nuevo", to: "en_seguimiento" } },
       ]);
-      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads-lista");
+      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
     });
     test("update con 0 filas -> error sin evento", async () => {
       h.results.leads = lead();
@@ -298,7 +298,7 @@ describe("mutaciones", () => {
         { lead_id: "l1", actor_id: "u1", kind: "nota", data: { text: "hola" } },
       ]);
       expect(updates()).toHaveLength(0);
-      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads-lista");
+      expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
     });
     test("error de insert -> ok false", async () => {
       h.results["lead_events.insert"] = { data: null, error: { message: "x" } };

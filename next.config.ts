@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
     return [
       // El wizard /tramitar-reprocann fue reemplazado por el funnel /asociarme.
       { source: "/tramitar-reprocann", destination: "/asociarme", permanent: true },
+      // La sección "Leads" se unificó en la Bandeja.
+      { source: "/admin/leads-lista", destination: "/admin/leads", permanent: true },
     ];
   },
 };

@@ -249,7 +249,7 @@ export async function assignLead(
     kind: "asignacion",
     data: { assigned_to: userId },
   });
-  revalidatePath("/admin/leads-lista");
+  revalidatePath("/admin/leads");
   return { ok: true };
 }
 
@@ -291,7 +291,7 @@ export async function setLeadStatus(
     kind: "status",
     data: { from: lead.status, to: status },
   });
-  revalidatePath("/admin/leads-lista");
+  revalidatePath("/admin/leads");
   return { ok: true };
 }
 
@@ -313,6 +313,6 @@ export async function addLeadNote(
     data: { text: trimmed },
   });
   if (!ok) return { ok: false, error: "No se pudo guardar la nota." };
-  revalidatePath("/admin/leads-lista");
+  revalidatePath("/admin/leads");
   return { ok: true };
 }
