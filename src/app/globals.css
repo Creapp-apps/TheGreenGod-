@@ -177,3 +177,34 @@
   -webkit-appearance: none;
   margin: 0;
 }
+
+/* Splash pública: el HTML del servidor ya trae la capa y un script previo al primer pintado
+   marca <html data-splash="1">. Así no hay parpadeo del sitio antes de la splash. */
+.tgg-splash {
+  display: none;
+}
+html[data-splash] .tgg-splash {
+  display: flex;
+}
+html[data-splash] body {
+  overflow: hidden;
+}
+html[data-splash="out"] .tgg-splash {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease-in-out;
+}
+@keyframes tgg-splash-logo {
+  from { opacity: 0; transform: scale(0.55); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes tgg-splash-tag {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.tgg-splash-logo {
+  animation: tgg-splash-logo 1.3s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.tgg-splash-tag {
+  animation: tgg-splash-tag 0.6s ease 0.7s backwards;
+}

@@ -3,6 +3,7 @@ import { Public_Sans, Source_Serif_4 } from "next/font/google";
 import { ChatWidget } from "@/components/publico/chat-widget";
 import { SiteFooter } from "@/components/publico/site-footer";
 import { SiteHeader } from "@/components/publico/site-header";
+import { SPLASH_BOOT_SCRIPT } from "@/components/publico/splash-boot";
 import { SplashScreen } from "@/components/publico/splash-screen";
 
 const serif = Source_Serif_4({
@@ -33,6 +34,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       >
         Saltar al contenido
       </a>
+      <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
       <SplashScreen />
       <SiteHeader />
       <main id="contenido" className="flex-1">
