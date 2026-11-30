@@ -95,4 +95,10 @@ describe("getInbox", () => {
     const { webPending } = await getInbox({ page: 1 });
     expect(webPending).toBe(1);
   });
+
+  test("devuelve webTotal (total de leads web que matchean el filtro)", async () => {
+    h.results.leads = { data: [leadRow], count: 457, error: null };
+    const { webTotal } = await getInbox({ page: 1 });
+    expect(webTotal).toBe(457);
+  });
 });

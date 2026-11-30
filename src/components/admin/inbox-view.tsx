@@ -10,13 +10,14 @@ export async function InboxView({
 }) {
   const user = await requireUser();
   const filters = parseLeadFilters(searchParams);
-  const { items, staff, webPending } = await getInbox(filters);
+  const { items, staff, webPending, webTotal } = await getInbox(filters);
 
   return (
     <Inbox
       items={items}
       staff={staff}
       webPending={webPending}
+      webTotal={webTotal}
       filters={filters}
       userId={user.id}
       userEmail={user.email ?? "staff"}

@@ -18,7 +18,12 @@ const WEB_SOURCES = ["web", "asociacion"];
 const LEAD_CAP = 200;
 
 export type Staff = { id: string; full_name: string | null; role: string };
-export type InboxResult = { items: InboxItem[]; staff: Staff[]; webPending: number };
+export type InboxResult = {
+  items: InboxItem[];
+  staff: Staff[];
+  webPending: number;
+  webTotal: number;
+};
 
 // Inbound unificado: conversaciones de canales + leads web/asociación.
 // Los filtros (estado/clasificación/asignado/búsqueda) se aplican server-side a
@@ -38,6 +43,7 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
     .from("leads")
     .select(
       `id,status,classification,channel_source,created_at,converted_member_id,${contactEmbed},assignee:profiles!leads_assigned_to_fkey(id,full_name)`,
+      { count: "exact" },
     )
     .in("channel_source", WEB_SOURCES);
 
@@ -61,7 +67,7 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
   }
   leadQuery = leadQuery.order("created_at", { ascending: false }).range(0, LEAD_CAP - 1);
 
-  const [{ data: convs }, { data: leads }, { data: staff }, { count: webPending }] =
+  const [{ data: convs }, { data: leads, count: webTotal }, { data: staff }, { count: webPending }] =
     await Promise.all([
       supabase
         .from("conversations")
@@ -86,5 +92,6 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
     items: mergeInbox([...convItems, ...leadItems]),
     staff: (staff ?? []) as Staff[],
     webPending: webPending ?? 0,
+    webTotal: webTotal ?? leadItems.length,
   };
 }

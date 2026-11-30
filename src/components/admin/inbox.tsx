@@ -118,6 +118,12 @@ const TAB_LABEL: Record<InboxTab, string> = {
   whatsapp: "WhatsApp",
   web: "Web",
 };
+const CLASSIFICATIONS: [string, string][] = [
+  ["calificado", "Calificado"],
+  ["falta_requisito", "Falta requisito"],
+  ["fuera", "Fuera"],
+  ["consulta", "Consulta"],
+];
 
 function convMatchesFilters(c: ConversationItem, f: LeadFilters, userId: string): boolean {
   if (f.status && c.lead_status !== f.status) return false;
@@ -134,6 +140,7 @@ export function Inbox({
   items,
   staff,
   webPending,
+  webTotal,
   filters,
   userId,
   userEmail,
@@ -141,6 +148,7 @@ export function Inbox({
   items: InboxItem[];
   staff: Staff[];
   webPending: number;
+  webTotal: number;
   filters: LeadFilters;
   userId: string;
   userEmail: string;
@@ -185,6 +193,8 @@ export function Inbox({
   const selectedConv = selected?.kind === "conversation" ? selected : null;
   const selectedLead = selected?.kind === "lead" ? selected : null;
   const pending = items.filter((i) => i.kind === "conversation" && i.needs_attention).length;
+  const loadedWeb = items.filter((i) => i.kind === "lead").length;
+  const capped = webTotal > loadedWeb;
   const selCls = "rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-xs";
 
   return (
@@ -285,6 +295,19 @@ export function Inbox({
                 </option>
               ))}
             </select>
+            <select
+              className={selCls}
+              value={filters.classification ?? ""}
+              onChange={(e) => pushFilter({ classification: e.target.value || undefined })}
+              aria-label="Clasificación"
+            >
+              <option value="">Clasificación</option>
+              {CLASSIFICATIONS.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex-1 overflow-y-auto">
@@ -312,6 +335,12 @@ export function Inbox({
                 ),
               )
             )}
+            {capped ? (
+              <p className="p-3 text-center text-xs text-neutral-500">
+                Mostrando las solicitudes web más recientes de {webTotal}. Afiná la búsqueda o los
+                filtros para encontrar una específica.
+              </p>
+            ) : null}
           </div>
         </aside>
 
