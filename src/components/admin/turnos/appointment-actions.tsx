@@ -2,22 +2,33 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  setAppointmentStatus,
-  updateAppointmentDetails,
-  type AppointmentRow,
-} from "@/app/admin/turnos/actions";
+import { Pencil, Trash2 } from "lucide-react";
+import { setAppointmentStatus, type AppointmentRow } from "@/app/admin/turnos/actions";
 import type { ApptEvent } from "@/lib/turnos/types";
 import { isSafeHttpUrl } from "@/lib/turnos/url";
-import { allowedEvents, errorMessage, EVENT_LABEL } from "./helpers";
+import { allowedEvents, errorMessage, EVENT_LABEL, formatDay, formatTime } from "./helpers";
+import { EditAppointmentDialog } from "./edit-appointment-dialog";
+import { DeleteAppointmentDialog } from "./delete-appointment-dialog";
 
-export function AppointmentActions({ appointment }: { appointment: AppointmentRow }) {
+export function AppointmentActions({
+  appointment,
+  tz,
+  patient,
+  isAdmin = false,
+  onRemoved,
+}: {
+  appointment: AppointmentRow;
+  tz: string;
+  patient: string;
+  isAdmin?: boolean;
+  /** El padre anima la salida de la fila y refresca. */
+  onRemoved: (id: string) => void;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [url, setUrl] = useState(appointment.meeting_url ?? "");
-  const [notes, setNotes] = useState(appointment.notes ?? "");
+  const [deleting, setDeleting] = useState(false);
 
   function run(event: ApptEvent) {
     setError(null);
@@ -28,43 +39,31 @@ export function AppointmentActions({ appointment }: { appointment: AppointmentRo
     });
   }
 
-  function save() {
-    setError(null);
-    start(async () => {
-      const res = await updateAppointmentDetails(appointment.id, { meeting_url: url, notes });
-      if (!res.ok) setError(errorMessage(res.error));
-      else {
-        setEditing(false);
-        router.refresh();
-      }
-    });
-  }
-
   const events = allowedEvents(appointment.status);
+  const btn = "rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50";
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {events.map((e) => (
-          <button
-            key={e}
-            type="button"
-            disabled={pending}
-            onClick={() => run(e)}
-            className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50"
-          >
+          <button key={e} type="button" disabled={pending} onClick={() => run(e)} className={btn}>
             {EVENT_LABEL[e]}
           </button>
         ))}
-        <button
-          type="button"
-          onClick={() => setEditing((v) => !v)}
-          className="rounded-md px-2.5 py-1 text-xs text-neutral-600 hover:bg-neutral-100"
-        >
-          {editing ? "Cerrar" : "Editar link y nota"}
+        <button type="button" onClick={() => setEditing(true)} className={`${btn} inline-flex items-center gap-1`}>
+          <Pencil className="size-3" aria-hidden="true" /> Editar
         </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setDeleting(true)}
+            className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+          >
+            <Trash2 className="size-3" aria-hidden="true" /> Eliminar
+          </button>
+        )}
       </div>
-      {!editing && (appointment.meeting_url || appointment.notes) && (
+      {(appointment.meeting_url || appointment.notes) && (
         <div className="text-xs text-neutral-600">
           {appointment.meeting_url &&
             (isSafeHttpUrl(appointment.meeting_url) ? (
@@ -77,32 +76,21 @@ export function AppointmentActions({ appointment }: { appointment: AppointmentRo
           {appointment.notes && <p>{appointment.notes}</p>}
         </div>
       )}
-      {editing && (
-        <div className="space-y-2">
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Link de videollamada"
-            className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-neutral-900"
-          />
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Notas"
-            rows={2}
-            className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-neutral-900"
-          />
-          <button
-            type="button"
-            disabled={pending}
-            onClick={save}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
-          >
-            Guardar
-          </button>
-        </div>
-      )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {editing && (
+        <EditAppointmentDialog appointment={appointment} tz={tz} patient={patient} onClose={() => setEditing(false)} />
+      )}
+      {deleting && (
+        <DeleteAppointmentDialog
+          id={appointment.id}
+          summary={`${patient} · ${formatDay(appointment.starts_at, tz)} · ${formatTime(appointment.starts_at, tz)}`}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            onRemoved(appointment.id);
+          }}
+        />
+      )}
     </div>
   );
 }

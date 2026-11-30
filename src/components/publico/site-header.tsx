@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { NavLink } from "./nav-link";
+import { MobileNav } from "./mobile-nav";
 import { NAV, HEADER_CTA } from "./nav-items";
 
 const focus =
@@ -15,10 +16,14 @@ const RIGHT = NAV.slice(mid);
 export function SiteHeader() {
   return (
     <header className="fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-3">
-      {/* Isla dinámica: ancho al contenido, centrada; crece si se suman secciones. */}
+      {/* Móvil: barra compacta con menú desplegable. */}
+      <div className="w-full max-w-md md:hidden">
+        <MobileNav items={NAV} cta={HEADER_CTA} />
+      </div>
+      {/* Escritorio: isla dinámica: ancho al contenido, centrada; crece si se suman secciones. */}
       <nav
         aria-label="Principal"
-        className="flex max-w-full flex-wrap items-center justify-center gap-x-1 gap-y-2 rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/70 px-3 py-2 shadow-lg shadow-black/30 backdrop-blur-md"
+        className="hidden max-w-full flex-wrap items-center md:flex justify-center gap-x-1 gap-y-2 rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/70 px-3 py-2 shadow-lg shadow-black/30 backdrop-blur-md"
       >
         {LEFT.map((item) => (
           <NavLink key={item.href} href={item.href} className={navItem}>

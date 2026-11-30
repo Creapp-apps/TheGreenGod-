@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireRole } from "@/lib/auth/roles";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
@@ -278,4 +280,104 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
     out[c.id] = c.display_name || c.email || c.phone || "Sin nombre";
   }
   return out;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Horarios libres del médico de un turno en una fecha; el horario del propio turno cuenta como libre. */
+export async function getRescheduleSlots(
+  id: string,
+  date: string,
+): Promise<{ ok: boolean; slots?: Slot[]; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  if (!DATE_RE.test(date)) return { ok: false, error: "slot_invalido" };
+  const { data: cur } = await supabase.from("appointments").select("doctor_id").eq("id", id).maybeSingle();
+  if (!cur) return { ok: false, error: "no_encontrado" };
+  const doctorId = (cur as { doctor_id: string }).doctor_id;
+  const tz = await getClubTz();
+  const fromIso = new Date(Date.parse(`${date}T00:00:00Z`) - DAY_MS).toISOString();
+  const toIso = new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY_MS).toISOString();
+  const sched = await loadSchedule(supabase, doctorId, fromIso, toIso);
+  if (sched.failed) return { ok: false, error: "agenda_error" };
+  const others = sched.appointments.filter((a) => a.id !== id);
+  const now = Date.now();
+  const slots = generateSlots({
+    availability: sched.availability,
+    timeOff: sched.timeOff,
+    appointments: others as ApptSpan[],
+    dateRange: { from: date, to: date },
+    tz,
+  }).filter((sl) => Date.parse(sl.starts_at) > now);
+  return { ok: true, slots };
+}
+
+/** Reprograma un turno activo a otro horario libre del mismo médico (misma duración). */
+export async function rescheduleAppointment(
+  id: string,
+  startsAt: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  const { data: cur } = await supabase
+    .from("appointments")
+    .select("doctor_id,starts_at,ends_at,status")
+    .eq("id", id)
+    .maybeSingle();
+  if (!cur) return { ok: false, error: "no_encontrado" };
+  const c = cur as { doctor_id: string; starts_at: string; ends_at: string; status: ApptStatus };
+  if (c.status !== "pendiente_pago" && c.status !== "confirmado") return { ok: false, error: "transicion_invalida" };
+  const startMs = Date.parse(startsAt);
+  if (Number.isNaN(startMs)) return { ok: false, error: "slot_invalido" };
+  const durationMin = Math.round((Date.parse(c.ends_at) - Date.parse(c.starts_at)) / 60_000);
+
+  const tz = await getClubTz();
+  const sched = await loadSchedule(
+    supabase,
+    c.doctor_id,
+    new Date(startMs - DAY_MS).toISOString(),
+    new Date(startMs + 2 * DAY_MS).toISOString(),
+  );
+  if (sched.failed) return { ok: false, error: "agenda_error" };
+  const check = canBookSlot({
+    startsAt: new Date(startMs).toISOString(),
+    durationMin,
+    availability: sched.availability,
+    timeOff: sched.timeOff,
+    appointments: sched.appointments.filter((a) => a.id !== id) as ApptSpan[],
+    tz,
+  });
+  if (!check.ok) return { ok: false, error: "slot_invalido" };
+
+  const { data, error } = await supabase
+    .from("appointments")
+    .update({
+      starts_at: new Date(startMs).toISOString(),
+      ends_at: new Date(startMs + durationMin * 60_000).toISOString(),
+    })
+    .eq("id", id)
+    .select("id");
+  if (error) {
+    if ((error as { code?: string }).code === PG_EXCLUSION_VIOLATION) return { ok: false, error: "slot_ocupado" };
+    return { ok: false, error: "error" };
+  }
+  if (!data || data.length === 0) return { ok: false, error: "no_encontrado" };
+  revalidatePath("/admin/turnos");
+  revalidatePath(`/admin/medicos/${c.doctor_id}`);
+  return { ok: true };
+}
+
+/** Elimina un turno. Solo admin; sin policy de DELETE para authenticated, el borrado va por service_role. */
+export async function deleteAppointment(id: string): Promise<{ ok: boolean; error?: string }> {
+  await requireRole("admin");
+  const { data, error } = await createAdminClient().from("appointments").delete().eq("id", id).select("id,doctor_id");
+  if (error || !data || data.length === 0) {
+    console.error("[turnos] deleteAppointment falló", { id, error });
+    return { ok: false, error: error ? "error" : "no_encontrado" };
+  }
+  // Sin revalidatePath("/admin/turnos"): una Server Action que revalida la ruta abierta refresca
+  // la página en la misma respuesta y la fila desaparece de golpe. El cliente anima la salida y
+  // después hace router.refresh().
+  revalidatePath(`/admin/medicos/${(data[0] as { doctor_id: string }).doctor_id}`);
+  return { ok: true };
 }

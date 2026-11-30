@@ -19,9 +19,9 @@ type FormIn = z.input<typeof asociacionDatosSchema>;
 type FormOut = z.output<typeof asociacionDatosSchema>;
 
 const field =
-  "w-full rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
-const labelCls = "mb-1 block text-sm font-medium text-pub-on-night";
-const errCls = "mt-1 text-sm text-red-400";
+  "w-full max-md:text-center rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
+const labelCls = "mb-1 block max-md:text-center text-sm font-medium text-pub-on-night";
+const errCls = "mt-1 max-md:text-center text-sm text-red-400";
 
 function HelpTip({ text }: { text: string }) {
   return (
@@ -194,10 +194,10 @@ export function AsociacionForm() {
 
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
-            <legend className="px-1 text-sm font-semibold text-pub-lime">Datos de tu REPROCANN</legend>
+            <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Datos de tu REPROCANN</legend>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="as-codigo" className={`${labelCls} inline-flex items-center gap-1.5`}>
+                <label htmlFor="as-codigo" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
                   Código de vinculación
                   <HelpTip text="Son 13 caracteres (letras y números), p.ej. geQaSJR596596. Lo encontrás en tu constancia o perfil del REPROCANN, junto a los datos de tu vinculación." />
                 </label>
@@ -206,7 +206,7 @@ export function AsociacionForm() {
                 {errors.codigo_vinculacion && <p className={errCls}>{errors.codigo_vinculacion.message}</p>}
               </div>
               <div>
-                <label htmlFor="as-tramite" className={`${labelCls} inline-flex items-center gap-1.5`}>
+                <label htmlFor="as-tramite" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
                   Número de trámite
                   <HelpTip text="Son 6 dígitos. Figura en el comprobante de tu trámite ante el Ministerio de Salud (REPROCANN)." />
                 </label>
@@ -220,7 +220,7 @@ export function AsociacionForm() {
 
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
-            <legend className="px-1 text-sm font-semibold text-pub-lime">Tu domicilio</legend>
+            <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu domicilio</legend>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label htmlFor="as-domicilio" className={labelCls}>Calle y número</label>
@@ -246,7 +246,7 @@ export function AsociacionForm() {
 
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
-            <legend className="px-1 text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
+            <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="as-medico" className={labelCls}>Médico tratante</label>
@@ -261,7 +261,7 @@ export function AsociacionForm() {
                 {errors.medico_matricula && <p className={errCls}>{errors.medico_matricula.message}</p>}
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="as-diagnostico" className={`${labelCls} inline-flex items-center gap-1.5`}>
+                <label htmlFor="as-diagnostico" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
                   Diagnóstico
                   <HelpTip text="El diagnóstico que fundamenta tu tratamiento, tal como figura en tu historia clínica o receta. Solo lo ve el personal de la asociación." />
                 </label>

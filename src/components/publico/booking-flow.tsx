@@ -25,10 +25,10 @@ const SUCCESS_REDIRECT_MS = 5500;
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700";
 const field =
-  "w-full rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700";
-const labelCls = "mb-1 block text-sm font-medium text-pub-ink";
-const errCls = "mt-1 text-sm text-red-800";
-const h2Cls = "font-pub-serif text-2xl font-semibold leading-tight text-pub-ink outline-none";
+  "w-full max-md:text-center rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700";
+const labelCls = "mb-1 block max-md:text-center text-sm font-medium text-pub-ink";
+const errCls = "mt-1 max-md:text-center text-sm text-red-800";
+const h2Cls = "max-md:text-center font-pub-serif text-2xl font-semibold leading-tight text-pub-ink outline-none";
 
 type Status = "idle" | "loading" | "ready" | "error";
 

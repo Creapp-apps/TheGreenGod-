@@ -22,7 +22,7 @@ export function ComoFunciona() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <h2
           id="como-funciona-t"
-          className="font-pub-serif text-3xl font-semibold leading-tight text-pub-on-night sm:text-4xl"
+          className="font-pub-serif text-3xl font-semibold leading-tight text-pub-on-night max-md:text-center sm:text-4xl"
         >
           Cómo funciona
         </h2>
@@ -52,9 +52,9 @@ export function ComoFunciona() {
             {STEPS.map((s, i) => (
               <li
                 key={s.t}
-                className={`group relative z-10 rounded-2xl border border-pub-line-dark bg-gradient-to-br from-pub-night-2 to-pub-night p-6 shadow-lg shadow-black/25 transition-transform duration-300 hover:z-20 hover:-translate-y-1 hover:scale-[1.04] ${OFFSET[i]} ${ROTATE[i]}`}
+                className={`group relative z-10 rounded-2xl border border-pub-line-dark bg-gradient-to-br from-pub-night-2 to-pub-night p-6 max-md:text-center shadow-lg shadow-black/25 transition-transform duration-300 hover:z-20 hover:-translate-y-1 hover:scale-[1.04] ${OFFSET[i]} ${ROTATE[i]}`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between max-md:flex-col max-md:gap-2">
                   <span className="flex size-11 items-center justify-center rounded-xl border border-pub-line-dark bg-pub-night text-pub-lime">
                     <s.icon className="size-5" aria-hidden="true" />
                   </span>

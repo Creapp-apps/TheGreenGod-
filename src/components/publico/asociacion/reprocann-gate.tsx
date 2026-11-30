@@ -38,7 +38,7 @@ export function ReprocannGate({
         <button
           type="button"
           onClick={() => setChoice(null)}
-          className="inline-flex items-center gap-2 rounded-full border border-pub-line-dark bg-pub-night-2 px-4 py-2 text-sm font-medium text-pub-on-night-dim transition hover:-translate-y-0.5 hover:border-pub-lime hover:text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
+          className="inline-flex items-center gap-2 max-md:mx-auto max-md:flex max-md:w-fit rounded-full border border-pub-line-dark bg-pub-night-2 px-4 py-2 text-sm font-medium text-pub-on-night-dim transition hover:-translate-y-0.5 hover:border-pub-lime hover:text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
           Volver

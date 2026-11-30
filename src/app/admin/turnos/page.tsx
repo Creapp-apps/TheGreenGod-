@@ -1,3 +1,4 @@
+import { getSessionProfile, hasRole } from "@/lib/auth/roles";
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
 import { getContactNames, getDoctorAgenda } from "./actions";
@@ -17,7 +18,7 @@ export default async function TurnosPage({
 }) {
   const sp = await searchParams;
   const tz = await getClubTz();
-  const doctors = await listDoctors();
+  const [doctors, profile] = await Promise.all([listDoctors(), getSessionProfile()]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
   const from = isDate(sp.desde) ? sp.desde! : today;
   let to = isDate(sp.hasta) ? sp.hasta! : new Date(Date.parse(`${from}T00:00:00Z`) + 6 * DAY_MS).toISOString().slice(0, 10);
@@ -86,6 +87,7 @@ export default async function TurnosPage({
           slots={agenda.slots}
           appointments={agenda.appointments}
           names={names}
+          isAdmin={hasRole(profile, "admin")}
         />
       )}
     </div>

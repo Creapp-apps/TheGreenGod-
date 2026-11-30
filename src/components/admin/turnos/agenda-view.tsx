@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import type { AppointmentRow } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
 import { BookDialog } from "./book-dialog";
@@ -13,14 +14,26 @@ export function AgendaView({
   slots,
   appointments,
   names,
+  isAdmin = false,
 }: {
   doctor: { id: string; full_name: string; active: boolean };
   tz: string;
   slots: Slot[];
   appointments: AppointmentRow[];
   names: Record<string, string>;
+  isAdmin?: boolean;
 }) {
+  const router = useRouter();
   const [booking, setBooking] = useState<Slot | null>(null);
+  // Turno recién eliminado: se desliza hacia afuera antes de refrescar la agenda.
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const onRemoved = (id: string) => {
+    setRemovingId(id);
+    setTimeout(() => {
+      router.refresh();
+      setRemovingId(null);
+    }, 520);
+  };
 
   const days = [...new Set([...slots.map((s) => dayKey(s.starts_at, tz)), ...appointments.map((a) => dayKey(a.starts_at, tz))])].sort();
 
@@ -50,7 +63,11 @@ export function AgendaView({
             {dayAppts.length > 0 && (
               <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200">
                 {dayAppts.map((a) => (
-                  <li key={a.id} className="space-y-2 p-3">
+                  <li
+                    key={a.id}
+                    style={{ "--row-h": "260px" } as React.CSSProperties}
+                    className={`space-y-2 p-3 ${removingId === a.id ? "tgg-row-out" : ""}`}
+                  >
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="font-medium">
                         {formatTime(a.starts_at, tz)} - {formatTime(a.ends_at, tz)}
@@ -63,7 +80,13 @@ export function AgendaView({
                         </span>
                       )}
                     </div>
-                    <AppointmentActions appointment={a} />
+                    <AppointmentActions
+                      appointment={a}
+                      tz={tz}
+                      patient={names[a.contact_id] ?? "Paciente"}
+                      isAdmin={isAdmin}
+                      onRemoved={onRemoved}
+                    />
                   </li>
                 ))}
               </ul>

@@ -11,6 +11,11 @@ describe("nav pública", () => {
     expect(HEADER_CTA.label).toBe("Asociarme");
   });
 
+  it("reemplaza El club por Guías", () => {
+    expect(NAV.some((i) => i.label === "El club")).toBe(false);
+    expect(NAV.some((i) => i.href === "/guias" && i.label === "Guías")).toBe(true);
+  });
+
   it("mantiene Inicio y Turnos", () => {
     expect(NAV.some((i) => i.href === "/")).toBe(true);
     expect(NAV.some((i) => i.href === "/turnos")).toBe(true);

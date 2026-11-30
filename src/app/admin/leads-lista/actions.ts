@@ -422,6 +422,7 @@ export async function deleteLead(leadId: string): Promise<MutationResult> {
     console.error("[leads-lista] deleteLead falló", { leadId, error });
     return { ok: false, error: "No se pudo eliminar el lead." };
   }
-  revalidatePath("/admin/leads");
+  // Sin revalidatePath: refrescaría la Bandeja al instante y cortaría la animación de salida;
+  // los clientes hacen router.refresh() cuando termina.
   return { ok: true };
 }

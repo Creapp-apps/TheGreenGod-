@@ -53,7 +53,7 @@ export function TiltCard({ icon: Icon, title, description, className }: TiltCard
   );
 
   const cardClass = cn(
-    "relative flex h-full flex-col rounded-2xl border border-pub-line-dark bg-gradient-to-br from-pub-night-2 to-pub-night p-6 shadow-lg shadow-black/20",
+    "relative flex h-full flex-col max-sm:items-center max-sm:text-center rounded-2xl border border-pub-line-dark bg-gradient-to-br from-pub-night-2 to-pub-night p-6 shadow-lg shadow-black/20",
     className,
   );
 

@@ -13,9 +13,9 @@ type FormIn = z.input<typeof leadFormSchema>;
 type FormOut = z.output<typeof leadFormSchema>;
 
 const field =
-  "w-full rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
-const labelCls = "mb-1 block text-sm font-medium text-pub-on-night";
-const errCls = "mt-1 text-sm text-red-400";
+  "w-full max-md:text-center rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
+const labelCls = "mb-1 block max-md:text-center text-sm font-medium text-pub-on-night";
+const errCls = "mt-1 max-md:text-center text-sm text-red-400";
 
 export function LeadForm() {
   const [done, setDone] = useState(false);

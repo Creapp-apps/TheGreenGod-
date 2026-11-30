@@ -48,6 +48,26 @@ function makeClient() {
   };
 }
 
+vi.mock("server-only", () => ({}));
+const adminDelete = vi.hoisted(() => ({
+  result: { data: [{ id: "a1", doctor_id: "d1" }], error: null } as { data: unknown; error: unknown },
+  calls: 0,
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({
+      delete: () => ({
+        eq: () => ({
+          select: async () => {
+            adminDelete.calls++;
+            return adminDelete.result;
+          },
+        }),
+      }),
+    }),
+  }),
+}));
+vi.mock("@/lib/auth/roles", () => ({ requireRole: vi.fn(async () => ({})) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => makeClient() }));
 vi.mock("@/lib/time/zone", async (orig) => ({
@@ -55,7 +75,7 @@ vi.mock("@/lib/time/zone", async (orig) => ({
   getClubTz: async () => "America/Argentina/Buenos_Aires",
 }));
 
-import { bookAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
+import { bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
 
 // Lunes 2026-11-30, 09:00-10:00 ART (UTC-3), slots de 20 min.
 const AV = [{ weekday: 1, start_time: "09:00", end_time: "10:00", slot_minutes: 20 }];
@@ -215,5 +235,46 @@ describe("bookAppointment url", () => {
       ok: false,
       error: "url_invalida",
     });
+  });
+});
+
+describe("deleteAppointment", () => {
+  beforeEach(() => {
+    adminDelete.calls = 0;
+    adminDelete.result = { data: [{ id: "a1", doctor_id: "d1" }], error: null };
+  });
+  test("borra por service_role -> ok", async () => {
+    expect(await deleteAppointment("a1")).toEqual({ ok: true });
+    expect(adminDelete.calls).toBe(1);
+  });
+  test("0 filas -> no_encontrado", async () => {
+    adminDelete.result = { data: [], error: null };
+    expect(await deleteAppointment("x")).toEqual({ ok: false, error: "no_encontrado" });
+  });
+  test("error de DB -> error", async () => {
+    adminDelete.result = { data: null, error: { message: "boom" } };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await deleteAppointment("a1")).toEqual({ ok: false, error: "error" });
+  });
+});
+
+describe("rescheduleAppointment", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    state.user = true;
+    state.tables = {};
+  });
+  test("sin sesión -> no_autorizado", async () => {
+    state.user = false;
+    expect(await rescheduleAppointment("a1", OK_START)).toEqual({ ok: false, error: "no_autorizado" });
+  });
+  test("turno inexistente -> no_encontrado", async () => {
+    expect(await rescheduleAppointment("a1", OK_START)).toEqual({ ok: false, error: "no_encontrado" });
+  });
+  test("turno atendido no se reprograma", async () => {
+    state.tables.appointments = {
+      data: { doctor_id: "d1", starts_at: OK_START, ends_at: "2026-11-30T12:20:00.000Z", status: "atendido" },
+    };
+    expect(await rescheduleAppointment("a1", OK_START)).toEqual({ ok: false, error: "transicion_invalida" });
   });
 });

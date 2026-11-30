@@ -74,7 +74,7 @@ export function TurnosToast({
           className="fixed inset-y-3 right-3 z-[100] flex w-[calc(100vw-1.5rem)] max-w-md flex-col overflow-hidden rounded-3xl border border-pub-line bg-white shadow-2xl shadow-black/40"
         >
           <header className="flex items-start justify-between gap-3 border-b border-pub-line bg-pub-mist px-5 py-4">
-            <div>
+            <div className="max-md:flex-1 max-md:pl-8 max-md:text-center">
               <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">
                 Reservá tu consulta médica
               </h2>

@@ -1,0 +1,307 @@
+// Contenido de las guías del sitio público. Texto propio de The Green God, redactado a partir
+// del instructivo interno de REPROCANN y de información pública sobre Mi Argentina y la Ley 27.350.
+// Las pantallas son representaciones ilustrativas (ver guide-mock.tsx), no capturas de terceros.
+
+export type MockId = "ma-inicio" | "ma-datos" | "rp-perfiles" | "rp-cultivo" | "rp-codigo";
+export type Callout = { kind: "tip" | "importante"; text: string };
+export type Step = {
+  title: string;
+  body: string[];
+  callout?: Callout;
+  mock?: MockId;
+  link?: { label: string; href: string };
+};
+export type Section = { title: string; paragraphs?: string[]; bullets?: string[] };
+export type Guide = {
+  slug: "mi-argentina" | "reprocann" | "ley-27350";
+  n: 1 | 2 | 3;
+  kind: "Tutorial" | "Artículo";
+  title: string;
+  short: string;
+  minutes: number;
+  intro: string;
+  needs?: { title: string; items: { t: string; d?: string }[] };
+  steps?: Step[];
+  sections?: Section[];
+  mistakes?: { bad: string; good: string }[];
+  problems?: { q: string; a: string }[];
+  checklist?: string[];
+  links?: { label: string; href: string }[];
+  next?: Guide["slug"];
+};
+
+export const GUIAS: Guide[] = [
+  {
+    slug: "mi-argentina",
+    n: 1,
+    kind: "Tutorial",
+    title: "Cómo crear tu cuenta en Mi Argentina",
+    short: "El primer paso para cualquier trámite digital: sin esta cuenta no se puede iniciar el REPROCANN.",
+    minutes: 15,
+    intro:
+      "Mi Argentina es la plataforma digital del Estado Nacional donde tenés tu identidad y accedés a trámites oficiales. El REPROCANN usa esa identidad para validar tus datos, así que es el primer paso obligatorio. Si ya tenés tu cuenta, pasá directo a la guía 2.",
+    needs: {
+      title: "Qué necesitás tener a mano",
+      items: [
+        { t: "Tu DNI", d: "Físico o digital." },
+        { t: "Tu número de CUIL", d: "Si no lo sabés, lo consultás en anses.gob.ar con tu DNI." },
+        { t: "Un correo electrónico al que puedas entrar", d: "Ahí te llega la confirmación." },
+        { t: "Tu celular", d: "Para la verificación." },
+      ],
+    },
+    steps: [
+      {
+        title: "Entrá a Mi Argentina",
+        body: [
+          "Abrí mi.argentina.gob.ar en tu navegador.",
+          "Tocá “Crear cuenta” (si ya tenés una, ingresá con tu CUIL y tu contraseña).",
+        ],
+        mock: "ma-inicio",
+        link: { label: "Ir a Mi Argentina", href: "https://mi.argentina.gob.ar" },
+      },
+      {
+        title: "Completá tus datos personales",
+        body: [
+          "Ingresá tu CUIL, nombre, apellido, sexo, fecha de nacimiento, país y correo electrónico.",
+          "Revisá que todo coincida exactamente con tu DNI antes de continuar.",
+        ],
+        mock: "ma-datos",
+        callout: {
+          kind: "importante",
+          text: "Escribí tus datos tal cual figuran en el DNI. Una tilde, una mayúscula o un carácter especial distinto generan errores de validación.",
+        },
+      },
+      {
+        title: "Verificá tu identidad",
+        body: [
+          "El sistema te va a pedir que confirmes quién sos, por ejemplo con preguntas de seguridad armadas con datos de organismos oficiales.",
+          "Respondé con calma: si te equivocás, podés volver a intentarlo.",
+        ],
+      },
+      {
+        title: "Creá tu usuario y tu contraseña",
+        body: [
+          "Elegí una contraseña segura: mínimo 8 caracteres, con mayúsculas y números.",
+          "Anotala en un lugar seguro: la vas a usar también para el REPROCANN.",
+        ],
+        callout: { kind: "tip", text: "Si la olvidás, desde la pantalla de ingreso podés recuperarla con “¿Olvidaste tu contraseña?”." },
+      },
+      {
+        title: "Confirmá tu cuenta",
+        body: [
+          "Te llega un correo de confirmación. Abrilo y tocá el enlace para activar la cuenta.",
+          "Después ingresá a Mi Argentina y comprobá que ves tu perfil con tu nombre. Listo: ya podés avanzar a la guía 2.",
+        ],
+      },
+    ],
+    problems: [
+      {
+        q: "Me dice “No se encontraron datos para el DNI ingresado”",
+        a: "Revisá que el número esté bien escrito. Si sigue fallando, puede ser que tus datos no estén actualizados en el RENAPER: probá más tarde o consultá en un Registro Civil.",
+      },
+      {
+        q: "No me llegó el correo de confirmación",
+        a: "Mirá la carpeta de spam o correo no deseado. Si no aparece, esperá unos minutos y pedí que te lo reenvíen desde la plataforma.",
+      },
+      {
+        q: "Me olvidé la contraseña",
+        a: "En la pantalla de ingreso tocá “¿Olvidaste tu contraseña?” y seguí los pasos.",
+      },
+    ],
+    links: [{ label: "Consultar mi CUIL en ANSES", href: "https://www.anses.gob.ar" }],
+    next: "reprocann",
+  },
+  {
+    slug: "reprocann",
+    n: 2,
+    kind: "Tutorial",
+    title: "Alta en REPROCANN: código de vinculación y trámite",
+    short: "Paso a paso para registrarte como paciente autocultivador y obtener tu código de vinculación.",
+    minutes: 20,
+    intro:
+      "El REPROCANN es el Registro Nacional de Personas Autorizadas al Cultivo Controlado de Cannabis con Fines Medicinales y/o Terapéuticos. La autorización que otorga dura 3 años. Esta guía te lleva por los 7 pasos del alta: seis los hacés vos y el último lo coordinamos nosotros.",
+    needs: {
+      title: "Antes de empezar, tené a mano",
+      items: [
+        { t: "Usuario y contraseña de Mi Argentina", d: "Los mismos que usás habitualmente." },
+        { t: "Tu DNI", d: "Vas a cargar tus datos personales." },
+        { t: "Tu domicilio y el del lugar de cultivo", d: "Provincia, localidad, calle y número de cada uno." },
+        { t: "El comprobante de pago", d: "Lo enviás junto con tu código; te indicamos cómo al coordinar." },
+        { t: "Una computadora o un celular", d: "Con opción de hacer capturas de pantalla." },
+      ],
+    },
+    steps: [
+      {
+        title: "Iniciá sesión en Mi Argentina",
+        body: [
+          "Entrá a mi.argentina.gob.ar e ingresá con tu usuario y contraseña.",
+          "Esperá a ver tu perfil activo. Recién ahí pasá al paso 2.",
+        ],
+        callout: { kind: "tip", text: "Si no te acordás la contraseña, recuperala desde Mi Argentina antes de continuar." },
+        link: { label: "Ir a Mi Argentina", href: "https://mi.argentina.gob.ar" },
+      },
+      {
+        title: "Pasá al REPROCANN pegando el enlace",
+        body: [
+          "Con la sesión iniciada, copiá este enlace: https://reprocann.msal.gob.ar/home",
+          "Pegalo vos mismo en la barra de direcciones del navegador y apretá Enter.",
+          "Vas a ver el inicio del REPROCANN con la consigna “Seleccioná un perfil para operar en el registro”.",
+        ],
+        mock: "rp-perfiles",
+        callout: {
+          kind: "importante",
+          text: "Hacelo de forma manual. Pegar el enlace es lo que permite que el sistema tome tu sesión activa de Mi Argentina; si entrás desde un buscador o un enlace, no funciona.",
+        },
+      },
+      {
+        title: "Elegí “Paciente y/o Autocultivador” y completá el formulario",
+        body: [
+          "Hacé clic en la tarjeta “Paciente y/o Autocultivador”. Se abre el “Registro de paciente”: completá todas las secciones, de arriba hacia abajo.",
+          "Identificación: verificá que tus datos personales sean correctos.",
+          "Domicilio: provincia, departamento, localidad, código postal, calle y número.",
+          "Cobertura: tu obra social, si corresponde.",
+          "Datos de contacto: correo electrónico y celular (obligatorios). El teléfono fijo es opcional.",
+        ],
+        callout: {
+          kind: "importante",
+          text: "Los datos de este formulario tienen carácter de Declaración Jurada: tienen que ser correctos y completos. Los campos con asterisco rojo (*) son obligatorios.",
+        },
+      },
+      {
+        title: "Registrá el cultivo: tipo, lugar y capacidad",
+        body: [
+          "En “Tipo de cultivo”, abrí la lista y elegí “Autocultivo”. No elijas “Otro”: delega el cultivo en un tercero o una ONG y el trámite queda trabado, sin poder vincularse.",
+          "Al elegir “Autocultivo” se abre la ventana “Registrar Lugar de Cultivo”: completá provincia, departamento, localidad, código postal, calle y número (y piso o departamento si corresponde).",
+          "Más abajo, en la sección “Cultivo”, indicá la capacidad: 9 plantas en floración.",
+        ],
+        mock: "rp-cultivo",
+        callout: {
+          kind: "importante",
+          text: "Elegí siempre “Autocultivo” y cargá 9 plantas en floración. Con “Otro” no vas a poder vincular tu trámite.",
+        },
+      },
+      {
+        title: "Confirmá el registro",
+        body: [
+          "Con “Autocultivo” elegido, el lugar de cultivo completo y la capacidad cargada, presioná “Registrar”.",
+          "Así finalizás la carga inicial. Si el sistema te pide aceptar términos, aceptalos.",
+        ],
+      },
+      {
+        title: "Obtené y enviános tu código de vinculación",
+        body: [
+          "Al finalizar, el sistema muestra tu código de vinculación. También lo ves en “Identificación”, dentro de tu registro.",
+          "Hacé una captura de pantalla del código.",
+          "Enviánosla junto con el comprobante de pago.",
+        ],
+        mock: "rp-codigo",
+        callout: {
+          kind: "tip",
+          text: "Guardá la captura: es lo que tenés que enviarnos, junto con el comprobante, para coordinar tu consulta médica.",
+        },
+      },
+      {
+        title: "Consulta médica y vinculación (lo coordinamos nosotros)",
+        body: [
+          "Con tu código, coordinamos la consulta médica con un profesional habilitado.",
+          "El profesional te evalúa y asigna el diagnóstico correspondiente.",
+          "Luego firma la vinculación en el sistema. Desde ahí, el resto del trámite avanza con nuestro acompañamiento.",
+        ],
+        link: { label: "Reservar mi consulta médica", href: "/turnos" },
+      },
+    ],
+    mistakes: [
+      {
+        bad: "Elegir “Otro” en Tipo de cultivo, o el perfil Tercero Cultivador / ONG.",
+        good: "Elegir “Paciente y/o Autocultivador” y, en Tipo de cultivo, “Autocultivo”.",
+      },
+      {
+        bad: "Entrar al REPROCANN desde un buscador o un enlace.",
+        good: "Con Mi Argentina abierta, pegar el enlace a mano en la barra de direcciones.",
+      },
+      { bad: "Indicar otra cantidad de plantas.", good: "Cargar 9 plantas en floración." },
+      { bad: "Enviar solo el comprobante de pago.", good: "Enviar el código de vinculación junto con el comprobante." },
+    ],
+    checklist: [
+      "Inicié sesión en Mi Argentina y vi mi perfil activo",
+      "Pegué manualmente el enlace del REPROCANN en la barra de direcciones",
+      "Elegí “Paciente y/o Autocultivador” y completé mis datos",
+      "Elegí “Autocultivo”, registré el lugar de cultivo y cargué 9 plantas en floración",
+      "Presioné “Registrar” y finalicé la carga inicial",
+      "Hice captura del código de vinculación y la envié con el comprobante de pago",
+    ],
+    next: "ley-27350",
+  },
+  {
+    slug: "ley-27350",
+    n: 3,
+    kind: "Artículo",
+    title: "Ley 27.350: qué dice y qué derechos te da",
+    short: "El marco legal del cannabis medicinal en Argentina, explicado sin vueltas.",
+    minutes: 10,
+    intro:
+      "La Ley 27.350 regula el uso medicinal de la planta de cannabis y sus derivados en Argentina. En este artículo te contamos, en simple, qué establece, qué derechos reconoce y hasta dónde llega.",
+    sections: [
+      {
+        title: "¿Qué es la Ley 27.350?",
+        paragraphs: [
+          "Fue sancionada en 2017 y fija el marco legal para la investigación médica y científica del uso medicinal, terapéutico y paliativo del dolor de la planta de cannabis y sus derivados.",
+          "Reconoce el derecho a la salud de las personas que lo usan con fines medicinales y crea los mecanismos institucionales para regularlo.",
+        ],
+      },
+      {
+        title: "Objeto y alcance",
+        paragraphs: ["Busca garantizar y promover el cuidado integral de la salud a través de:"],
+        bullets: [
+          "La investigación científica.",
+          "El acceso regulado a tratamientos.",
+          "La producción pública y controlada.",
+          "El seguimiento médico y sanitario.",
+        ],
+      },
+      {
+        title: "Qué crea la ley",
+        paragraphs: [
+          "Crea el Programa Nacional de Cannabis Medicinal, que funciona en la órbita del Ministerio de Salud de la Nación y es el encargado de llevar adelante esas políticas.",
+        ],
+      },
+      {
+        title: "Derechos que reconoce",
+        bullets: [
+          "Acceder al uso medicinal bajo prescripción médica.",
+          "Participar de forma voluntaria en el programa nacional.",
+          "Protección de tus datos personales y confidencialidad.",
+          "Acceso gratuito a derivados en los casos que determine la reglamentación.",
+          "Un enfoque sanitario y de derechos humanos, no punitivo.",
+        ],
+      },
+      {
+        title: "Registro y REPROCANN",
+        paragraphs: [
+          "El artículo 8° prevé un registro nacional voluntario para pacientes, familiares y personas autorizadas. Es lo que hoy conocemos como REPROCANN.",
+          "Por ese registro se gestiona la autorización para el uso medicinal, el cultivo personal autorizado y la vinculación con una ONG o un cultivador solidario.",
+          "Para inscribirte necesitás una cuenta activa en Mi Argentina y completar el alta en el REPROCANN: lo explicamos paso a paso en las guías 1 y 2.",
+        ],
+      },
+      {
+        title: "Límites y aclaraciones",
+        bullets: [
+          "La ley no legaliza el uso recreativo.",
+          "Toda autorización depende de la prescripción médica y de la reglamentación vigente.",
+          "Incumplir las condiciones puede derivar en la baja del registro.",
+        ],
+      },
+    ],
+    links: [
+      {
+        label: "Texto oficial de la ley en Infoleg",
+        href: "https://servicios.infoleg.gob.ar/infolegInternet/anexos/270000-274999/273801/norma.htm",
+      },
+    ],
+    next: "mi-argentina",
+  },
+];
+
+export function getGuide(slug: string): Guide | undefined {
+  return GUIAS.find((g) => g.slug === slug);
+}

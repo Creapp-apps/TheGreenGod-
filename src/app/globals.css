@@ -233,8 +233,8 @@ html[data-splash="out"] .tgg-splash {
 
 /* Fila de la Bandeja que se descarta: se desliza hacia afuera y el hueco se cierra. */
 @keyframes tgg-row-out {
-  0% { opacity: 1; transform: translate3d(0, 0, 0); max-height: 120px; }
-  55% { opacity: 0; transform: translate3d(-56px, 0, 0); max-height: 120px; }
+  0% { opacity: 1; transform: translate3d(0, 0, 0); max-height: var(--row-h, 120px); }
+  55% { opacity: 0; transform: translate3d(-56px, 0, 0); max-height: var(--row-h, 120px); }
   100% { opacity: 0; transform: translate3d(-56px, 0, 0); max-height: 0; padding-top: 0; padding-bottom: 0; border-bottom-width: 0; }
 }
 .tgg-stagger > .tgg-row-out,

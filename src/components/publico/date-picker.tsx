@@ -81,7 +81,7 @@ export function DatePicker({ value, onChange, placeholder = "Elegí una fecha", 
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-left text-base text-pub-on-night transition hover:border-pub-lime/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500"
+        className="flex w-full items-center justify-between max-md:justify-center max-md:gap-3 rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-left text-base text-pub-on-night transition hover:border-pub-lime/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500"
       >
         <span className={value ? "" : "text-pub-on-night-dim/70"}>
           {value ? fmt(value) : placeholder}
@@ -93,7 +93,7 @@ export function DatePicker({ value, onChange, placeholder = "Elegí una fecha", 
         <div
           role="dialog"
           aria-label="Calendario"
-          className="absolute left-0 z-30 mt-2 w-[18rem] rounded-xl border border-pub-line-dark bg-pub-night-2 p-3 shadow-2xl shadow-black/50"
+          className="absolute left-0 z-30 mt-2 w-[18rem] max-md:left-1/2 max-md:-translate-x-1/2 rounded-xl border border-pub-line-dark bg-pub-night-2 p-3 shadow-2xl shadow-black/50"
         >
           <div className="flex items-center justify-between">
             <div className="flex gap-0.5">

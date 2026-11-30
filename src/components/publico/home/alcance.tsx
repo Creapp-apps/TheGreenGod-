@@ -14,13 +14,13 @@ export function Alcance() {
         <Reveal>
           <h2
             id="alcance-t"
-            className="font-pub-serif text-3xl font-semibold leading-tight text-pub-on-night sm:text-4xl"
+            className="font-pub-serif text-3xl font-semibold leading-tight text-pub-on-night max-sm:text-center sm:text-4xl"
           >
             Qué permite la autorización
           </h2>
           <dl className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {ALCANCE.map((a) => (
-              <div key={a.t} className="border-t-2 border-pub-lime/60 pt-4">
+              <div key={a.t} className="border-t-2 border-pub-lime/60 pt-4 max-sm:text-center">
                 <dt className="font-semibold text-pub-lime">{a.t}</dt>
                 <dd className="mt-1 text-sm leading-relaxed text-pub-on-night-dim">{a.d}</dd>
               </div>

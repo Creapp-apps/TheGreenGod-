@@ -4,7 +4,7 @@ export type NavItem = { href: string; label: string };
 // a favor del funnel /asociarme (ver spec 5.6b).
 export const NAV: NavItem[] = [
   { href: "/", label: "Inicio" },
-  { href: "/#como-funciona", label: "El club" },
+  { href: "/guias", label: "Guías" },
   { href: "/turnos", label: "Turnos" },
 ];
 
