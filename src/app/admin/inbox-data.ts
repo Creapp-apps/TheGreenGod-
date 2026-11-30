@@ -1,0 +1,90 @@
+"use server";
+
+import { createServerClient } from "@/lib/supabase/server";
+import { requireRole } from "@/lib/auth/roles";
+import {
+  conversationToItem,
+  leadToItem,
+  mergeInbox,
+  type ConvRow,
+  type InboxItem,
+  type LeadRowLike,
+} from "@/lib/inbox/items";
+import type { LeadFilters } from "@/lib/leads/filters";
+
+const CONV_SELECT =
+  "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,lead_id,lead:leads(status,classification,converted_member_id,channel_source)";
+const WEB_SOURCES = ["web", "asociacion"];
+const LEAD_CAP = 200;
+
+export type Staff = { id: string; full_name: string | null; role: string };
+export type InboxResult = { items: InboxItem[]; staff: Staff[]; webPending: number };
+
+// Inbound unificado: conversaciones de canales + leads web/asociación.
+// Los filtros (estado/clasificación/asignado/búsqueda) se aplican server-side a
+// la fuente `leads` sobre todo el histórico (hasta LEAD_CAP por consulta filtrada),
+// para no perder alcance respecto de la tabla Leads. Las conversaciones se cargan
+// completas y el cliente las filtra/paginaciona junto con los leads.
+export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
+  await requireRole("agente");
+  const supabase = await createServerClient();
+
+  const q = filters.q?.replace(/[,()%*"\\_]/g, " ").trim();
+  const contactEmbed = q
+    ? "contacts!inner(display_name,phone,email)"
+    : "contacts(display_name,phone,email)";
+
+  let leadQuery = supabase
+    .from("leads")
+    .select(
+      `id,status,classification,channel_source,created_at,converted_member_id,${contactEmbed},assignee:profiles!leads_assigned_to_fkey(id,full_name)`,
+    )
+    .in("channel_source", WEB_SOURCES);
+
+  if (filters.status) leadQuery = leadQuery.eq("status", filters.status);
+  if (filters.classification) leadQuery = leadQuery.eq("classification", filters.classification);
+  if (filters.assigned === "none") {
+    leadQuery = leadQuery.is("assigned_to", null);
+  } else if (filters.assigned === "me") {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    leadQuery = leadQuery.eq("assigned_to", user?.id ?? "");
+  } else if (filters.assigned) {
+    leadQuery = leadQuery.eq("assigned_to", filters.assigned);
+  }
+  if (q) {
+    leadQuery = leadQuery.or(
+      `display_name.ilike.*${q}*,email.ilike.*${q}*,phone.ilike.*${q}*`,
+      { referencedTable: "contacts" },
+    );
+  }
+  leadQuery = leadQuery.order("created_at", { ascending: false }).range(0, LEAD_CAP - 1);
+
+  const [{ data: convs }, { data: leads }, { data: staff }, { count: webPending }] =
+    await Promise.all([
+      supabase
+        .from("conversations")
+        .select(CONV_SELECT)
+        .order("last_message_at", { ascending: false, nullsFirst: false }),
+      leadQuery,
+      supabase.from("profiles").select("id,full_name,role"),
+      supabase
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .in("channel_source", WEB_SOURCES)
+        .eq("status", "nuevo"),
+    ]);
+
+  const convItems = ((convs ?? []) as unknown as ConvRow[]).map(conversationToItem);
+  type RawLead = Omit<LeadRowLike, "contact"> & { contacts: LeadRowLike["contact"] };
+  const leadItems = ((leads ?? []) as unknown as RawLead[]).map((r) =>
+    leadToItem({ ...r, contact: r.contacts ?? null }),
+  );
+
+  return {
+    items: mergeInbox([...convItems, ...leadItems]),
+    staff: (staff ?? []) as Staff[],
+    webPending: webPending ?? 0,
+  };
+}

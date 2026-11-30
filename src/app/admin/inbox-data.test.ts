@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+type Call = [string, unknown[]];
+const h = vi.hoisted(() => ({
+  calls: [] as Call[],
+  results: {} as Record<string, { data?: unknown; count?: number; error?: unknown }>,
+  userId: "u1" as string | null,
+}));
+
+function builder(table: string) {
+  const b: Record<string, unknown> = {};
+  const result = () => h.results[table] ?? { data: [], error: null, count: 0 };
+  for (const m of ["select", "eq", "is", "or", "in", "order", "range", "limit"]) {
+    b[m] = (...args: unknown[]) => {
+      h.calls.push([`${table}.${m}`, args]);
+      return b;
+    };
+  }
+  b.then = (res: (v: unknown) => unknown) => Promise.resolve(result()).then(res);
+  return b;
+}
+
+vi.mock("@/lib/auth/roles", () => ({ requireRole: vi.fn(async () => ({})) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: h.userId ? { id: h.userId } : null } }) },
+    from: (t: string) => builder(t),
+  }),
+}));
+
+import { requireRole } from "@/lib/auth/roles";
+import { getInbox } from "./inbox-data";
+
+const find = (name: string) => h.calls.filter((c) => c[0] === name);
+
+const convRow = {
+  id: "c1",
+  channel: "whatsapp",
+  external_id: "e1",
+  contact_name: "Juana",
+  contact_handle: null,
+  last_message_at: "2026-01-02T10:00:00.000Z",
+  last_message_preview: "hola",
+  last_inbound_at: "2026-01-02T10:00:00.000Z",
+  unread: 1,
+  bot_active: true,
+  handled_by: "bot",
+  assigned_to: null,
+  lead_id: null,
+  lead: null,
+};
+const leadRow = {
+  id: "lw1",
+  status: "nuevo",
+  classification: null,
+  channel_source: "asociacion",
+  created_at: "2026-01-03T10:00:00.000Z",
+  converted_member_id: null,
+  contacts: { display_name: "Pedro", phone: "11", email: "p@x.com" },
+  assignee: null,
+};
+
+describe("getInbox", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.userId = "u1";
+    h.results = {
+      conversations: { data: [convRow], error: null },
+      leads: { data: [leadRow], count: 1, error: null },
+      profiles: { data: [{ id: "u1", full_name: "Agente", role: "agente" }], error: null },
+    };
+  });
+
+  test("requiere rol agente y devuelve ítems de ambos tipos, ordenados", async () => {
+    const { items } = await getInbox({ page: 1 });
+    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(items.map((i) => i.kind).sort()).toEqual(["conversation", "lead"]);
+    // lead (03) va antes que conversación (02)
+    expect(items[0].id).toBe("lw1");
+  });
+
+  test("limita la fuente leads a web/asociacion", async () => {
+    await getInbox({ page: 1 });
+    const inCall = find("leads.in")[0];
+    expect(inCall[1]).toEqual(["channel_source", ["web", "asociacion"]]);
+  });
+
+  test("la búsqueda aplica ilike sobre el contacto (histórico, server-side)", async () => {
+    await getInbox({ page: 1, q: "pedro" });
+    const orCall = find("leads.or")[0];
+    expect(String(orCall[1][0])).toContain("display_name.ilike.*pedro*");
+  });
+
+  test("webPending cuenta los leads web en estado nuevo", async () => {
+    const { webPending } = await getInbox({ page: 1 });
+    expect(webPending).toBe(1);
+  });
+});
