@@ -1,5 +1,191 @@
-import { redirect } from "next/navigation";
+import Link from "next/link";
+import { AtSign, CalendarDays, FileCheck, Globe, Inbox, MessageCircle, MessageSquare, Users } from "lucide-react";
+import { createServerClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/auth/roles";
+import { getClubTz } from "@/lib/time/zone";
+import { getDashboard, type DashboardData } from "@/lib/admin/summary";
 
-export default function AdminIndex() {
-  redirect("/admin/leads");
+export const dynamic = "force-dynamic";
+
+const CHANNEL_ICON = { instagram: AtSign, messenger: MessageSquare, whatsapp: MessageCircle } as const;
+
+function Badge({ n }: { n: number }) {
+  if (n <= 0) return null;
+  return (
+    <span
+      role="status"
+      aria-label={`${n} sin atender`}
+      className="tgg-badge tgg-breathe inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
+function Tile({ href, label, value, hint, Icon, alert }: { href: string; label: string; value: number; hint: string; Icon: typeof Inbox; alert?: boolean }) {
+  return (
+    <Link
+      href={href}
+      className="group relative flex flex-col gap-1 rounded-xl border border-neutral-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-neutral-400 hover:shadow-sm"
+    >
+      <div className="flex items-center justify-between text-neutral-500">
+        <span className="flex items-center gap-2 text-sm">
+          <Icon className="size-4" />
+          {label}
+        </span>
+        {alert ? <Badge n={value} /> : null}
+      </div>
+      <p className="text-3xl font-semibold tabular-nums text-neutral-900">{value}</p>
+      <p className="text-xs text-neutral-500">{hint}</p>
+    </Link>
+  );
+}
+
+function Panel({ title, href, count, children }: { title: string; href: string; count?: number; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-neutral-200 bg-white">
+      <header className="flex items-center justify-between border-b border-neutral-100 px-4 py-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          {title}
+          {count ? <Badge n={count} /> : null}
+        </h2>
+        <Link href={href} className="text-xs text-neutral-500 hover:text-neutral-900">
+          Ver todo →
+        </Link>
+      </header>
+      <div className="divide-y divide-neutral-100">{children}</div>
+    </section>
+  );
+}
+
+const Empty = ({ text }: { text: string }) => <p className="px-4 py-6 text-center text-sm text-neutral-500">{text}</p>;
+
+export default async function PanoramaPage() {
+  const user = await requireUser();
+  const tz = await getClubTz();
+  const db = await createServerClient();
+  const data: DashboardData = await getDashboard(db, tz);
+  const { counts } = data;
+
+  const now = new Date();
+  const dayFmt = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "long", day: "numeric", month: "long" });
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hour12: false }).format(now));
+  const greet = hour < 12 ? "Buen día" : hour < 20 ? "Buenas tardes" : "Buenas noches";
+  const timeFmt = new Intl.DateTimeFormat("es-AR", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+  const apptDay = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "short", day: "numeric" });
+  const ago = (iso: string | null) => {
+    if (!iso) return "";
+    const m = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
+    if (m < 1) return "ahora";
+    if (m < 60) return `hace ${m} min`;
+    if (m < 1440) return `hace ${Math.round(m / 60)} h`;
+    return `hace ${Math.round(m / 1440)} d`;
+  };
+
+  const allClear = counts.bandeja + counts.turnos + counts.expedientes === 0;
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <h1 className="text-2xl font-semibold">Panorama</h1>
+        <p className="text-sm text-neutral-500">
+          {greet}, {user.email}. <span className="capitalize">{dayFmt.format(now)}</span>
+          {allClear ? " · Todo al día." : ""}
+        </p>
+      </header>
+
+      <div className="tgg-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile href="/admin/leads" label="Formularios nuevos" value={counts.leadsNuevos} hint="Solicitudes web sin atender" Icon={Globe} alert />
+        <Tile href="/admin/leads" label="Mensajes sin leer" value={counts.sinLeer} hint="Instagram, Messenger, WhatsApp" Icon={MessageCircle} alert />
+        <Tile href="/admin/turnos" label="Turnos por cobrar" value={counts.turnos} hint={`${data.turnosHoy} hoy · próximos 7 días`} Icon={CalendarDays} alert />
+        <Tile href="/admin/expedientes" label="Expedientes nuevos" value={counts.expedientes} hint={`${data.socios} socios en total`} Icon={FileCheck} alert />
+      </div>
+
+      <div className="tgg-stagger grid gap-4 lg:grid-cols-2">
+        <Panel title="Formularios por atender" href="/admin/leads" count={counts.leadsNuevos}>
+          {data.leads.length === 0 ? (
+            <Empty text="No hay formularios pendientes." />
+          ) : (
+            data.leads.map((l) => (
+              <Link key={l.id} href="/admin/leads" className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100">
+                  <Globe className="size-4 text-emerald-700" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{l.name}</span>
+                  <span className="block text-xs text-neutral-500">{l.channel === "asociacion" ? "Asociación" : "Web"}</span>
+                </span>
+                <span className="shrink-0 text-xs text-neutral-500">{ago(l.at)}</span>
+              </Link>
+            ))
+          )}
+        </Panel>
+
+        <Panel title="Mensajes sin leer" href="/admin/leads" count={counts.sinLeer}>
+          {data.convs.length === 0 ? (
+            <Empty text="No hay mensajes sin leer." />
+          ) : (
+            data.convs.map((c) => {
+              const Icon = CHANNEL_ICON[c.channel as keyof typeof CHANNEL_ICON] ?? Inbox;
+              return (
+                <Link key={c.id} href="/admin/leads" className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-neutral-100">
+                    <Icon className="size-4 text-neutral-600" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{c.name}</span>
+                    <span className="block truncate text-xs text-neutral-500">{c.preview || "—"}</span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-neutral-500">
+                    {ago(c.at)}
+                    <Badge n={c.unread} />
+                  </span>
+                </Link>
+              );
+            })
+          )}
+        </Panel>
+
+        <Panel title="Próximos turnos" href="/admin/turnos">
+          {data.appointments.length === 0 ? (
+            <Empty text="No hay turnos en los próximos 7 días." />
+          ) : (
+            data.appointments.map((a) => (
+              <Link key={a.id} href="/admin/turnos" className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+                <span className="w-16 shrink-0 text-center">
+                  <span className="block text-xs capitalize text-neutral-500">{apptDay.format(new Date(a.start))}</span>
+                  <span className="block text-sm font-semibold tabular-nums">{timeFmt.format(new Date(a.start))}</span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{a.patient}</span>
+                  <span className="block truncate text-xs text-neutral-500">{a.doctor}</span>
+                </span>
+                {a.status === "pendiente_pago" ? (
+                  <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Por cobrar</span>
+                ) : (
+                  <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">Confirmado</span>
+                )}
+              </Link>
+            ))
+          )}
+        </Panel>
+
+        <Panel title="REPROCANN por vencer (30 días)" href="/admin/expedientes">
+          {data.expiring.length === 0 ? (
+            <Empty text="Ningún REPROCANN vence en los próximos 30 días." />
+          ) : (
+            data.expiring.map((e) => (
+              <Link key={e.id} href={`/admin/expedientes/${e.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-100">
+                  <Users className="size-4 text-amber-800" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{e.name}</span>
+                <span className="shrink-0 text-xs text-neutral-500">vence {e.expires.split("-").reverse().join("/")}</span>
+              </Link>
+            ))
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
 }

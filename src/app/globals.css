@@ -208,3 +208,43 @@ html[data-splash="out"] .tgg-splash {
 .tgg-splash-tag {
   animation: tgg-splash-tag 0.6s ease 0.7s backwards;
 }
+
+/* Badges de notificación: entran con un pop y "respiran" (escala + aro de luz). */
+@keyframes tgg-badge-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes tgg-breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+  50% { transform: scale(1.12); box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+}
+.tgg-breathe {
+  animation: tgg-breathe 2.2s ease-in-out infinite;
+}
+.tgg-badge {
+  animation: tgg-badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.tgg-badge.tgg-breathe {
+  animation:
+    tgg-badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards,
+    tgg-breathe 2.2s ease-in-out 0.4s infinite;
+}
+
+/* Fila de la Bandeja que se descarta: se desliza hacia afuera y el hueco se cierra. */
+@keyframes tgg-row-out {
+  0% { opacity: 1; transform: translate3d(0, 0, 0); max-height: 120px; }
+  55% { opacity: 0; transform: translate3d(-56px, 0, 0); max-height: 120px; }
+  100% { opacity: 0; transform: translate3d(-56px, 0, 0); max-height: 0; padding-top: 0; padding-bottom: 0; border-bottom-width: 0; }
+}
+.tgg-stagger > .tgg-row-out,
+.tgg-row-out {
+  overflow: hidden;
+  pointer-events: none;
+  animation: tgg-row-out 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tgg-breathe, .tgg-badge, .tgg-badge.tgg-breathe { animation: none; }
+  .tgg-row-out, .tgg-stagger > .tgg-row-out { animation-duration: 0.01s !important; }
+}

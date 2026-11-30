@@ -160,6 +160,8 @@ export function Inbox({
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Fila que se está descartando (slide-out) antes de refrescar la lista.
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
   const router = useRouter();
   const pathname = usePathname();
@@ -329,6 +331,7 @@ export function Inbox({
                     key={i.id}
                     l={i}
                     active={selectedId === i.id}
+                    removing={removingId === i.id}
                     onClick={() => setSelectedId(i.id)}
                   />
                 ),
@@ -363,7 +366,20 @@ export function Inbox({
       </div>
 
       {selectedLead ? (
-        <LeadDrawer leadId={selectedLead.id} onClose={() => setSelectedId(null)} isAdmin={isAdmin} />
+        <LeadDrawer
+          leadId={selectedLead.id}
+          onClose={() => setSelectedId(null)}
+          onDeleted={(id) => {
+            setSelectedId(null);
+            setRemovingId(id);
+            // Deja correr la animación de salida y recién ahí se actualiza la lista.
+            setTimeout(() => {
+              router.refresh();
+              setRemovingId(null);
+            }, 520);
+          }}
+          isAdmin={isAdmin}
+        />
       ) : null}
     </div>
   );
@@ -406,7 +422,7 @@ function ConversationRow({
         <p className="truncate text-sm text-neutral-500">{c.last_message_preview || "—"}</p>
       </div>
       {c.unread > 0 ? (
-        <span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white">
+        <span className="tgg-badge tgg-breathe mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-red-600 text-[11px] font-semibold text-white">
           {c.unread}
         </span>
       ) : null}
@@ -417,12 +433,15 @@ function ConversationRow({
 function LeadRow({
   l,
   active,
+  removing = false,
   onClick,
 }: {
   l: Extract<InboxItem, { kind: "lead" }>;
   active: boolean;
+  removing?: boolean;
   onClick: () => void;
 }) {
+  const isNew = l.status === "nuevo";
   // Al pasar el mouse (o enfocar con teclado) se precarga el detalle: al abrir ya está listo.
   const warm = () => void prefetchLeadDrawer(l.id).catch(() => {});
   return (
@@ -432,16 +451,24 @@ function LeadRow({
       onMouseEnter={warm}
       onFocus={warm}
       className={cn(
-        "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        "relative flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        isNew && !active && "bg-emerald-50/60",
         active && "bg-neutral-100",
+        removing && "tgg-row-out",
       )}
     >
+      {isNew ? (
+        <span
+          aria-label="Nuevo, sin atender"
+          className="tgg-breathe absolute top-3 left-1 size-2 rounded-full bg-red-600"
+        />
+      ) : null}
       <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-100">
         <Globe className="size-4 text-emerald-700" />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate font-medium">{l.name}</span>
+          <span className={cn("truncate", isNew ? "font-semibold" : "font-medium")}>{l.name}</span>
           <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
             {channelLabel(l.channel_source)}
           </span>

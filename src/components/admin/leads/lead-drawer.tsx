@@ -53,10 +53,13 @@ export function prefetchLeadDrawer(leadId: string): Promise<DrawerData> {
 export function LeadDrawer({
   leadId,
   onClose,
+  onDeleted,
   isAdmin = false,
 }: {
   leadId: string;
   onClose: () => void;
+  /** Si se pasa, el padre anima la salida de la fila y refresca él mismo. */
+  onDeleted?: (id: string) => void;
   /** Solo admin puede eliminar leads. */
   isAdmin?: boolean;
 }) {
@@ -451,8 +454,11 @@ export function LeadDrawer({
           onDeleted={() => {
             drawerCache.delete(detail.id);
             setDeleteOpen(false);
-            router.refresh();
-            onClose();
+            if (onDeleted) onDeleted(detail.id);
+            else {
+              router.refresh();
+              onClose();
+            }
           }}
         />
       )}

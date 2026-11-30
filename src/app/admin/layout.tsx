@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { CalendarDays, FileCheck, Inbox, LogOut, Settings, Stethoscope, Users } from "lucide-react";
+import { LogOut } from "lucide-react";
+import { SidebarNav, type NavItem } from "@/components/admin/sidebar-nav";
 import { getSessionProfile, hasRole, requireUser } from "@/lib/auth/roles";
 import { signOut } from "@/app/login/actions";
 
@@ -16,14 +16,15 @@ export default async function AdminLayout({
   // Entrada secuencial (solo al montar el layout, o sea tras el login): sidebar,
   // marca, ítems del menú uno por uno, y por último el contenido.
   const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
-  const nav = [
-    { href: "/admin/leads", label: "Bandeja", Icon: Inbox },
-    { href: "/admin/socios", label: "Socios", Icon: Users },
-    { href: "/admin/medicos", label: "Médicos", Icon: Stethoscope },
-    { href: "/admin/turnos", label: "Turnos", Icon: CalendarDays },
-    { href: "/admin/expedientes", label: "Expedientes", Icon: FileCheck },
+  const nav: NavItem[] = [
+    { href: "/admin", label: "Panorama", icon: "panorama" },
+    { href: "/admin/leads", label: "Bandeja", icon: "bandeja", badge: "bandeja" },
+    { href: "/admin/socios", label: "Socios", icon: "socios" },
+    { href: "/admin/medicos", label: "Médicos", icon: "medicos" },
+    { href: "/admin/turnos", label: "Turnos", icon: "turnos", badge: "turnos" },
+    { href: "/admin/expedientes", label: "Expedientes", icon: "expedientes", badge: "expedientes" },
     // Solo admin: la página también lo exige con requireRole("admin").
-    ...(hasRole(profile, "admin") ? [{ href: "/admin/ajustes", label: "Ajustes", Icon: Settings }] : []),
+    ...(hasRole(profile, "admin") ? [{ href: "/admin/ajustes", label: "Ajustes", icon: "ajustes" } as NavItem] : []),
   ];
 
   return (
@@ -36,19 +37,7 @@ export default async function AdminLayout({
           <p className="text-sm font-semibold">The Green God</p>
           <p className="truncate text-xs text-pub-on-night-dim">{user.email}</p>
         </div>
-        <nav className="flex gap-1 md:mt-4 md:flex-col">
-          {nav.map(({ href, label, Icon }, i) => (
-            <Link
-              key={href}
-              href={href}
-              style={d(0.3 + i * 0.07)}
-              className="tgg-rise flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-pub-night-2 hover:text-pub-lime"
-            >
-              <Icon className="size-4" />
-              {label}
-            </Link>
-          ))}
-        </nav>
+        <SidebarNav items={nav} />
         <form action={signOut} style={d(0.7)} className="tgg-rise md:mt-auto">
           <button
             type="submit"

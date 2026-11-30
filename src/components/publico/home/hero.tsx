@@ -17,6 +17,15 @@ export function Hero() {
   });
   const [turnosOpen, setTurnosOpen] = useState(false);
   const close = () => setModal((m) => ({ ...m, open: false }));
+  // Nunca dos superposiciones a la vez: abrir una cierra la otra.
+  const openModal = (initial: "si" | null) => {
+    setTurnosOpen(false);
+    setModal({ open: true, initial });
+  };
+  const openTurnos = () => {
+    setModal((m) => ({ ...m, open: false }));
+    setTurnosOpen(true);
+  };
 
   return (
     <section className="relative overflow-hidden bg-pub-night">
@@ -36,7 +45,7 @@ export function Hero() {
           <div className="mt-8 flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => setModal({ open: true, initial: null })}
+              onClick={() => openModal(null)}
               className={`inline-flex min-h-12 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 ${focus}`}
             >
               Quiero asociarme
@@ -59,13 +68,13 @@ export function Hero() {
           <div className="mt-4 space-y-3">
             <button
               type="button"
-              onClick={() => setModal({ open: true, initial: "si" })}
+              onClick={() => openModal("si")}
               className={`w-full ${pathBtn}`}
             >
               <span>Sí, ya lo tengo</span>
               <span aria-hidden="true">→</span>
             </button>
-            <button type="button" onClick={() => setTurnosOpen(true)} className={`w-full ${pathBtn}`}>
+            <button type="button" onClick={openTurnos} className={`w-full ${pathBtn}`}>
               <span>No, todavía no</span>
               <span aria-hidden="true">→</span>
             </button>
