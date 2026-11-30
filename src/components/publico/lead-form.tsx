@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Check } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
@@ -12,9 +13,9 @@ type FormIn = z.input<typeof leadFormSchema>;
 type FormOut = z.output<typeof leadFormSchema>;
 
 const field =
-  "w-full rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700";
-const labelCls = "mb-1 block text-sm font-medium text-pub-ink";
-const errCls = "mt-1 text-sm text-red-800";
+  "w-full rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
+const labelCls = "mb-1 block text-sm font-medium text-pub-on-night";
+const errCls = "mt-1 text-sm text-red-400";
 
 export function LeadForm() {
   const [done, setDone] = useState(false);
@@ -50,7 +51,7 @@ export function LeadForm() {
     return (
       <p
         role="status"
-        className="rounded-md border border-pub-green-600 bg-pub-green-100 p-5 text-base font-medium text-pub-green-800"
+        className="rounded-md border border-pub-lime bg-pub-night-2 p-5 text-base font-medium text-pub-on-night"
       >
         {LEAD_SUCCESS}
       </p>
@@ -58,7 +59,7 @@ export function LeadForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4 text-center">
       {/* Honeypot: fuera de pantalla pero presente, para que los bots lo completen. */}
       <div
         aria-hidden="true"
@@ -132,7 +133,7 @@ export function LeadForm() {
           )}
         </div>
       </div>
-      <p id="lead-contacto-hint" className="-mt-2 text-sm text-pub-muted">
+      <p id="lead-contacto-hint" className="-mt-2 text-sm text-pub-on-night-dim">
         Alcanza con un teléfono o un email.
       </p>
 
@@ -148,28 +149,29 @@ export function LeadForm() {
         />
       </div>
 
-      <div>
-        <div className="flex items-start gap-3">
+      <div className="flex flex-col items-center gap-2">
+        <label className="flex max-w-md cursor-pointer items-start gap-3 text-left">
           <input
             id="lead-consent"
             type="checkbox"
-            className="mt-1 size-5 shrink-0 accent-pub-green-700"
+            className="peer sr-only"
             aria-invalid={errors.consentimiento ? true : undefined}
-            aria-describedby={
-              errors.consentimiento ? "lead-consent-err" : undefined
-            }
+            aria-describedby={errors.consentimiento ? "lead-consent-err" : undefined}
             {...register("consentimiento")}
           />
-          <label htmlFor="lead-consent" className="text-sm leading-relaxed text-pub-ink">
+          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border-2 border-pub-line-dark bg-pub-night text-pub-night transition peer-checked:border-pub-lime peer-checked:bg-pub-lime peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pub-lime peer-aria-[invalid=true]:border-red-500">
+            <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
+          </span>
+          <span className="text-sm leading-relaxed text-pub-on-night-dim">
             Acepto que The Green God guarde mis datos para contactarme por esta consulta, de
             acuerdo con la Ley 25.326 de Protección de Datos Personales. Puedo pedir su acceso,
             corrección o eliminación cuando quiera. Más información en la{" "}
-            <a href="/privacidad" className="font-medium text-pub-green-700 underline underline-offset-2">
+            <a href="/privacidad" className="font-medium text-pub-lime underline underline-offset-2">
               política de privacidad
             </a>
             .
-          </label>
-        </div>
+          </span>
+        </label>
         {errors.consentimiento && (
           <p id="lead-consent-err" className={errCls}>
             {errors.consentimiento.message}
@@ -178,18 +180,20 @@ export function LeadForm() {
       </div>
 
       {serverError && (
-        <p role="alert" className="rounded-md border border-red-700 bg-red-50 p-3 text-sm text-red-900">
+        <p role="alert" className="rounded-md border border-red-500 bg-red-950/40 p-3 text-sm text-red-300">
           {serverError}
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="inline-flex min-h-11 items-center rounded-md bg-pub-green-700 px-6 text-base font-semibold text-white hover:bg-pub-green-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700 disabled:opacity-60"
-      >
-        {isSubmitting ? "Enviando…" : "Enviar consulta"}
-      </button>
+      <div className="flex justify-center">
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="inline-flex min-h-11 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60"
+        >
+          {isSubmitting ? "Enviando…" : "Enviar consulta"}
+        </button>
+      </div>
     </form>
   );
 }

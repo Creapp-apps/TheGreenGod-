@@ -1,3 +1,9 @@
+"use client";
+
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { prefersReducedMotion } from "@/lib/publico/motion";
+
 const ITEMS = [
   {
     q: "¿Cuánto tarda el trámite?",
@@ -22,22 +28,49 @@ const ITEMS = [
 ];
 
 export function Faq() {
+  const [open, setOpen] = useState<number | null>(null);
+  const reduced = prefersReducedMotion();
+
   return (
-    <div className="divide-y divide-pub-line border-y border-pub-line">
-      {ITEMS.map((item) => (
-        <details key={item.q} className="group py-4">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-sm font-medium text-pub-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700 [&::-webkit-details-marker]:hidden">
-            {item.q}
-            <span
-              aria-hidden="true"
-              className="text-xl leading-none text-pub-green-700 transition-transform group-open:rotate-45"
+    <div className="divide-y divide-pub-line-dark border-y border-pub-line-dark text-left">
+      {ITEMS.map((item, i) => {
+        const isOpen = open === i;
+        const panelId = `faq-panel-${i}`;
+        return (
+          <div key={item.q}>
+            <button
+              type="button"
+              onClick={() => setOpen(isOpen ? null : i)}
+              aria-expanded={isOpen}
+              aria-controls={panelId}
+              className="flex min-h-11 w-full items-center justify-between gap-4 py-4 text-left font-medium text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
             >
-              +
-            </span>
-          </summary>
-          <p className="mt-2 max-w-prose leading-relaxed text-pub-muted">{item.a}</p>
-        </details>
-      ))}
+              {item.q}
+              <span
+                aria-hidden="true"
+                className={`shrink-0 text-xl leading-none text-pub-lime transition-transform duration-300 ${isOpen ? "rotate-45" : ""}`}
+              >
+                +
+              </span>
+            </button>
+            <AnimatePresence initial={false}>
+              {isOpen && (
+                <motion.div
+                  id={panelId}
+                  key="content"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={reduced ? { duration: 0 } : { duration: 0.34, ease: [0.4, 0, 0.2, 1] }}
+                  className="overflow-hidden"
+                >
+                  <p className="max-w-prose pb-4 leading-relaxed text-pub-on-night-dim">{item.a}</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        );
+      })}
     </div>
   );
 }
