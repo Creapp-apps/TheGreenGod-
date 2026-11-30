@@ -15,6 +15,9 @@ import { DoctorForm } from "@/components/admin/medicos/doctor-form";
 import { AvailabilityEditor } from "@/components/admin/medicos/availability-editor";
 import { TimeOffEditor } from "@/components/admin/medicos/time-off-editor";
 import { ActiveBadge } from "@/components/admin/medicos/doctors-table";
+import { DoctorAvatar } from "@/components/admin/medicos/doctor-avatar";
+import { DoctorTabs } from "@/components/admin/medicos/doctor-tabs";
+import { DeleteDoctorButton } from "@/components/admin/medicos/delete-doctor-button";
 
 export const dynamic = "force-dynamic";
 
@@ -56,37 +59,50 @@ export default async function MedicoDetallePage({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
+          <DoctorAvatar url={d.avatar_url} name={d.full_name} className="size-12 text-sm" />
           <h1 className="text-lg font-semibold">{d.full_name}</h1>
           <ActiveBadge active={d.active} />
         </div>
-        <form action={toggleActive}>
-          <button
-            type="submit"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
-          >
-            {d.active ? "Marcar como inactivo" : "Marcar como activo"}
-          </button>
-        </form>
+        <div className="flex items-center gap-2">
+          <form action={toggleActive}>
+            <button
+              type="submit"
+              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
+            >
+              {d.active ? "Marcar como inactivo" : "Marcar como activo"}
+            </button>
+          </form>
+          <DeleteDoctorButton id={d.id} name={d.full_name} />
+        </div>
       </div>
 
-      <DoctorForm
-        mode="edicion"
-        onSubmit={onSubmit}
-        defaultValues={{
-          full_name: d.full_name,
-          matricula: d.matricula,
-          refeps: d.refeps,
-          especialidad: d.especialidad,
-          fee_amount: d.fee_amount,
-          notes: d.notes,
-        }}
+      <DoctorTabs
+        datos={
+          <DoctorForm
+            mode="edicion"
+            doctorId={d.id}
+            avatarUrl={d.avatar_url}
+            onSubmit={onSubmit}
+            defaultValues={{
+              full_name: d.full_name,
+              matricula: d.matricula,
+              refeps: d.refeps,
+              especialidad: d.especialidad,
+              fee_amount: d.fee_amount,
+              notes: d.notes,
+            }}
+          />
+        }
+        horarios={
+          <AvailabilityEditor
+            initial={d.availability.filter((a) => a.active)}
+            onSave={saveAvailability}
+          />
+        }
+        licencias={
+          <TimeOffEditor items={d.time_off} onAdd={onAddTimeOff} onRemove={onRemoveTimeOff} />
+        }
       />
-
-      <AvailabilityEditor
-        initial={d.availability.filter((a) => a.active)}
-        onSave={saveAvailability}
-      />
-      <TimeOffEditor items={d.time_off} onAdd={onAddTimeOff} onRemove={onRemoveTimeOff} />
     </div>
   );
 }

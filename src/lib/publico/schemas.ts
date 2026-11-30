@@ -46,7 +46,8 @@ const reqStr = (msg: string) => z.string().trim().min(1, msg);
 
 // Camino A: solicitud de asociación de quien ya tiene REPROCANN activo.
 // Código de vinculación y Número de trámite son obligatorios (spec 5.5).
-export const asociacionSchema = z.object({
+// Datos del formulario (paso 1). La firma se agrega en el paso 2 (asociacionSchema).
+export const asociacionDatosSchema = z.object({
   nombre,
   apellido: reqStr("Ingresá tu apellido."),
   edad: z.coerce.number().int("Ingresá una edad válida.").positive("Ingresá una edad válida."),
@@ -61,10 +62,27 @@ export const asociacionSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{6}$/, "El número de trámite tiene 6 dígitos."),
+  // Datos para la declaración jurada del paciente.
+  domicilio: reqStr("Ingresá tu domicilio (calle y número).").max(160),
+  localidad: reqStr("Ingresá tu localidad.").max(80),
+  provincia: reqStr("Ingresá tu provincia.").max(80),
+  medico_tratante: reqStr("Ingresá el nombre de tu médico tratante.").max(120),
+  medico_matricula: reqStr("Ingresá la matrícula de tu médico.").max(40),
+  diagnostico: reqStr("Ingresá tu diagnóstico.").max(600),
   consentimiento,
   website: honeypot,
+});
+
+// PNG dibujado a mano en el pad de firma, como data URL (≈ decenas de KB).
+export const FIRMA_MAX_CHARS = 400_000;
+export const asociacionSchema = asociacionDatosSchema.extend({
+  firma: z
+    .string()
+    .max(FIRMA_MAX_CHARS, "La firma es demasiado grande.")
+    .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/, "Firmá el documento para continuar."),
 });
 
 export type LeadFormInput = z.infer<typeof leadFormSchema>;
 export type PublicBookingInput = z.infer<typeof publicBookingSchema>;
 export type AsociacionInput = z.infer<typeof asociacionSchema>;
+export type AsociacionDatosInput = z.infer<typeof asociacionDatosSchema>;

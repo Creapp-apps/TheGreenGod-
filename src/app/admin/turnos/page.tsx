@@ -1,6 +1,8 @@
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
 import { getContactNames, getDoctorAgenda } from "./actions";
+import { Select } from "@/components/admin/ui/select";
+import { DatePicker } from "@/components/admin/ui/date-picker";
 import { AgendaView } from "@/components/admin/turnos/agenda-view";
 
 export const dynamic = "force-dynamic";
@@ -40,30 +42,30 @@ export default async function TurnosPage({
     <div className="space-y-4">
       <h1 className="text-lg font-semibold">Turnos</h1>
       <form action="/admin/turnos" className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">
+        <div className="text-sm">
           <span className="mb-1 block text-neutral-600">Médico</span>
-          <select
+          <Select
             name="medico"
+            aria-label="Médico"
+            className="min-w-52"
             defaultValue={doctor?.id ?? ""}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
-          >
-            <option value="">Elegí un médico</option>
-            {doctors.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.full_name}
-                {d.active ? "" : " (inactivo)"}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
+            options={[
+              { value: "", label: "Elegí un médico" },
+              ...doctors.map((d) => ({
+                value: d.id,
+                label: `${d.full_name}${d.active ? "" : " (inactivo)"}`,
+              })),
+            ]}
+          />
+        </div>
+        <div className="text-sm">
           <span className="mb-1 block text-neutral-600">Desde</span>
-          <input type="date" name="desde" defaultValue={from} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm" />
-        </label>
-        <label className="text-sm">
+          <DatePicker name="desde" aria-label="Desde" className="w-44" defaultValue={from} clearable={false} />
+        </div>
+        <div className="text-sm">
           <span className="mb-1 block text-neutral-600">Hasta</span>
-          <input type="date" name="hasta" defaultValue={to} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm" />
-        </label>
+          <DatePicker name="hasta" aria-label="Hasta" className="w-44" defaultValue={to} clearable={false} />
+        </div>
         <button type="submit" className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800">
           Ver agenda
         </button>

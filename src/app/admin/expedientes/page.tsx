@@ -6,6 +6,8 @@ import { CasesTable } from "@/components/admin/expedientes/cases-table";
 import { CASE_STATUS_LABEL } from "@/components/admin/expedientes/labels";
 import { CASE_STATUSES, type CaseStatus } from "@/lib/expedientes/types";
 import { getClubTz } from "@/lib/time/zone";
+import { Select } from "@/components/admin/ui/select";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 import { todayInTz } from "@/lib/expedientes/dates";
 
 export const dynamic = "force-dynamic";
@@ -52,24 +54,28 @@ export default async function ExpedientesPage({
       </div>
 
       <form action="/admin/expedientes" className="flex flex-wrap items-center gap-2">
-        <select name="estado" defaultValue={status ?? ""} className={input}>
-          <option value="">Todos los estados</option>
-          {CASE_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {CASE_STATUS_LABEL[s]}
-            </option>
-          ))}
-        </select>
+        <Select
+          name="estado"
+          aria-label="Estado"
+          className="w-52"
+          defaultValue={status ?? ""}
+          options={[
+            { value: "", label: "Todos los estados" },
+            ...CASE_STATUSES.map((st) => ({ value: st, label: CASE_STATUS_LABEL[st] })),
+          ]}
+        />
         <input
           name="q"
           defaultValue={q}
           placeholder="Buscar por nombre, email o teléfono"
           className={`w-64 ${input}`}
         />
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" name="porvencer" value="1" defaultChecked={expiring} />
-          Vencen en {EXPIRING_DAYS} días
-        </label>
+        <Checkbox
+          name="porvencer"
+          value="1"
+          defaultChecked={expiring}
+          label={`Vencen en ${EXPIRING_DAYS} días`}
+        />
         <button
           type="submit"
           className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"

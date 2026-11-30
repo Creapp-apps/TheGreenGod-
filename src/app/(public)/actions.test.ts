@@ -42,6 +42,7 @@ function makeClient() {
         };
       }
       b.single = async () => settle(true);
+      b.maybeSingle = async () => settle(true);
       b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
         Promise.resolve(settle(false)).then(res, rej);
       return b;
@@ -74,6 +75,7 @@ import {
   getPublicAvailability,
   getPublicDoctors,
   publicBookAppointment,
+  previewDeclaracion,
   submitAsociacion,
   submitLead,
 } from "./actions";
@@ -161,8 +163,36 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   dni: "30111222",
   codigo_vinculacion: "geQaSJR596596",
   numero_tramite: "123456",
+  domicilio: "Av. Siempreviva 742",
+  localidad: "Olivos",
+  provincia: "Buenos Aires",
+  medico_tratante: "Dra. Prueba",
+  medico_matricula: "12345",
+  diagnostico: "Dolor crónico",
+  firma: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
   consentimiento: true,
   ...over,
+});
+
+const ORG = { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" };
+
+describe("previewDeclaracion", () => {
+  test("arma el documento con datos del paciente y de la ONG, sin escribir", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const { firma: _omit, ...datos } = asoc();
+    const r = await previewDeclaracion(datos);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.doc.paragraphs.join(" ")).toContain("Ana García");
+    expect(writes()).toHaveLength(0);
+  });
+  test("datos inválidos", async () => {
+    expect(await previewDeclaracion({})).toEqual({ ok: false, error: "datos_invalidos" });
+  });
+  test("ONG incompleta en Ajustes", async () => {
+    state.tables.business_settings = { data: { value: {} } };
+    const { firma: _omit, ...datos } = asoc();
+    expect(await previewDeclaracion(datos)).toEqual({ ok: false, error: "documento_no_disponible" });
+  });
 });
 
 describe("submitAsociacion", () => {
@@ -183,8 +213,22 @@ describe("submitAsociacion", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  test("sin firma: datos_invalidos, sin escrituras", async () => {
+    const { firma: _omit, ...rest } = asoc();
+    expect(await submitAsociacion(rest)).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("ONG sin razón social/CUIT en Ajustes: documento_no_disponible, sin escrituras", async () => {
+    state.tables.business_settings = { data: { value: {} } };
+    expect(await submitAsociacion(asoc())).toEqual({ ok: false, error: "documento_no_disponible" });
+    expect(writes("leads")).toHaveLength(0);
+    expect(writes("consents")).toHaveLength(0);
+  });
+
   test("ok: crea lead asociacion con campos REPROCANN + consent", async () => {
     state.tables.contacts = { data: [] };
+    state.tables.business_settings = { data: { value: ORG } };
     const r = await submitAsociacion(asoc());
     expect(r.ok).toBe(true);
     expect(writes("leads")[0].payload).toMatchObject({
@@ -193,7 +237,20 @@ describe("submitAsociacion", () => {
       numero_tramite: "123456",
       dni: "30111222",
       edad: 34,
+      domicilio: "Av. Siempreviva 742",
+      localidad: "Olivos",
+      provincia: "Buenos Aires",
+      medico_tratante: "Dra. Prueba",
+      medico_matricula: "12345",
+      diagnostico: "Dolor crónico",
+      dj_version: expect.any(String),
+      dj_firmada_at: expect.any(String),
     });
+    const lead = writes("leads")[0].payload as Record<string, string>;
+    expect(lead.dj_firma).toBe(asoc().firma);
+    expect(lead.dj_texto).toContain("Asociación de Prueba");
+    expect(lead.dj_texto).toContain("Ana García, DNI N° 30111222");
+    expect(lead.dj_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(writes("consents")[0].payload).toMatchObject({ kind: "asociacion_web" });
   });
 });
@@ -312,12 +369,13 @@ describe("getPublicAvailability", () => {
 });
 
 describe("getPublicDoctors", () => {
-  test("solo active y 3 campos", async () => {
+  test("solo active y campos públicos (sin monto)", async () => {
     state.tables.doctors = { data: [{ id: "d1", full_name: "Dra", especialidad: "Clinica" }] };
     const r = await getPublicDoctors();
     expect(r).toHaveLength(1);
     const c = calls[0];
-    expect(c.cols).toBe("id,full_name,especialidad");
+    expect(c.cols).toBe("id,full_name,especialidad,avatar_url,matricula,refeps");
+    expect(c.cols).not.toContain("fee_amount");
     expect(c.filters).toContainEqual(["eq", "active", true]);
   });
 });

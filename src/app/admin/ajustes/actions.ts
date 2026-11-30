@@ -1,0 +1,55 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireRole } from "@/lib/auth/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createServerClient } from "@/lib/supabase/server";
+import {
+  formatCuit,
+  ORG_SETTINGS_KEY,
+  orgSchema,
+  parseOrg,
+  type OrgSettings,
+  type OrgSettingsInput,
+} from "@/lib/org/settings";
+
+export async function getOrgSettings(): Promise<OrgSettings> {
+  await requireRole("admin");
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("business_settings")
+    .select("value")
+    .eq("key", ORG_SETTINGS_KEY)
+    .maybeSingle();
+  if (error) console.error("[ajustes] getOrgSettings falló", error);
+  return parseOrg(data?.value);
+}
+
+export async function saveOrgSettings(
+  input: OrgSettingsInput,
+): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
+  await requireRole("admin");
+
+  const parsed = orgSchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const k = String(issue.path[0] ?? "");
+      if (k && !fieldErrors[k]) fieldErrors[k] = issue.message;
+    }
+    return { ok: false, error: "datos_invalidos", fieldErrors };
+  }
+
+  const value: OrgSettings = { ...parsed.data, cuit: parsed.data.cuit ? formatCuit(parsed.data.cuit) : null };
+
+  // business_settings solo se escribe con service_role (sin policies de escritura).
+  const { error } = await createAdminClient()
+    .from("business_settings")
+    .upsert({ key: ORG_SETTINGS_KEY, value, updated_at: new Date().toISOString() });
+  if (error) {
+    console.error("[ajustes] saveOrgSettings falló", error);
+    return { ok: false, error: "error_guardar" };
+  }
+  revalidatePath("/admin/ajustes");
+  return { ok: true };
+}

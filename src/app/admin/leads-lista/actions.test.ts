@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   tables: [] as string[],
   results: {} as Record<string, unknown>,
   userId: "u1" as string | null,
+  rpc: { data: null, error: null } as { data: unknown; error: unknown },
 }));
 
 function builder(table: string) {
@@ -25,11 +26,31 @@ function builder(table: string) {
   return b;
 }
 
+vi.mock("server-only", () => ({}));
+const adminDelete = vi.hoisted(() => ({ result: { data: [{ id: "l1" }], error: null } as { data: unknown; error: unknown }, calls: 0 }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({
+      delete: () => ({
+        eq: () => ({ select: async () => { adminDelete.calls++; return adminDelete.result; } }),
+      }),
+    }),
+  }),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/auth/roles", () => ({ requireRole: vi.fn(async () => ({})) }));
+vi.mock("@/lib/auth/roles", () => ({
+  requireRole: vi.fn(async () => ({})),
+  requireUser: vi.fn(async () => ({ id: "u1", email: null })),
+}));
+const redirectMock = vi.hoisted(() => vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }));
+vi.mock("next/navigation", () => ({ redirect: redirectMock }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
     auth: { getUser: async () => ({ data: { user: h.userId ? { id: h.userId } : null } }) },
+    rpc: async (fn: string, args: unknown) => {
+      h.calls.push([`rpc.${fn}`, [args]]);
+      return h.rpc;
+    },
     from: (t: string) => {
       h.tables.push(t);
       return builder(t);
@@ -39,7 +60,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { requireRole } from "@/lib/auth/roles";
 import { revalidatePath } from "next/cache";
-import { addLeadNote, assignLead, getAssignableUsers, getLeadDetail, getLeads, setLeadStatus } from "./actions";
+import { addLeadNote, assignLead, getAssignableUsers, getLeadDetail, deleteLead, getLeadDrawerData, getLeads, setLeadStatus, updateLead } from "./actions";
 
 const find = (name: string) => h.calls.filter((c: Call) => c[0] === name);
 
@@ -307,5 +328,89 @@ describe("mutaciones", () => {
       expect(res.ok).toBe(false);
       spy.mockRestore();
     });
+  });
+});
+
+describe("getLeadDrawerData", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    redirectMock.mockClear();
+  });
+  test("trae detalle y usuarios con UNA sola llamada rpc (sin consultas a tablas)", async () => {
+    h.tables.length = 0;
+    h.rpc = { data: { detail: { id: "l1" }, users: [{ id: "u1", full_name: "Ana" }] }, error: null };
+    const r = await getLeadDrawerData("l1");
+    expect(r.detail).toEqual({ id: "l1" });
+    expect(r.users).toHaveLength(1);
+    expect(h.calls.filter(([n]) => n.startsWith("rpc."))).toEqual([["rpc.lead_drawer", [{ p_lead_id: "l1" }]]]);
+    expect(h.tables).toEqual([]);
+  });
+  test("lead inexistente: detail null", async () => {
+    h.rpc = { data: { detail: null, users: [] }, error: null };
+    expect((await getLeadDrawerData("x")).detail).toBeNull();
+  });
+  test("sin perfil de staff (rpc null): acceso denegado", async () => {
+    h.rpc = { data: null, error: null };
+    await expect(getLeadDrawerData("l1")).rejects.toThrow("REDIRECT:/acceso-denegado");
+  });
+  test("error de la rpc: lanza", async () => {
+    h.rpc = { data: null, error: { message: "boom" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(getLeadDrawerData("l1")).rejects.toThrow("lead_drawer_failed");
+    spy.mockRestore();
+  });
+});
+
+describe("updateLead", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    h.tables.length = 0;
+    h.results = {
+      leads: { data: { contact_id: "c1" }, error: null },
+      "leads.update": { data: [{ id: "l1" }], error: null },
+      "contacts.update": { data: null, error: null },
+    };
+  });
+  test("datos inválidos: no escribe", async () => {
+    const r = await updateLead("l1", { email: "mal" });
+    expect(r).toMatchObject({ ok: false, error: "datos_invalidos" });
+    expect(r.fieldErrors?.email).toBeTruthy();
+    expect(h.tables).toEqual([]);
+  });
+  test("actualiza contacto y lead", async () => {
+    const r = await updateLead("l1", { display_name: " Ana ", phone: "", dni: "30111222", edad: "34" });
+    expect(r).toEqual({ ok: true });
+    expect(find("contacts.update")[0][1]).toEqual([{ display_name: "Ana", phone: null, email: null }]);
+    const upd = find("leads.update")[0][1][0] as Record<string, unknown>;
+    expect(upd).toMatchObject({ dni: "30111222", edad: 34 });
+    expect(upd).not.toHaveProperty("display_name");
+  });
+});
+
+describe("deleteLead", () => {
+  beforeEach(() => {
+    h.calls.length = 0;
+    adminDelete.calls = 0;
+    adminDelete.result = { data: [{ id: "l1" }], error: null };
+  });
+  test("exige rol admin", async () => {
+    h.results = { leads: { data: { id: "l1", converted_member_id: null }, error: null } };
+    await deleteLead("l1");
+    expect(requireRole).toHaveBeenCalledWith("admin");
+  });
+  test("no borra leads ya convertidos a socio", async () => {
+    h.results = { leads: { data: { id: "l1", converted_member_id: "m1" }, error: null } };
+    const r = await deleteLead("l1");
+    expect(r.ok).toBe(false);
+    expect(adminDelete.calls).toBe(0);
+  });
+  test("borra con service_role", async () => {
+    h.results = { leads: { data: { id: "l1", converted_member_id: null }, error: null } };
+    expect(await deleteLead("l1")).toEqual({ ok: true });
+    expect(adminDelete.calls).toBe(1);
+  });
+  test("lead inexistente", async () => {
+    h.results = { leads: { data: null, error: null } };
+    expect(await deleteLead("x")).toEqual({ ok: false, error: "lead_no_encontrado" });
   });
 });

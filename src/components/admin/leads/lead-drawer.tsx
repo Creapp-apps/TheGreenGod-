@@ -3,15 +3,19 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, X } from "lucide-react";
+import { Download, FileText, Loader2, Pencil, Trash2, X } from "lucide-react";
 import {
   addLeadNote,
   assignLead,
-  getAssignableUsers,
   getLeadDetail,
+  getLeadDrawerData,
   setLeadStatus,
   type LeadDetail,
 } from "@/app/admin/leads-lista/actions";
+import { Select } from "@/components/admin/ui/select";
+import { SuccessModal } from "@/components/admin/ui/success-modal";
+import { LeadEditForm } from "./lead-edit-form";
+import { DeleteLeadDialog } from "./delete-lead-dialog";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
 import { convertCta } from "@/lib/socios/convert-cta";
 import { canSetLeadStatus, LEAD_STATUSES } from "@/lib/leads/status";
@@ -31,8 +35,31 @@ const CONSENT_LABEL: Record<string, string> = {
 };
 
 type Users = { id: string; full_name: string | null }[];
+type DrawerData = { detail: LeadDetail | null; users: Users };
 
-export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () => void }) {
+// Caché corto del detalle: el hover sobre la fila lo precarga, así el drawer abre al instante.
+const CACHE_TTL_MS = 30_000;
+const drawerCache = new Map<string, { at: number; p: Promise<DrawerData> }>();
+
+export function prefetchLeadDrawer(leadId: string): Promise<DrawerData> {
+  const hit = drawerCache.get(leadId);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.p;
+  const p = getLeadDrawerData(leadId);
+  p.catch(() => drawerCache.delete(leadId));
+  drawerCache.set(leadId, { at: Date.now(), p });
+  return p;
+}
+
+export function LeadDrawer({
+  leadId,
+  onClose,
+  isAdmin = false,
+}: {
+  leadId: string;
+  onClose: () => void;
+  /** Solo admin puede eliminar leads. */
+  isAdmin?: boolean;
+}) {
   const [detail, setDetail] = useState<LeadDetail | null>(null);
   const [users, setUsers] = useState<Users>([]);
   const router = useRouter();
@@ -41,11 +68,15 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState("");
   const [convertOpen, setConvertOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<Element | null>(null);
 
   const load = useCallback(async () => {
+    drawerCache.delete(leadId); // tras una mutación el caché queda viejo
     try {
       const d = await getLeadDetail(leadId);
       setDetail(d);
@@ -60,8 +91,8 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getLeadDetail(leadId), getAssignableUsers()])
-      .then(([d, u]) => {
+    prefetchLeadDrawer(leadId)
+      .then(({ detail: d, users: u }) => {
         if (!alive) return;
         setDetail(d);
         setUsers(u);
@@ -88,13 +119,13 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
   }, []);
 
   useEffect(() => {
-    if (convertOpen) return;
+    if (convertOpen || deleteOpen) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !document.querySelector('[role="listbox"]')) onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, convertOpen]);
+  }, [onClose, convertOpen, deleteOpen]);
 
   function run(action: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
     setMsg(null);
@@ -135,14 +166,38 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
           <h2 className="text-lg font-semibold">
             {detail ? displayName(detail.contact) : "Lead"}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar"
-            className="rounded-md p-1 hover:bg-neutral-100"
-          >
-            <X className="size-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            {detail && !editing && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-neutral-100"
+                >
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Editar
+                </button>
+                {isAdmin && !converted && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteOpen(true)}
+                    className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Eliminar
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar"
+              className="rounded-md p-1 hover:bg-neutral-100"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         </div>
 
         <p
@@ -163,6 +218,17 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
           </p>
         ) : !detail ? (
           <p className="p-4 text-sm text-neutral-600">No se encontró el lead.</p>
+        ) : editing ? (
+          <LeadEditForm
+            detail={detail}
+            onCancel={() => setEditing(false)}
+            onSaved={async () => {
+              setEditing(false);
+              setToast("¡Lead actualizado!");
+              await load();
+              router.refresh();
+            }}
+          />
         ) : (
           <div className="space-y-5 p-4 text-sm">
             <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5">
@@ -181,7 +247,11 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
             {(detail.codigo_vinculacion ||
               detail.numero_tramite ||
               detail.dni ||
-              detail.edad != null) && (
+              detail.edad != null ||
+              detail.domicilio ||
+              detail.medico_tratante ||
+              detail.diagnostico ||
+              detail.dj_firma) && (
               <section>
                 <h3 className="mb-1 font-medium">Datos REPROCANN</h3>
                 <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5">
@@ -193,6 +263,55 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
                   <dd>{detail.dni || "—"}</dd>
                   <dt className="text-neutral-600">Edad</dt>
                   <dd>{detail.edad ?? "—"}</dd>
+                  <dt className="text-neutral-600">Domicilio</dt>
+                  <dd>
+                    {[detail.domicilio, detail.localidad, detail.provincia].filter(Boolean).join(", ") || "—"}
+                  </dd>
+                  <dt className="text-neutral-600">Médico tratante</dt>
+                  <dd>
+                    {detail.medico_tratante || "—"}
+                    {detail.medico_matricula ? ` · Mat. ${detail.medico_matricula}` : ""}
+                  </dd>
+                  <dt className="text-neutral-600">Diagnóstico</dt>
+                  <dd className="whitespace-pre-wrap">{detail.diagnostico || "—"}</dd>
+                  <dt className="text-neutral-600">Declaración jurada</dt>
+                  <dd>
+                    {detail.dj_firma && detail.dj_firmada_at ? (
+                      <span className="block space-y-1">
+                        <span className="block text-emerald-700">Firmada el {fmt(detail.dj_firmada_at)}</span>
+                        <span className="flex flex-wrap gap-2 pt-1">
+                          <a
+                            href={`/admin/leads/${detail.id}/declaracion`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800"
+                          >
+                            <FileText className="size-3.5" aria-hidden="true" />
+                            Visualizar declaración jurada
+                          </a>
+                          <a
+                            href={`/admin/leads/${detail.id}/declaracion?descargar=1`}
+                            download
+                            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
+                          >
+                            <Download className="size-3.5" aria-hidden="true" />
+                            Descargar PDF
+                          </a>
+                        </span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={detail.dj_firma}
+                          alt="Firma del paciente"
+                          className="h-16 rounded border border-neutral-200 bg-white p-1"
+                        />
+                        {detail.dj_version && (
+                          <span className="block text-xs text-neutral-500">Versión del texto: {detail.dj_version}</span>
+                        )}
+                      </span>
+                    ) : (
+                      "Sin firmar"
+                    )}
+                  </dd>
                 </dl>
               </section>
             )}
@@ -225,38 +344,28 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
             <section className="space-y-3">
               <div>
                 <label htmlFor="lead-status" className="mb-1 block font-medium">Estado</label>
-                <select
+                <Select
                   id="lead-status"
-                  className={field}
                   value={detail.status}
                   disabled={pending || converted}
-                  onChange={(e) =>
-                    run(() => setLeadStatus(detail.id, e.target.value), "Estado actualizado.")
-                  }
-                >
-                  {LEAD_STATUSES.filter(
-                    (s) => s === detail.status || canSetLeadStatus(detail.status, s, { converted }),
-                  ).map((s) => (
-                    <option key={s} value={s}>{statusLabel(s)}</option>
-                  ))}
-                </select>
+                  onChange={(v) => run(() => setLeadStatus(detail.id, v), "Estado actualizado.")}
+                  options={LEAD_STATUSES.filter(
+                    (st) => st === detail.status || canSetLeadStatus(detail.status, st, { converted }),
+                  ).map((st) => ({ value: st, label: statusLabel(st) }))}
+                />
               </div>
               <div>
                 <label htmlFor="lead-assignee" className="mb-1 block font-medium">Asignado a</label>
-                <select
+                <Select
                   id="lead-assignee"
-                  className={field}
                   value={detail.assignee?.id ?? ""}
                   disabled={pending}
-                  onChange={(e) =>
-                    run(() => assignLead(detail.id, e.target.value || null), "Asignación actualizada.")
-                  }
-                >
-                  <option value="">Sin asignar</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>{profileName(u)}</option>
-                  ))}
-                </select>
+                  onChange={(v) => run(() => assignLead(detail.id, v || null), "Asignación actualizada.")}
+                  options={[
+                    { value: "", label: "Sin asignar" },
+                    ...users.map((u) => ({ value: u.id, label: profileName(u) })),
+                  ]}
+                />
               </div>
               {cta.kind === "view" ? (
                 <div className="flex items-center gap-3">
@@ -333,6 +442,21 @@ export function LeadDrawer({ leadId, onClose }: { leadId: string; onClose: () =>
           </div>
         )}
       </div>
+      {deleteOpen && detail && (
+        <DeleteLeadDialog
+          leadId={detail.id}
+          name={displayName(detail.contact)}
+          hasSignedDj={!!detail.dj_firma}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            drawerCache.delete(detail.id);
+            setDeleteOpen(false);
+            router.refresh();
+            onClose();
+          }}
+        />
+      )}
+      <SuccessModal open={toast !== null} onClose={() => setToast(null)} message={toast ?? ""} duration={1800} />
       {convertOpen && cta.kind === "convert" && (
         <ConvertDialog leadId={cta.leadId} onClose={() => setConvertOpen(false)} />
       )}

@@ -22,6 +22,7 @@ export type DoctorRow = {
   especialidad: string | null;
   fee_amount: number | null;
   active: boolean;
+  avatar_url: string | null;
 };
 
 export type AvailabilityBlock = {
@@ -115,7 +116,7 @@ export async function listDoctors(filter?: {
   if (!user) return [];
   let query = supabase
     .from("doctors")
-    .select("id,full_name,matricula,refeps,especialidad,fee_amount,active")
+    .select("id,full_name,matricula,refeps,especialidad,fee_amount,active,avatar_url")
     .order("full_name", { ascending: true });
   if (filter?.active !== undefined) query = query.eq("active", filter.active);
   // Sanitiza para no romper la sintaxis de or() de PostgREST.
@@ -134,7 +135,7 @@ export async function getDoctor(id: string): Promise<DoctorDetail | null> {
   if (!user) return null;
   const { data: doc } = await supabase
     .from("doctors")
-    .select("id,full_name,matricula,refeps,especialidad,fee_amount,active,notes")
+    .select("id,full_name,matricula,refeps,especialidad,fee_amount,active,notes,avatar_url")
     .eq("id", id)
     .maybeSingle();
   if (!doc) return null;
@@ -236,5 +237,129 @@ export async function removeTimeOff(
   if (error) return { ok: false, error: "error_licencia" };
   revalidatePath("/admin/medicos");
   revalidatePath("/admin/medicos/[id]", "page");
+  return { ok: true };
+}
+
+const PHOTO_BUCKET = "doctor-photos";
+const MAX_PHOTO_BYTES = 1_000_000;
+
+/** Sube la foto recortada (WebP) y guarda su URL pública. Service_role: el bucket no tiene policies de escritura. */
+export async function uploadDoctorPhoto(
+  doctorId: string,
+  formData: FormData,
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  const { user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  const file = formData.get("photo");
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "foto_invalida" };
+  if (file.size > MAX_PHOTO_BYTES) return { ok: false, error: "foto_muy_grande" };
+
+  const admin = createAdminClient();
+  const { data: doc } = await admin.from("doctors").select("id").eq("id", doctorId).maybeSingle();
+  if (!doc) return { ok: false, error: "medico_inexistente" };
+
+  const path = `${doctorId}.webp`;
+  const { error: upError } = await admin.storage
+    .from(PHOTO_BUCKET)
+    .upload(path, file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
+  if (upError) return { ok: false, error: "error_foto" };
+
+  // Versión en la URL para saltear el caché al cambiar la foto.
+  const base = admin.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+  const url = `${base}?v=${Date.now()}`;
+  const { error } = await admin.from("doctors").update({ avatar_url: url }).eq("id", doctorId);
+  if (error) return { ok: false, error: "error_foto" };
+  revalidate(doctorId);
+  revalidatePath("/turnos");
+  return { ok: true, url };
+}
+
+export async function removeDoctorPhoto(doctorId: string): Promise<{ ok: boolean; error?: string }> {
+  const { user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  const admin = createAdminClient();
+  await admin.storage.from(PHOTO_BUCKET).remove([`${doctorId}.webp`]);
+  const { error } = await admin.from("doctors").update({ avatar_url: null }).eq("id", doctorId);
+  if (error) return { ok: false, error: "error_foto" };
+  revalidate(doctorId);
+  revalidatePath("/turnos");
+  return { ok: true };
+}
+
+export type DoctorDeleteImpact = {
+  full_name: string;
+  futureAppointments: number;
+  pastAppointments: number;
+  cases: number;
+};
+
+/** Cuenta lo que se pierde (o desvincula) al eliminar, para mostrarlo en el modal. */
+export async function getDoctorDeleteImpact(id: string): Promise<DoctorDeleteImpact | null> {
+  const { supabase, user } = await getUser();
+  if (!user) return null;
+  const { data: doc } = await supabase
+    .from("doctors")
+    .select("full_name")
+    .eq("id", id)
+    .maybeSingle();
+  if (!doc) return null;
+  const nowIso = new Date().toISOString();
+  const count = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
+  const [future, past, cases] = await Promise.all([
+    count(
+      supabase
+        .from("appointments")
+        .select("id", { count: "exact", head: true })
+        .eq("doctor_id", id)
+        .gte("starts_at", nowIso),
+    ),
+    count(
+      supabase
+        .from("appointments")
+        .select("id", { count: "exact", head: true })
+        .eq("doctor_id", id)
+        .lt("starts_at", nowIso),
+    ),
+    count(
+      supabase
+        .from("reprocann_cases")
+        .select("id", { count: "exact", head: true })
+        .eq("doctor_id", id),
+    ),
+  ]);
+  return {
+    full_name: (doc as { full_name: string }).full_name,
+    futureAppointments: future,
+    pastAppointments: past,
+    cases,
+  };
+}
+
+/**
+ * Elimina el médico y, por FK cascade, todos sus turnos. Exige reescribir el
+ * nombre exacto: la decisión debe ser consciente. Delete vía service_role.
+ */
+export async function deleteDoctor(
+  id: string,
+  confirmName: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const { supabase, user } = await getUser();
+  if (!user) return { ok: false, error: "no_autorizado" };
+  const { data: doc } = await supabase
+    .from("doctors")
+    .select("full_name")
+    .eq("id", id)
+    .maybeSingle();
+  if (!doc) return { ok: false, error: "medico_inexistente" };
+  if (confirmName !== (doc as { full_name: string }).full_name) {
+    return { ok: false, error: "confirmacion_invalida" };
+  }
+  const admin = createAdminClient();
+  const { error } = await admin.from("doctors").delete().eq("id", id);
+  if (error) return { ok: false, error: "error_eliminar" };
+  await admin.storage.from(PHOTO_BUCKET).remove([`${id}.webp`]);
+  revalidate(id);
+  revalidatePath("/admin/turnos");
+  revalidatePath("/turnos");
   return { ok: true };
 }

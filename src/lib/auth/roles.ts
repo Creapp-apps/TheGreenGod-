@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createServerClient } from "@/lib/supabase/server";
 
@@ -21,26 +22,41 @@ export function hasRole(
 }
 
 // Devuelve el usuario autenticado o redirige a /login.
-export async function requireUser() {
+// cache(): el layout y la página piden el usuario en el mismo render; se resuelve
+// una sola vez por request. Usa getClaims (valida el JWT localmente cuando el proyecto
+// usa claves asimétricas) en vez de getUser, que es una llamada de red en cada request.
+export type SessionUser = { id: string; email: string | null };
+
+export const requireUser = cache(async (): Promise<SessionUser> => {
   const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  return user;
-}
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) redirect("/login");
+  return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
+});
+
+const getProfile = cache(async (userId: string) => {
+  const supabase = await createServerClient();
+  const { data } = await supabase
+    .from("profiles")
+    .select("id, role, full_name")
+    .eq("id", userId)
+    .maybeSingle();
+  return data as Profile | null;
+});
 
 // Garantiza que el perfil del usuario tenga al menos `role`; si no, redirige.
 export async function requireRole(role: Role): Promise<Profile> {
   const user = await requireUser();
-  const supabase = await createServerClient();
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, role, full_name")
-    .eq("id", user.id)
-    .maybeSingle();
+  const profile = await getProfile(user.id);
 
   // Autenticado pero sin permiso: página de acceso denegado (no /login).
-  if (!profile || !hasRole(profile as Profile, role)) redirect("/acceso-denegado");
-  return profile as Profile;
+  if (!profile || !hasRole(profile, role)) redirect("/acceso-denegado");
+  return profile;
+}
+
+/** Perfil del usuario logueado (o null). Una sola consulta por request. */
+export async function getSessionProfile(): Promise<Profile | null> {
+  const user = await requireUser();
+  return getProfile(user.id);
 }

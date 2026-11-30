@@ -3,6 +3,8 @@ export const LEAD_SUCCESS = "¡Listo! Te vamos a contactar a la brevedad.";
 const LEAD_ERRORS: Record<string, string> = {
   datos_invalidos: "Revisá los datos ingresados e intentá de nuevo.",
   demasiados_intentos: "Hiciste muchos intentos seguidos. Probá de nuevo más tarde.",
+  documento_no_disponible:
+    "No pudimos preparar la declaración jurada en este momento. Intentá de nuevo más tarde o escribinos por WhatsApp.",
   error: "Algo salió mal al enviar tus datos. Intentá de nuevo en unos minutos.",
 };
 

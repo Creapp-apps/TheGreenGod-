@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Public_Sans, Source_Serif_4 } from "next/font/google";
+import { ChatWidget } from "@/components/publico/chat-widget";
 import { SiteFooter } from "@/components/publico/site-footer";
 import { SiteHeader } from "@/components/publico/site-header";
 import { SplashScreen } from "@/components/publico/splash-screen";
@@ -38,6 +39,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
         {children}
       </main>
       <SiteFooter />
+      <ChatWidget />
     </div>
   );
 }

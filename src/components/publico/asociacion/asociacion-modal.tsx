@@ -64,7 +64,7 @@ export function AsociacionModal({ open, onClose, initialChoice = null }: Props) 
             >
               <X className="size-5" />
             </button>
-            <ReprocannGate initial={initialChoice} />
+            <ReprocannGate initial={initialChoice} onClose={onClose} />
           </motion.div>
         </motion.div>
       )}

@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth/roles";
+import { getSessionProfile, hasRole, requireUser } from "@/lib/auth/roles";
 import { Inbox } from "@/components/admin/inbox";
 import { getInbox } from "@/app/admin/inbox-data";
 import { parseLeadFilters } from "@/lib/leads/filters";
@@ -8,7 +8,7 @@ export async function InboxView({
 }: {
   searchParams: Record<string, string | undefined>;
 }) {
-  const user = await requireUser();
+  const [user, profile] = await Promise.all([requireUser(), getSessionProfile()]);
   const filters = parseLeadFilters(searchParams);
   const { items, staff, webPending, webTotal } = await getInbox(filters);
 
@@ -21,6 +21,7 @@ export async function InboxView({
       filters={filters}
       userId={user.id}
       userEmail={user.email ?? "staff"}
+      isAdmin={hasRole(profile, "admin")}
     />
   );
 }

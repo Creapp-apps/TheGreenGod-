@@ -7,10 +7,14 @@ const auth = vi.hoisted(() => ({ user: true }));
 function makeClient(client: string) {
   return {
     auth: { getUser: async () => ({ data: { user: auth.user ? { id: "u1" } : null } }) },
+    storage: { from: () => ({ remove: async () => ({ error: null }) }) },
     from: (table: string) => {
       const call: Call = { client, table, op: "select", filters: [] };
       calls.push(call);
-      const settle = () => ({ data: call.op === "insert" ? { id: "d1" } : null, error: null });
+      const settle = () => ({
+        data: call.op === "insert" ? { id: "d1" } : table === "doctors" ? { full_name: "Dra. Paz" } : null,
+        error: null,
+      });
       const b: Record<string, unknown> = {};
       for (const m of ["select", "insert", "update", "delete"]) {
         b[m] = (payload?: unknown) => {
@@ -44,7 +48,13 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => makeClient("admin"),
 }));
 
-import { createDoctor, removeTimeOff, setDoctorActive, setDoctorAvailability } from "./actions";
+import {
+  createDoctor,
+  deleteDoctor,
+  removeTimeOff,
+  setDoctorActive,
+  setDoctorAvailability,
+} from "./actions";
 
 beforeEach(() => {
   calls.length = 0;
@@ -110,5 +120,23 @@ describe("no autenticado", () => {
     const r = await removeTimeOff("t1");
     expect(r).toEqual({ ok: false, error: "no_autorizado" });
     expect(calls.filter((c) => c.client === "admin")).toHaveLength(0);
+  });
+});
+
+describe("deleteDoctor", () => {
+  test("nombre distinto → no elimina", async () => {
+    const r = await deleteDoctor("d1", "dra. paz");
+    expect(r).toEqual({ ok: false, error: "confirmacion_invalida" });
+    expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+  test("nombre exacto → elimina con service_role", async () => {
+    const r = await deleteDoctor("d1", "Dra. Paz");
+    expect(r).toEqual({ ok: true });
+    const del = calls.find((c) => c.op === "delete");
+    expect(del).toMatchObject({ client: "admin", table: "doctors" });
+  });
+  test("sin sesión → no_autorizado", async () => {
+    auth.user = false;
+    expect(await deleteDoctor("d1", "Dra. Paz")).toEqual({ ok: false, error: "no_autorizado" });
   });
 });

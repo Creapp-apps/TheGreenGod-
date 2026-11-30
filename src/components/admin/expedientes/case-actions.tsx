@@ -9,6 +9,7 @@ import {
 import { nextCaseStatus } from "@/lib/expedientes/status";
 import type { CaseEvent, CaseStatus, ReprocannCase } from "@/lib/expedientes/types";
 import { isSafeHttpUrl } from "@/lib/turnos/url";
+import { DatePicker } from "@/components/admin/ui/date-picker";
 
 const EVENTS: { event: CaseEvent; label: string; danger?: boolean }[] = [
   { event: "avanzar", label: "Avanzar" },
@@ -118,11 +119,11 @@ export function CaseActions({ c }: { c: ReprocannCase }) {
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-neutral-600">Aprobado el</span>
-            <input type="date" className={input} value={f.approved_at} onChange={set("approved_at")} />
+            <DatePicker value={f.approved_at} onChange={(v) => setF((x) => ({ ...x, approved_at: v }))} aria-label="Aprobado el" />
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-neutral-600">Vence el</span>
-            <input type="date" className={input} value={f.expires_at} onChange={set("expires_at")} />
+            <DatePicker value={f.expires_at} onChange={(v) => setF((x) => ({ ...x, expires_at: v }))} aria-label="Vence el" />
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-neutral-600">URL de la credencial</span>

@@ -6,15 +6,17 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, type Variants } from "motion/react";
 import type { z } from "zod";
-import { submitAsociacion } from "@/app/(public)/actions";
-import { asociacionSchema } from "@/lib/publico/schemas";
+import { previewDeclaracion, submitAsociacion } from "@/app/(public)/actions";
+import { asociacionDatosSchema } from "@/lib/publico/schemas";
+import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 import { DatePicker, ageFromDate } from "@/components/publico/date-picker";
 import { AsociacionSuccess } from "./asociacion-success";
+import { FirmaStage } from "./firma-stage";
 
-type FormIn = z.input<typeof asociacionSchema>;
-type FormOut = z.output<typeof asociacionSchema>;
+type FormIn = z.input<typeof asociacionDatosSchema>;
+type FormOut = z.output<typeof asociacionDatosSchema>;
 
 const field =
   "w-full rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
@@ -51,29 +53,61 @@ const itemV: Variants = {
   },
 };
 
+// Módulo-level (no dentro del render) para que React no remonte los campos en cada render.
+function Item({ children }: { children: React.ReactNode }) {
+  return prefersReducedMotion() ? <div>{children}</div> : <motion.div variants={itemV}>{children}</motion.div>;
+}
+
 export function AsociacionForm() {
   const reduced = prefersReducedMotion();
   const [done, setDone] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [dob, setDob] = useState<Date | null>(null);
+  // Paso 2: declaración jurada + firma. Los datos validados del paso 1 se guardan acá.
+  const [datos, setDatos] = useState<FormOut | null>(null);
+  const [doc, setDoc] = useState<DjDocument | null>(null);
+  const [signError, setSignError] = useState<string | null>(null);
+  const [signing, setSigning] = useState(false);
   const {
     register,
     handleSubmit,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormIn, unknown, FormOut>({
-    resolver: zodResolver(asociacionSchema),
+    resolver: zodResolver(asociacionDatosSchema),
     shouldFocusError: true,
   });
 
-  async function onSubmit(values: FormOut) {
+  // Paso 1 -> 2: arma la declaración jurada con los datos cargados y abre la hoja para firmar.
+  async function onContinue(values: FormOut) {
     setServerError(null);
+    setSignError(null);
     try {
-      const res = await submitAsociacion(values);
-      if (res.ok) setDone(true);
-      else setServerError(leadErrorMessage(res.error));
+      const res = await previewDeclaracion(values);
+      if (res.ok) {
+        setDatos(values);
+        setDoc(res.doc);
+      } else {
+        setServerError(leadErrorMessage(res.error));
+      }
     } catch {
       setServerError(leadErrorMessage("error"));
+    }
+  }
+
+  // Paso 2: envía la solicitud con la firma dibujada.
+  async function onSign(firma: string) {
+    if (!datos) return;
+    setSigning(true);
+    setSignError(null);
+    try {
+      const res = await submitAsociacion({ ...datos, firma });
+      if (res.ok) setDone(true);
+      else setSignError(leadErrorMessage(res.error));
+    } catch {
+      setSignError(leadErrorMessage("error"));
+    } finally {
+      setSigning(false);
     }
   }
 
@@ -81,11 +115,8 @@ export function AsociacionForm() {
     return <AsociacionSuccess />;
   }
 
-  const Item = ({ children }: { children: React.ReactNode }) =>
-    reduced ? <div>{children}</div> : <motion.div variants={itemV}>{children}</motion.div>;
-
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate>
+    <form onSubmit={handleSubmit(onContinue)} noValidate>
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label>
           No completar este campo
@@ -188,6 +219,61 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
+          <fieldset className="rounded-md border border-pub-line-dark p-4">
+            <legend className="px-1 text-sm font-semibold text-pub-lime">Tu domicilio</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label htmlFor="as-domicilio" className={labelCls}>Calle y número</label>
+                <input id="as-domicilio" autoComplete="street-address" className={field}
+                  aria-invalid={errors.domicilio ? true : undefined} {...register("domicilio")} />
+                {errors.domicilio && <p className={errCls}>{errors.domicilio.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="as-localidad" className={labelCls}>Localidad</label>
+                <input id="as-localidad" autoComplete="address-level2" className={field}
+                  aria-invalid={errors.localidad ? true : undefined} {...register("localidad")} />
+                {errors.localidad && <p className={errCls}>{errors.localidad.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="as-provincia" className={labelCls}>Provincia</label>
+                <input id="as-provincia" autoComplete="address-level1" className={field}
+                  aria-invalid={errors.provincia ? true : undefined} {...register("provincia")} />
+                {errors.provincia && <p className={errCls}>{errors.provincia.message}</p>}
+              </div>
+            </div>
+          </fieldset>
+        </Item>
+
+        <Item>
+          <fieldset className="rounded-md border border-pub-line-dark p-4">
+            <legend className="px-1 text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="as-medico" className={labelCls}>Médico tratante</label>
+                <input id="as-medico" className={field}
+                  aria-invalid={errors.medico_tratante ? true : undefined} {...register("medico_tratante")} />
+                {errors.medico_tratante && <p className={errCls}>{errors.medico_tratante.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="as-matricula" className={labelCls}>Matrícula del médico</label>
+                <input id="as-matricula" className={field}
+                  aria-invalid={errors.medico_matricula ? true : undefined} {...register("medico_matricula")} />
+                {errors.medico_matricula && <p className={errCls}>{errors.medico_matricula.message}</p>}
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="as-diagnostico" className={`${labelCls} inline-flex items-center gap-1.5`}>
+                  Diagnóstico
+                  <HelpTip text="El diagnóstico que fundamenta tu tratamiento, tal como figura en tu historia clínica o receta. Solo lo ve el personal de la asociación." />
+                </label>
+                <textarea id="as-diagnostico" rows={3} maxLength={600} className={field}
+                  aria-invalid={errors.diagnostico ? true : undefined} {...register("diagnostico")} />
+                {errors.diagnostico && <p className={errCls}>{errors.diagnostico.message}</p>}
+              </div>
+            </div>
+          </fieldset>
+        </Item>
+
+        <Item>
           <div className="flex flex-col items-center gap-2">
             <label className="flex max-w-md cursor-pointer items-start gap-3 text-left">
               <input id="as-consent" type="checkbox" className="peer sr-only"
@@ -216,11 +302,20 @@ export function AsociacionForm() {
           <div className="flex justify-center">
             <button type="submit" disabled={isSubmitting}
               className="inline-flex min-h-11 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60">
-              {isSubmitting ? "Enviando…" : "Enviar solicitud de asociación"}
+              {isSubmitting ? "Preparando documento…" : "Continuar a la firma"}
             </button>
           </div>
         </Item>
       </motion.div>
+      {doc && (
+        <FirmaStage
+          doc={doc}
+          submitting={signing}
+          error={signError}
+          onBack={() => setDoc(null)}
+          onConfirm={onSign}
+        />
+      )}
     </form>
   );
 }

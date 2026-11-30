@@ -26,9 +26,11 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims valida el JWT localmente (JWKS en caché) y solo va a la red si hay que
+  // refrescar el token o el proyecto usa claves simétricas: evita una ida y vuelta
+  // a Supabase Auth en cada request del panel.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims ?? null;
 
   if (!user && request.nextUrl.pathname.startsWith("/admin")) {
     const url = request.nextUrl.clone();

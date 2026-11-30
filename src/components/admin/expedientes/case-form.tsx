@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import { searchContacts, type ContactHit } from "@/app/admin/turnos/actions";
 import { caseSchema, type CaseFormInput, type CaseFormOutput } from "./case-schema";
+import { Select } from "@/components/admin/ui/select";
 
 export type CaseCreateValues = {
   contact: {
@@ -62,6 +63,7 @@ export function CaseForm({ doctors, members, onSubmit }: Props) {
   const [chosen, setChosen] = useState<ContactHit | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     setValue,
     formState: { errors, isSubmitting },
@@ -157,24 +159,30 @@ export function CaseForm({ doctors, members, onSubmit }: Props) {
 
       <section className="grid gap-4 sm:grid-cols-2">
         <Field label="Socio (opcional)">
-          <select className={input} {...register("memberId")}>
-            <option value="">—</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+          <Controller
+            control={control}
+            name="memberId"
+            render={({ field }) => (
+              <Select
+                value={String(field.value ?? "")}
+                onChange={field.onChange}
+                options={[{ value: "", label: "—" }, ...members.map((m) => ({ value: m.id, label: m.label }))]}
+              />
+            )}
+          />
         </Field>
         <Field label="Médico (opcional)">
-          <select className={input} {...register("doctorId")}>
-            <option value="">—</option>
-            {doctors.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
+          <Controller
+            control={control}
+            name="doctorId"
+            render={({ field }) => (
+              <Select
+                value={String(field.value ?? "")}
+                onChange={field.onChange}
+                options={[{ value: "", label: "—" }, ...doctors.map((d) => ({ value: d.id, label: d.label }))]}
+              />
+            )}
+          />
         </Field>
         <Field label="ID de turno (opcional)">
           <input className={input} {...register("appointmentId")} />

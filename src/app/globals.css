@@ -37,6 +37,26 @@
   --color-pub-on-night-dim: #9fc0ab;
 }
 
+/* Panel /admin: reasigna la escala neutral de Tailwind a la paleta verde del sitio.
+   Todo lo que usa neutral-* (botones, bordes, hovers, tabs) hereda el tema sin tocar cada componente. */
+.admin-theme {
+  --color-neutral-50: #f6faf7;
+  --color-neutral-100: #f1f6f3;
+  --color-neutral-200: #d3e1d8;
+  --color-neutral-300: #b9cfc0;
+  --color-neutral-400: #8aa496;
+  --color-neutral-500: #4f645a;
+  --color-neutral-600: #46594f;
+  --color-neutral-700: #2f4a3c;
+  --color-neutral-800: #174432;
+  --color-neutral-900: #1f5a43;
+  --color-neutral-950: #14261e;
+  --background: #f6faf7;
+  --foreground: #14261e;
+  background: var(--background);
+  color: var(--foreground);
+}
+
 :root {
   --background: #ffffff;
   --foreground: #111111;
@@ -44,6 +64,7 @@
 
 @layer base {
   body {
+    overflow-x: clip;
     background: var(--background);
     color: var(--foreground);
   }
@@ -78,4 +99,81 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tgg-anim { animation: none !important; }
+}
+
+/* Transición de página: al navegar, template.tsx remonta .tgg-page y cada sección
+   del contenido (hijos del contenedor raíz de la página) entra en cascada:
+   fade + slide hacia arriba. Filas de tabla y listas (.tgg-stagger) entran después.
+   Fill "backwards": sin transform al terminar, para no romper position:fixed internos. */
+@keyframes tgg-section-in {
+  from { opacity: 0; transform: translate3d(0, 16px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tgg-page > * > *,
+.tgg-page tbody > tr,
+.tgg-stagger > * {
+  animation: tgg-section-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--n, 0) * 80ms);
+}
+.tgg-page > * > :nth-child(1) { --n: 0; }
+.tgg-page > * > :nth-child(2) { --n: 1; }
+.tgg-page > * > :nth-child(3) { --n: 2; }
+.tgg-page > * > :nth-child(4) { --n: 3; }
+.tgg-page > * > :nth-child(5) { --n: 4; }
+.tgg-page > * > :nth-child(n+6) { --n: 5; }
+/* Filas: arrancan tras las secciones y van de a una (tope en la fila 10). */
+.tgg-page tbody > tr,
+.tgg-stagger > * { animation-delay: calc(180ms + var(--n, 0) * 40ms); animation-duration: 0.4s; }
+.tgg-page tbody > tr:nth-child(1), .tgg-stagger > :nth-child(1) { --n: 0; }
+.tgg-page tbody > tr:nth-child(2), .tgg-stagger > :nth-child(2) { --n: 1; }
+.tgg-page tbody > tr:nth-child(3), .tgg-stagger > :nth-child(3) { --n: 2; }
+.tgg-page tbody > tr:nth-child(4), .tgg-stagger > :nth-child(4) { --n: 3; }
+.tgg-page tbody > tr:nth-child(5), .tgg-stagger > :nth-child(5) { --n: 4; }
+.tgg-page tbody > tr:nth-child(6), .tgg-stagger > :nth-child(6) { --n: 5; }
+.tgg-page tbody > tr:nth-child(7), .tgg-stagger > :nth-child(7) { --n: 6; }
+.tgg-page tbody > tr:nth-child(8), .tgg-stagger > :nth-child(8) { --n: 7; }
+.tgg-page tbody > tr:nth-child(9), .tgg-stagger > :nth-child(9) { --n: 8; }
+.tgg-page tbody > tr:nth-child(n+10), .tgg-stagger > :nth-child(n+10) { --n: 9; }
+@media (prefers-reduced-motion: reduce) {
+  .tgg-page > * > *, .tgg-page tbody > tr, .tgg-stagger > * { animation: none; }
+}
+
+/* Entrada secuencial tras el login: cada pieza usa --d como delay. Fill "backwards":
+   sin transform al terminar, para no romper position:fixed de los hijos. */
+@keyframes tgg-rise {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tgg-slide-x {
+  from { opacity: 0; transform: translate3d(-22px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tgg-leave {
+  to { opacity: 0; transform: translate3d(0, -12px, 0) scale(0.98); }
+}
+.tgg-rise {
+  animation: tgg-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--d, 0s);
+}
+.tgg-slide-x {
+  animation: tgg-slide-x 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--d, 0s);
+}
+.tgg-leave {
+  animation: tgg-leave 0.42s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tgg-rise, .tgg-slide-x { animation: none; }
+  .tgg-leave { animation-duration: 0.01s; }
+}
+
+/* Panel: inputs numéricos sin las flechitas nativas del navegador. */
+.admin-theme input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.admin-theme input[type="number"]::-webkit-inner-spin-button,
+.admin-theme input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }

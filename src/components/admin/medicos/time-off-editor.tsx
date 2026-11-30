@@ -3,6 +3,9 @@
 import { useState, useTransition } from "react";
 import { Trash2 } from "lucide-react";
 import type { TimeOffInput, TimeOffRow } from "@/app/admin/medicos/actions";
+import { DatePicker } from "@/components/admin/ui/date-picker";
+import { Select } from "@/components/admin/ui/select";
+import { TimeSelect } from "@/components/admin/ui/time-select";
 
 type Result = { ok: boolean; error?: string };
 type Props = {
@@ -93,15 +96,15 @@ export function TimeOffEditor({ items, onAdd, onRemove }: Props) {
       <div className="flex flex-wrap items-end gap-2">
         <label className="space-y-1">
           <span className="block text-xs text-neutral-500">Fecha</span>
-          <input type="date" className={input} value={date} onChange={(e) => setDate(e.target.value)} />
+          <DatePicker className="w-40" value={date} onChange={setDate} aria-label="Fecha" clearable={false} />
         </label>
         <label className="space-y-1">
           <span className="block text-xs text-neutral-500">Desde (opcional)</span>
-          <input type="time" className={input} value={start} onChange={(e) => setStart(e.target.value)} />
+          <OptionalTime value={start} onChange={setStart} label="Desde" />
         </label>
         <label className="space-y-1">
           <span className="block text-xs text-neutral-500">Hasta (opcional)</span>
-          <input type="time" className={input} value={end} onChange={(e) => setEnd(e.target.value)} />
+          <OptionalTime value={end} onChange={setEnd} label="Hasta" />
         </label>
         <label className="min-w-40 flex-1 space-y-1">
           <span className="block text-xs text-neutral-500">Motivo</span>
@@ -122,5 +125,37 @@ export function TimeOffEditor({ items, onAdd, onRemove }: Props) {
         </p>
       )}
     </section>
+  );
+}
+
+// Hora opcional: "—" deja el valor vacío.
+function OptionalTime({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return value === "" ? (
+    <Select
+      className="w-28"
+      aria-label={label}
+      value=""
+      onChange={(v) => v && onChange(v)}
+      placeholder="—"
+      options={[
+        { value: "", label: "—" },
+        ...Array.from({ length: 48 }, (_, i) => {
+          const t = `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`;
+          return { value: t, label: t };
+        }),
+      ]}
+    />
+  ) : (
+    <div className="flex items-center gap-1">
+      <TimeSelect className="w-28" aria-label={label} value={value} onChange={onChange} />
+      <button
+        type="button"
+        onClick={() => onChange("")}
+        aria-label={`Quitar ${label.toLowerCase()}`}
+        className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100"
+      >
+        ×
+      </button>
+    </div>
   );
 }

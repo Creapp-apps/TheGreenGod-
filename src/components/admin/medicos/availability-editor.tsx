@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { AvailabilityBlock } from "@/app/admin/medicos/actions";
+import { Select } from "@/components/admin/ui/select";
+import { TimeSelect } from "@/components/admin/ui/time-select";
 
 type Props = {
   initial: AvailabilityBlock[];
@@ -84,34 +86,30 @@ export function AvailabilityEditor({ initial, onSave }: Props) {
           <li key={i} className="flex flex-wrap items-end gap-2">
             <label className="space-y-1">
               <span className="block text-xs text-neutral-500">Día</span>
-              <select
-                className={input}
-                value={r.weekday}
-                onChange={(e) => update(i, { weekday: Number(e.target.value) })}
-              >
-                {DAYS.map((d, n) => (
-                  <option key={n} value={n}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+              <Select
+                className="w-36"
+                aria-label="Día"
+                value={String(r.weekday)}
+                onChange={(v) => update(i, { weekday: Number(v) })}
+                options={DAYS.map((d, n) => ({ value: String(n), label: d }))}
+              />
             </label>
             <label className="space-y-1">
               <span className="block text-xs text-neutral-500">Desde</span>
-              <input
-                type="time"
-                className={input}
+              <TimeSelect
+                className="w-28"
+                aria-label="Desde"
                 value={r.start_time}
-                onChange={(e) => update(i, { start_time: e.target.value })}
+                onChange={(v) => update(i, { start_time: v })}
               />
             </label>
             <label className="space-y-1">
               <span className="block text-xs text-neutral-500">Hasta</span>
-              <input
-                type="time"
-                className={input}
+              <TimeSelect
+                className="w-28"
+                aria-label="Hasta"
                 value={r.end_time}
-                onChange={(e) => update(i, { end_time: e.target.value })}
+                onChange={(v) => update(i, { end_time: v })}
               />
             </label>
             <label className="space-y-1">

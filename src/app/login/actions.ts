@@ -6,7 +6,7 @@ import { createServerClient } from "@/lib/supabase/server";
 export async function signIn(
   _prev: { error?: string } | undefined,
   formData: FormData,
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; success?: boolean }> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   if (!email || !password) return { error: "Completá email y contraseña." };
@@ -22,7 +22,8 @@ export async function signIn(
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: "Email o contraseña incorrectos." };
 
-  redirect("/admin");
+  // No redirigimos acá: el cliente anima la salida de la card y navega a /admin.
+  return { success: true };
 }
 
 export async function signOut(): Promise<void> {

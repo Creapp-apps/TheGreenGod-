@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import type { MemberInput } from "@/app/admin/socios/actions";
@@ -10,6 +10,9 @@ import {
   type MemberFormInput,
   type MemberFormOutput,
 } from "./member-schema";
+import { Select } from "@/components/admin/ui/select";
+import { DatePicker } from "@/components/admin/ui/date-picker";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 
 export type MemberFormMode = "alta" | "edicion" | "conversion";
 
@@ -64,6 +67,7 @@ export function MemberForm({ defaultValues, mode, onSubmit }: Props) {
   const [saved, setSaved] = useState(false);
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<MemberFormInput, unknown, MemberFormOutput>({
@@ -95,7 +99,13 @@ export function MemberForm({ defaultValues, mode, onSubmit }: Props) {
           <input className={input} inputMode="numeric" {...register("dni")} />
         </Field>
         <Field label="Fecha de nacimiento" error={errors.birth_date?.message}>
-          <input type="date" className={input} {...register("birth_date")} />
+          <Controller
+            control={control}
+            name="birth_date"
+            render={({ field }) => (
+              <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Fecha de nacimiento" />
+            )}
+          />
         </Field>
         <Field label="Domicilio" error={errors.address?.message}>
           <input className={input} {...register("address")} />
@@ -128,21 +138,35 @@ export function MemberForm({ defaultValues, mode, onSubmit }: Props) {
           />
         </Field>
         <Field label="Periodicidad" error={errors.fee_period?.message}>
-          <select className={input} {...register("fee_period")}>
-            <option value="">Sin definir</option>
-            <option value="mensual">Mensual</option>
-            <option value="anual">Anual</option>
-          </select>
+          <Controller
+            control={control}
+            name="fee_period"
+            render={({ field }) => (
+              <Select
+                aria-label="Periodicidad"
+                value={String(field.value ?? "")}
+                onChange={field.onChange}
+                options={[
+                  { value: "", label: "Sin definir" },
+                  { value: "mensual", label: "Mensual" },
+                  { value: "anual", label: "Anual" },
+                ]}
+              />
+            )}
+          />
         </Field>
         <Field label="Próxima cuota" error={errors.next_due_date?.message}>
-          <input type="date" className={input} {...register("next_due_date")} />
+          <Controller
+            control={control}
+            name="next_due_date"
+            render={({ field }) => (
+              <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Próxima cuota" />
+            )}
+          />
         </Field>
       </section>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" {...register("cultivation_active")} />
-        Cultivo activo
-      </label>
+      <Checkbox label="Cultivo activo" {...register("cultivation_active")} />
 
       <Field label="Notas" error={errors.notes?.message}>
         <textarea rows={4} className={input} {...register("notes")} />

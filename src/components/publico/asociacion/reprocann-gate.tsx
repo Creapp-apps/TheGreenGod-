@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, BadgeCheck, Clock } from "lucide-react";
 import { motion } from "motion/react";
+import { useRouter } from "next/navigation";
 import { AsociacionForm } from "./asociacion-form";
+import { TurnosToast } from "./turnos-toast";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 
 const chip =
@@ -12,9 +13,17 @@ const chip =
 const chipIcon =
   "flex size-12 items-center justify-center rounded-full border border-pub-line-dark bg-pub-night text-pub-lime transition group-hover:border-pub-lime";
 
-export function ReprocannGate({ initial = null }: { initial?: "si" | null }) {
-  const [choice, setChoice] = useState<"si" | null>(initial);
+export function ReprocannGate({
+  initial = null,
+  onClose,
+}: {
+  initial?: "si" | null;
+  /** Cierra el contenedor (modal) al terminar una reserva. */
+  onClose?: () => void;
+}) {
   const router = useRouter();
+  const [choice, setChoice] = useState<"si" | null>(initial);
+  const [turnosOpen, setTurnosOpen] = useState(false);
   const reduced = prefersReducedMotion();
 
   if (choice === "si") {
@@ -57,7 +66,7 @@ export function ReprocannGate({ initial = null }: { initial?: "si" | null }) {
           <span className="text-xs text-pub-on-night-dim">Alta directa al club</span>
         </button>
 
-        <button type="button" onClick={() => router.push("/turnos")} className={chip}>
+        <button type="button" onClick={() => setTurnosOpen(true)} className={chip}>
           <span className={chipIcon}>
             <Clock className="size-6" aria-hidden="true" />
           </span>
@@ -65,6 +74,15 @@ export function ReprocannGate({ initial = null }: { initial?: "si" | null }) {
           <span className="text-xs text-pub-on-night-dim">Turno con un médico</span>
         </button>
       </div>
+      <TurnosToast
+        open={turnosOpen}
+        onClose={() => setTurnosOpen(false)}
+        onDone={() => {
+          setTurnosOpen(false);
+          onClose?.();
+          router.push("/");
+        }}
+      />
     </div>
   );
 }

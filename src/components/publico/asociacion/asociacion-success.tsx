@@ -7,7 +7,19 @@ import { prefersReducedMotion } from "@/lib/publico/motion";
 
 // Cierre de éxito del wizard: el logo entra con un pop (spring) + glow pulsante
 // y un badge de check. Respeta prefers-reduced-motion.
-export function AsociacionSuccess() {
+export function AsociacionSuccess({
+  title = "¡Perfecto!",
+  message = "En breve nos estaremos comunicando con vos.",
+  note,
+  tone = "dark",
+}: {
+  title?: string;
+  message?: string;
+  note?: string;
+  /** "light": sobre fondo blanco (toast / página de turnos). */
+  tone?: "dark" | "light";
+} = {}) {
+  const light = tone === "light";
   const reduced = prefersReducedMotion();
 
   return (
@@ -20,7 +32,9 @@ export function AsociacionSuccess() {
       >
         <motion.div
           aria-hidden="true"
-          className="absolute inset-0 -z-10 rounded-full bg-pub-lime/25 blur-2xl"
+          className={`absolute -inset-6 -z-10 rounded-full blur-3xl ${
+            light ? "bg-pub-green-600/35" : "bg-pub-lime/25"
+          }`}
           animate={reduced ? undefined : { scale: [1, 1.15, 1], opacity: [0.6, 0.95, 0.6] }}
           transition={reduced ? undefined : { duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
         />
@@ -35,7 +49,7 @@ export function AsociacionSuccess() {
           initial={reduced ? false : { scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={reduced ? { duration: 0 } : { delay: 0.45, type: "spring", stiffness: 300, damping: 15 }}
-          className="absolute -bottom-1 right-2 flex size-10 items-center justify-center rounded-full border-4 border-pub-night bg-pub-lime text-pub-night"
+          className={`absolute -bottom-1 right-2 flex size-10 items-center justify-center rounded-full border-4 ${light ? "border-white bg-pub-green-700 text-white" : "border-pub-night bg-pub-lime text-pub-night"}`}
         >
           <Check className="size-5" strokeWidth={3} aria-hidden="true" />
         </motion.span>
@@ -46,9 +60,24 @@ export function AsociacionSuccess() {
         animate={{ opacity: 1, y: 0 }}
         transition={reduced ? { duration: 0 } : { delay: 0.35, duration: 0.4 }}
       >
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-pub-lime">¡Éxito!</p>
-        <h3 className="mt-2 font-pub-serif text-2xl font-semibold text-pub-on-night">¡Perfecto!</h3>
-        <p className="mt-2 text-pub-on-night-dim">En breve nos estaremos comunicando con vos.</p>
+        <p
+          className={`text-xs font-semibold uppercase tracking-[0.25em] ${light ? "text-pub-green-700" : "text-pub-lime"}`}
+        >
+          ¡Éxito!
+        </p>
+        <h3
+          className={`mt-2 font-pub-serif text-2xl font-semibold ${light ? "text-pub-ink" : "text-pub-on-night"}`}
+        >
+          {title}
+        </h3>
+        <p className={`mt-2 ${light ? "text-pub-muted" : "text-pub-on-night-dim"}`}>{message}</p>
+        {note && (
+          <p
+            className={`mx-auto mt-3 max-w-xs text-sm ${light ? "text-pub-muted" : "text-pub-on-night-dim/80"}`}
+          >
+            {note}
+          </p>
+        )}
       </motion.div>
     </div>
   );

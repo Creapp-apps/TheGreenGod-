@@ -19,7 +19,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { convertCta } from "@/lib/socios/convert-cta";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
-import { LeadDrawer } from "@/components/admin/leads/lead-drawer";
+import { Select } from "@/components/admin/ui/select";
+import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import {
   getConversationMessages,
@@ -144,6 +145,7 @@ export function Inbox({
   filters,
   userId,
   userEmail,
+  isAdmin = false,
 }: {
   items: InboxItem[];
   staff: Staff[];
@@ -152,6 +154,7 @@ export function Inbox({
   filters: LeadFilters;
   userId: string;
   userEmail: string;
+  isAdmin?: boolean;
 }) {
   const [tab, setTab] = useState<InboxTab>("todos");
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -195,7 +198,6 @@ export function Inbox({
   const pending = items.filter((i) => i.kind === "conversation" && i.needs_attention).length;
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
   const capped = webTotal > loadedWeb;
-  const selCls = "rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-xs";
 
   return (
     <div className="flex h-[calc(100dvh-5rem)] flex-col">
@@ -267,50 +269,47 @@ export function Inbox({
               className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
               aria-label="Buscar en la bandeja"
             />
-            <select
-              className={selCls}
-              value={filters.status ?? ""}
-              onChange={(e) => pushFilter({ status: e.target.value || undefined })}
+            <Select
+              size="sm"
+              className="min-w-28 flex-1"
               aria-label="Estado"
-            >
-              <option value="">Estado</option>
-              {LEAD_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {statusLabel(s)}
-                </option>
-              ))}
-            </select>
-            <select
-              className={selCls}
-              value={filters.assigned ?? ""}
-              onChange={(e) => pushFilter({ assigned: e.target.value || undefined })}
+              placeholder="Estado"
+              value={filters.status ?? ""}
+              onChange={(v) => pushFilter({ status: v || undefined })}
+              options={[
+                { value: "", label: "Estado" },
+                ...LEAD_STATUSES.map((st) => ({ value: st, label: statusLabel(st) })),
+              ]}
+            />
+            <Select
+              size="sm"
+              className="min-w-28 flex-1"
               aria-label="Asignado"
-            >
-              <option value="">Asignado</option>
-              <option value="none">Sin asignar</option>
-              <option value="me">Míos</option>
-              {staff.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name || "Agente"}
-                </option>
-              ))}
-            </select>
-            <select
-              className={selCls}
-              value={filters.classification ?? ""}
-              onChange={(e) => pushFilter({ classification: e.target.value || undefined })}
+              placeholder="Asignado"
+              value={filters.assigned ?? ""}
+              onChange={(v) => pushFilter({ assigned: v || undefined })}
+              options={[
+                { value: "", label: "Asignado" },
+                { value: "none", label: "Sin asignar" },
+                { value: "me", label: "Míos" },
+                ...staff.map((st) => ({ value: st.id, label: st.full_name || "Agente" })),
+              ]}
+            />
+            <Select
+              size="sm"
+              className="min-w-28 flex-1"
               aria-label="Clasificación"
-            >
-              <option value="">Clasificación</option>
-              {CLASSIFICATIONS.map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              placeholder="Clasificación"
+              value={filters.classification ?? ""}
+              onChange={(v) => pushFilter({ classification: v || undefined })}
+              options={[
+                { value: "", label: "Clasificación" },
+                ...CLASSIFICATIONS.map(([v, label]) => ({ value: v, label })),
+              ]}
+            />
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="tgg-stagger flex-1 overflow-y-auto">
             {list.length === 0 ? (
               <div className="flex flex-col items-center p-10 text-center">
                 <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
@@ -364,7 +363,7 @@ export function Inbox({
       </div>
 
       {selectedLead ? (
-        <LeadDrawer leadId={selectedLead.id} onClose={() => setSelectedId(null)} />
+        <LeadDrawer leadId={selectedLead.id} onClose={() => setSelectedId(null)} isAdmin={isAdmin} />
       ) : null}
     </div>
   );
@@ -424,10 +423,14 @@ function LeadRow({
   active: boolean;
   onClick: () => void;
 }) {
+  // Al pasar el mouse (o enfocar con teclado) se precarga el detalle: al abrir ya está listo.
+  const warm = () => void prefetchLeadDrawer(l.id).catch(() => {});
   return (
     <button
       type="button"
       onClick={onClick}
+      onMouseEnter={warm}
+      onFocus={warm}
       className={cn(
         "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
         active && "bg-neutral-100",
@@ -606,19 +609,17 @@ function Thread({
           Tomar
         </button>
         {staff.length > 0 ? (
-          <select
-            value={assignedTo}
-            onChange={(e) => assign(e.target.value)}
+          <Select
+            size="sm"
+            className="w-40"
             aria-label="Asignar a"
-            className="rounded-md border border-neutral-200 bg-white px-2 py-1 text-xs"
-          >
-            <option value="">Sin asignar</option>
-            {staff.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name || s.id.slice(0, 8)}
-              </option>
-            ))}
-          </select>
+            value={assignedTo}
+            onChange={(v) => assign(v)}
+            options={[
+              { value: "", label: "Sin asignar" },
+              ...staff.map((st) => ({ value: st.id, label: st.full_name || st.id.slice(0, 8) })),
+            ]}
+          />
         ) : null}
       </header>
 

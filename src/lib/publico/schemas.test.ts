@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asociacionSchema } from "./schemas";
+import { asociacionDatosSchema, asociacionSchema } from "./schemas";
 
 const base = {
   nombre: "Ana",
@@ -10,19 +10,25 @@ const base = {
   dni: "30111222",
   codigo_vinculacion: "geQaSJR596596",
   numero_tramite: "123456",
+  domicilio: "Av. Siempreviva 742",
+  localidad: "Olivos",
+  provincia: "Buenos Aires",
+  medico_tratante: "Dra. Prueba",
+  medico_matricula: "12345",
+  diagnostico: "Dolor crónico",
   consentimiento: true as const,
 };
 
-describe("asociacionSchema", () => {
+describe("asociacionDatosSchema", () => {
   it("acepta una solicitud completa y coacciona edad a número", () => {
-    const res = asociacionSchema.safeParse(base);
+    const res = asociacionDatosSchema.safeParse(base);
     expect(res.success).toBe(true);
     if (res.success) expect(res.data.edad).toBe(34);
   });
 
   it("rechaza si falta el código de vinculación", () => {
     const { codigo_vinculacion: _omit, ...sinCodigo } = base;
-    const res = asociacionSchema.safeParse(sinCodigo);
+    const res = asociacionDatosSchema.safeParse(sinCodigo);
     expect(res.success).toBe(false);
     if (!res.success) {
       expect(res.error.issues.some((i) => i.path[0] === "codigo_vinculacion")).toBe(true);
@@ -31,7 +37,7 @@ describe("asociacionSchema", () => {
 
   it("rechaza si falta el número de trámite", () => {
     const { numero_tramite: _omit, ...sinTramite } = base;
-    const res = asociacionSchema.safeParse(sinTramite);
+    const res = asociacionDatosSchema.safeParse(sinTramite);
     expect(res.success).toBe(false);
     if (!res.success) {
       expect(res.error.issues.some((i) => i.path[0] === "numero_tramite")).toBe(true);
@@ -39,7 +45,47 @@ describe("asociacionSchema", () => {
   });
 
   it("rechaza sin consentimiento", () => {
-    const res = asociacionSchema.safeParse({ ...base, consentimiento: false });
+    const res = asociacionDatosSchema.safeParse({ ...base, consentimiento: false });
     expect(res.success).toBe(false);
+  });
+});
+
+describe("asociacionDatosSchema: datos de la declaración jurada", () => {
+  it.each([
+    "domicilio",
+    "localidad",
+    "provincia",
+    "medico_tratante",
+    "medico_matricula",
+    "diagnostico",
+  ] as const)("exige %s", (campo) => {
+    const res = asociacionDatosSchema.safeParse({ ...base, [campo]: "   " });
+    expect(res.success).toBe(false);
+  });
+  it("recorta espacios", () => {
+    const res = asociacionDatosSchema.safeParse({ ...base, localidad: "  Olivos  " });
+    expect(res.success && res.data.localidad).toBe("Olivos");
+  });
+});
+
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+
+describe("asociacionSchema (con firma)", () => {
+  it("acepta datos + firma PNG", () => {
+    expect(asociacionSchema.safeParse({ ...base, firma: PNG }).success).toBe(true);
+  });
+  it("exige la firma", () => {
+    expect(asociacionSchema.safeParse(base).success).toBe(false);
+  });
+  it.each([
+    ["no es PNG", "data:image/jpeg;base64,AAAA"],
+    ["no es data URL", "https://x.com/firma.png"],
+    ["vacía", ""],
+  ])("rechaza firma que %s", (_n, firma) => {
+    expect(asociacionSchema.safeParse({ ...base, firma }).success).toBe(false);
+  });
+  it("rechaza firma demasiado grande", () => {
+    const big = "data:image/png;base64," + "A".repeat(400_001);
+    expect(asociacionSchema.safeParse({ ...base, firma: big }).success).toBe(false);
   });
 });

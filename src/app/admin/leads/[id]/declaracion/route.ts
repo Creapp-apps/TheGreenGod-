@@ -1,0 +1,44 @@
+import { requireRole } from "@/lib/auth/roles";
+import { createServerClient } from "@/lib/supabase/server";
+import { buildDeclaracionPdf } from "@/lib/asociacion/declaracion-pdf";
+
+// Declaración jurada firmada del lead, como PDF.
+//   GET /admin/leads/:id/declaracion               -> se abre en el navegador (inline)
+//   GET /admin/leads/:id/declaracion?descargar=1   -> se descarga (attachment)
+// Se arma a partir de lo guardado como evidencia (texto exacto + firma). Solo staff.
+export const dynamic = "force-dynamic";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  await requireRole("agente");
+  const { id } = await params;
+  if (!UUID.test(id)) return new Response("Not found", { status: 404 });
+
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("leads")
+    .select("dni,dj_firma,dj_texto,dj_firmada_at,dj_version,dj_hash")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) console.error("[declaracion] lectura falló", { id, error });
+  if (!data?.dj_firma || !data.dj_texto) return new Response("Este lead no tiene declaración jurada firmada.", { status: 404 });
+
+  const bytes = await buildDeclaracionPdf({
+    texto: data.dj_texto,
+    firma: data.dj_firma,
+    firmadaAt: data.dj_firmada_at,
+    version: data.dj_version,
+    hash: data.dj_hash,
+  });
+
+  const download = new URL(request.url).searchParams.get("descargar") === "1";
+  const name = `declaracion-jurada-${String(data.dni ?? id).replace(/\W/g, "")}.pdf`;
+  return new Response(Buffer.from(bytes), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${name}"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { DoctorRow } from "@/app/admin/medicos/actions";
 import { cn } from "@/lib/utils";
+import { DoctorAvatar } from "./doctor-avatar";
+import { DoctorRowActions } from "./doctor-row-actions";
 
 export function ActiveBadge({ active }: { active: boolean }) {
   return (
@@ -40,21 +42,28 @@ export function DoctorsTable({ doctors }: { doctors: DoctorRow[] }) {
             <th className="px-3 py-2 font-medium">REFEPS</th>
             <th className="px-3 py-2 font-medium">Monto</th>
             <th className="px-3 py-2 font-medium">Estado</th>
+            <th className="px-3 py-2 text-right font-medium">Acciones</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-neutral-100">
           {doctors.map((d) => (
             <tr key={d.id} className="hover:bg-neutral-50">
               <td className="px-3 py-2">
-                <Link href={`/admin/medicos/${d.id}`} className="font-medium hover:underline">
-                  {d.full_name}
-                </Link>
+                <div className="flex items-center gap-3">
+                  <DoctorAvatar url={d.avatar_url} name={d.full_name} />
+                  <Link href={`/admin/medicos/${d.id}`} className="font-medium hover:underline">
+                    {d.full_name}
+                  </Link>
+                </div>
               </td>
               <td className="px-3 py-2">{d.especialidad ?? "—"}</td>
               <td className="px-3 py-2">{d.refeps ?? "—"}</td>
               <td className="px-3 py-2">{formatMoney(d.fee_amount)}</td>
               <td className="px-3 py-2">
                 <ActiveBadge active={d.active} />
+              </td>
+              <td className="px-3 py-2">
+                <DoctorRowActions id={d.id} name={d.full_name} />
               </td>
             </tr>
           ))}

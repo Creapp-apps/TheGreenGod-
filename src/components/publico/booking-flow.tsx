@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "motion/react";
+import { GreenLoader } from "@/components/publico/green-loader";
+import { AsociacionSuccess } from "@/components/publico/asociacion/asociacion-success";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
@@ -8,13 +12,15 @@ import { getPublicAvailability, publicBookAppointment } from "@/app/(public)/act
 import { publicBookingSchema } from "@/lib/publico/schemas";
 import { BOOKING_SUCCESS, bookingErrorMessage } from "@/lib/publico/booking-messages";
 import { bookingRange, groupSlotsByDay, slotDurationMin } from "@/lib/publico/booking-slots";
+import { DoctorPicker, type PickerDoctor } from "@/components/publico/doctor-picker";
 import type { Slot } from "@/lib/turnos/slots";
 
 type FormIn = z.input<typeof publicBookingSchema>;
 type FormOut = z.output<typeof publicBookingSchema>;
-export type BookingDoctor = { id: string; full_name: string; especialidad: string | null };
+export type BookingDoctor = PickerDoctor;
 
 const RANGE_DAYS = 21;
+const SUCCESS_REDIRECT_MS = 5500;
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700";
@@ -28,7 +34,20 @@ type Status = "idle" | "loading" | "ready" | "error";
 
 const DEFAULT_TZ = "America/Argentina/Buenos_Aires";
 
-export function BookingFlow({ doctors, tz = DEFAULT_TZ }: { doctors: BookingDoctor[]; tz?: string }) {
+export function BookingFlow({
+  doctors,
+  tz = DEFAULT_TZ,
+  compact = false,
+  onDone,
+}: {
+  doctors: BookingDoctor[];
+  tz?: string;
+  compact?: boolean;
+  /** Se llama ~5s después de reservar. Sin esto, redirige a la home. */
+  onDone?: () => void;
+}) {
+  const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const [doctorId, setDoctorId] = useState("");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [status, setStatus] = useState<Status>("idle");
@@ -38,7 +57,6 @@ export function BookingFlow({ doctors, tz = DEFAULT_TZ }: { doctors: BookingDoct
   const reqId = useRef(0);
   const slotsHeadingRef = useRef<HTMLHeadingElement>(null);
   const dataHeadingRef = useRef<HTMLHeadingElement>(null);
-  const doneRef = useRef<HTMLDivElement>(null);
 
   const {
     register,
@@ -125,63 +143,45 @@ export function BookingFlow({ doctors, tz = DEFAULT_TZ }: { doctors: BookingDoct
     }
   }
 
+  // Ref al callback: un onDone inline cambia en cada render del padre y reiniciaría el timer.
+  const onDoneRef = useRef(onDone);
   useEffect(() => {
-    if (done) doneRef.current?.focus();
-  }, [done]);
-
-  if (doctors.length === 0) {
-    return (
-      <p role="status" className="rounded-md border border-pub-line bg-pub-mist p-5 text-pub-ink">
-        Por ahora no hay profesionales con agenda abierta. Dejanos tus datos en el formulario de
-        contacto y te escribimos apenas haya turnos.
-      </p>
+    onDoneRef.current = onDone;
+  });
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(
+      () => (onDoneRef.current ? onDoneRef.current() : router.push("/")),
+      SUCCESS_REDIRECT_MS,
     );
-  }
+    return () => clearTimeout(t);
+  }, [done, router]);
 
   if (done) {
     return (
       <div
-        ref={doneRef}
-        tabIndex={-1}
-        role="status"
-        className="rounded-md border border-pub-green-600 bg-pub-green-100 p-6 outline-none"
+        className={`flex items-center justify-center ${compact ? "min-h-[60vh]" : "min-h-[26rem]"}`}
       >
-        <h2 className="font-pub-serif text-2xl font-semibold text-pub-green-800">
-          Recibimos tu reserva
-        </h2>
-        <p className="mt-2 text-base font-medium text-pub-green-800">{BOOKING_SUCCESS}</p>
-        <p className="mt-2 text-sm text-pub-green-800">
-          Hasta entonces, tu turno figura como pendiente: todavía no está confirmado ni abonado.
-        </p>
+        <AsociacionSuccess
+          tone="light"
+          title="¡Reserva recibida!"
+          message={BOOKING_SUCCESS}
+          note="Tu turno figura como pendiente: todavía no está confirmado ni abonado. Te llevamos al inicio…"
+        />
       </div>
     );
   }
 
+  let slotIndex = 0;
   const chosenDoctor = doctors.find((d) => d.id === doctorId);
 
   return (
-    <div className="space-y-12">
+    <div className={compact ? "space-y-8" : "space-y-12"}>
       <section aria-labelledby="paso-profesional">
         <h2 id="paso-profesional" className={h2Cls}>
           Elegí profesional
         </h2>
-        <label htmlFor="bk-doctor" className="sr-only">
-          Profesional
-        </label>
-        <select
-          id="bk-doctor"
-          value={doctorId}
-          onChange={(e) => onDoctorChange(e.target.value)}
-          className={`${field} mt-4`}
-        >
-          <option value="">Seleccioná un profesional</option>
-          {doctors.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.full_name}
-              {d.especialidad ? ` · ${d.especialidad}` : ""}
-            </option>
-          ))}
-        </select>
+        <DoctorPicker doctors={doctors} value={doctorId} onChange={onDoctorChange} compact={compact} />
       </section>
 
       {doctorId && (
@@ -195,7 +195,7 @@ export function BookingFlow({ doctors, tz = DEFAULT_TZ }: { doctors: BookingDoct
             </p>
           )}
           <div aria-live="polite" className="mt-4">
-            {status === "loading" && <p className="text-pub-muted">Buscando horarios…</p>}
+            {status === "loading" && <GreenLoader />}
             {status === "error" && (
               <p role="alert" className="text-red-900">
                 No pudimos cargar los horarios.{" "}
@@ -226,20 +226,25 @@ export function BookingFlow({ doctors, tz = DEFAULT_TZ }: { doctors: BookingDoct
                     {g.slots.map(({ slot, time }) => {
                       const on = selected?.starts_at === slot.starts_at;
                       return (
-                        <li key={slot.starts_at}>
+                        <motion.li
+                          key={slot.starts_at}
+                          initial={reduceMotion ? false : { opacity: 0, x: 14 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ duration: 0.28, delay: Math.min(slotIndex++, 24) * 0.045 }}
+                        >
                           <button
                             type="button"
                             aria-pressed={on}
                             onClick={() => pick(slot)}
-                            className={`min-h-11 min-w-20 rounded-md border px-3 text-base font-medium ${focus} ${
+                            className={`min-h-11 min-w-20 rounded-full border px-4 text-base font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-pub-green-700/15 active:translate-y-0 active:duration-100 ${focus} ${
                               on
-                                ? "border-pub-green-700 bg-pub-green-700 text-white"
+                                ? "border-pub-green-700 bg-pub-green-700 text-white shadow-md shadow-pub-green-700/25"
                                 : "border-pub-line bg-white text-pub-ink hover:border-pub-green-600 hover:bg-pub-mist"
                             }`}
                           >
                             {time}
                           </button>
-                        </li>
+                        </motion.li>
                       );
                     })}
                   </ul>

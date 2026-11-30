@@ -1,14 +1,11 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { DoctorForm } from "@/components/admin/medicos/doctor-form";
 import { createDoctor, type DoctorInput } from "../actions";
 
 export default function NuevoMedicoPage() {
   async function onSubmit(values: DoctorInput) {
     "use server";
-    const res = await createDoctor(values);
-    if (res.ok && res.doctorId) redirect(`/admin/medicos/${res.doctorId}`);
-    return { ok: res.ok, error: res.error };
+    return createDoctor(values);
   }
 
   return (

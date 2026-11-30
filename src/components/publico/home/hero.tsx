@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { HeroBackground } from "./hero-background";
+import { TurnosToast } from "@/components/publico/asociacion/turnos-toast";
 import { AsociacionModal } from "@/components/publico/asociacion/asociacion-modal";
 
 const focus =
@@ -14,6 +15,7 @@ export function Hero() {
     open: false,
     initial: null,
   });
+  const [turnosOpen, setTurnosOpen] = useState(false);
   const close = () => setModal((m) => ({ ...m, open: false }));
 
   return (
@@ -63,10 +65,10 @@ export function Hero() {
               <span>Sí, ya lo tengo</span>
               <span aria-hidden="true">→</span>
             </button>
-            <Link href="/turnos" className={pathBtn}>
+            <button type="button" onClick={() => setTurnosOpen(true)} className={`w-full ${pathBtn}`}>
               <span>No, todavía no</span>
               <span aria-hidden="true">→</span>
-            </Link>
+            </button>
           </div>
           <p className="mt-4 text-xs leading-relaxed text-pub-on-night-dim">
             Te llevamos al paso correcto: alta directa o turno con un médico del REFEPS.
@@ -74,6 +76,11 @@ export function Hero() {
         </aside>
       </div>
 
+      <TurnosToast
+        open={turnosOpen}
+        onClose={() => setTurnosOpen(false)}
+        onDone={() => setTurnosOpen(false)}
+      />
       <AsociacionModal open={modal.open} initialChoice={modal.initial} onClose={close} />
     </section>
   );

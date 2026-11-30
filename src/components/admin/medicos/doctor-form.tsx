@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
-import type { DoctorInput } from "@/app/admin/medicos/actions";
+import { uploadDoctorPhoto, type DoctorInput } from "@/app/admin/medicos/actions";
+import { AvatarCropper } from "./avatar-cropper";
 import {
   doctorSchema,
   type DoctorFormInput,
@@ -14,7 +16,12 @@ import {
 type Props = {
   defaultValues?: Partial<DoctorFormInput>;
   mode: "alta" | "edicion";
-  onSubmit: (values: DoctorInput) => Promise<{ ok: boolean; error?: string } | void>;
+  /** En edición, id del médico (para subir la foto). */
+  doctorId?: string;
+  avatarUrl?: string | null;
+  onSubmit: (
+    values: DoctorInput,
+  ) => Promise<{ ok: boolean; doctorId?: string; error?: string } | void>;
 };
 
 const ERRORS: Record<string, string> = {
@@ -48,7 +55,9 @@ function Field({
   );
 }
 
-export function DoctorForm({ defaultValues, mode, onSubmit }: Props) {
+export function DoctorForm({ defaultValues, mode, doctorId, avatarUrl = null, onSubmit }: Props) {
+  const router = useRouter();
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const {
@@ -66,13 +75,37 @@ export function DoctorForm({ defaultValues, mode, onSubmit }: Props) {
     const res = await onSubmit(values as DoctorInput);
     if (res && !res.ok) {
       setServerError(ERRORS[res.error ?? ""] ?? "No pudimos guardar. Probá de nuevo.");
-    } else if (mode === "edicion") {
+      return;
+    }
+    const id = doctorId ?? res?.doctorId;
+    if (photo && id) {
+      const fd = new FormData();
+      fd.append("photo", photo, "foto.webp");
+      const up = await uploadDoctorPhoto(id, fd);
+      if (!up.ok) {
+        setServerError(
+          up.error === "foto_muy_grande"
+            ? "La foto es muy pesada."
+            : "Guardamos los datos, pero no pudimos subir la foto. Probá de nuevo desde la edición.",
+        );
+        if (mode === "alta") router.push(`/admin/medicos/${id}`);
+        return;
+      }
+    }
+    if (mode === "alta" && id) router.push(`/admin/medicos/${id}`);
+    else {
       setSaved(true);
+      router.refresh();
     }
   });
 
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
+      <section className="space-y-1">
+        <span className="text-xs font-medium text-neutral-600">Foto de perfil</span>
+        <AvatarCropper value={avatarUrl} onChange={setPhoto} />
+      </section>
+
       <section className="grid gap-4 sm:grid-cols-2">
         <Field label="Nombre completo" required error={errors.full_name?.message}>
           <input className={input} {...register("full_name")} />

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { channelLabel, channelOptions, profileName, statusLabel } from "@/lib/leads/labels";
+import { Select } from "@/components/admin/ui/select";
 import { activeFilterKeys, buildLeadsQuery } from "@/lib/leads/query";
 
 type User = { id: string; full_name: string | null };
@@ -16,9 +17,6 @@ const CLASSIFICATIONS: [string, string][] = [
   ["fuera", "Fuera"],
   ["consulta", "Consulta"],
 ];
-
-const selectCls =
-  "rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm";
 
 export function LeadsFilters({ users }: { users: User[] }) {
   const router = useRouter();
@@ -90,44 +88,58 @@ export function LeadsFilters({ users }: { users: User[] }) {
             />
           </span>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-neutral-600">
+        <div className="flex flex-col gap-1 text-xs text-neutral-600">
           Canal
-          <select className={selectCls} value={current.channel ?? ""} onChange={(e) => push({ channel: e.target.value })}>
-            <option value="">Todos</option>
-            {CHANNELS.map((c) => (
-              <option key={c} value={c}>{c === "none" ? "Sin canal" : channelLabel(c)}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-neutral-600">
+          <Select
+            aria-label="Canal"
+            size="sm"
+            className="min-w-36"
+            value={current.channel ?? ""}
+            onChange={(v) => push({ channel: v })}
+            options={[
+              { value: "", label: "Todos" },
+              ...CHANNELS.map((c) => ({ value: c, label: c === "none" ? "Sin canal" : channelLabel(c) })),
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-1 text-xs text-neutral-600">
           Estado
-          <select className={selectCls} value={current.status ?? ""} onChange={(e) => push({ status: e.target.value })}>
-            <option value="">Todos</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>{statusLabel(s)}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-neutral-600">
+          <Select
+            aria-label="Estado"
+            size="sm"
+            className="min-w-36"
+            value={current.status ?? ""}
+            onChange={(v) => push({ status: v })}
+            options={[{ value: "", label: "Todos" }, ...STATUSES.map((st) => ({ value: st, label: statusLabel(st) }))]}
+          />
+        </div>
+        <div className="flex flex-col gap-1 text-xs text-neutral-600">
           Clasificación
-          <select className={selectCls} value={current.classification ?? ""} onChange={(e) => push({ classification: e.target.value })}>
-            <option value="">Todas</option>
-            {CLASSIFICATIONS.map(([k, l]) => (
-              <option key={k} value={k}>{l}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-neutral-600">
+          <Select
+            aria-label="Clasificación"
+            size="sm"
+            className="min-w-36"
+            value={current.classification ?? ""}
+            onChange={(v) => push({ classification: v })}
+            options={[{ value: "", label: "Todas" }, ...CLASSIFICATIONS.map(([k, l]) => ({ value: k, label: l }))]}
+          />
+        </div>
+        <div className="flex flex-col gap-1 text-xs text-neutral-600">
           Asignado
-          <select className={selectCls} value={current.assigned ?? ""} onChange={(e) => push({ assigned: e.target.value })}>
-            <option value="">Todos</option>
-            <option value="me">Míos</option>
-            <option value="none">Sin asignar</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{profileName(u)}</option>
-            ))}
-          </select>
-        </label>
+          <Select
+            aria-label="Asignado"
+            size="sm"
+            className="min-w-36"
+            value={current.assigned ?? ""}
+            onChange={(v) => push({ assigned: v })}
+            options={[
+              { value: "", label: "Todos" },
+              { value: "me", label: "Míos" },
+              { value: "none", label: "Sin asignar" },
+              ...users.map((u) => ({ value: u.id, label: profileName(u) })),
+            ]}
+          />
+        </div>
       </div>
 
       {active.length > 0 && (
