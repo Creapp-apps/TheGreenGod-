@@ -8,8 +8,8 @@ const base = {
   telefono: "1122334455",
   email: "ana@example.com",
   dni: "30111222",
-  codigo_vinculacion: "CV-123",
-  numero_tramite: "TR-456",
+  codigo_vinculacion: "geQaSJR596596",
+  numero_tramite: "123456",
   consentimiento: true as const,
 };
 

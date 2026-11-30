@@ -159,8 +159,8 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   telefono: "1155550000",
   email: "ana@x.com",
   dni: "30111222",
-  codigo_vinculacion: "CV-1",
-  numero_tramite: "TR-1",
+  codigo_vinculacion: "geQaSJR596596",
+  numero_tramite: "123456",
   consentimiento: true,
   ...over,
 });
@@ -189,8 +189,8 @@ describe("submitAsociacion", () => {
     expect(r.ok).toBe(true);
     expect(writes("leads")[0].payload).toMatchObject({
       channel_source: "asociacion",
-      codigo_vinculacion: "CV-1",
-      numero_tramite: "TR-1",
+      codigo_vinculacion: "geQaSJR596596",
+      numero_tramite: "123456",
       dni: "30111222",
       edad: 34,
     });

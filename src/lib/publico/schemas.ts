@@ -53,8 +53,14 @@ export const asociacionSchema = z.object({
   telefono: reqStr("Ingresá tu teléfono."),
   email: z.string().trim().email("Ingresá un email válido."),
   dni: reqStr("Ingresá tu DNI."),
-  codigo_vinculacion: reqStr("Ingresá tu código de vinculación."),
-  numero_tramite: reqStr("Ingresá tu número de trámite."),
+  codigo_vinculacion: z
+    .string()
+    .trim()
+    .length(13, "El código de vinculación tiene 13 caracteres."),
+  numero_tramite: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "El número de trámite tiene 6 dígitos."),
   consentimiento,
   website: honeypot,
 });

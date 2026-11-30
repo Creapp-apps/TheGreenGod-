@@ -1,14 +1,25 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
+import { HeroBackground } from "./hero-background";
+import { AsociacionModal } from "@/components/publico/asociacion/asociacion-modal";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
-const pathBtn =
-  `flex items-center justify-between gap-4 rounded-xl border border-pub-line-dark px-5 py-4 text-left text-base font-semibold text-pub-on-night transition hover:border-pub-lime ${focus}`;
+const pathBtn = `flex items-center justify-between gap-4 rounded-xl border border-pub-line-dark px-5 py-4 text-left text-base font-semibold text-pub-on-night transition hover:-translate-y-0.5 hover:border-pub-lime ${focus}`;
 
 export function Hero() {
+  const [modal, setModal] = useState<{ open: boolean; initial: "si" | null }>({
+    open: false,
+    initial: null,
+  });
+  const close = () => setModal((m) => ({ ...m, open: false }));
+
   return (
-    <section className="bg-pub-night">
-      <div className="mx-auto grid max-w-6xl gap-12 px-4 py-16 sm:px-6 md:grid-cols-[1.4fr_1fr] md:py-24">
+    <section className="relative overflow-hidden bg-pub-night">
+      <HeroBackground />
+      <div className="relative z-10 mx-auto grid max-w-6xl gap-12 px-4 pb-16 pt-28 sm:px-6 md:grid-cols-[1.4fr_1fr] md:pb-24 md:pt-32">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wide text-pub-lime">
             Club social de cultivo · ONG · Ley 27.350
@@ -21,12 +32,13 @@ export function Hero() {
             Te sumás, te cuidamos y te acompañamos en cada paso.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link
-              href="/asociarme"
+            <button
+              type="button"
+              onClick={() => setModal({ open: true, initial: null })}
               className={`inline-flex min-h-12 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 ${focus}`}
             >
               Quiero asociarme
-            </Link>
+            </button>
             <Link
               href="/#como-funciona"
               className={`inline-flex min-h-12 items-center rounded-md border border-pub-line-dark px-6 text-base font-semibold text-pub-on-night hover:bg-pub-night-2 ${focus}`}
@@ -43,10 +55,14 @@ export function Hero() {
           <h2 className="text-base font-semibold text-pub-on-night">Empezá tu asociación</h2>
           <p className="mt-1 text-sm text-pub-on-night-dim">¿Tenés REPROCANN activo?</p>
           <div className="mt-4 space-y-3">
-            <Link href="/asociarme?reprocann=si" className={pathBtn}>
+            <button
+              type="button"
+              onClick={() => setModal({ open: true, initial: "si" })}
+              className={`w-full ${pathBtn}`}
+            >
               <span>Sí, ya lo tengo</span>
               <span aria-hidden="true">→</span>
-            </Link>
+            </button>
             <Link href="/turnos" className={pathBtn}>
               <span>No, todavía no</span>
               <span aria-hidden="true">→</span>
@@ -57,6 +73,8 @@ export function Hero() {
           </p>
         </aside>
       </div>
+
+      <AsociacionModal open={modal.open} initialChoice={modal.initial} onClose={close} />
     </section>
   );
 }

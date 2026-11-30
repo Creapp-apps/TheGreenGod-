@@ -16,7 +16,7 @@ export default async function AsociarmePage({
 
   return (
     <section className="bg-pub-night">
-      <div className="mx-auto grid max-w-5xl gap-10 px-4 py-16 sm:px-6 md:grid-cols-[1fr_1.1fr] md:py-24">
+      <div className="mx-auto grid max-w-5xl gap-10 px-4 pb-16 pt-28 sm:px-6 md:grid-cols-[1fr_1.1fr] md:pb-24 md:pt-32">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wide text-pub-lime">
             Club social de cultivo · ONG
