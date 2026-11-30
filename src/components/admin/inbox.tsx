@@ -6,6 +6,7 @@ import {
   AtSign,
   Bot,
   Clock,
+  Globe,
   Inbox as InboxIcon,
   Loader2,
   MessageCircle,
@@ -14,9 +15,11 @@ import {
   User,
 } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { convertCta } from "@/lib/socios/convert-cta";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
+import { LeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import {
   getConversationMessages,
@@ -24,6 +27,17 @@ import {
   sendReply,
   type Message,
 } from "@/app/admin/actions";
+import {
+  itemAssignedTo,
+  matchesTab,
+  type ConversationItem,
+  type InboxItem,
+  type InboxTab,
+} from "@/lib/inbox/items";
+import type { LeadFilters } from "@/lib/leads/filters";
+import { buildLeadsQuery } from "@/lib/leads/query";
+import { channelLabel, statusLabel } from "@/lib/leads/labels";
+import { LEAD_STATUSES } from "@/lib/leads/status";
 
 export type Conversation = {
   id: string;
@@ -96,41 +110,91 @@ function nameOf(c: Conversation) {
   return c.contact_name || c.contact_handle || c.external_id;
 }
 
+const TABS: InboxTab[] = ["todos", "instagram", "messenger", "whatsapp", "web"];
+const TAB_LABEL: Record<InboxTab, string> = {
+  todos: "Todos",
+  instagram: "Instagram",
+  messenger: "Messenger",
+  whatsapp: "WhatsApp",
+  web: "Web",
+};
+
+function convMatchesFilters(c: ConversationItem, f: LeadFilters, userId: string): boolean {
+  if (f.status && c.lead_status !== f.status) return false;
+  if (f.classification && c.classification !== f.classification) return false;
+  if (f.assigned === "none" && c.assigned_to) return false;
+  if (f.assigned === "me" && c.assigned_to !== userId) return false;
+  if (f.assigned && f.assigned !== "none" && f.assigned !== "me" && c.assigned_to !== f.assigned)
+    return false;
+  if (f.q && !`${c.name} ${c.handle ?? ""}`.toLowerCase().includes(f.q.toLowerCase())) return false;
+  return true;
+}
+
 export function Inbox({
-  conversations,
+  items,
   staff,
+  webPending,
+  filters,
+  userId,
   userEmail,
 }: {
-  conversations: Conversation[];
+  items: InboxItem[];
   staff: Staff[];
+  webPending: number;
+  filters: LeadFilters;
+  userId: string;
   userEmail: string;
 }) {
-  const [filter, setFilter] = useState<"todos" | ChannelKey>("todos");
+  const [tab, setTab] = useState<InboxTab>("todos");
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const router = useRouter();
+  const pathname = usePathname();
+  const sp = useSearchParams();
+  const [q, setQ] = useState(filters.q ?? "");
+
+  const pushFilter = (patch: Record<string, string | undefined>) => {
+    const current = Object.fromEntries(sp.entries());
+    const qs = buildLeadsQuery(current, patch);
+    router.push(qs ? `${pathname}?${qs}` : pathname);
+  };
+
+  // Debounce de búsqueda hacia la URL (re-consulta el histórico server-side).
+  useEffect(() => {
+    if (q === (filters.q ?? "")) return;
+    const t = setTimeout(() => pushFilter({ q: q || undefined }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
   const list = useMemo(
     () =>
-      conversations.filter(
-        (c) =>
-          (filter === "todos" || c.channel === filter) &&
-          (!onlyUnread || c.unread > 0) &&
-          (!onlyPending || needsAttention(c)),
-      ),
-    [conversations, filter, onlyUnread, onlyPending],
+      items.filter((i) => {
+        if (!matchesTab(i, tab)) return false;
+        if (i.kind === "lead") return !onlyUnread && !onlyPending; // toggles son de chat
+        if (onlyUnread && i.unread <= 0) return false;
+        if (onlyPending && !i.needs_attention) return false;
+        return convMatchesFilters(i, filters, userId);
+      }),
+    [items, tab, onlyUnread, onlyPending, filters, userId],
   );
-  const selected = conversations.find((c) => c.id === selectedId) ?? null;
-  const pending = conversations.filter(needsAttention).length;
-  const totalUnread = conversations.reduce((n, c) => n + (c.unread || 0), 0);
+
+  const selected = items.find((i) => i.id === selectedId) ?? null;
+  const selectedConv = selected?.kind === "conversation" ? selected : null;
+  const selectedLead = selected?.kind === "lead" ? selected : null;
+  const pending = items.filter((i) => i.kind === "conversation" && i.needs_attention).length;
+  const selCls = "rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-xs";
 
   return (
     <div className="flex h-[calc(100dvh-5rem)] flex-col">
       <header className="mb-4">
         <h1 className="text-2xl font-semibold">Bandeja</h1>
         <p className="text-sm text-neutral-500">
-          {conversations.length} conversaciones
-          {totalUnread > 0 ? ` · ${totalUnread} sin leer` : ""} · {userEmail}
+          {items.length} en bandeja
+          {webPending > 0 ? ` · ${webPending} solicitud${webPending === 1 ? "" : "es"} web` : ""} ·{" "}
+          {userEmail}
         </p>
       </header>
 
@@ -138,27 +202,26 @@ export function Inbox({
         <aside
           className={cn(
             "flex w-full flex-col border-r border-neutral-200 md:w-80 lg:w-96",
-            selected && "hidden md:flex",
+            selectedConv && "hidden md:flex",
           )}
         >
           <div className="flex flex-wrap gap-1 border-b border-neutral-200 p-2">
-            {(["todos", "instagram", "messenger", "whatsapp"] as const).map(
-              (f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setFilter(f)}
-                  className={cn(
-                    "rounded-md px-2 py-1.5 text-xs capitalize",
-                    filter === f
-                      ? "bg-neutral-900 text-white"
-                      : "text-neutral-600 hover:bg-neutral-100",
-                  )}
-                >
-                  {f}
-                </button>
-              ),
-            )}
+            {TABS.map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setTab(f)}
+                className={cn(
+                  "rounded-md px-2 py-1.5 text-xs",
+                  tab === f
+                    ? "bg-neutral-900 text-white"
+                    : "text-neutral-600 hover:bg-neutral-100",
+                )}
+              >
+                {TAB_LABEL[f]}
+                {f === "web" && webPending > 0 ? ` (${webPending})` : ""}
+              </button>
+            ))}
             <button
               type="button"
               onClick={() => setOnlyPending((v) => !v)}
@@ -178,96 +241,186 @@ export function Inbox({
               onClick={() => setOnlyUnread((v) => !v)}
               className={cn(
                 "rounded-md px-2 py-1.5 text-xs",
-                onlyUnread
-                  ? "bg-neutral-900 text-white"
-                  : "text-neutral-600 hover:bg-neutral-100",
+                onlyUnread ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-100",
               )}
             >
               Sin leer
             </button>
           </div>
 
+          <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2">
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Nombre, email o teléfono"
+              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
+              aria-label="Buscar en la bandeja"
+            />
+            <select
+              className={selCls}
+              value={filters.status ?? ""}
+              onChange={(e) => pushFilter({ status: e.target.value || undefined })}
+              aria-label="Estado"
+            >
+              <option value="">Estado</option>
+              {LEAD_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {statusLabel(s)}
+                </option>
+              ))}
+            </select>
+            <select
+              className={selCls}
+              value={filters.assigned ?? ""}
+              onChange={(e) => pushFilter({ assigned: e.target.value || undefined })}
+              aria-label="Asignado"
+            >
+              <option value="">Asignado</option>
+              <option value="none">Sin asignar</option>
+              <option value="me">Míos</option>
+              {staff.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.full_name || "Agente"}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex-1 overflow-y-auto">
             {list.length === 0 ? (
               <div className="flex flex-col items-center p-10 text-center">
                 <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
-                <p className="mt-2 text-sm text-neutral-500">
-                  No hay conversaciones.
-                </p>
+                <p className="mt-2 text-sm text-neutral-500">No hay elementos.</p>
               </div>
             ) : (
-              list.map((c) => {
-                const meta = chan(c.channel);
-                const Icon = meta.icon;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedId(c.id)}
-                    className={cn(
-                      "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
-                      selectedId === c.id && "bg-neutral-100",
-                    )}
-                  >
-                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
-                      <Icon className={cn("size-4", meta.color)} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">{nameOf(c)}</span>
-                        <HandledBadge c={c} />
-                        {c.lead_channel_source === "web" ? (
-                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
-                            Web
-                          </span>
-                        ) : null}
-                        {needsAttention(c) ? (
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
-                            Handoff
-                          </span>
-                        ) : null}
-                        <span className="ml-auto shrink-0 text-xs text-neutral-500">
-                          {when(c.last_message_at)}
-                        </span>
-                      </div>
-                      <p className="truncate text-sm text-neutral-500">
-                        {c.last_message_preview || "—"}
-                      </p>
-                    </div>
-                    {c.unread > 0 ? (
-                      <span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white">
-                        {c.unread}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })
+              list.map((i) =>
+                i.kind === "conversation" ? (
+                  <ConversationRow
+                    key={i.id}
+                    c={i}
+                    active={selectedId === i.id}
+                    onClick={() => setSelectedId(i.id)}
+                  />
+                ) : (
+                  <LeadRow
+                    key={i.id}
+                    l={i}
+                    active={selectedId === i.id}
+                    onClick={() => setSelectedId(i.id)}
+                  />
+                ),
+              )
             )}
           </div>
         </aside>
 
         <section
-          className={cn(
-            "flex min-w-0 flex-1 flex-col",
-            !selected && "hidden md:flex",
-          )}
+          className={cn("flex min-w-0 flex-1 flex-col", !selectedConv && "hidden md:flex")}
         >
-          {selected ? (
+          {selectedConv ? (
             <Thread
-              key={selected.id}
-              conversation={selected}
+              key={selectedConv.id}
+              conversation={selectedConv}
               staff={staff}
               onBack={() => setSelectedId(null)}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center text-neutral-500">
               <InboxIcon className="size-10" strokeWidth={1.25} />
-              <p className="mt-3 text-sm">Elegí una conversación.</p>
+              <p className="mt-3 text-sm">Elegí un elemento.</p>
             </div>
           )}
         </section>
       </div>
+
+      {selectedLead ? (
+        <LeadDrawer leadId={selectedLead.id} onClose={() => setSelectedId(null)} />
+      ) : null}
     </div>
+  );
+}
+
+function ConversationRow({
+  c,
+  active,
+  onClick,
+}: {
+  c: ConversationItem;
+  active: boolean;
+  onClick: () => void;
+}) {
+  const meta = chan(c.channel);
+  const Icon = meta.icon;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        active && "bg-neutral-100",
+      )}
+    >
+      <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
+        <Icon className={cn("size-4", meta.color)} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-medium">{c.name}</span>
+          <HandledBadge c={c} />
+          {c.needs_attention ? (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+              Handoff
+            </span>
+          ) : null}
+          <span className="ml-auto shrink-0 text-xs text-neutral-500">{when(c.last_message_at)}</span>
+        </div>
+        <p className="truncate text-sm text-neutral-500">{c.last_message_preview || "—"}</p>
+      </div>
+      {c.unread > 0 ? (
+        <span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white">
+          {c.unread}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function LeadRow({
+  l,
+  active,
+  onClick,
+}: {
+  l: Extract<InboxItem, { kind: "lead" }>;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        active && "bg-neutral-100",
+      )}
+    >
+      <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-100">
+        <Globe className="size-4 text-emerald-700" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-medium">{l.name}</span>
+          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
+            {channelLabel(l.channel_source)}
+          </span>
+          <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-700">
+            {statusLabel(l.status)}
+          </span>
+          <span className="ml-auto shrink-0 text-xs text-neutral-500">{when(l.at)}</span>
+        </div>
+        <p className="truncate text-sm text-neutral-500">{l.email || l.phone || "—"}</p>
+      </div>
+    </button>
   );
 }
 

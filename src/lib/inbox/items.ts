@@ -36,23 +36,32 @@ export type LeadRowLike = {
   assignee: { id: string; full_name: string | null } | null;
 };
 
+// Superset de la fila cruda de conversación (para que Thread la consuma tal cual,
+// incluido last_inbound_at para la ventana de 24h) + campos derivados para la lista.
 export type ConversationItem = {
   kind: "conversation";
   id: string;
   channel: string;
   external_id: string;
-  name: string;
-  handle: string | null;
-  preview: string | null;
-  at: string;
+  contact_name: string | null;
+  contact_handle: string | null;
+  last_message_at: string | null;
+  last_message_preview: string | null;
+  last_inbound_at: string | null;
   unread: number;
   bot_active: boolean;
   handled_by: "bot" | "human";
   assigned_to: string | null;
   lead_id: string | null;
   lead_status: string | null;
-  classification: string | null;
+  lead_channel_source: string | null;
   converted_member_id: string | null;
+  // derivados
+  name: string;
+  handle: string | null;
+  preview: string | null;
+  at: string;
+  classification: string | null;
   needs_attention: boolean;
 };
 
@@ -82,18 +91,24 @@ export function conversationToItem(raw: ConvRow): ConversationItem {
     id: raw.id,
     channel: raw.channel,
     external_id: raw.external_id,
-    name: raw.contact_name || raw.contact_handle || raw.external_id,
-    handle: raw.contact_handle,
-    preview: raw.last_message_preview,
-    at: raw.last_message_at ?? raw.last_inbound_at ?? "",
+    contact_name: raw.contact_name,
+    contact_handle: raw.contact_handle,
+    last_message_at: raw.last_message_at,
+    last_message_preview: raw.last_message_preview,
+    last_inbound_at: raw.last_inbound_at,
     unread: raw.unread,
     bot_active: raw.bot_active,
     handled_by: raw.handled_by,
     assigned_to: raw.assigned_to,
     lead_id: raw.lead_id,
     lead_status: l?.status ?? null,
-    classification: l?.classification ?? null,
+    lead_channel_source: l?.channel_source ?? null,
     converted_member_id: l?.converted_member_id ?? null,
+    name: raw.contact_name || raw.contact_handle || raw.external_id,
+    handle: raw.contact_handle,
+    preview: raw.last_message_preview,
+    at: raw.last_message_at ?? raw.last_inbound_at ?? "",
+    classification: l?.classification ?? null,
     needs_attention: l?.status === "handoff" && !raw.assigned_to,
   };
 }
