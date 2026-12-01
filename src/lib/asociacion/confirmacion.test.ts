@@ -53,4 +53,18 @@ describe("enviarConfirmacionFirma", () => {
     expect(logged).not.toMatch(/5491155550000|c1|boom/);
     spy.mockRestore();
   });
+  test("last_inbound_at nulo o ausente: no envía", async () => {
+    const d = mk();
+    expect(await enviarConfirmacionFirma(dbWith({ ...wa(1), last_inbound_at: null }), "c1", d)).toBe("skipped");
+    expect(await enviarConfirmacionFirma(dbWith({ channel: "whatsapp", external_id: "x" }), "c1", d)).toBe("skipped");
+    expect(d.send).not.toHaveBeenCalled();
+  });
+  test("recordOutbound lanza: se traga el error con log genérico", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = mk();
+    d.record.mockRejectedValue(new Error("5491155550000 db boom"));
+    expect(await enviarConfirmacionFirma(dbWith(wa(1)), "c1", d)).toBe("failed");
+    expect(spy.mock.calls).toEqual([["[asociacion] no se pudo enviar la confirmación de firma"]]);
+    spy.mockRestore();
+  });
 });
