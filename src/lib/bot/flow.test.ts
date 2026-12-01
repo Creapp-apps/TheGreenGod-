@@ -4,14 +4,15 @@ import { SITE_URL } from "@/lib/meta/config";
 import type { OutMessage } from "./out-message";
 import { GUIDE_ROWS, guideMessage, nodeMessage, STATIC_STATES } from "./flow";
 import { advance, freshSession, welcomeOutcome, type BotSession } from "./state-machine";
-import type { BotStateId } from "./flow.types";
+import { BOT_STATE_IDS, type BotStateId } from "./flow.types";
 
-const ctx = { channel: "whatsapp" as const };
+const CHANNELS = ["whatsapp", "instagram", "messenger"] as const;
 
-/** Todos los mensajes que puede emitir la parte estática del bot. */
-function allMessages(): OutMessage[] {
-  const msgs: OutMessage[] = [...welcomeOutcome().out];
-  for (const st of STATIC_STATES) msgs.push(nodeMessage(st));
+/** Todos los mensajes que puede emitir la parte estática del bot en el canal. */
+function allMessages(channel: (typeof CHANNELS)[number]): OutMessage[] {
+  const ctx = { channel };
+  const msgs: OutMessage[] = [...welcomeOutcome(channel).out];
+  for (const st of BOT_STATE_IDS) msgs.push(nodeMessage(st, channel)); // incluye a_corregir (lista por canal)
   for (const g of GUIAS) msgs.push(guideMessage(g.slug));
   const base: BotSession = { ...freshSession() };
   const events = [
@@ -20,10 +21,10 @@ function allMessages(): OutMessage[] {
     { kind: "intent", intent: "menu" },
     { kind: "text", text: "x" },
   ] as const;
-  const ids = ["asociarme", "otra_consulta", "guias", "activo", "inactivo", "acepto", "no_acepto", ...GUIDE_ROWS.map((r) => `guia:${r.slug}`)];
-  for (const st of STATIC_STATES) {
+  const ids = ["asociarme", "otra_consulta", "guias", "activo", "inactivo", "acepto", "no_acepto", "corregir", "volver_resumen", "grupo:telefono", ...GUIDE_ROWS.map((r) => `guia:${r.slug}`)];
+  for (const st of [...STATIC_STATES, "a_resumen", "a_corregir"] as BotStateId[]) {
     for (const flujo of ["asociacion", "turno"]) {
-      const sess: BotSession = { ...base, state: st as BotStateId, answers: { flujo } };
+      const sess: BotSession = { ...base, state: st, answers: { flujo } };
       for (const ev of events) msgs.push(...advance(sess, ev, ctx).out);
       for (const id of ids) msgs.push(...advance(sess, { kind: "option", optionId: id }, ctx).out);
     }
@@ -32,8 +33,8 @@ function allMessages(): OutMessage[] {
 }
 
 describe("flow", () => {
-  test("barrido de límites de WhatsApp sobre todos los mensajes", () => {
-    const msgs = allMessages();
+  test.each(CHANNELS)("barrido de límites de WhatsApp sobre todos los mensajes (%s)", (channel) => {
+    const msgs = allMessages(channel);
     expect(msgs.length).toBeGreaterThan(10);
     for (const m of msgs) {
       expect(m.body.length).toBeGreaterThan(0);
@@ -44,6 +45,7 @@ describe("flow", () => {
       }
       if (m.list) {
         expect(m.list.cta.length).toBeLessThanOrEqual(20);
+        expect(m.list.rows.length).toBeLessThanOrEqual(10);
         for (const r of m.list.rows) {
           expect(r.title.length).toBeLessThanOrEqual(24);
           expect((r.description ?? "").length).toBeLessThanOrEqual(72);
@@ -51,6 +53,12 @@ describe("flow", () => {
       }
       if (m.link) expect(m.link.label.length).toBeLessThanOrEqual(20);
     }
+  });
+
+  test("a_corregir: la lista del canal (con teléfono fuera de WhatsApp) respeta los límites", () => {
+    const rows = (c: string) => nodeMessage("a_corregir", c).list!.rows.map((r) => r.id);
+    expect(rows("whatsapp")).not.toContain("grupo:telefono");
+    for (const c of ["instagram", "messenger"]) expect(rows(c)).toContain("grupo:telefono");
   });
 
   test("GUIDE_ROWS: títulos, slugs y descripción recortada con elipsis", () => {
@@ -81,6 +89,6 @@ describe("flow", () => {
   });
 
   test("estados t_* sin nodo propio caen al mensaje del menú", () => {
-    expect(nodeMessage("t_medico")).toEqual(nodeMessage("menu"));
+    expect(nodeMessage("t_medico", "whatsapp")).toEqual(nodeMessage("menu", "whatsapp"));
   });
 });

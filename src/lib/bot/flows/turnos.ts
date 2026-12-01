@@ -279,7 +279,7 @@ async function afterSlot(session: BotSession, deps: TurnoDeps, ctx: TurnoCtx, an
 export async function advanceTurno(session: BotSession, event: BotEvent, deps: TurnoDeps, ctx: TurnoCtx): Promise<BotOutcome> {
   // Intents globales, igual que en `advance`.
   if (event.kind === "intent" && event.intent === "humano") return toHandoff(session);
-  if (event.kind === "intent" && event.intent === "menu") return toMenu(session);
+  if (event.kind === "intent" && event.intent === "menu") return toMenu(session, ctx.channel);
 
   const st = session.state;
   if (isDataStep(st)) return dataStep(session, st, event, deps, ctx);
@@ -365,7 +365,7 @@ async function confirmar(session: BotSession, event: BotEvent, deps: TurnoDeps, 
   }
 
   if (id === CANCELAR) {
-    const m = toMenu(session);
+    const m = toMenu(session, ctx.channel);
     return { ...m, out: [{ body: COPY.turno.cancelado }, ...m.out] };
   }
 

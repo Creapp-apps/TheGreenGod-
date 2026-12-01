@@ -77,7 +77,7 @@ describe("asociación: camino feliz", () => {
   test("consentimiento acepto (asociación) envía el prompt de a_nombre", () => {
     const o = advance(sess("consentimiento", { consent: false, answers: { flujo: "asociacion" } }), { kind: "option", optionId: "acepto" }, wa);
     expect(o.session.state).toBe("a_nombre");
-    expect(o.out).toEqual([nodeMessage("a_nombre")]);
+    expect(o.out).toEqual([nodeMessage("a_nombre", "whatsapp")]);
   });
 });
 
@@ -107,7 +107,7 @@ describe("asociación: respuestas inválidas", () => {
     const o = advance(sess("a_dni", { retries: 1 }), { kind: "option", optionId: "acepto" }, wa);
     expect(o.session.state).toBe("a_dni");
     expect(o.session.retries).toBe(1);
-    expect(o.out).toEqual([nodeMessage("a_dni")]);
+    expect(o.out).toEqual([nodeMessage("a_dni", "whatsapp")]);
   });
 });
 
@@ -149,7 +149,7 @@ describe("asociación: resumen y firma", () => {
   test("corregir -> a_corregir con la lista de 9 filas (títulos <= 24)", () => {
     const o = advance(sess("a_resumen"), { kind: "option", optionId: "corregir" }, wa);
     expect(o.session.state).toBe("a_corregir");
-    expect(o.out).toEqual([nodeMessage("a_corregir")]);
+    expect(o.out).toEqual([nodeMessage("a_corregir", "whatsapp")]);
     const list = o.out[0].list!;
     expect(list.cta).toBe("Elegir dato");
     expect(list.rows.map((r) => r.title)).toEqual([
@@ -171,7 +171,7 @@ describe("asociación: resumen y firma", () => {
   });
 
   test("a_firma: el mensaje ofrece el botón «Nuevo enlace» (≤ 20)", () => {
-    const m = nodeMessage("a_firma");
+    const m = nodeMessage("a_firma", "whatsapp");
     expect(m.buttons).toEqual([{ id: "nuevo_enlace", title: "Nuevo enlace" }]);
     expect(m.buttons![0].title.length).toBeLessThanOrEqual(20);
   });
@@ -179,7 +179,7 @@ describe("asociación: resumen y firma", () => {
   test("a_firma: texto cuenta reintento (aviso + mensaje) y deriva al llegar a MAX_RETRIES; 'menu' vuelve al menú", () => {
     const o = advance(sess("a_firma"), text("listo, ya firmé"), wa);
     expect(o.session).toMatchObject({ state: "a_firma", retries: 1 });
-    expect(o.out).toEqual([{ body: COPY.noEntendido }, nodeMessage("a_firma")]);
+    expect(o.out).toEqual([{ body: COPY.noEntendido }, nodeMessage("a_firma", "whatsapp")]);
     const h = advance(o.session, text("hola?"), wa);
     expect(h.handoff).toBe(true);
     expect(h.session.state).toBe("handoff");
@@ -197,7 +197,7 @@ describe("asociación: resumen y firma", () => {
     const o = advance(sess("a_firma"), { kind: "option", optionId: "confirmar" }, wa);
     expect(o.session).toMatchObject({ state: "a_firma", retries: 0 });
     expect(o.effects).toEqual([]);
-    expect(o.out).toEqual([nodeMessage("a_firma")]);
+    expect(o.out).toEqual([nodeMessage("a_firma", "whatsapp")]);
   });
 });
 
@@ -208,7 +208,7 @@ describe("asociación: corregir un dato", () => {
     let o = pick("grupo:domicilio");
     expect(o.session.state).toBe("a_domicilio");
     expect(o.session.answers.corrigiendo).toBe("domicilio");
-    expect(o.out).toEqual([nodeMessage("a_domicilio")]);
+    expect(o.out).toEqual([nodeMessage("a_domicilio", "whatsapp")]);
     o = advance(o.session, text("Calle 1"), wa);
     expect(o.session.state).toBe("a_localidad");
     expect(o.effects).toEqual([{ type: "draft", field: "domicilio", value: "Calle 1" }]);
@@ -244,7 +244,7 @@ describe("asociación: corregir un dato", () => {
   test("id ajeno: reenvía la lista sin avanzar ni sumar reintento", () => {
     const o = pick("grupo:inexistente", sess("a_corregir", { retries: 1 }));
     expect(o.session).toMatchObject({ state: "a_corregir", retries: 1 });
-    expect(o.out).toEqual([nodeMessage("a_corregir")]);
+    expect(o.out).toEqual([nodeMessage("a_corregir", "whatsapp")]);
     expect(o.effects).toEqual([]);
   });
 
@@ -291,7 +291,7 @@ describe("asociación: corregir un dato", () => {
       let o = pickIg("grupo:telefono");
       expect(o.session.state).toBe("a_telefono");
       expect(o.session.answers.corrigiendo).toBe("telefono");
-      expect(o.out).toEqual([nodeMessage("a_telefono")]);
+      expect(o.out).toEqual([nodeMessage("a_telefono", "whatsapp")]);
       o = advance(o.session, text("11 2345-6789"), ig);
       expect(o.session.state).toBe("a_resumen");
       expect(o.out).toEqual([]);

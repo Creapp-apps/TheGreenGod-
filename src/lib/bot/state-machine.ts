@@ -64,8 +64,8 @@ export function isMidFlow(state: BotStateId): boolean {
 export const freshSession = (): BotSession => ({ state: "menu", retries: 0, consent: false, answers: {} });
 
 /** Sesión nueva: estado menu + bienvenida, sin procesar evento. */
-export function welcomeOutcome(): BotOutcome {
-  return { session: freshSession(), out: [nodeMessage("menu")], effects: [] };
+export function welcomeOutcome(channel: string): BotOutcome {
+  return { session: freshSession(), out: [nodeMessage("menu", channel)], effects: [] };
 }
 
 export function toHandoff(session: BotSession): BotOutcome {
@@ -84,9 +84,9 @@ export function toHandoff(session: BotSession): BotOutcome {
 function go(
   session: BotSession,
   next: BotStateId,
+  channel: string,
   patch: Partial<BotSession> = {},
   extra: Partial<BotOutcome> = {},
-  channel?: string,
 ): BotOutcome {
   return {
     session: { ...session, ...patch, state: next, retries: 0 },
@@ -96,16 +96,16 @@ function go(
   };
 }
 
-export function toMenu(session: BotSession): BotOutcome {
-  return go(session, "menu", { answers: {}, consent: false });
+export function toMenu(session: BotSession, channel: string): BotOutcome {
+  return go(session, "menu", channel, { answers: {}, consent: false });
 }
 
 /** Mismo estado, mismo mensaje, retries sin cambios (botón viejo de otro estado). */
-function resend(session: BotSession, channel?: string): BotOutcome {
+function resend(session: BotSession, channel: string): BotOutcome {
   return { session: { ...session }, out: [nodeMessage(session.state, channel)], effects: [] };
 }
 
-function retry(session: BotSession, channel?: string): BotOutcome {
+function retry(session: BotSession, channel: string): BotOutcome {
   const retries = session.retries + 1;
   if (retries >= MAX_RETRIES) return toHandoff({ ...session, retries });
   return {
@@ -127,14 +127,14 @@ export const ASOC_MAX_INVALID = 3;
 function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
   const step = asocStep(session.state)!;
   // Botón viejo: se vuelve a pedir el dato sin sumar reintento.
-  if (event.kind === "option") return resend(session);
+  if (event.kind === "option") return resend(session, ctx.channel);
   const r = event.kind === "text" ? step.parse(event.text) : ({ ok: false, error: COPY.noEntendido } as const);
   if (!r.ok) {
     const retries = session.retries + 1;
     if (retries >= ASOC_MAX_INVALID) return toHandoff({ ...session, retries });
     return {
       session: { ...session, retries },
-      out: [{ body: r.error }, nodeMessage(session.state)],
+      out: [{ body: r.error }, nodeMessage(session.state, ctx.channel)],
       effects: [],
     };
   }
@@ -143,7 +143,7 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
   const grupo = CORRECCION_GRUPOS.find((g) => g.id === session.answers.corrigiendo);
   if (grupo) {
     const next = grupo.pasos[grupo.pasos.indexOf(step.state) + 1];
-    if (next) return { session: { ...session, state: next, retries: 0 }, out: [nodeMessage(next)], effects };
+    if (next) return { session: { ...session, state: next, retries: 0 }, out: [nodeMessage(next, ctx.channel)], effects };
     return backToResumen(session, effects);
   }
   const steps = asocStepsFor(ctx.channel);
@@ -151,7 +151,7 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
   if (nextStep) {
     return {
       session: { ...session, state: nextStep.state, retries: 0 },
-      out: [nodeMessage(nextStep.state)],
+      out: [nodeMessage(nextStep.state, ctx.channel)],
       effects,
     };
   }
@@ -180,13 +180,13 @@ function asocCorregir(session: BotSession, event: BotEvent, ctx: BotContext): Bo
   if (!optionIds(nodeMessage("a_corregir", ctx.channel)).includes(event.optionId)) return resend(session, ctx.channel);
   if (event.optionId === VOLVER_RESUMEN) return backToResumen(session);
   const grupo = gruposFor(ctx.channel).find((g) => `${GRUPO_PREFIX}${g.id}` === event.optionId)!;
-  return go(session, grupo.pasos[0], { answers: { ...session.answers, corrigiendo: grupo.id } });
+  return go(session, grupo.pasos[0], ctx.channel, { answers: { ...session.answers, corrigiendo: grupo.id } });
 }
 
 function asocResumen(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
-  if (event.kind !== "option") return retry(session);
-  if (!optionIds(nodeMessage("a_resumen")).includes(event.optionId)) return resend(session);
-  if (event.optionId === "corregir") return go(session, "a_corregir", {}, {}, ctx.channel);
+  if (event.kind !== "option") return retry(session, ctx.channel);
+  if (!optionIds(nodeMessage("a_resumen", ctx.channel)).includes(event.optionId)) return resend(session, ctx.channel);
+  if (event.optionId === "corregir") return go(session, "a_corregir", ctx.channel);
   return {
     session: { ...session, state: "a_firma", retries: 0 },
     out: [],
@@ -195,9 +195,9 @@ function asocResumen(session: BotSession, event: BotEvent, ctx: BotContext): Bot
 }
 
 /** Link ya enviado: «Nuevo enlace» pide otro (el runner limita la tasa); texto cuenta reintento y deriva. */
-function asocFirma(session: BotSession, event: BotEvent): BotOutcome {
-  if (event.kind !== "option") return retry(session);
-  if (event.optionId !== NUEVO_ENLACE) return resend(session);
+function asocFirma(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
+  if (event.kind !== "option") return retry(session, ctx.channel);
+  if (event.optionId !== NUEVO_ENLACE) return resend(session, ctx.channel);
   return { session: { ...session, retries: 0 }, out: [], effects: [{ type: "signing_link" }] };
 }
 
@@ -207,57 +207,57 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
   // Intents globales, válidos en cualquier estado.
   if (event.kind === "intent" && event.intent === "humano") return toHandoff(session);
-  if (event.kind === "intent" && event.intent === "menu") return toMenu(session);
+  if (event.kind === "intent" && event.intent === "menu") return toMenu(session, ctx.channel);
 
   // Conversación cerrada: escribir de nuevo retoma desde la bienvenida.
-  if (session.state === "fin") return toMenu(session);
+  if (session.state === "fin") return toMenu(session, ctx.channel);
 
   if (asocStep(session.state)) return asocTextStep(session, event, ctx);
   if (session.state === "a_resumen") return asocResumen(session, event, ctx);
   if (session.state === "a_corregir") return asocCorregir(session, event, ctx);
-  if (session.state === "a_firma") return asocFirma(session, event);
+  if (session.state === "a_firma") return asocFirma(session, event, ctx);
 
   // Pasos t_* sin handler todavía (Tarea 9): vuelven al menú.
-  if (!isStaticState(session.state)) return toMenu(session);
+  if (!isStaticState(session.state)) return toMenu(session, ctx.channel);
 
-  if (event.kind !== "option") return retry(session);
+  if (event.kind !== "option") return retry(session, ctx.channel);
 
   // Review Focus 1: un id que no pertenece al mensaje actual (botón viejo) no avanza ni suma reintento.
-  if (!optionIds(nodeMessage(session.state)).includes(event.optionId)) return resend(session);
+  if (!optionIds(nodeMessage(session.state, ctx.channel)).includes(event.optionId)) return resend(session, ctx.channel);
 
   const id = event.optionId;
   switch (session.state) {
     case "menu":
       // El bot solo crea el lead de handoff: el de asociación nace al firmar (web) y el de turno al reservar.
-      if (id === "asociarme") return go(session, "asoc_estado", {}, { effects: [{ type: "check_applicant" }] });
+      if (id === "asociarme") return go(session, "asoc_estado", ctx.channel, {}, { effects: [{ type: "check_applicant" }] });
       if (id === "otra_consulta") return toHandoff(session);
-      return go(session, "guias");
+      return go(session, "guias", ctx.channel);
 
     case "asoc_estado": {
       const flujo: Flujo = id === "activo" ? "asociacion" : "turno";
-      return go(session, "consentimiento", { answers: { ...session.answers, flujo } });
+      return go(session, "consentimiento", ctx.channel, { answers: { ...session.answers, flujo } });
     }
 
     case "consentimiento": {
-      if (id === "no_acepto") return go(session, "fin", { consent: false });
+      if (id === "no_acepto") return go(session, "fin", ctx.channel, { consent: false });
       const flujo = session.answers.flujo as Flujo | undefined;
-      if (flujo !== "asociacion" && flujo !== "turno") return toMenu(session);
+      if (flujo !== "asociacion" && flujo !== "turno") return toMenu(session, ctx.channel);
       const next: BotStateId = flujo === "asociacion" ? "a_nombre" : "t_medico";
       return {
         session: { ...session, consent: true, state: next, retries: 0 },
         // Primer mensaje del flujo de asociación; el de turno lo renderiza la Tarea 10 (t_*).
-        out: flujo === "asociacion" ? [nodeMessage("a_nombre")] : [],
+        out: flujo === "asociacion" ? [nodeMessage("a_nombre", ctx.channel)] : [],
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };
     }
 
     case "guias": {
       const slug = id.slice(GUIDE_PREFIX.length) as Guide["slug"];
-      if (!GUIDE_ROWS.some((r) => r.slug === slug)) return resend(session);
+      if (!GUIDE_ROWS.some((r) => r.slug === slug)) return resend(session, ctx.channel);
       return { session: { ...session, retries: 0 }, out: [guideMessage(slug)], effects: [] };
     }
 
     default:
-      return resend(session);
+      return resend(session, ctx.channel);
   }
 }

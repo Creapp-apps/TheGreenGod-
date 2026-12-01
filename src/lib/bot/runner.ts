@@ -209,11 +209,11 @@ export async function runBot(
   let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
-    const first = text ? await classifyBounded(text, nodeOptions("menu")) : null;
+    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel)) : null;
     outcome =
       first?.kind === "intent" && first.intent === "humano"
         ? advance(prev, first, { channel: conv.channel })
-        : welcomeOutcome();
+        : welcomeOutcome(conv.channel);
   } else if (isExpired(stored, now())) {
     // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
     // bienvenida. El mensaje entrante no se procesa como respuesta.
@@ -224,7 +224,7 @@ export async function runBot(
     } else {
       // El diagnóstico no se persiste aunque la sesión haya vencido (misma regla que el camino normal).
       healthText = stored.state === "a_diagnostico" && !!text && !optionId && !g;
-      const fresh = welcomeOutcome();
+      const fresh = welcomeOutcome(conv.channel);
       outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
     }
   } else if (nudged && !optionId && text && AFIRMACIONES.has(normalize(text))) {
@@ -300,7 +300,7 @@ export async function runBot(
       if (conv.channel !== "whatsapp") continue;
       const found = await findApplicantByPhone(db, conv.external_id);
       if (found) {
-        const fresh = welcomeOutcome();
+        const fresh = welcomeOutcome(conv.channel);
         session = fresh.session;
         out.splice(0, out.length, { body: COPY.solicitante[found.kind](found.nombre) }, ...fresh.out);
       }

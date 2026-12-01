@@ -147,7 +147,7 @@ const FIRMA_NODE: OutMessage = {
  * Mensaje del estado. a_resumen real lo arma el runner con `buildResumen` (datos del borrador);
  * acá queda una versión genérica con los mismos botones. Los t_* sin handler caen al menú.
  */
-export function nodeMessage(id: BotStateId, channel = "whatsapp"): OutMessage {
+export function nodeMessage(id: BotStateId, channel: string): OutMessage {
   if (isStaticState(id)) return BOT_FLOW[id].message;
   const step = asocStep(id);
   if (step) return { body: step.prompt };
@@ -158,8 +158,8 @@ export function nodeMessage(id: BotStateId, channel = "whatsapp"): OutMessage {
 }
 
 /** Opciones del estado para el NLU de texto libre (id + título). */
-export function nodeOptions(id: BotStateId): BotOption[] {
-  const m = nodeMessage(id);
+export function nodeOptions(id: BotStateId, channel: string): BotOption[] {
+  const m = nodeMessage(id, channel);
   return (m.buttons ?? m.list?.rows ?? []).map((o) => ({ id: o.id, label: o.title }));
 }
 

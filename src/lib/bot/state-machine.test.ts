@@ -19,7 +19,7 @@ describe("bienvenida / sesión nueva", () => {
   });
 
   test("bienvenida: 3 botones con títulos exactos y la pregunta en el mismo body", () => {
-    const o = welcomeOutcome();
+    const o = welcomeOutcome("whatsapp");
     expect(o.session.state).toBe("menu");
     expect(o.out).toHaveLength(1);
     const m = o.out[0];
@@ -98,7 +98,7 @@ describe("advance", () => {
       expect(o.session.state).toBe(st);
       expect(o.session.retries).toBe(1);
       expect(o.handoff).toBeFalsy();
-      expect(o.out).toEqual([nodeMessage(st)]);
+      expect(o.out).toEqual([nodeMessage(st, "whatsapp")]);
     }
   });
 
@@ -141,14 +141,14 @@ describe("advance", () => {
     expect(o.session.state).toBe("fin");
     expect(o.session.consent).toBe(false);
     expect(o.effects).toEqual([]);
-    expect(o.out).toEqual([nodeMessage("fin")]);
+    expect(o.out).toEqual([nodeMessage("fin", "whatsapp")]);
   });
 
   test("'volver' (intent menu) desde consentimiento -> menu con bienvenida", () => {
     const o = advance(s("consentimiento", { retries: 1, answers: { flujo: "turno" } }), { kind: "intent", intent: "menu" }, ctx);
     expect(o.session.state).toBe("menu");
     expect(o.session.retries).toBe(0);
-    expect(o.out).toEqual([nodeMessage("menu")]);
+    expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
   });
 
   test("intent humano en cualquier estado -> handoff", () => {
@@ -165,7 +165,7 @@ describe("advance", () => {
     const o1 = advance(s("menu"), { kind: "intent", intent: "no_entendido" }, ctx);
     expect(o1.session.retries).toBe(1);
     expect(o1.handoff).toBeFalsy();
-    expect(o1.out.at(-1)).toEqual(nodeMessage("menu"));
+    expect(o1.out.at(-1)).toEqual(nodeMessage("menu", "whatsapp"));
     const o2 = advance(o1.session, { kind: "text", text: "asdf" }, ctx);
     expect(o2.session.retries).toBe(2);
     expect(o2.handoff).toBe(true);
@@ -175,7 +175,7 @@ describe("advance", () => {
     for (const st of ["t_hora"] as BotStateId[]) {
       const o = advance(s(st), { kind: "text", text: "hola" }, ctx);
       expect(o.session.state).toBe("menu");
-      expect(o.out).toEqual([nodeMessage("menu")]);
+      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
     }
   });
 
@@ -183,7 +183,7 @@ describe("advance", () => {
     for (const st of ["salud", "clasificacion", "constructor"]) {
       const o = advance(s(st as BotStateId), { kind: "text", text: "hola" }, ctx);
       expect(o.session.state).toBe("menu");
-      expect(o.out).toEqual([nodeMessage("menu")]);
+      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
     }
   });
 
@@ -204,7 +204,7 @@ describe("advance", () => {
   test("fin: escribir de nuevo vuelve a la bienvenida", () => {
     const o = advance(s("fin"), { kind: "text", text: "hola" }, ctx);
     expect(o.session.state).toBe("menu");
-    expect(o.out).toEqual([nodeMessage("menu")]);
+    expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
   });
 
   test("no muta la sesión de entrada", () => {
