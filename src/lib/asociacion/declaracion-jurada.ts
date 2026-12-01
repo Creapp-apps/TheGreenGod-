@@ -4,9 +4,9 @@ import type { OrgSettings } from "@/lib/org/settings";
 // Vive acá, separado de la UI y del PDF, para poder revisarlo/cambiarlo sin tocar la
 // lógica de firma. Los datos de la ONG salen de Ajustes; los del paciente, del formulario.
 //
-// ESTADO LEGAL: borrador pendiente de revisión por el abogado/contador de la asociación.
+// ESTADO LEGAL: texto aprobado por el cliente (revisión legal cerrada).
 export const DJ_VERSION = "2026-11-30-borrador";
-export const DJ_LEGAL_REVIEW: "pendiente" | "aprobado" = "pendiente";
+export const DJ_LEGAL_REVIEW: "pendiente" | "aprobado" = "aprobado";
 
 export type DjPatient = {
   nombre: string;
