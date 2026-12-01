@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Menu, X } from "lucide-react";
 import type { NavItem } from "./nav-items";
+import { CoreMark } from "./core-mark";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
@@ -16,6 +16,8 @@ const focus =
 // una opción o al cambiar de ruta.
 export function MobileNav({ items, cta }: { items: NavItem[]; cta: NavItem }) {
   const [open, setOpen] = useState(false);
+  // Barra oculta al bajar y visible al subir (o arriba de todo), para no tapar el contenido.
+  const [hidden, setHidden] = useState(false);
   const pathname = usePathname();
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -26,6 +28,30 @@ export function MobileNav({ items, cta }: { items: NavItem[]; cta: NavItem }) {
     setLastPath(pathname);
     setOpen(false);
   }
+
+  useEffect(() => {
+    let last = window.scrollY;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const y = window.scrollY;
+        const delta = y - last;
+        if (y <= 80) setHidden(false);
+        else if (delta > 8) {
+          setHidden(true);
+          setOpen(false);
+        } else if (delta < -8) setHidden(false);
+        if (Math.abs(delta) > 8 || y <= 80) last = y;
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -46,18 +72,22 @@ export function MobileNav({ items, cta }: { items: NavItem[]; cta: NavItem }) {
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
 
   return (
-    <div ref={rootRef} className="relative w-full">
-      <div className="flex items-center justify-between rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/80 py-2 pr-2 pl-4 shadow-lg shadow-black/30 backdrop-blur-md">
-        <Link href="/" aria-label="The Green God, inicio" className={`rounded-md ${focus}`}>
-          <Image src="/logo-letras.png" alt="The Green God" width={1223} height={388} priority className="h-9 w-auto" />
-        </Link>
+    <div
+      ref={rootRef}
+      className={`pointer-events-auto relative w-full transition-transform duration-300 ease-out ${
+        hidden ? "-translate-y-[150%]" : "translate-y-0"
+      }`}
+    >
+      <div className="grid grid-cols-[2.75rem_1fr_2.75rem] items-center rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/80 px-2 py-2 shadow-lg shadow-black/30 backdrop-blur-md">
+        <span aria-hidden="true" />
+        <CoreMark className="mx-auto -my-3 size-16" />
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-controls="menu-movil"
           aria-label={open ? "Cerrar menú" : "Abrir menú"}
-          className={`relative flex size-11 items-center justify-center rounded-xl text-pub-on-night transition-colors hover:bg-pub-night ${focus}`}
+          className={`relative flex size-11 items-center justify-center justify-self-end rounded-xl text-pub-on-night transition-colors hover:bg-pub-night ${focus}`}
         >
           <AnimatePresence mode="wait" initial={false}>
             <motion.span

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import Image from "next/image";
 import { NavLink } from "./nav-link";
 import { MobileNav } from "./mobile-nav";
+import { CoreMark } from "./core-mark";
 import { NAV, HEADER_CTA } from "./nav-items";
 
 const focus =
@@ -15,7 +15,7 @@ const RIGHT = NAV.slice(mid);
 
 export function SiteHeader() {
   return (
-    <header className="fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-3">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-3">
       {/* Móvil: barra compacta con menú desplegable. */}
       <div className="w-full max-w-md md:hidden">
         <MobileNav items={NAV} cta={HEADER_CTA} />
@@ -23,7 +23,7 @@ export function SiteHeader() {
       {/* Escritorio: isla dinámica: ancho al contenido, centrada; crece si se suman secciones. */}
       <nav
         aria-label="Principal"
-        className="hidden max-w-full flex-wrap items-center md:flex justify-center gap-x-1 gap-y-2 rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/70 px-3 py-2 shadow-lg shadow-black/30 backdrop-blur-md"
+        className="pointer-events-auto hidden max-w-full flex-wrap items-center md:flex justify-center gap-x-1 gap-y-2 rounded-2xl border border-pub-line-dark/70 bg-pub-night-2/70 px-3 py-2 shadow-lg shadow-black/30 backdrop-blur-md"
       >
         {LEFT.map((item) => (
           <NavLink key={item.href} href={item.href} className={navItem}>
@@ -31,21 +31,8 @@ export function SiteHeader() {
           </NavLink>
         ))}
 
-        {/* Centro: wordmark */}
-        <Link
-          href="/"
-          aria-label="The Green God, inicio"
-          className={`mx-2 flex shrink-0 justify-center rounded-md ${focus}`}
-        >
-          <Image
-            src="/logo-letras.png"
-            alt="The Green God"
-            width={1223}
-            height={388}
-            priority
-            className="h-9 w-auto sm:h-10"
-          />
-        </Link>
+        {/* Centro: núcleo de la barra (rostro oficial), sobresale del borde */}
+        <CoreMark className="mx-3 -my-4 size-[4.5rem]" />
 
         {RIGHT.map((item) => (
           <NavLink key={item.href} href={item.href} className={navItem}>

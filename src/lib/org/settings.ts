@@ -69,6 +69,10 @@ export const orgSchema = z.object({
   province: optText,
   contact_email: z.preprocess(emptyToNull, z.string().email("Email inválido.").nullable()),
   contact_phone: optText,
+  /** Qué datos de contacto se muestran en el pie de página del sitio. */
+  show_address: z.boolean().default(true),
+  show_email: z.boolean().default(true),
+  show_phone: z.boolean().default(true),
 });
 
 export type OrgSettingsInput = z.input<typeof orgSchema>;
@@ -85,6 +89,9 @@ export type OrgSettings = {
   province: string | null;
   contact_email: string | null;
   contact_phone: string | null;
+  show_address: boolean;
+  show_email: boolean;
+  show_phone: boolean;
 };
 
 export const EMPTY_ORG: OrgSettings = {
@@ -97,6 +104,9 @@ export const EMPTY_ORG: OrgSettings = {
   province: null,
   contact_email: null,
   contact_phone: null,
+  show_address: true,
+  show_email: true,
+  show_phone: true,
 };
 
 /** Lee el jsonb guardado de forma tolerante: campos desconocidos o inválidos se ignoran. */
@@ -114,6 +124,10 @@ export function parseOrg(value: unknown): OrgSettings {
     province: str("province"),
     contact_email: str("contact_email"),
     contact_phone: str("contact_phone"),
+    // Por defecto se muestran; solo se ocultan si se guardó explícitamente en false.
+    show_address: v.show_address !== false,
+    show_email: v.show_email !== false,
+    show_phone: v.show_phone !== false,
   };
 }
 

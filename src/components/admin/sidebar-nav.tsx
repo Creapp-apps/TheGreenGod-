@@ -7,6 +7,8 @@ import {
   CalendarDays,
   FileCheck,
   Inbox,
+  Leaf,
+  Package,
   LayoutDashboard,
   Settings,
   Stethoscope,
@@ -23,9 +25,12 @@ const ICONS: Record<string, LucideIcon> = {
   turnos: CalendarDays,
   expedientes: FileCheck,
   ajustes: Settings,
+  dispensario: Package,
+  catalogo: Leaf,
 };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" };
+export type NavGroup = { label: string; items: NavItem[] };
 type Counts = { bandeja: number; turnos: number; expedientes: number };
 
 const POLL_MS = 20_000;
@@ -34,7 +39,7 @@ const BASE_TITLE_RE = /^\(\d+\)\s+/;
 // Menú lateral con badges numéricos rojos (animación "breathe") en las secciones con algo sin
 // atender. Se actualiza solo: sondea cada 20 s, al volver a la pestaña y al navegar. Si entran
 // formularios o mensajes nuevos mientras estás en la Bandeja, refresca la lista.
-export function SidebarNav({ items }: { items: NavItem[] }) {
+export function SidebarNav({ groups }: { groups: NavGroup[] }) {
   const pathname = usePathname();
   const router = useRouter();
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -79,38 +84,50 @@ export function SidebarNav({ items }: { items: NavItem[] }) {
 
   const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 
+  let idx = 0;
   return (
-    <nav className="flex gap-1 md:mt-4 md:flex-col">
-      {items.map(({ href, label, icon, badge }, i) => {
-        const Icon = ICONS[icon];
-        const active = href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
-        const n = badge && counts ? counts[badge] : 0;
-        return (
-          <Link
-            key={href}
-            href={href}
-            style={d(0.3 + i * 0.07)}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "tgg-rise flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-pub-night-2 hover:text-pub-lime",
-              active && "bg-pub-night-2 text-pub-lime",
-            )}
+    <nav aria-label="Secciones del panel" className="order-last flex w-full gap-1 overflow-x-auto pb-1 md:order-none md:mt-3 md:w-auto md:flex-col md:gap-4 md:overflow-visible md:pb-0">
+      {groups.map((group) => (
+        <div key={group.label} className="contents md:flex md:flex-col md:gap-1">
+          <p
+            style={d(0.3 + idx * 0.07)}
+            className="tgg-rise hidden px-3 pt-1 text-[11px] font-semibold uppercase tracking-wider text-pub-on-night-dim/70 md:block"
           >
-            <Icon className="size-4" />
-            {label}
-            {n > 0 ? (
-              <span
-                key={n}
-                role="status"
-                aria-label={`${n} sin atender`}
-                className="tgg-badge tgg-breathe ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
+            {group.label}
+          </p>
+          {group.items.map(({ href, label, icon, badge }) => {
+            const Icon = ICONS[icon];
+            const active = href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
+            const n = badge && counts ? counts[badge] : 0;
+            const i = idx++;
+            return (
+              <Link
+                key={href}
+                href={href}
+                style={d(0.3 + i * 0.07)}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "tgg-rise flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors hover:bg-pub-night-2 hover:text-pub-lime",
+                  active && "bg-pub-night-2 text-pub-lime",
+                )}
               >
-                {n > 99 ? "99+" : n}
-              </span>
-            ) : null}
-          </Link>
-        );
-      })}
+                <Icon className="size-4" />
+                {label}
+                {n > 0 ? (
+                  <span
+                    key={n}
+                    role="status"
+                    aria-label={`${n} sin atender`}
+                    className="tgg-badge tgg-breathe ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
+                  >
+                    {n > 99 ? "99+" : n}
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

@@ -51,5 +51,7 @@ export async function saveOrgSettings(
     return { ok: false, error: "error_guardar" };
   }
   revalidatePath("/admin/ajustes");
+  // El pie de página público muestra estos datos: se regenera todo el sitio.
+  revalidatePath("/", "layout");
   return { ok: true };
 }

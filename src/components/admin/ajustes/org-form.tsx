@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 import { CuitInput } from "@/components/admin/ui/cuit-input";
 import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { saveOrgSettings } from "@/app/admin/ajustes/actions";
@@ -61,6 +62,9 @@ export function OrgForm({ defaultValues }: { defaultValues: OrgSettings }) {
       province: defaultValues.province ?? "",
       contact_email: defaultValues.contact_email ?? "",
       contact_phone: defaultValues.contact_phone ?? "",
+      show_address: defaultValues.show_address,
+      show_email: defaultValues.show_email,
+      show_phone: defaultValues.show_phone,
     },
   });
 
@@ -129,6 +133,18 @@ export function OrgForm({ defaultValues }: { defaultValues: OrgSettings }) {
         <Field label="Teléfono de contacto" error={errors.contact_phone?.message}>
           <input className={input} inputMode="tel" {...register("contact_phone")} />
         </Field>
+      </section>
+
+      <section className="space-y-3 rounded-lg border border-neutral-200 p-4">
+        <div>
+          <h2 className="text-sm font-semibold">Pie de página del sitio</h2>
+          <p className="text-xs text-neutral-500">
+            Elegí qué datos de contacto se muestran al público. Si un dato está vacío o lo ocultás, no aparece.
+          </p>
+        </div>
+        <Checkbox label="Mostrar domicilio (domicilio legal, ciudad y provincia)" {...register("show_address")} />
+        <Checkbox label="Mostrar email de contacto" {...register("show_email")} />
+        <Checkbox label="Mostrar teléfono de contacto" {...register("show_phone")} />
       </section>
 
       {serverError && (

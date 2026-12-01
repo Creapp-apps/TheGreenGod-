@@ -37,7 +37,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
       <SplashScreen />
       <SiteHeader />
-      <main id="contenido" className="flex-1">
+      <main id="contenido" className="flex flex-1 flex-col">
         {children}
       </main>
       <SiteFooter />

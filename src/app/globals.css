@@ -248,3 +248,28 @@ html[data-splash="out"] .tgg-splash {
   .tgg-breathe, .tgg-badge, .tgg-badge.tgg-breathe { animation: none; }
   .tgg-row-out, .tgg-stagger > .tgg-row-out { animation-duration: 0.01s !important; }
 }
+
+/* Núcleo de la navbar (CoreMark): resplandor que respira + aro de luz giratorio en hover. */
+@keyframes tgg-core-glow {
+  0%, 100% { opacity: 0.35; transform: scale(0.96); }
+  50% { opacity: 0.8; transform: scale(1.06); }
+}
+@keyframes tgg-core-ring {
+  to { transform: rotate(360deg); }
+}
+.tgg-core-glow {
+  animation: tgg-core-glow 3.6s ease-in-out infinite;
+  transition: filter 0.3s;
+}
+.tgg-core:hover .tgg-core-glow,
+.tgg-core:focus-visible .tgg-core-glow {
+  filter: brightness(1.5);
+}
+.tgg-core-ring {
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(184, 242, 74, 0.95) 90deg, transparent 200deg);
+  animation: tgg-core-ring 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tgg-core-glow, .tgg-core-ring { animation: none; }
+  .tgg-core img { transition: none; }
+}

@@ -30,6 +30,21 @@ describe("orgSchema", () => {
   });
 });
 
+describe("visibilidad del pie de página", () => {
+  test("por defecto se muestran los tres datos", () => {
+    const o = parseOrg({ legal_name: "X" });
+    expect([o.show_address, o.show_email, o.show_phone]).toEqual([true, true, true]);
+  });
+  test("solo se ocultan si se guardó false", () => {
+    const o = parseOrg({ show_email: false, show_phone: "no" });
+    expect([o.show_address, o.show_email, o.show_phone]).toEqual([true, false, true]);
+  });
+  test("el schema los completa en true si faltan", () => {
+    const r = orgSchema.safeParse({ legal_name: "X", cuit: "20-12345678-6" });
+    expect(r.success && r.data.show_email).toBe(true);
+  });
+});
+
 describe("parseOrg / orgIsComplete", () => {
   test("tolera basura", () => {
     expect(parseOrg(null).legal_name).toBeNull();

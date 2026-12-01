@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { collectEffects, filterStrains, parseTags, slugify, strainSchema, type Strain } from "./strain";
+
+const mk = (o: Partial<Strain>): Strain => ({
+  id: "1", slug: "a", name: "A", type: "hibrida", description: null, lineage: null, thc_pct: null, cbd_pct: null,
+  terpenes: [], effects: [], uses: [], flavors: [], image_url: null, published: true, sort_order: 0, ...o,
+});
+
+describe("slugify / parseTags", () => {
+  it("normaliza acentos y símbolos", () => {
+    expect(slugify("Blue Dream #2")).toBe("blue-dream-2");
+    expect(slugify("Árbol Ñandú")).toBe("arbol-nandu");
+  });
+  it("separa, recorta y deduplica", () => {
+    expect(parseTags("Relajante, relajante ;  Sedante\n")).toEqual(["Relajante", "Sedante"]);
+  });
+});
+
+describe("strainSchema", () => {
+  const base = { name: "Blue Dream", type: "hibrida" };
+  it("acepta mínimos y normaliza vacíos", () => {
+    const r = strainSchema.safeParse({ ...base, description: "  ", thc_pct: "", cbd_pct: "0,5" });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.description).toBeNull();
+      expect(r.data.thc_pct).toBeNull();
+      expect(r.data.cbd_pct).toBe(0.5);
+      expect(r.data.published).toBe(false);
+    }
+  });
+  it("rechaza porcentajes fuera de rango y tipo inválido", () => {
+    expect(strainSchema.safeParse({ ...base, thc_pct: 120 }).success).toBe(false);
+    expect(strainSchema.safeParse({ ...base, type: "otra" }).success).toBe(false);
+  });
+});
+
+describe("filtros", () => {
+  const list = [
+    mk({ id: "1", name: "Alfa", type: "indica", effects: ["Relajante", "Sedante"] }),
+    mk({ id: "2", name: "Beta", type: "sativa", effects: ["Energizante"], terpenes: ["Limoneno"] }),
+  ];
+  it("filtra por tipo, efecto y texto", () => {
+    expect(filterStrains(list, { type: "indica" }).map((s) => s.id)).toEqual(["1"]);
+    expect(filterStrains(list, { effects: ["relajante"] }).map((s) => s.id)).toEqual(["1"]);
+    expect(filterStrains(list, { q: "limon" }).map((s) => s.id)).toEqual(["2"]);
+    expect(filterStrains(list, {})).toHaveLength(2);
+  });
+  it("junta efectos por frecuencia", () => {
+    expect(collectEffects([...list, mk({ id: "3", effects: ["Relajante"] })])[0]).toBe("Relajante");
+  });
+});

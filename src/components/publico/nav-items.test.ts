@@ -16,6 +16,11 @@ describe("nav pública", () => {
     expect(NAV.some((i) => i.href === "/guias" && i.label === "Guías")).toBe(true);
   });
 
+  it("tiene 3 opciones a la izquierda y 2 a la derecha (+ CTA) para que la barra quede simétrica", () => {
+    expect(NAV.map((i) => i.label)).toEqual(["Inicio", "Guías", "Catálogo", "Turnos", "Contacto"]);
+    expect(Math.ceil(NAV.length / 2)).toBe(3);
+  });
+
   it("mantiene Inicio y Turnos", () => {
     expect(NAV.some((i) => i.href === "/")).toBe(true);
     expect(NAV.some((i) => i.href === "/turnos")).toBe(true);

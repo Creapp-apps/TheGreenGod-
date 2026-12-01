@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, Check, Clock, Lightbulb, X } from "lucide-react";
 import { GUIAS, getGuide, type Callout, type Guide } from "@/lib/publico/guias";
 import { GuideMock } from "./guide-mock";
+import { InteractiveChecklist, ProblemsAccordion } from "./guide-extras";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
@@ -152,13 +153,8 @@ export function GuideView({ guide }: { guide: Guide }) {
         {guide.problems && (
           <section aria-labelledby="problemas">
             <h2 id="problemas" className="font-pub-serif text-2xl font-semibold text-pub-on-night sm:text-3xl">Problemas frecuentes</h2>
-            <div className="mt-5 space-y-3">
-              {guide.problems.map((p) => (
-                <details key={p.q} className="group rounded-xl border border-pub-line-dark bg-pub-night-2 p-4 open:bg-pub-night-2">
-                  <summary className={`cursor-pointer list-none font-medium text-pub-on-night ${focus}`}>{p.q}</summary>
-                  <p className="mt-3 text-sm leading-relaxed text-pub-on-night-dim">{p.a}</p>
-                </details>
-              ))}
+            <div className="mt-5">
+              <ProblemsAccordion items={guide.problems} />
             </div>
           </section>
         )}
@@ -166,14 +162,7 @@ export function GuideView({ guide }: { guide: Guide }) {
         {guide.checklist && (
           <section aria-labelledby="checklist">
             <h2 id="checklist" className="font-pub-serif text-2xl font-semibold text-pub-on-night sm:text-3xl">Checklist final</h2>
-            <ul className="mt-5 grid gap-3 sm:grid-cols-2">
-              {guide.checklist.map((c) => (
-                <li key={c} className="flex gap-3 rounded-xl border border-pub-line-dark bg-pub-night-2 p-4 text-sm text-pub-on-night">
-                  <span aria-hidden="true" className="mt-0.5 size-5 shrink-0 rounded-md border-2 border-pub-lime" />
-                  {c}
-                </li>
-              ))}
-            </ul>
+            <InteractiveChecklist id={guide.slug} items={guide.checklist} />
           </section>
         )}
 
