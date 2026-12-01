@@ -132,6 +132,7 @@ describe("turno: camino feliz", () => {
     });
     expect(o.session.state).toBe("fin");
     expect(o.out[0].body).toContain(BOOKING_SUCCESS);
+    expect(o.committed).toBe(true);
     for (const k of TURNO_KEYS) expect(o.session.answers[k]).toBeUndefined();
   });
 
@@ -316,6 +317,7 @@ describe("turno: resultado de la reserva", () => {
     const o = await advanceTurno(ready(), opt("confirmar_turno"), deps, wa);
     expect(o.session.state).toBe("t_dia");
     expect(o.out[0].body).toBe(COPY.turno.slotInvalido);
+    expect(o.committed).toBeFalsy();
   });
 
   test("limite_turnos -> mensaje de límite y fin", async () => {

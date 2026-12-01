@@ -35,6 +35,8 @@ export type BotOutcome = {
   effects: Effect[];
   handoff?: boolean;
   leadUpdate?: { status?: LeadStatus };
+  /** Ya se escribió algo irreversible (p. ej. un turno reservado): el estado se guarda aunque falle el envío. */
+  committed?: boolean;
 };
 
 export type BotContext = { channel: Channel };

@@ -463,6 +463,35 @@ describe("pasos de texto libre", () => {
   });
 });
 
+describe("reserva confirmada", () => {
+  const ready = () =>
+    session({
+      state: "t_confirmar",
+      consent: true,
+      answers: {
+        flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30",
+        t_nombre: "Ana Gómez", t_dni: "30123456", t_email: "ana@x.com",
+      },
+    });
+
+  test("book ok + envío fallido: se persiste fin (sin datos del turno) y no se reserva dos veces", async () => {
+    seedConv({ bot_state: ready() });
+    const turno = fakeTurno();
+    sendMessage.mockResolvedValue({ ok: false, error: "x" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runBot("c1", "Confirmar turno", "confirmar_turno", { turno });
+    err.mockRestore();
+    expect(turno.book).toHaveBeenCalledTimes(1);
+    expect(botState()).toEqual({ state: "fin", retries: 0, consent: true, answers: { flujo: "turno" } });
+    expect(db.tables.conversations[0].handled_by).toBe("bot");
+
+    sendMessage.mockResolvedValue({ ok: true, messageId: "wamid.out" });
+    await runBot("c1", "Confirmar turno", "confirmar_turno", { turno });
+    expect(turno.book).toHaveBeenCalledTimes(1);
+    expect(botState().state).toBe("menu");
+  });
+});
+
 describe("borrador inválido o vencido", () => {
   test("resumen con borrador incompleto (cron lo limpió): reinicia en a_nombre, sin resumen", async () => {
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });

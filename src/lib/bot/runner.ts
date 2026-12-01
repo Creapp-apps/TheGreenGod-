@@ -317,8 +317,9 @@ export async function runBot(
   };
 
   // Envío fallido: no se avanza el estado. Salvo la derivación a humano, que se guarda igual para que
-  // el equipo vea el lead en la bandeja. Un mensaje sin texto nunca persiste estado.
-  if (readOnly || (failed && !handoff)) {
+  // el equipo vea el lead en la bandeja, y una reserva ya hecha (`committed`), que pasa a `fin`.
+  // Un mensaje sin texto nunca persiste estado.
+  if (readOnly || (failed && !handoff && !outcome.committed)) {
     await recordSent();
     return;
   }

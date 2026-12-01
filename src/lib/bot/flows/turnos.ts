@@ -401,7 +401,9 @@ async function confirmar(session: BotSession, event: BotEvent, deps: TurnoDeps, 
   }
 
   if (res.ok) {
-    return goTo(session, "fin", [{ body: `✅ ${BOOKING_SUCCESS}\n\n${COPY.turno.cierre}` }], clearTurno(a));
+    // El turno ya existe: `committed` hace que el runner guarde `fin` aunque el envío falle (si no,
+    // un segundo "Confirmar turno" chocaría con su propio turno).
+    return { ...goTo(session, "fin", [{ body: `✅ ${BOOKING_SUCCESS}\n\n${COPY.turno.cierre}` }], clearTurno(a)), committed: true };
   }
   switch (res.error) {
     case "slot_ocupado": {
