@@ -26,9 +26,15 @@ export function closedConversationPatch(nowIso: string): ClosedConversationPatch
 }
 
 /**
- * Aviso "Cerraste el chat…": solo mientras el bot sigue atendiendo y nadie lo tomó.
- * Si lo vuelven a tomar o cambia el estado, desaparece solo.
+ * Aviso "Cerraste el chat…": aparece al instante al cerrar (aunque las props todavía digan
+ * "humano") y se va si lo asignan/toman o si, después de haber visto al bot atendiendo
+ * (`sawBotOn`, tras el refresh), el chat vuelve a manos de una persona.
  */
-export function closedNoticeVisible(s: { closed: boolean; botOn: boolean; assignedTo: string }): boolean {
-  return s.closed && s.botOn && !s.assignedTo;
+export function closedNoticeVisible(s: {
+  closed: boolean;
+  botOn: boolean;
+  assignedTo: string;
+  sawBotOn: boolean;
+}): boolean {
+  return s.closed && !s.assignedTo && !(s.sawBotOn && !s.botOn);
 }

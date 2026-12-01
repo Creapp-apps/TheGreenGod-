@@ -26,14 +26,22 @@ describe("closedConversationPatch", () => {
 });
 
 describe("closedNoticeVisible", () => {
-  test("se ve tras cerrar mientras el bot atiende y nadie lo tomó", () => {
-    expect(closedNoticeVisible({ closed: true, botOn: true, assignedTo: "" })).toBe(true);
+  const base = { closed: true, botOn: false, assignedTo: "", sawBotOn: false };
+  test("al instante tras cerrar (props aún sin refrescar, nadie asignado): visible", () => {
+    expect(closedNoticeVisible(base)).toBe(true);
   });
-  test("desaparece si lo vuelven a tomar o cambia el estado", () => {
-    expect(closedNoticeVisible({ closed: true, botOn: false, assignedTo: "" })).toBe(false);
-    expect(closedNoticeVisible({ closed: true, botOn: true, assignedTo: "u1" })).toBe(false);
+  test("tras el refresh con el bot atendiendo: visible", () => {
+    expect(closedNoticeVisible({ ...base, botOn: true, sawBotOn: true })).toBe(true);
+  });
+  test("tras el refresh y vuelto a humano: oculto", () => {
+    expect(closedNoticeVisible({ ...base, botOn: false, sawBotOn: true })).toBe(false);
+  });
+  test("si lo asignan/toman: oculto", () => {
+    expect(closedNoticeVisible({ ...base, assignedTo: "u1" })).toBe(false);
+    expect(closedNoticeVisible({ ...base, botOn: true, sawBotOn: true, assignedTo: "u1" })).toBe(false);
   });
   test("sin cierre, nunca", () => {
-    expect(closedNoticeVisible({ closed: false, botOn: true, assignedTo: "" })).toBe(false);
+    expect(closedNoticeVisible({ ...base, closed: false })).toBe(false);
+    expect(closedNoticeVisible({ ...base, closed: false, botOn: true, sawBotOn: true })).toBe(false);
   });
 });

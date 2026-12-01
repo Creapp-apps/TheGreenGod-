@@ -722,6 +722,7 @@ function Thread({
   function claim() {
     startAssign(async () => {
       setClosedNotice(false);
+      setSawBotOn(false);
       const res = await claimConversation(conversation.id);
       if (!res.ok) setError(res.error ?? "No se pudo tomar la conversación.");
     });
@@ -737,6 +738,7 @@ function Thread({
         return;
       }
       setAssignedTo("");
+      setSawBotOn(false);
       setClosedNotice(true);
       router.refresh();
     });
@@ -745,6 +747,9 @@ function Thread({
   const unassignedHandoff = needsAttention(conversation) && !assignedTo;
 
   const botOn = conversation.bot_active && conversation.handled_by === "bot";
+  // Recuerda que, tras cerrar, el refresh ya mostró al bot atendiendo (ajuste durante el render).
+  const [sawBotOn, setSawBotOn] = useState(false);
+  if (closedNotice && botOn && !sawBotOn) setSawBotOn(true);
 
   return (
     // Al cambiar de chat el hilo se remonta (key): entra con un fundido corto.
@@ -868,7 +873,7 @@ function Thread({
         ) : null}
       </header>
 
-      {closedNoticeVisible({ closed: closedNotice, botOn, assignedTo }) ? (
+      {closedNoticeVisible({ closed: closedNotice, botOn, assignedTo, sawBotOn }) ? (
         <div
           role="status"
           className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"
