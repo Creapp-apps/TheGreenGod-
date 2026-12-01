@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import {
   ArrowLeft,
   AtSign,
@@ -21,12 +21,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { convertCta } from "@/lib/socios/convert-cta";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
+import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { closeConversation } from "@/app/admin/conversation-actions";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
 import { nextAfterRemoval } from "@/lib/inbox/close-chat";
+import { listStaggerIndex, messageStagger } from "@/lib/inbox/stagger";
 import {
   getConversationMessages,
   markConversationRead,
@@ -131,6 +133,9 @@ const PILL_SPRING: Transition = { type: "spring", stiffness: 520, damping: 40, m
 const PRESS = { scale: 0.95 };
 const TAB_BASE =
   "relative rounded-md px-2 py-1.5 text-xs transition-colors duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600";
+
+/** Demora de cascada como variable CSS (--i × paso, ver .tgg-cascade / .tgg-bubble-in). */
+const staggerStyle = (i: number) => ({ "--i": i }) as CSSProperties;
 
 const CLASSIFICATIONS: [string, string][] = [
   ["calificado", "Calificado"],
@@ -366,7 +371,7 @@ export function Inbox({
             {/* Al cambiar pestaña o toggle se remonta: fundido + cascada de nuevo (sin salto de layout). */}
             <div
               key={`${tab}|${onlyPending ? 1 : 0}|${onlyUnread ? 1 : 0}`}
-              className="tgg-stagger tgg-list-swap flex-1 overflow-y-auto"
+              className="tgg-list-swap flex-1 overflow-y-auto"
             >
               {list.length === 0 ? (
                 <div className="flex flex-col items-center p-10 text-center">
@@ -374,10 +379,11 @@ export function Inbox({
                   <p className="mt-2 text-sm text-neutral-500">No hay elementos.</p>
                 </div>
               ) : (
-                list.map((i) =>
+                list.map((i, idx) =>
                   i.kind === "conversation" ? (
                     <ConversationRow
                       key={i.id}
+                      index={idx}
                       c={i}
                       active={selectedId === i.id}
                       removing={removingId === i.id}
@@ -386,6 +392,7 @@ export function Inbox({
                   ) : (
                     <LeadRow
                       key={i.id}
+                      index={idx}
                       l={i}
                       active={selectedId === i.id}
                       removing={removingId === i.id}
@@ -481,11 +488,13 @@ function ToggleChip({
 
 function ConversationRow({
   c,
+  index,
   active,
   removing = false,
   onClick,
 }: {
   c: ConversationItem;
+  index: number;
   active: boolean;
   removing?: boolean;
   onClick: () => void;
@@ -496,8 +505,9 @@ function ConversationRow({
     <button
       type="button"
       onClick={onClick}
+      style={staggerStyle(listStaggerIndex(index))}
       className={cn(
-        "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        "tgg-cascade flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left transition-colors duration-150 hover:bg-neutral-50",
         active && "bg-neutral-100",
         removing && "tgg-row-out",
       )}
@@ -529,11 +539,13 @@ function ConversationRow({
 
 function LeadRow({
   l,
+  index,
   active,
   removing = false,
   onClick,
 }: {
   l: Extract<InboxItem, { kind: "lead" }>;
+  index: number;
   active: boolean;
   removing?: boolean;
   onClick: () => void;
@@ -547,8 +559,9 @@ function LeadRow({
       onClick={onClick}
       onMouseEnter={warm}
       onFocus={warm}
+      style={staggerStyle(listStaggerIndex(index))}
       className={cn(
-        "relative flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        "tgg-cascade relative flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
         isNew && !active && "bg-emerald-50/60",
         active && "bg-neutral-100",
         removing && "tgg-row-out",
@@ -598,6 +611,8 @@ function Thread({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
+  // Cuántos mensajes trajo la carga inicial: fija qué escalona y qué entra después.
+  const [initialCount, setInitialCount] = useState(0);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [assignedTo, setAssignedTo] = useState(conversation.assigned_to ?? "");
@@ -623,6 +638,7 @@ function Thread({
     getConversationMessages(conversation.id).then((m) => {
       if (!alive) return;
       setMessages(m);
+      setInitialCount(m.length);
       setLoading(false);
     });
     markConversationRead(conversation.id);
@@ -697,7 +713,8 @@ function Thread({
   const botOn = conversation.bot_active && conversation.handled_by === "bot";
 
   return (
-    <>
+    // Al cambiar de chat el hilo se remonta (key): entra con un fundido corto.
+    <div className="tgg-thread-in flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-neutral-200 px-4 py-3">
         <button
           type="button"
@@ -834,20 +851,25 @@ function Thread({
 
       <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-4">
         {loading ? (
-          <div className="flex justify-center py-8">
-            <Loader2 className="size-5 animate-spin text-neutral-400" />
-          </div>
+          <ChatSkeleton />
         ) : messages.length === 0 ? (
-          <p className="py-8 text-center text-sm text-neutral-500">
+          <p className="tgg-list-swap py-8 text-center text-sm text-neutral-500">
             Todavía no hay mensajes.
           </p>
         ) : (
-          messages.map((m) => {
+          messages.map((m, idx) => {
             const out = m.direction === "out";
+            // Solo animan los del final al abrir y los que llegan después; nunca se re-animan.
+            const stagger = messageStagger(idx, initialCount);
             return (
               <div
                 key={m.id}
-                className={cn("flex", out ? "justify-end" : "justify-start")}
+                style={stagger === null ? undefined : staggerStyle(stagger)}
+                className={cn(
+                  "flex",
+                  out ? "justify-end" : "justify-start",
+                  stagger !== null && (out ? "tgg-bubble-in-out" : "tgg-bubble-in"),
+                )}
               >
                 <div
                   className={cn(
@@ -929,6 +951,6 @@ function Thread({
       {convertOpen && cta.kind === "convert" ? (
         <ConvertDialog leadId={cta.leadId} onClose={() => setConvertOpen(false)} />
       ) : null}
-    </>
+    </div>
   );
 }

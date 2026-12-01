@@ -285,3 +285,58 @@ html[data-splash="out"] .tgg-splash {
 @media (prefers-reduced-motion: reduce) {
   .tgg-list-swap { animation: none; }
 }
+
+/* Bandeja: filas en cascada (--i = índice topeado) y burbujas que entran desde su lado.
+   Solo opacidad/transform; fill "backwards" (sin transform al terminar). CSS puro: corre
+   igual antes de hidratar, sin parpadeo de contenido. */
+@keyframes tgg-cascade-in {
+  from { opacity: 0; transform: translate3d(-10px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tgg-bubble-in {
+  from { opacity: 0; transform: translate3d(-8px, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tgg-bubble-in-out {
+  from { opacity: 0; transform: translate3d(8px, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tgg-thread-in {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tgg-cascade {
+  animation: tgg-cascade-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(40ms + var(--i, 0) * 35ms);
+}
+.tgg-bubble-in,
+.tgg-bubble-in-out {
+  animation: tgg-bubble-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+.tgg-bubble-in-out { animation-name: tgg-bubble-in-out; }
+.tgg-thread-in {
+  animation: tgg-thread-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Esqueleto del chat: brillo que cruza la burbuja (transform, no background-position). */
+@keyframes tgg-shimmer {
+  to { transform: translate3d(100%, 0, 0); }
+}
+.tgg-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.tgg-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
+  animation: tgg-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tgg-cascade, .tgg-bubble-in, .tgg-bubble-in-out, .tgg-thread-in { animation: none; }
+  .tgg-shimmer::after { animation: none; display: none; }
+}
