@@ -113,7 +113,8 @@ export function advance(session: BotSession, event: BotEvent, _ctx: BotContext):
   const id = event.optionId;
   switch (session.state) {
     case "menu":
-      if (id === "asociarme") return go(session, "asoc_estado", {}, { leadUpdate: { status: "calificando" } });
+      // El bot solo crea el lead de handoff: el de asociación nace al firmar (web) y el de turno al reservar.
+      if (id === "asociarme") return go(session, "asoc_estado");
       if (id === "otra_consulta") return toHandoff(session);
       return go(session, "guias");
 

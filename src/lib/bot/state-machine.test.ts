@@ -36,6 +36,7 @@ describe("advance", () => {
   test("menu + asociarme -> asoc_estado con 2 botones y body exacto", () => {
     const o = advance(s("menu"), { kind: "option", optionId: "asociarme" }, ctx);
     expect(o.session.state).toBe("asoc_estado");
+    expect(o.leadUpdate).toBeUndefined();
     expect(o.out).toHaveLength(1);
     expect(o.out[0].body).toBe("¡Perfecto! 🙌 Antes de seguir, necesitamos saber el estado de tu REPROCANN 👇");
     expect(o.out[0].buttons).toEqual([
@@ -62,6 +63,19 @@ describe("advance", () => {
       "Ley 27.350 explicada",
     ]);
     expect(o.out[0].list?.rows.map((r) => r.id)).toEqual(["guia:mi-argentina", "guia:reprocann", "guia:ley-27350"]);
+  });
+
+  test("solo las transiciones a handoff emiten leadUpdate", () => {
+    const ids = ["asociarme", "otra_consulta", "guias", "activo", "inactivo", "acepto", "no_acepto", "guia:reprocann"];
+    for (const st of ["menu", "asoc_estado", "consentimiento", "guias", "fin"] as BotStateId[]) {
+      for (const flujo of ["asociacion", "turno"]) {
+        for (const id of ids) {
+          const o = advance(s(st, { answers: { flujo } }), { kind: "option", optionId: id }, ctx);
+          if (o.session.state === "handoff") expect(o.leadUpdate).toEqual({ status: "handoff" });
+          else expect(o.leadUpdate).toBeUndefined();
+        }
+      }
+    }
   });
 
   test("Review Focus 1: id de botón ajeno al estado -> mismo estado, mismo mensaje, retries sin cambios", () => {

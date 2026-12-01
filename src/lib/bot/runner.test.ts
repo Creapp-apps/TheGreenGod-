@@ -121,6 +121,19 @@ describe("runBot", () => {
     expect(recordOutbound).toHaveBeenCalled();
   });
 
+  test("avanzar sin handoff no crea lead ni contacto", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
+    await runBot("c1", "1");
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "activo" });
+    await runBot("c1", "activo");
+    const conv = db.tables.conversations[0];
+    expect(JSON.parse(conv.bot_state as string).state).toBe("consentimiento");
+    expect(db.tables.leads).toHaveLength(0);
+    expect(db.tables.contacts).toHaveLength(0);
+    expect(conv.lead_id).toBeNull();
+    expect(conv.contact_id).toBeNull();
+  });
+
   test("las opciones del mensaje actual se pasan al NLU", async () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "guias" });
     await runBot("c1", "guias");
