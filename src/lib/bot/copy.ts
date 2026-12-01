@@ -75,6 +75,18 @@ export const COPY = {
       generico: "📝 Revisá el resumen de tus datos y tocá *Confirmar* si está todo bien, o *Corregir* para cargarlos de nuevo.",
     },
     firma: "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite. Si querés volver al inicio, escribí «menú».",
+    /** Mensaje con el link de firma (botón "Revisar y firmar"). */
+    linkFirma:
+      "✅ ¡Listo! Ya preparamos tu solicitud. Tocá el botón para revisarla y firmarla. 🔒\n\n" +
+      "El enlace vence en 48 h y se puede usar una sola vez.",
+    linkLabel: "Revisar y firmar",
+    demasiadosLinks:
+      "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y tocá *Confirmar* de nuevo, o escribí «persona» y te ayuda alguien del equipo.",
+    /** Usuario existente detectado por DNI al armar el resumen (se deriva al equipo). */
+    existente: {
+      socio: "🙌 ¡Qué bueno verte de nuevo! Con ese DNI ya figurás como socio/a de The Green God, así que no hace falta una nueva solicitud.",
+      lead_abierto: "🙌 Con ese DNI ya tenemos una solicitud en curso, así que no hace falta cargar otra.",
+    },
   },
   /** Reserva de turno por chat (Tarea 9). */
   turno: {
@@ -117,4 +129,6 @@ export const COPY = {
     slotInvalido: "🙏 Disculpá, ese horario ya no está disponible. Elegí otro día, por favor 👇",
   },
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
+  /** Mensaje entrante sin texto (audio, foto, documento, sticker...). */
+  soloTexto: "Por ahora solo puedo leer mensajes de texto 😊. Escribime tu respuesta o tocá una de las opciones.",
 } as const;

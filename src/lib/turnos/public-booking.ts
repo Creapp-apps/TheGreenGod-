@@ -45,6 +45,12 @@ export function localDate(ms: number, tz: string): string {
   }).format(new Date(ms));
 }
 
+/** TZ del club leída con el cliente recibido (el bot no tiene cookies de sesión). */
+export async function loadClubTz(db: Db): Promise<string> {
+  const { data: hours } = await db.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
+  return resolveTz((hours as { value?: unknown } | null)?.value);
+}
+
 export async function listBookableDoctors(db: Db): Promise<PublicDoctor[]> {
   const { data } = await db
     .from("doctors")
@@ -174,9 +180,7 @@ export async function bookAppointmentCore(
     .single();
   if (!doctor || !(doctor as { active?: boolean }).active) return { ok: false, error: "slot_invalido" };
 
-  // TZ leída con el cliente recibido (el bot no tiene cookies de sesión).
-  const { data: hours } = await db.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
-  const tz = resolveTz((hours as { value?: unknown } | null)?.value);
+  const tz = await loadClubTz(db);
   const sched = await loadSchedule(
     db,
     v.doctorId,

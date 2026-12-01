@@ -64,6 +64,18 @@ function matchesHumano(norm: string): boolean {
   return HUMANO_PATTERNS.some((re) => re.test(norm)) || PRODUCTO_PATTERNS.some((re) => re.test(norm));
 }
 
+/**
+ * Intents globales deterministas (sin LLM) para los pasos de texto libre: "menú" o pedido explícito de
+ * una persona. No aplica los patrones de productos: en un dato libre (domicilio, diagnóstico) darían
+ * falsos positivos.
+ */
+export function detectGlobalIntent(text: string): BotEvent | null {
+  const norm = normalize(text);
+  if (matchesMenu(norm)) return MENU;
+  if (HUMANO_PATTERNS.some((re) => re.test(norm))) return HUMANO;
+  return null;
+}
+
 function matchOption(norm: string, options: BotOption[]): BotEvent | null {
   // Número ("2", "2.", "2)") -> N-ésima opción (1-indexado).
   const num = /^(\d{1,2})$/.exec(norm);

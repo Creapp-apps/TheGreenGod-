@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { TurnoDeps } from "./flows/turnos";
+import { renderPlainText, type OutMessage } from "./out-message";
 
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
@@ -7,45 +10,67 @@ const db = vi.hoisted(() => ({
   failUpdate: undefined as string | undefined,
   failInsert: undefined as string | undefined,
 }));
-const sendText = vi.hoisted(() => vi.fn());
+const sendMessage = vi.hoisted(() => vi.fn());
 const recordOutbound = vi.hoisted(() => vi.fn());
 const classifyReply = vi.hoisted(() => vi.fn());
 
-// Admin client en memoria: soporta select/eq/single/maybeSingle, insert, update.
+// Admin client en memoria: select/eq/neq/or/limit/single/maybeSingle/then, insert, update.
 function table(name: string) {
   const rows = () => (db.tables[name] ??= []);
   return {
     select() {
-      const filters: [string, unknown][] = [];
+      const filters: ((r: Row) => boolean)[] = [];
+      const find = () => rows().filter((r) => filters.every((f) => f(r)));
       const b = {
         eq(c: string, v: unknown) {
-          filters.push([c, v]);
+          filters.push((r) => r[c] === v);
           return b;
         },
-        _find: () => rows().find((r) => filters.every(([c, v]) => r[c] === v)) ?? null,
+        neq(c: string, v: unknown) {
+          filters.push((r) => r[c] !== v);
+          return b;
+        },
+        // Formato PostgREST simple: `col.eq."valor",col2.eq."valor2"`.
+        or(expr: string) {
+          const conds = expr.split(",").map((s) => {
+            const m = /^(\w+)\.eq\."(.*)"$/.exec(s)!;
+            return [m[1], m[2]] as const;
+          });
+          filters.push((r) => conds.some(([c, v]) => r[c] === v));
+          return b;
+        },
+        limit: () => b,
+        order: () => b,
         single: async () => {
-          const r = b._find();
+          const r = find()[0];
           return r ? { data: r, error: null } : { data: null, error: { message: "not found" } };
         },
-        maybeSingle: async () => ({ data: b._find(), error: null }),
+        maybeSingle: async () => ({ data: find()[0] ?? null, error: null }),
+        then(res: (v: { data: Row[]; error: null }) => unknown) {
+          return Promise.resolve({ data: find(), error: null }).then(res);
+        },
       };
       return b;
     },
     insert(row: Row) {
       const r = { id: `${name}-${++db.seq}`, ...row };
-      if (db.failInsert !== name) rows().push(r);
-      const res = Promise.resolve({ error: db.failInsert === name ? { message: "boom" } : null });
+      const fail = db.failInsert === name;
+      if (!fail) rows().push(r);
+      const res = Promise.resolve({ error: fail ? { message: "boom" } : null });
       return Object.assign(res, {
-        select: () => ({ single: async () => ({ data: r, error: null }) }),
+        select: () => ({
+          single: async () => (fail ? { data: null, error: { message: "boom" } } : { data: r, error: null }),
+        }),
       });
     },
     update(patch: Row) {
       return {
         eq: async (c: string, v: unknown) => {
+          if (db.failUpdate === name) return { error: { message: "boom" } };
           rows()
             .filter((r) => r[c] === v)
             .forEach((r) => Object.assign(r, patch));
-          return { error: db.failUpdate === name ? { message: "boom" } : null };
+          return { error: null };
         },
       };
     },
@@ -55,14 +80,18 @@ function table(name: string) {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: (t: string) => table(t) }),
 }));
-vi.mock("@/lib/meta/send", () => ({ sendText }));
+vi.mock("@/lib/meta/send", () => ({ sendMessage }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound, recordInbound: vi.fn() }));
-vi.mock("./nlu", () => ({ classifyReply }));
+vi.mock("./nlu", async (importOriginal) => ({ ...(await importOriginal<typeof import("./nlu")>()), classifyReply }));
 
+import { SITE_URL } from "@/lib/meta/config";
+import { COPY } from "./copy";
 import { runBot } from "./runner";
 
 const session = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ state: "menu", retries: 0, consent: false, answers: {}, ...over });
+
+const BORRADORES = "asociacion_borradores";
 
 function seedConv(over: Row = {}) {
   db.tables = {
@@ -84,14 +113,38 @@ function seedConv(over: Row = {}) {
     contacts: [],
     leads: [],
     consents: [],
+    members: [],
+    [BORRADORES]: [],
+  };
+}
+
+/** Mensajes enviados (OutMessage) en orden. */
+const sentMsgs = (): OutMessage[] => sendMessage.mock.calls.map((c) => c[2] as OutMessage);
+/** Texto de todos los mensajes enviados, para matchear. */
+const sentText = () => sentMsgs().map(renderPlainText).join("\n\n");
+const botState = () => JSON.parse(db.tables.conversations[0].bot_state as string);
+
+const DOCTORS = [
+  { id: "d1", full_name: "Dra. Pérez", especialidad: "Clínica", avatar_url: null, matricula: null, refeps: null },
+];
+function fakeTurno(over: Partial<TurnoDeps> = {}): TurnoDeps {
+  return {
+    listDoctors: vi.fn(async () => DOCTORS),
+    listDays: vi.fn(async () => [{ dayKey: "2026-12-10", label: "Jue 10/12", count: 2 }]),
+    listSlots: vi.fn(async () => []),
+    book: vi.fn(async () => ({ ok: true })),
+    tz: "UTC",
+    ...over,
   };
 }
 
 beforeEach(() => {
-  sendText.mockReset().mockResolvedValue({ ok: true, messageId: "wamid.out" });
+  sendMessage.mockReset().mockResolvedValue({ ok: true, messageId: "wamid.out" });
   recordOutbound.mockReset().mockResolvedValue(undefined);
   classifyReply.mockReset();
   db.seq = 0;
+  db.failInsert = undefined;
+  db.failUpdate = undefined;
   seedConv();
 });
 
@@ -99,35 +152,49 @@ describe("runBot", () => {
   test("bot inactivo no responde", async () => {
     seedConv({ bot_active: false });
     await runBot("c1", "hola");
-    expect(sendText).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
     expect(classifyReply).not.toHaveBeenCalled();
   });
 
   test("atiende un humano: bot no responde", async () => {
     seedConv({ handled_by: "human" });
     await runBot("c1", "hola");
-    expect(sendText).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   test("responde y persiste el estado avanzado", async () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
     await runBot("c1", "1");
-    expect(sendText).toHaveBeenCalledTimes(1);
-    const sent = sendText.mock.calls[0][2] as string;
-    expect(sent).toContain("estado de tu REPROCANN");
-    expect(sent).toContain("1. Lo tengo activo");
-    const conv = db.tables.conversations[0];
-    expect(JSON.parse(conv.bot_state as string).state).toBe("asoc_estado");
-    expect(recordOutbound).toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const m = sentMsgs()[0];
+    expect(m.body).toContain("estado de tu REPROCANN");
+    expect(m.buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+    expect(botState().state).toBe("asoc_estado");
+    expect(recordOutbound).toHaveBeenCalledWith({
+      conversationId: "c1",
+      text: renderPlainText(m),
+      messageExternalId: "wamid.out",
+    });
+  });
+
+  test("toque de botón (optionId) avanza SIN llamar al NLU", async () => {
+    await runBot("c1", "🤝 Quiero asociarme", "asociarme");
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(botState().state).toBe("asoc_estado");
+    expect(sentMsgs()[0].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+  });
+
+  test("optionId viejo (de otro estado) reenvía el mensaje actual sin avanzar ni sumar reintento", async () => {
+    await runBot("c1", "Lo tengo activo", "activo");
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(botState()).toMatchObject({ state: "menu", retries: 0 });
   });
 
   test("avanzar sin handoff no crea lead ni contacto", async () => {
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
-    await runBot("c1", "1");
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "activo" });
-    await runBot("c1", "activo");
+    await runBot("c1", null, "asociarme");
+    await runBot("c1", null, "activo");
     const conv = db.tables.conversations[0];
-    expect(JSON.parse(conv.bot_state as string).state).toBe("consentimiento");
+    expect(botState().state).toBe("consentimiento");
     expect(db.tables.leads).toHaveLength(0);
     expect(db.tables.contacts).toHaveLength(0);
     expect(conv.lead_id).toBeNull();
@@ -142,11 +209,22 @@ describe("runBot", () => {
       "otra_consulta",
       "guias",
     ]);
-    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("guias");
+    expect(botState().state).toBe("guias");
+  });
+
+  test("no entendido: primero el aviso y al final el mensaje interactivo", async () => {
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot("c1", "eh?");
+    const msgs = sentMsgs();
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0].body).toBe(COPY.noEntendido);
+    expect(msgs[1].buttons?.length).toBe(3);
+    expect(recordOutbound).toHaveBeenCalledTimes(2);
+    expect(botState().retries).toBe(1);
   });
 
   test("si el envío falla NO avanza el estado ni crea registros", async () => {
-    sendText.mockResolvedValue({ ok: false, error: "(#131030) Recipient phone number not in allowed list" });
+    sendMessage.mockResolvedValue({ ok: false, error: "(#131030) Recipient phone number not in allowed list" });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
     const before = db.tables.conversations[0].bot_state;
     await runBot("c1", "1");
@@ -158,24 +236,34 @@ describe("runBot", () => {
     expect(recordOutbound).not.toHaveBeenCalled();
   });
 
+  test("sendMessage que tira se trata como envío fallido (no escapa la excepción)", async () => {
+    sendMessage.mockRejectedValue(new Error("network down"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const before = db.tables.conversations[0].bot_state;
+    await expect(runBot("c1", null, "asociarme")).resolves.toBeUndefined();
+    expect(db.tables.conversations[0].bot_state).toBe(before);
+    err.mockRestore();
+  });
+
   test("envíos fallidos repetidos no suman reintentos hasta derivar", async () => {
-    sendText.mockResolvedValue({ ok: false, error: "x" });
+    sendMessage.mockResolvedValue({ ok: false, error: "x" });
     classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
     await runBot("c1", "hola");
     await runBot("c1", "hola?");
     await runBot("c1", "holaa");
     const conv = db.tables.conversations[0];
     expect(conv.bot_active).toBe(true);
-    expect(JSON.parse(conv.bot_state as string).retries).toBe(0);
+    expect(botState().retries).toBe(0);
   });
 
   test("derivación a humano se guarda aunque el envío falle", async () => {
-    sendText.mockResolvedValue({ ok: false, error: "x" });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
-    await runBot("c1", "4");
+    sendMessage.mockResolvedValue({ ok: false, error: "x" });
+    await runBot("c1", null, "otra_consulta");
     const conv = db.tables.conversations[0];
     expect(conv.handled_by).toBe("human");
+    expect(conv.bot_active).toBe(false);
     expect(conv.lead_id).toBeTruthy();
+    expect(db.tables.leads[0].status).toBe("handoff");
     expect(recordOutbound).not.toHaveBeenCalled();
   });
 
@@ -186,32 +274,51 @@ describe("runBot", () => {
     expect(conv.handled_by).toBe("human");
     expect(conv.bot_active).toBe(false);
     expect(conv.lead_id).toBeTruthy();
-    expect(db.tables.leads[0].status).toBe("handoff");
+    expect(conv.contact_id).toBeTruthy();
+    expect(db.tables.leads[0]).toMatchObject({ status: "handoff", channel_source: "whatsapp" });
+    expect(db.tables.contacts[0]).toMatchObject({ phone: "5491100000000", display_name: "Ana" });
   });
 
   test("no envía por WhatsApp fuera de 24h", async () => {
     seedConv({ last_inbound_at: new Date(Date.now() - 25 * 3600_000).toISOString() });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
     await runBot("c1", "1");
-    expect(sendText).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  test("aceptar consentimiento (asociación) registra consents datos_personales_salud", async () => {
+  test("aceptar consentimiento (asociación): consents datos_personales_salud y teléfono al borrador", async () => {
     seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
-    await runBot("c1", "acepto");
+    await runBot("c1", null, "acepto");
     expect(db.tables.consents).toHaveLength(1);
     expect(db.tables.consents[0].kind).toBe("datos_personales_salud");
-    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("a_nombre");
+    const conv = db.tables.conversations[0];
+    expect(conv.contact_id).toBe(db.tables.consents[0].contact_id);
+    expect(db.tables.leads).toHaveLength(0);
+    expect(botState().state).toBe("a_nombre");
+    expect(db.tables[BORRADORES][0].data).toEqual({ telefono: "5491100000000" });
   });
 
-  test("aceptar consentimiento (turno) registra consents booking_whatsapp", async () => {
+  test("aceptar consentimiento (turno): manda la lista de médicos y registra booking_whatsapp", async () => {
     seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "turno" } }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
-    await runBot("c1", "acepto");
+    const turno = fakeTurno();
+    await runBot("c1", null, "acepto", { turno });
+    expect(turno.listDoctors).toHaveBeenCalled();
+    const msgs = sentMsgs();
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].list?.rows.map((r) => r.id)).toEqual(["doc:d1"]);
     expect(db.tables.consents).toHaveLength(1);
     expect(db.tables.consents[0].kind).toBe("booking_whatsapp");
-    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("t_medico");
+    expect(db.tables.leads).toHaveLength(0);
+    expect(botState().state).toBe("t_medico");
+    expect(db.tables[BORRADORES]).toHaveLength(0);
+  });
+
+  test("consentimiento con envío fallido: no registra consents", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "turno" } }) });
+    sendMessage.mockResolvedValue({ ok: false, error: "x" });
+    await runBot("c1", null, "acepto", { turno: fakeTurno() });
+    expect(db.tables.consents).toHaveLength(0);
+    expect(botState().state).toBe("consentimiento");
   });
 
   test("no aceptar consentimiento no registra consents", async () => {
@@ -219,14 +326,13 @@ describe("runBot", () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "no_acepto" });
     await runBot("c1", "no acepto");
     expect(db.tables.consents).toHaveLength(0);
-    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("fin");
+    expect(botState().state).toBe("fin");
   });
 
   test("falla el update de conversations => throw", async () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
     db.failUpdate = "conversations";
     await expect(runBot("c1", "1")).rejects.toThrow(/conversations update/);
-    db.failUpdate = undefined;
   });
 
   test("falla el insert de consents => throw", async () => {
@@ -234,12 +340,171 @@ describe("runBot", () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
     db.failInsert = "consents";
     await expect(runBot("c1", "acepto")).rejects.toThrow(/consents insert/);
-    db.failInsert = undefined;
     // el estado NO avanzó: sigue en consentimiento y sin consent marcado
-    const st = JSON.parse(db.tables.conversations[0].bot_state as string);
+    const st = botState();
     expect(st.state).toBe("consentimiento");
     expect(st.consent).toBe(false);
     expect(db.tables.consents).toHaveLength(0);
+  });
+});
+
+describe("pasos de texto libre", () => {
+  test("texto en un paso a_* no llama al NLU y va al borrador", async () => {
+    seedConv({ bot_state: session({ state: "a_nombre", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", "Ana");
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana" });
+    expect(botState()).toMatchObject({ state: "a_apellido", answers: { flujo: "asociacion" } });
+  });
+
+  test("texto en un paso t_* de datos no llama al NLU", async () => {
+    seedConv({
+      bot_state: session({
+        state: "t_nombre",
+        consent: true,
+        answers: { flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30" },
+      }),
+    });
+    await runBot("c1", "Ana Gómez", null, { turno: fakeTurno() });
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(botState()).toMatchObject({ state: "t_dni", answers: { t_nombre: "Ana Gómez" } });
+  });
+
+  test("toque en una lista t_* va a advanceTurno", async () => {
+    seedConv({ bot_state: session({ state: "t_medico", consent: true, answers: { flujo: "turno" } }) });
+    const turno = fakeTurno();
+    await runBot("c1", "Dra. Pérez", "doc:d1", { turno });
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(turno.listDays).toHaveBeenCalledWith("d1");
+    expect(botState()).toMatchObject({ state: "t_dia", answers: { flujo: "turno", doctorId: "d1" } });
+    expect(sentMsgs()[0].list?.rows[0].id).toBe("day:2026-12-10");
+  });
+
+  test("«persona» en un paso de datos deriva sin LLM", async () => {
+    seedConv({ bot_state: session({ state: "a_domicilio", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", "quiero hablar con una persona");
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test("el diagnóstico va al borrador y NUNCA a conversations", async () => {
+    const DIAG = "Fibromialgia con dolor crónico lumbar";
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
+    await runBot("c1", DIAG);
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
+    expect(JSON.stringify(db.tables.conversations)).not.toContain(DIAG);
+    expect(JSON.stringify(db.tables.conversations)).not.toContain("Fibromialgia");
+    // Resumen desde el borrador, sin el diagnóstico.
+    expect(botState().state).toBe("a_resumen");
+    const m = sentMsgs()[0];
+    expect(m.body).toContain("30123456");
+    expect(m.body).not.toContain("Fibromialgia");
+    expect(m.buttons?.map((b) => b.id)).toEqual(["confirmar", "corregir"]);
+  });
+
+  test("DNI ya socio al armar el resumen: mensaje informativo y derivación", async () => {
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
+    db.tables.members = [{ id: "m1", dni: "30123456" }];
+    await runBot("c1", "Dolor crónico");
+    expect(sentText()).toContain(COPY.asoc.existente.socio);
+    expect(sentText()).not.toContain("Revisá que tus datos");
+    const conv = db.tables.conversations[0];
+    expect(conv.handled_by).toBe("human");
+    expect(conv.bot_active).toBe(false);
+    expect(db.tables.leads.at(-1)).toMatchObject({ status: "handoff" });
+  });
+
+  test("DNI con lead abierto: mensaje informativo y derivación", async () => {
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { dni: "30123456" } }];
+    db.tables.leads = [{ id: "l0", dni: "30123456", status: "nuevo" }];
+    await runBot("c1", "Dolor crónico");
+    expect(sentText()).toContain(COPY.asoc.existente.lead_abierto);
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+});
+
+describe("mensajes sin texto (audio, foto...)", () => {
+  test("en a_dni responde soloTexto + la pregunta; estado y retries intactos (Review Focus 2)", async () => {
+    const st = session({ state: "a_dni", retries: 1, consent: true, answers: { flujo: "asociacion" } });
+    seedConv({ bot_state: st });
+    await runBot("c1", null);
+    const msgs = sentMsgs();
+    expect(msgs.map((m) => m.body)).toEqual([COPY.soloTexto, COPY.asoc.prompts.a_dni]);
+    expect(db.tables.conversations[0].bot_state).toBe(st);
+    expect(classifyReply).not.toHaveBeenCalled();
+  });
+
+  test("en un t_* re-renderiza el estado con datos frescos", async () => {
+    const st = session({ state: "t_medico", consent: true, answers: { flujo: "turno" } });
+    seedConv({ bot_state: st });
+    const turno = fakeTurno();
+    await runBot("c1", "", null, { turno });
+    const msgs = sentMsgs();
+    expect(msgs[0].body).toBe(COPY.soloTexto);
+    expect(msgs[1].list?.rows[0].id).toBe("doc:d1");
+    expect(db.tables.conversations[0].bot_state).toBe(st);
+  });
+
+  test("en un estado de botones repite el mensaje con botones", async () => {
+    await runBot("c1", null);
+    const msgs = sentMsgs();
+    expect(msgs[0].body).toBe(COPY.soloTexto);
+    expect(msgs[1].buttons?.length).toBe(3);
+    expect(botState()).toMatchObject({ state: "menu", retries: 0 });
+  });
+});
+
+describe("link de firma", () => {
+  test("confirmar el resumen manda el link; el token solo queda como hash", async () => {
+    seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { dni: "30123456", diagnostico: "x" } }];
+    const logs: unknown[] = [];
+    const spies = (["log", "info", "warn", "error"] as const).map((k) =>
+      vi.spyOn(console, k).mockImplementation((...a: unknown[]) => void logs.push(a)),
+    );
+    await runBot("c1", "Confirmar", "confirmar");
+    spies.forEach((s) => s.mockRestore());
+
+    const m = sentMsgs()[0];
+    expect(m.link?.label).toBe("Revisar y firmar");
+    expect(m.link?.url.startsWith(`${SITE_URL}/asociarme/firmar/`)).toBe(true);
+    const token = m.link!.url.slice(`${SITE_URL}/asociarme/firmar/`.length);
+    expect(token.length).toBeGreaterThan(20);
+
+    const persisted = JSON.stringify(db.tables);
+    expect(persisted).not.toContain(token);
+    expect(persisted).toContain(createHash("sha256").update(token).digest("hex"));
+    expect(JSON.stringify(logs)).not.toContain(token);
+    expect(JSON.stringify(recordOutbound.mock.calls)).not.toContain(token);
+    expect(botState().state).toBe("a_firma");
+  });
+
+  test("demasiados_links: aviso de espera, sin link, sigue en a_resumen", async () => {
+    seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [
+      { id: "b1", conversation_id: "c1", data: {}, links_issued: 3, links_window_start: new Date().toISOString() },
+    ];
+    await runBot("c1", null, "confirmar");
+    const msgs = sentMsgs();
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].body).toBe(COPY.asoc.demasiadosLinks);
+    expect(msgs[0].link).toBeUndefined();
+    expect(botState().state).toBe("a_resumen");
+  });
+});
+
+describe("bot_state", () => {
+  test("answers solo guarda flujo y claves del turno", async () => {
+    seedConv({
+      bot_state: session({ state: "a_nombre", consent: true, answers: { flujo: "asociacion", diagnostico: "secreto" } }),
+    });
+    await runBot("c1", "Ana");
+    expect(botState().answers).toEqual({ flujo: "asociacion" });
+    expect(Object.keys(botState()).sort()).toEqual(["answers", "consent", "retries", "state"]);
   });
 });
 
@@ -259,8 +524,8 @@ describe("horario de atención en handoff", () => {
     db.tables.business_settings = [{ key: "business_hours", value: closed }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
-    expect(sendText.mock.calls[0][2]).toMatch(/horario de atención/);
-    expect(sendText.mock.calls[0][2]).not.toMatch(NORMAL);
+    expect(sentText()).toMatch(/horario de atención/);
+    expect(sentText()).not.toMatch(NORMAL);
     expect(db.tables.leads[0].status).toBe("handoff");
     expect(db.tables.conversations[0].handled_by).toBe("human");
   });
@@ -269,23 +534,23 @@ describe("horario de atención en handoff", () => {
     db.tables.business_settings = [{ key: "business_hours", value: open }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
-    expect(sendText.mock.calls[0][2]).toMatch(NORMAL);
-    expect(sendText.mock.calls[0][2]).not.toMatch(/fuera del horario/);
+    expect(sentText()).toMatch(NORMAL);
+    expect(sentText()).not.toMatch(/fuera del horario/);
   });
 
   test("tz inválida: no tira, se comporta como siempre abierto", async () => {
     db.tables.business_settings = [{ key: "business_hours", value: { ...closed, tz: "No/Existe" } }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
-    expect(sendText.mock.calls[0][2]).toMatch(NORMAL);
+    expect(sentText()).toMatch(NORMAL);
     expect(db.tables.leads[0].status).toBe("handoff");
   });
 
   test("sin config: siempre abierto (respuesta normal)", async () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
-    expect(sendText.mock.calls[0][2]).toMatch(NORMAL);
-    expect(sendText.mock.calls[0][2]).not.toMatch(/fuera del horario/);
+    expect(sentText()).toMatch(NORMAL);
+    expect(sentText()).not.toMatch(/fuera del horario/);
   });
 });
 
@@ -298,28 +563,27 @@ describe("sesión fresca", () => {
     expect(conv.handled_by).toBe("human");
     expect(conv.bot_active).toBe(false);
     expect(db.tables.leads[0].status).toBe("handoff");
-    const sent = sendText.mock.calls[0][2] as string;
-    expect(sent).not.toContain("¿En qué podemos ayudarte hoy?");
+    expect(sentText()).not.toContain("¿En qué podemos ayudarte hoy?");
   });
 
   test("hola en sesión fresca sigue yendo al menú", async () => {
     seedConv({ bot_state: null });
     classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
     await runBot("c1", "hola");
-    expect(sendText.mock.calls[0][2]).toContain("¿En qué podemos ayudarte hoy?");
-    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("menu");
+    expect(sentText()).toContain("¿En qué podemos ayudarte hoy?");
+    expect(botState().state).toBe("menu");
   });
 
   test("sesión fresca: manda la bienvenida con los 3 botones y no procesa el evento", async () => {
     seedConv({ bot_state: null });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "2");
-    expect(sendText).toHaveBeenCalledTimes(1);
-    const sent = sendText.mock.calls[0][2] as string;
-    expect(sent.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
-    expect(sent).toContain("1. 🤝 Quiero asociarme\n2. 💬 Consultas\n3. 📚 Guías/Tutoriales");
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const m = sentMsgs()[0];
+    expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
+    expect(m.buttons?.map((b) => b.title)).toEqual(["🤝 Quiero asociarme", "💬 Consultas", "📚 Guías/Tutoriales"]);
     const conv = db.tables.conversations[0];
-    expect(JSON.parse(conv.bot_state as string).state).toBe("menu");
+    expect(botState().state).toBe("menu");
     expect(conv.handled_by).toBe("bot");
   });
 });

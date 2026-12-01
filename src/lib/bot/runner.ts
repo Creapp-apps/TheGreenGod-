@@ -1,26 +1,52 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
+import { SITE_URL } from "@/lib/meta/config";
 import { recordOutbound } from "@/lib/meta/inbox";
-import { sendText } from "@/lib/meta/send";
+import { sendMessage } from "@/lib/meta/send";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
+import { resolveContactId } from "@/lib/socios/contacts";
+import {
+  bookAppointmentCore, listAvailableDays, listBookableDoctors, listSlotsForDay, loadClubTz,
+} from "@/lib/turnos/public-booking";
 import type { LeadStatus } from "@/lib/crm/types";
-import { nodeOptions } from "./flow";
+import { COPY } from "./copy";
+import { nodeMessage, nodeOptions } from "./flow";
+import type { BotOption, BotStateId } from "./flow.types";
+import { buildResumen } from "./flows/asociacion";
+import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyReply } from "./nlu";
-import { renderPlainText } from "./out-message";
+import { classifyReply, detectGlobalIntent } from "./nlu";
+import { renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
   freshSession,
+  toHandoff,
   welcomeOutcome,
   type BotEvent,
   type BotOutcome,
   type BotSession,
 } from "./state-machine";
 
+type Db = ReturnType<typeof createAdminClient>;
+
+export type RunnerDeps = {
+  db: Db;
+  turno: TurnoDeps;
+  now: () => Date;
+};
+
 const WINDOW_MS = 24 * 3600_000;
 const NLU_TIMEOUT_MS = 8_000;
 const CONSENT_TEXT_VERSION = "v1";
+const SIGNING_PATH = `${SITE_URL}/asociarme/firmar/`;
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
+
+/** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
+const BUTTON_STATES = new Set<BotStateId>(["menu", "asoc_estado", "consentimiento", "guias", "a_resumen", "t_confirmar"]);
+
+/** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */
+const ANSWER_KEYS: readonly string[] = ["flujo", ...TURNO_KEYS];
 
 type Conv = {
   id: string;
@@ -38,10 +64,23 @@ type Conv = {
 const CONV_COLS =
   "id, channel, external_id, contact_name, last_inbound_at, bot_active, handled_by, bot_state, contact_id, lead_id";
 
+const isTurnoState = (s: BotStateId) => s.startsWith("t_");
+
+/** TurnoDeps reales sobre el cliente admin y la TZ del club. */
+export function buildTurnoDeps(db: Db, tz: string): TurnoDeps {
+  return {
+    listDoctors: () => listBookableDoctors(db),
+    listDays: (id) => listAvailableDays(db, id, tz),
+    listSlots: (id, day) => listSlotsForDay(db, id, day, tz),
+    book: (i) => bookAppointmentCore(db, i),
+    tz,
+  };
+}
+
 /** Config de horario; sin fila (o con error) => null => siempre abierto. */
-async function loadBusinessHours(admin: ReturnType<typeof createAdminClient>): Promise<BusinessHours | null> {
+async function loadBusinessHours(db: Db): Promise<BusinessHours | null> {
   try {
-    const { data } = await admin.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
+    const { data } = await db.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
     const v = (data as { value?: BusinessHours } | null)?.value;
     if (!v || typeof v.tz !== "string" || !v.days) return null;
     new Intl.DateTimeFormat(undefined, { timeZone: v.tz }); // tz inválida => RangeError => null
@@ -65,12 +104,19 @@ function parseSession(raw: string | null): BotSession | null {
   }
 }
 
+/** Lo único que se guarda en `bot_state`: sin datos de la asociación (van al borrador). */
+function toStored(s: BotSession): BotSession {
+  const answers: Record<string, string> = {};
+  for (const k of ANSWER_KEYS) if (typeof s.answers[k] === "string") answers[k] = s.answers[k];
+  return { state: s.state, retries: s.retries, consent: s.consent, answers };
+}
+
 /** NLU acotado: si tarda o falla, cuenta como "no entendido". */
-async function classifyBounded(text: string, session: BotSession): Promise<BotEvent> {
+async function classifyBounded(text: string, options: BotOption[]): Promise<BotEvent> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      classifyReply({ text, options: nodeOptions(session.state) }),
+      classifyReply({ text, options }),
       new Promise<BotEvent>((resolve) => {
         timer = setTimeout(() => resolve(NO_ENTENDIDO), NLU_TIMEOUT_MS);
       }),
@@ -82,139 +128,239 @@ async function classifyBounded(text: string, session: BotSession): Promise<BotEv
   }
 }
 
-export async function runBot(conversationId: string, inboundText: string | null, optionId?: string | null): Promise<void> {
-  const admin = createAdminClient();
-  const { data, error } = await admin.from("conversations").select(CONV_COLS).eq("id", conversationId).single();
+const toOptions = (m: OutMessage): BotOption[] => (m.buttons ?? m.list?.rows ?? []).map((o) => ({ id: o.id, label: o.title }));
+
+/** El link de firma nunca se guarda en la bandeja: el token es de un solo uso y solo del paciente. */
+function inboxText(m: OutMessage): string {
+  if (m.link?.url.startsWith(SIGNING_PATH)) return renderPlainText({ ...m, link: { ...m.link, url: `${SIGNING_PATH}…` } });
+  return renderPlainText(m);
+}
+
+export async function runBot(
+  conversationId: string,
+  inboundText: string | null,
+  optionId?: string | null,
+  deps: Partial<RunnerDeps> = {},
+): Promise<void> {
+  const db = deps.db ?? createAdminClient();
+  const now = deps.now ?? (() => new Date());
+  let turnoDeps = deps.turno;
+  const getTurno = async () => (turnoDeps ??= buildTurnoDeps(db, await loadClubTz(db)));
+
+  const { data, error } = await db.from("conversations").select(CONV_COLS).eq("id", conversationId).single();
   if (error || !data) throw new Error(`runBot: conversación no encontrada (${error?.message ?? "sin data"})`);
   const conv = data as Conv;
 
   if (!conv.bot_active || conv.handled_by === "human") return;
 
+  const tctx: TurnoCtx = { channel: conv.channel, phone: conv.channel === "whatsapp" ? conv.external_id : null };
+  const text = inboundText?.trim() ? inboundText : null;
   const stored = parseSession(conv.bot_state);
   const prev = stored ?? freshSession();
-  const isFresh = !stored;
 
-  // Sesión nueva: estado menu + bienvenida, sin procesar evento; salvo un pedido de humano,
-  // que escala de una.
+  // ------------------------------------------------------------------ evento -> outcome
   let outcome: BotOutcome;
-  if (isFresh) {
-    const first = inboundText && inboundText.trim() ? await classifyBounded(inboundText, prev) : null;
+  let readOnly = false; // respuesta sin cambios de estado (mensaje sin texto)
+  if (!stored) {
+    // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
+    const first = text ? await classifyBounded(text, nodeOptions("menu")) : null;
     outcome =
       first?.kind === "intent" && first.intent === "humano"
         ? advance(prev, first, { channel: conv.channel })
         : welcomeOutcome();
+  } else if (!optionId && !text) {
+    // Audio, foto, documento, sticker...: se repite la pregunta sin avanzar ni sumar reintento (Review Focus 2).
+    const current = isTurnoState(prev.state)
+      ? await renderTurnoState(prev, await getTurno(), tctx)
+      : [nodeMessage(prev.state)];
+    outcome = { session: prev, out: [{ body: COPY.soloTexto }, ...current], effects: [] };
+    readOnly = true;
   } else {
-    const event = inboundText && inboundText.trim() ? await classifyBounded(inboundText, prev) : NO_ENTENDIDO;
-    outcome = advance(prev, event, { channel: conv.channel });
+    let event: BotEvent;
+    if (optionId) {
+      // Toque de botón/fila: sin NLU; `advance`/`advanceTurno` validan el id contra el estado actual.
+      event = { kind: "option", optionId };
+    } else if (BUTTON_STATES.has(prev.state)) {
+      const current =
+        prev.state === "t_confirmar" ? (await renderTurnoState(prev, await getTurno(), tctx))[0] : nodeMessage(prev.state);
+      event = await classifyBounded(text!, toOptions(current));
+    } else {
+      // Paso de texto libre: el texto es el dato; nunca va al LLM.
+      event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
+    }
+
+    outcome = isTurnoState(prev.state)
+      ? await advanceTurno(prev, event, await getTurno(), tctx)
+      : advance(prev, event, { channel: conv.channel });
+
+    // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
+    if (outcome.session.state === "t_medico" && outcome.out.length === 0) {
+      const started = await startTurno(outcome.session, await getTurno());
+      outcome = { ...started, effects: [...outcome.effects, ...started.effects] };
+    }
   }
 
-  // El envío interactivo (botones/listas) llega en la Tarea 10: por ahora, texto plano.
-  const replies: string[] = outcome.out.map(renderPlainText);
+  // ------------------------------------------------------------------ efectos previos al envío
+  const out: OutMessage[] = [...outcome.out];
+  let session = outcome.session;
+  let handoff = !!outcome.handoff;
   let leadUpdate: { status?: LeadStatus } = { ...outcome.leadUpdate };
-  const handoff = !!outcome.handoff;
+  const consentEffect = outcome.effects.find((e) => e.type === "consent");
+
+  for (const effect of outcome.effects) {
+    if (effect.type === "draft") {
+      await saveDraftField(db, conv.id, effect.field, effect.value);
+    } else if (effect.type === "consent") {
+      // F5: en WhatsApp el teléfono de la asociación sale del wa_id (idempotente).
+      if (effect.kind === "datos_personales_salud" && conv.channel === "whatsapp") {
+        await saveDraftField(db, conv.id, "telefono", conv.external_id);
+      }
+    } else if (effect.type === "draft_summary") {
+      const draft = await readDraft(db, conv.id);
+      const existing = draft.dni ? await findExistingApplicant(db, draft.dni) : null;
+      if (existing) {
+        const h = toHandoff(session);
+        session = h.session;
+        handoff = true;
+        leadUpdate = { ...leadUpdate, ...h.leadUpdate };
+        out.push({ body: COPY.asoc.existente[existing] }, ...h.out);
+      } else {
+        out.push(buildResumen(draft));
+      }
+    } else if (effect.type === "signing_link") {
+      const r = await createSigningToken(db, conv.id, now());
+      if (r.ok) {
+        out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${SIGNING_PATH}${r.token}` } });
+      } else {
+        // Sin link: sigue en el resumen para poder confirmar de nuevo más tarde.
+        session = { ...session, state: "a_resumen", retries: 0 };
+        out.push({ body: COPY.asoc.demasiadosLinks });
+      }
+    }
+  }
 
   if (handoff) {
     leadUpdate = { ...leadUpdate, status: "handoff" };
     // Fuera de horario: el lead queda en cola (status handoff) y el aviso lo aclara.
-    const hours = await loadBusinessHours(admin);
+    const hours = await loadBusinessHours(db);
     let closed = false;
     try {
-      closed = !!hours && !isWithinBusinessHours(new Date(), hours);
+      closed = !!hours && !isWithinBusinessHours(now(), hours);
     } catch {
       closed = false; // un error de horario nunca corta el handoff
     }
     if (hours && closed) {
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
-      const msg = outOfHoursReply(hours);
-      if (replies.length) replies[replies.length - 1] = msg;
-      else replies.push(msg);
+      const msg: OutMessage = { body: outOfHoursReply(hours) };
+      if (out.length) out[out.length - 1] = msg;
+      else out.push(msg);
     }
   }
 
-  const session = outcome.session;
-  const consentEffect = outcome.effects.find((e) => e.type === "consent");
-  const consentJustGiven = !!consentEffect;
-  const needsContact = consentJustGiven || Object.keys(leadUpdate).length > 0;
-
-  // Escrituras en la base (contacto, lead, consentimiento, estado). Se ejecutan DESPUÉS del
-  // envío: si Meta rechaza el mensaje, el paciente no lo vio y el estado no debe avanzar
-  // (si no, los reintentos acumulados lo derivan a humano sin haber visto nada).
-  const persist = async () => {
-    // Contacto + lead.
-    let { contact_id: contactId, lead_id: leadId } = conv;
-    const convPatch: Record<string, unknown> = {
-      bot_state: JSON.stringify(session),
-      bot_active: !handoff,
-    };
-    if (needsContact && !contactId) {
-      const { data: c, error: ce } = await admin
-        .from("contacts")
-        .insert({
-          display_name: conv.contact_name,
-          phone: conv.channel === "whatsapp" ? conv.external_id : null,
-        })
-        .select("id")
-        .single();
-      if (ce || !c) throw new Error(`runBot: contacts insert: ${ce?.message ?? "sin data"}`);
-      contactId = (c as { id: string }).id;
-      convPatch.contact_id = contactId;
-    }
-    if (Object.keys(leadUpdate).length > 0 && !leadId) {
-      const { data: l, error: le } = await admin
-        .from("leads")
-        .insert({ contact_id: contactId, channel_source: CHANNEL_SOURCE[conv.channel] })
-        .select("id")
-        .single();
-      if (le || !l) throw new Error(`runBot: leads insert: ${le?.message ?? "sin data"}`);
-      leadId = (l as { id: string }).id;
-      convPatch.lead_id = leadId;
-    }
-    if (handoff) convPatch.handled_by = "human";
-
-    // Orden: primero evidencia (consents) y lead; recién después el estado de la
-    // conversación, así un fallo no deja bot_state avanzado ni consent marcado.
-    if (leadId && Object.keys(leadUpdate).length > 0) {
-      const { error: lue } = await admin.from("leads").update(leadUpdate).eq("id", leadId);
-      if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
-    }
-
-    if (consentEffect && contactId) {
-      const { error: cerr } = await admin
-        .from("consents")
-        .insert({ contact_id: contactId, kind: consentEffect.kind, text_version: CONSENT_TEXT_VERSION });
-      if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
-    }
-
-    const { error: upErr } = await admin.from("conversations").update(convPatch).eq("id", conv.id);
-    if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
-  };
-
-  // Respuesta.
-  const text = replies.length ? replies.join("\n\n") : null;
-  let delivered: { messageId: string | null } | null = null;
+  // ------------------------------------------------------------------ envío (antes de persistir)
+  // Si Meta rechaza un mensaje, el paciente no lo vio y el estado no debe avanzar (si no, los
+  // reintentos acumulados lo derivan a humano sin haber visto nada).
+  const sent: { m: OutMessage; messageId: string | null }[] = [];
+  let failed = false;
   const outsideWindow =
     conv.channel === "whatsapp" &&
-    Date.now() - (conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0) > WINDOW_MS; // texto libre no permitido
-  if (text && !outsideWindow) {
-    const res = await sendText(conv.channel, conv.external_id, text);
-    if (!res.ok) {
-      console.error("[bot] sendText falló", res.error);
-      // Envío fallido: no se avanza el estado. Salvo la derivación a humano, que se guarda
-      // igual para que el equipo vea el lead en la bandeja.
-      if (!handoff) return;
-    } else {
-      delivered = { messageId: res.messageId ?? null };
+    now().getTime() - (conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0) > WINDOW_MS; // texto libre no permitido
+  if (outsideWindow) {
+    failed = out.length > 0;
+  } else {
+    for (const m of out) {
+      try {
+        const res = await sendMessage(conv.channel, conv.external_id, m);
+        if (!res.ok) {
+          console.error("[bot] sendMessage falló", res.error);
+          failed = true;
+        } else {
+          sent.push({ m, messageId: res.messageId ?? null });
+        }
+      } catch (e) {
+        console.error("[bot] sendMessage falló", e instanceof Error ? e.message : String(e));
+        failed = true;
+      }
+      if (failed) break; // en orden: no se manda el mensaje interactivo sin el aviso previo
     }
   }
 
-  await persist();
-  if (text && delivered) {
-    await recordOutbound({ conversationId: conv.id, text, messageExternalId: delivered.messageId });
+  const recordSent = async () => {
+    for (const { m, messageId } of sent) {
+      await recordOutbound({ conversationId: conv.id, text: inboxText(m), messageExternalId: messageId });
+    }
+  };
+
+  // Envío fallido: no se avanza el estado. Salvo la derivación a humano, que se guarda igual para que
+  // el equipo vea el lead en la bandeja. Un mensaje sin texto nunca persiste estado.
+  if (readOnly || (failed && !handoff)) {
+    await recordSent();
+    return;
   }
+
+  // ------------------------------------------------------------------ persistencia
+  const delivered = !failed;
+  const withConsent = !!consentEffect && delivered;
+  const needsLead = Object.keys(leadUpdate).length > 0;
+  let { contact_id: contactId, lead_id: leadId } = conv;
+  const convPatch: Record<string, unknown> = {
+    bot_state: JSON.stringify(toStored(session)),
+    bot_active: !handoff,
+  };
+
+  if ((withConsent || needsLead) && !contactId) {
+    const c = await resolveContactId(db, {
+      email: null,
+      phone: conv.channel === "whatsapp" ? conv.external_id : null,
+      display: conv.contact_name ?? "Contacto",
+    });
+    if (c.error || !c.contactId) throw new Error(`runBot: contacto: ${c.error ?? "sin data"}`);
+    contactId = c.contactId;
+    convPatch.contact_id = contactId;
+  }
+  // El bot solo crea el lead de handoff: el de asociación nace al firmar (web) y el de turno al reservar.
+  if (needsLead && !leadId) {
+    const { data: l, error: le } = await db
+      .from("leads")
+      .insert({ contact_id: contactId, channel_source: CHANNEL_SOURCE[conv.channel] })
+      .select("id")
+      .single();
+    if (le || !l) throw new Error(`runBot: leads insert: ${le?.message ?? "sin data"}`);
+    leadId = (l as { id: string }).id;
+    convPatch.lead_id = leadId;
+  }
+  if (handoff) convPatch.handled_by = "human";
+
+  // Orden: primero evidencia (consents) y lead; recién después el estado de la conversación, así un
+  // fallo no deja bot_state avanzado ni consent marcado.
+  if (leadId && needsLead) {
+    const { error: lue } = await db.from("leads").update(leadUpdate).eq("id", leadId);
+    if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
+  }
+
+  if (withConsent && consentEffect?.type === "consent" && contactId) {
+    const { error: cerr } = await db
+      .from("consents")
+      .insert({ contact_id: contactId, kind: consentEffect.kind, text_version: CONSENT_TEXT_VERSION });
+    if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
+  }
+
+  // Sin consentimiento registrado, la sesión no lo marca.
+  if (consentEffect && !withConsent) convPatch.bot_state = JSON.stringify(toStored({ ...session, consent: prev.consent }));
+
+  const { error: upErr } = await db.from("conversations").update(convPatch).eq("id", conv.id);
+  if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
+
+  await recordSent();
 }
 
 /** Resuelve la conversación por canal+external_id y corre el bot. */
-export async function maybeRunBot(channel: Channel, externalId: string, inboundText: string | null, optionId?: string | null): Promise<void> {
+export async function maybeRunBot(
+  channel: Channel,
+  externalId: string,
+  inboundText: string | null,
+  optionId?: string | null,
+): Promise<void> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("conversations")
