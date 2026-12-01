@@ -39,6 +39,15 @@ function table(name: string) {
           filters.push((r) => conds.some(([c, v]) => r[c] === v));
           return b;
         },
+        ilike(c: string, p: string) {
+          const re = new RegExp(`^${p.replace(/%/g, ".*")}$`, "i");
+          filters.push((r) => re.test(String(r[c] ?? "")));
+          return b;
+        },
+        in(c: string, v: unknown[]) {
+          filters.push((r) => v.includes(r[c]));
+          return b;
+        },
         limit: () => b,
         order: () => b,
         single: async () => {
@@ -854,5 +863,76 @@ describe("webhook duplicado", () => {
         entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m1", text: "hola" } }] }],
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("reconocer solicitante por teléfono", () => {
+  const person = (stored: string) => ({ id: "p1", display_name: "Ana García", phone: stored });
+
+  test.each(["5491100000000", "541100000000", "+54 9 11 0000-0000", "11 0000 0000"])(
+    "socio (%s): info + bienvenida, estado menu, sin lead ni borrador",
+    async (stored) => {
+      db.tables.contacts = [person(stored)];
+      db.tables.members = [{ id: "m1", contact_id: "p1", status: "activo" }];
+      await runBot("c1", null, "asociarme");
+      const msgs = sentMsgs();
+      expect(msgs).toHaveLength(2);
+      expect(msgs[0].body).toContain("Ana");
+      expect(msgs[0].body).toContain("socio");
+      expect(msgs[1].buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+      expect(botState()).toMatchObject({ state: "menu", consent: false, answers: {} });
+      expect(db.tables.leads).toHaveLength(0);
+      expect(db.tables[BORRADORES]).toHaveLength(0);
+      expect(db.tables.conversations[0].bot_active).toBe(true);
+    },
+  );
+
+  test("trámite abierto: info + bienvenida, sin derivar", async () => {
+    db.tables.contacts = [person("5491100000000")];
+    db.tables.leads = [{ id: "l1", contact_id: "p1", status: "nuevo" }];
+    await runBot("c1", null, "asociarme");
+    const msgs = sentMsgs();
+    expect(msgs[0].body).toContain("solicitud en curso");
+    expect(msgs[1].buttons).toHaveLength(3);
+    expect(botState().state).toBe("menu");
+    expect(db.tables.leads).toHaveLength(1);
+    expect(db.tables.conversations[0].handled_by).toBe("bot");
+  });
+
+  test("lead 'fuera' no bloquea: sigue a asoc_estado", async () => {
+    db.tables.contacts = [person("5491100000000")];
+    db.tables.leads = [{ id: "l1", contact_id: "p1", status: "fuera" }];
+    await runBot("c1", null, "asociarme");
+    expect(botState().state).toBe("asoc_estado");
+  });
+
+  test("número desconocido: sigue a asoc_estado", async () => {
+    db.tables.contacts = [{ id: "p2", display_name: "Otro", phone: "5491199999999" }];
+    db.tables.members = [{ id: "m1", contact_id: "p2", status: "activo" }];
+    await runBot("c1", null, "asociarme");
+    expect(botState().state).toBe("asoc_estado");
+    expect(sentMsgs()).toHaveLength(1);
+  });
+
+  test("error de base: el flujo continúa", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.tables.contacts = undefined as unknown as Row[];
+    db.tables.contacts = new Proxy([] as Row[], {
+      get(t, k) {
+        if (k === "filter") throw new Error("boom");
+        return Reflect.get(t, k);
+      },
+    });
+    await runBot("c1", null, "asociarme");
+    expect(botState().state).toBe("asoc_estado");
+    err.mockRestore();
+  });
+
+  test("canal no WhatsApp: no se consulta", async () => {
+    seedConv({ channel: "instagram", external_id: "5491100000000" });
+    db.tables.contacts = [person("5491100000000")];
+    db.tables.members = [{ id: "m1", contact_id: "p1", status: "activo" }];
+    await runBot("c1", null, "asociarme");
+    expect(botState().state).toBe("asoc_estado");
   });
 });

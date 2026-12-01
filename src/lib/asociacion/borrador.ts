@@ -148,10 +148,13 @@ export async function findExistingApplicant(
   if (!d) return null;
   const { data: m } = await db.from("members").select("id").eq("dni", d).limit(1).maybeSingle();
   if (m) return "socio";
+  // leads.dni es texto libre: puede venir con puntos o espacios.
+  const groups = d.replace(/\B(?=(\d{3})+$)/g, "|");
+  const variants = [d, groups.replace(/\|/g, "."), groups.replace(/\|/g, " ")];
   const { data: l } = await db
     .from("leads")
     .select("id")
-    .eq("dni", d)
+    .in("dni", variants)
     .neq("status", "fuera")
     .limit(1)
     .maybeSingle();

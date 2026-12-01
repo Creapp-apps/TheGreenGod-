@@ -21,6 +21,7 @@ type Builder = {
   is: (c: string, v: unknown) => Builder;
   gt: (c: string, v: string) => Builder;
   neq: (c: string, v: unknown) => Builder;
+  in: (c: string, v: unknown[]) => Builder;
   limit: () => Builder;
   maybeSingle: () => Promise<{ data: Row | null; error: null }>;
   then: <A, B = never>(ok?: (v: Res) => A | PromiseLike<A>, ko?: (e: unknown) => B | PromiseLike<B>) => Promise<A | B>;
@@ -59,6 +60,7 @@ function fakeDb(seed: Record<string, Row[]> = {}) {
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
       gt: (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), b),
+      in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
       limit: () => b,
       maybeSingle: async () => {
         const res = run();
@@ -178,6 +180,19 @@ describe("borradores", () => {
     expect(await findExistingApplicant(db, "333")).toBeNull();
     expect(await findExistingApplicant(db, "999")).toBeNull();
     expect(await findExistingApplicant(db, "abc")).toBeNull();
+  });
+
+  it("findExistingApplicant encuentra leads con DNI con puntos o espacios", async () => {
+    const { db } = fakeDb({
+      leads: [
+        { dni: "12.345.678", status: "nuevo" },
+        { dni: "23 456 789", status: "nuevo" },
+        { dni: "34.567.890", status: "fuera" },
+      ],
+    });
+    expect(await findExistingApplicant(db, "12345678")).toBe("lead_abierto");
+    expect(await findExistingApplicant(db, "23.456.789")).toBe("lead_abierto");
+    expect(await findExistingApplicant(db, "34567890")).toBeNull();
   });
 });
 

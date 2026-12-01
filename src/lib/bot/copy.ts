@@ -14,6 +14,15 @@ export const COPY = {
     consultas: "💬 Consultas",
     guias: "📚 Guías/Tutoriales",
   },
+  /** Quiero asociarme, pero el teléfono ya es de un socio o tiene una solicitud abierta. */
+  solicitante: {
+    socio: (nombre: string | null) =>
+      `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya sos socio/a de The Green God 🤝, así que no hace falta una nueva solicitud.\n\n` +
+      "Si necesitás algo, tocá 💬 Consultas y te ayuda una persona del equipo.",
+    lead_abierto: (nombre: string | null) =>
+      `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya tenemos tu solicitud en curso 📝, así que no hace falta cargar otra.\n\n` +
+      "Nuestro equipo se va a comunicar con vos. Si necesitás algo mientras tanto, tocá 💬 Consultas.",
+  },
   asocEstado: {
     body: "¡Perfecto! 🙌 Antes de seguir, necesitamos saber el estado de tu REPROCANN 👇",
     activo: "Lo tengo activo",

@@ -27,7 +27,9 @@ export type Effect =
   | { type: "consent"; kind: "datos_personales_salud" | "booking_whatsapp" }
   | { type: "draft"; field: string; value: string }
   | { type: "draft_summary" }
-  | { type: "signing_link" };
+  | { type: "signing_link" }
+  /** Quiero asociarme: el runner (WhatsApp) busca si el teléfono ya es de un socio o tiene una solicitud abierta. */
+  | { type: "check_applicant" };
 
 export type BotOutcome = {
   session: BotSession;
@@ -175,7 +177,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
   switch (session.state) {
     case "menu":
       // El bot solo crea el lead de handoff: el de asociación nace al firmar (web) y el de turno al reservar.
-      if (id === "asociarme") return go(session, "asoc_estado");
+      if (id === "asociarme") return go(session, "asoc_estado", {}, { effects: [{ type: "check_applicant" }] });
       if (id === "otra_consulta") return toHandoff(session);
       return go(session, "guias");
 

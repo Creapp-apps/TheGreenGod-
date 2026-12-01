@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { SITE_URL } from "@/lib/meta/config";
@@ -238,7 +239,16 @@ export async function runBot(
   }
 
   for (const effect of outcome.effects) {
-    if (effect.type === "draft") {
+    if (effect.type === "check_applicant") {
+      // Ya es socio o tiene un trámite abierto: se informa y se vuelve a la bienvenida (sin lead, derivación ni borrador).
+      if (conv.channel !== "whatsapp") continue;
+      const found = await findApplicantByPhone(db, conv.external_id);
+      if (found) {
+        const fresh = welcomeOutcome();
+        session = fresh.session;
+        out.splice(0, out.length, { body: COPY.solicitante[found.kind](found.nombre) }, ...fresh.out);
+      }
+    } else if (effect.type === "draft") {
       await saveDraftField(db, conv.id, effect.field, effect.value);
     } else if (effect.type === "consent") {
       // F5: en WhatsApp el teléfono de la asociación sale del wa_id (idempotente).
