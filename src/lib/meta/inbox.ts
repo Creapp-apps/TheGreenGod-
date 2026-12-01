@@ -88,12 +88,17 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
     if (!updErr) return true;
   }
   // Último recurso: al menos last_inbound_at (la ventana de 24 h del runner y del
-  // compositor depende de esa marca); la vista previa se autorrepara al reentregar.
+  // compositor depende de esa marca). Si solo este update angosto funciona,
+  // last_message_preview, last_message_at y unread quedan desactualizados para este
+  // mensaje (costo aceptado de una doble falla; una reentrega no los repara porque
+  // last_inbound_at ya no es null). Es monótono: un mensaje atrasado no retrocede la marca.
+  const atIso = at.toISOString();
   for (let attempt = 0; attempt < 2; attempt++) {
     const { error: narrowErr } = await admin
       .from("conversations")
-      .update({ last_inbound_at: at.toISOString() })
-      .eq("id", conv.id);
+      .update({ last_inbound_at: atIso })
+      .eq("id", conv.id)
+      .or(`last_inbound_at.is.null,last_inbound_at.lt.${atIso}`);
     if (!narrowErr) return true;
   }
   // El mensaje ES nuevo: el bot debe correr aunque falle el update.

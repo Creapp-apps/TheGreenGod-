@@ -37,16 +37,28 @@ vi.mock("@/lib/supabase/admin", () => ({
               select: () => ({ single: async () => ({ data: snap, error: null }) }),
             };
           },
-          update: (patch: Row) => ({
-            eq: async (_k: string, id: string) => {
+          update: (patch: Row) => {
+            const apply = (id: string, orFilter?: string) => {
               if (db.failUpdates > 0) {
                 db.failUpdates--;
                 return { error: { message: "boom" } };
               }
-              Object.assign(db.convs.find((x) => x.id === id)!, patch);
+              const row = db.convs.find((x) => x.id === id)!;
+              if (orFilter) {
+                const lt = orFilter.split("last_inbound_at.lt.")[1];
+                const cur = row.last_inbound_at as string | null;
+                if (!(cur == null || cur < lt)) return { error: null };
+              }
+              Object.assign(row, patch);
               return { error: null };
-            },
-          }),
+            };
+            return {
+              eq: (_k: string, id: string) => ({
+                or: async (f: string) => apply(id, f),
+                then: (res: (v: unknown) => unknown) => Promise.resolve(apply(id)).then(res),
+              }),
+            };
+          },
         };
       }
       return {
@@ -128,6 +140,21 @@ describe("recordInbound", () => {
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).not.toContain("secreto");
     expect(logged).not.toContain("w1");
+    log.mockRestore();
+  });
+
+  it("update angosto monótono: null y más nuevo escriben, más viejo no retrocede", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.failUpdates = 2;
+    await recordInbound({ ...base, text: "a", at: t2 }); // null -> t2
+    expect(db.convs[0].last_inbound_at).toBe(t2.toISOString());
+    db.failUpdates = 2;
+    await recordInbound({ ...base, text: "b", at: t1 }); // más viejo: no retrocede
+    expect(db.convs[0].last_inbound_at).toBe(t2.toISOString());
+    const t3 = new Date("2026-01-01T12:00:00Z");
+    db.failUpdates = 2;
+    await recordInbound({ ...base, text: "c", at: t3 }); // más nuevo
+    expect(db.convs[0].last_inbound_at).toBe(t3.toISOString());
     log.mockRestore();
   });
 
