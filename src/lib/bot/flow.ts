@@ -1,9 +1,10 @@
 import { SITE_URL } from "@/lib/meta/config";
+import { NODES } from "@/lib/publico/chat-script";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
 import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
 import { corregirMessage } from "./flows/asociacion";
-import type { OutMessage } from "./out-message";
+import type { OutMessage, OutRow } from "./out-message";
 import {
   parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombreCompleto,
   parseNumeroTramite, parseTelefono, parseTexto, type Result,
@@ -11,7 +12,8 @@ import {
 
 /**
  * Árbol de conversación del bot como datos puros (spec 2026-12-01, botones).
- * - menu (bienvenida): asociarme -> asoc_estado; otra_consulta -> handoff; guias -> guias.
+ * - menu (bienvenida): asociarme -> asoc_estado; consultas (alias otra_consulta) -> consultas; guias -> guias.
+ * - consultas: lista de temas `tema:<id>` -> consulta_tema; otra_consulta -> handoff; inicio -> menu.
  * - asoc_estado: activo -> consentimiento (flujo asociación); inactivo -> consentimiento (flujo turno).
  * - consentimiento: acepto -> a_nombre | t_medico (según flujo); no_acepto -> fin.
  * - guias: cada fila `guia:<slug>` responde con el resumen y el link; el estado queda en guias.
@@ -29,6 +31,42 @@ export const GUIDE_ROWS: { slug: Guide["slug"]; title: string; description: stri
 
 export const GUIDE_PREFIX = "guia:";
 
+export const CONSULTA_PREFIX = "tema:";
+export const OTRA_CONSULTA = "otra_consulta";
+export const MAS_TEMAS = "mas_temas";
+export const INICIO = "inicio";
+/** Alias del botón de bienvenida viejo (mensajes ya enviados antes del cambio). */
+export const CONSULTAS_BTN = "consultas";
+
+/** Temas del chat web que responde el bot (todos menos `persona`); si falta el nodo se omite. */
+export const CONSULTA_TEMAS = Object.keys(COPY.consultas.temas) as (keyof typeof COPY.consultas.temas)[];
+
+const consultaNode = (id: string) => NODES.find((n) => n.id === id);
+
+const CONSULTAS_ROWS = (): OutRow[] => [
+  ...CONSULTA_TEMAS.filter((t) => consultaNode(t)).map((t) => ({
+    id: `${CONSULTA_PREFIX}${t}`,
+    title: COPY.consultas.temas[t],
+  })),
+  { id: OTRA_CONSULTA, title: COPY.consultas.otra },
+  { id: INICIO, title: COPY.consultas.inicio },
+];
+
+const CONSULTA_BUTTONS: OutMessage["buttons"] = [
+  { id: MAS_TEMAS, title: COPY.consultas.masTemas },
+  { id: OTRA_CONSULTA, title: COPY.consultas.otra },
+  { id: INICIO, title: COPY.consultas.inicio },
+];
+
+/** Respuesta de un tema: texto del chat web (fuente única) + línea con el enlace si el nodo tiene acción. */
+export function temaMessage(temaId: string): OutMessage {
+  const n = consultaNode(temaId);
+  if (!n) return BOT_FLOW.consulta_tema.message;
+  let body = n.answer.join("\n\n");
+  if (n.action) body += `\n\n${n.action.label}: ${SITE_URL}${n.action.href}`;
+  return { body: clip(body, 1024), buttons: CONSULTA_BUTTONS };
+}
+
 export const BOT_FLOW: Record<StaticStateId, BotNode> = {
   menu: {
     id: "menu",
@@ -36,7 +74,7 @@ export const BOT_FLOW: Record<StaticStateId, BotNode> = {
       body: COPY.welcome.body,
       buttons: [
         { id: "asociarme", title: COPY.welcome.asociarme },
-        { id: "otra_consulta", title: COPY.welcome.consultas },
+        { id: CONSULTAS_BTN, title: COPY.welcome.consultas },
         { id: "guias", title: COPY.welcome.guias },
       ],
     },
@@ -70,6 +108,14 @@ export const BOT_FLOW: Record<StaticStateId, BotNode> = {
         rows: GUIDE_ROWS.map((r) => ({ id: `${GUIDE_PREFIX}${r.slug}`, title: r.title, description: r.description })),
       },
     },
+  },
+  consultas: {
+    id: "consultas",
+    message: { body: COPY.consultas.body, list: { cta: COPY.consultas.cta, rows: CONSULTAS_ROWS() } },
+  },
+  consulta_tema: {
+    id: "consulta_tema",
+    message: { body: COPY.consultas.temaGenerico, buttons: CONSULTA_BUTTONS },
   },
   handoff: { id: "handoff", message: { body: COPY.handoffNode } },
   fin: { id: "fin", message: { body: COPY.fin } },

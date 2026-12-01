@@ -56,7 +56,7 @@ const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
 /** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
 const BUTTON_STATES = new Set<BotStateId>([
-  "menu", "asoc_estado", "consentimiento", "guias", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
+  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
 ]);
 
 /** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */

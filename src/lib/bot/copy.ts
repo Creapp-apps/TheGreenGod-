@@ -14,6 +14,28 @@ export const COPY = {
     consultas: "💬 Consultas",
     guias: "📚 Guías/Tutoriales",
   },
+  /** Consultas frecuentes respondidas por el bot (textos fijos, sin IA) y derivación en «Otra consulta». */
+  consultas: {
+    body: "💬 ¿Sobre qué querés consultar? Elegí un tema 👇\n\nPara volver al inicio, escribí «menú».",
+    cta: "Ver temas",
+    /** Títulos de fila por tema del chat web (≤ 24). */
+    temas: {
+      asociarme: "¿Cómo me asocio?",
+      reprocann: "¿Qué es el REPROCANN?",
+      costo: "¿Cuánto cuesta?",
+      tiempo: "¿Cuánto demora?",
+      turno: "¿Cómo pido turno?",
+      medico: "¿Quién me atiende?",
+      datos: "Mis datos y privacidad",
+    },
+    otra: "✍️ Otra consulta",
+    inicio: "🏠 Volver al inicio",
+    masTemas: "📋 Ver más temas",
+    /** Cuerpo genérico si se reenvía el estado del tema sin saber cuál era. */
+    temaGenerico: "💬 ¿Querés consultar otro tema? Elegí una opción 👇",
+    derivada:
+      "✍️ ¡Listo! Escribí tu consulta acá abajo: la recibe una persona del equipo y te responde por este mismo chat. 🤝",
+  },
   /** Quiero asociarme, pero el teléfono ya es de un socio o tiene una solicitud abierta. */
   solicitante: {
     socio: (nombre: string | null) =>

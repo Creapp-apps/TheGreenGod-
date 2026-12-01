@@ -3,7 +3,7 @@ import type { Channel } from "@/lib/meta/types";
 import type { Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
 import {
-  asocStep, asocStepsFor, GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
+  asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
 import type { BotStateId } from "./flow.types";
 import { CORRECCION_GRUPOS, gruposFor, GRUPO_PREFIX, VOLVER_RESUMEN } from "./flows/asociacion";
@@ -68,12 +68,12 @@ export function welcomeOutcome(channel: string): BotOutcome {
   return { session: freshSession(), out: [nodeMessage("menu", channel)], effects: [] };
 }
 
-export function toHandoff(session: BotSession): BotOutcome {
+export function toHandoff(session: BotSession, reply: string = COPY.handoff): BotOutcome {
   const answers = { ...session.answers };
   delete answers.corrigiendo; // no dejar un grupo de corrección viejo en una sesión derivada
   return {
     session: { ...session, state: "handoff", answers },
-    out: [{ body: COPY.handoff }],
+    out: [{ body: reply }],
     effects: [],
     handoff: true,
     leadUpdate: { status: "handoff" },
@@ -222,6 +222,9 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
   if (event.kind !== "option") return retry(session, ctx.channel);
 
+  // «otra_consulta» en la bienvenida es el botón viejo de Consultas: mismo destino que el nuevo.
+  if (session.state === "menu" && event.optionId === OTRA_CONSULTA) event = { kind: "option", optionId: CONSULTAS_BTN };
+
   // Review Focus 1: un id que no pertenece al mensaje actual (botón viejo) no avanza ni suma reintento.
   if (!optionIds(nodeMessage(session.state, ctx.channel)).includes(event.optionId)) return resend(session, ctx.channel);
 
@@ -230,8 +233,21 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
     case "menu":
       // El bot solo crea el lead de handoff: el de asociación nace al firmar (web) y el de turno al reservar.
       if (id === "asociarme") return go(session, "asoc_estado", ctx.channel, {}, { effects: [{ type: "check_applicant" }] });
-      if (id === "otra_consulta") return toHandoff(session);
+      if (id === CONSULTAS_BTN) return go(session, "consultas", ctx.channel);
       return go(session, "guias", ctx.channel);
+
+    case "consultas":
+    case "consulta_tema": {
+      if (id === OTRA_CONSULTA) return toHandoff(session, COPY.consultas.derivada);
+      if (id === INICIO) return toMenu(session, ctx.channel);
+      if (id === MAS_TEMAS) return go(session, "consultas", ctx.channel);
+      // Tema elegido (solo desde la lista): una sola respuesta, con los tres botones.
+      return {
+        session: { ...session, state: "consulta_tema", retries: 0 },
+        out: [temaMessage(id.slice(CONSULTA_PREFIX.length))],
+        effects: [],
+      };
+    }
 
     case "asoc_estado": {
       const flujo: Flujo = id === "activo" ? "asociacion" : "turno";

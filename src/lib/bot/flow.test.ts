@@ -21,7 +21,7 @@ function allMessages(channel: (typeof CHANNELS)[number]): OutMessage[] {
     { kind: "intent", intent: "menu" },
     { kind: "text", text: "x" },
   ] as const;
-  const ids = ["asociarme", "otra_consulta", "guias", "activo", "inactivo", "acepto", "no_acepto", "corregir", "volver_resumen", "grupo:telefono", ...GUIDE_ROWS.map((r) => `guia:${r.slug}`)];
+  const ids = ["asociarme", "otra_consulta", "consultas", ...["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "datos"].map((t) => `tema:${t}`), "mas_temas", "inicio", "guias", "activo", "inactivo", "acepto", "no_acepto", "corregir", "volver_resumen", "grupo:telefono", ...GUIDE_ROWS.map((r) => `guia:${r.slug}`)];
   for (const st of [...STATIC_STATES, "a_resumen", "a_corregir"] as BotStateId[]) {
     for (const flujo of ["asociacion", "turno"]) {
       const sess: BotSession = { ...base, state: st, answers: { flujo } };

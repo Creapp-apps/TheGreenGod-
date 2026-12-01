@@ -34,7 +34,7 @@ export const TURNO_STEP_IDS = [
 ] as const;
 export type TurnoStepId = (typeof TURNO_STEP_IDS)[number];
 
-export const STATIC_STATE_IDS = ["menu", "asoc_estado", "consentimiento", "guias", "handoff", "fin"] as const;
+export const STATIC_STATE_IDS = ["menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "handoff", "fin"] as const;
 export type StaticStateId = (typeof STATIC_STATE_IDS)[number];
 
 export type BotStateId = StaticStateId | AsocStepId | TurnoStepId;

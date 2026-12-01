@@ -233,7 +233,7 @@ describe("runBot", () => {
     await runBot("c1", "guias");
     expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toEqual([
       "asociarme",
-      "otra_consulta",
+      "consultas",
       "guias",
     ]);
     expect(botState().state).toBe("guias");
@@ -285,6 +285,7 @@ describe("runBot", () => {
 
   test("derivación a humano se guarda aunque el envío falle", async () => {
     sendMessage.mockResolvedValue({ ok: false, error: "x" });
+    seedConv({ bot_state: session({ state: "consultas" }) });
     await runBot("c1", null, "otra_consulta");
     const conv = db.tables.conversations[0];
     expect(conv.handled_by).toBe("human");
@@ -295,6 +296,7 @@ describe("runBot", () => {
   });
 
   test("handoff apaga el bot y marca lead", async () => {
+    seedConv({ bot_state: session({ state: "consultas" }) });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
     const conv = db.tables.conversations[0];
@@ -882,7 +884,7 @@ describe("bot_state", () => {
 describe("horario de atención en handoff", () => {
   const closed = { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } };
   const open = { tz: "UTC", days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, { open: "00:00", close: "23:59" }])) };
-  const NORMAL = /te atiende una persona del equipo/;
+  const NORMAL = /la recibe una persona del equipo/;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -892,6 +894,7 @@ describe("horario de atención en handoff", () => {
   afterEach(() => vi.useRealTimers());
 
   test("fuera de horario: avisa horario, lead queda en handoff", async () => {
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
     db.tables.business_settings = [{ key: "business_hours", value: closed }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
@@ -902,6 +905,7 @@ describe("horario de atención en handoff", () => {
   });
 
   test("dentro de horario: respuesta normal de handoff", async () => {
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
     db.tables.business_settings = [{ key: "business_hours", value: open }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
@@ -910,6 +914,7 @@ describe("horario de atención en handoff", () => {
   });
 
   test("tz inválida: no tira, se comporta como siempre abierto", async () => {
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
     db.tables.business_settings = [{ key: "business_hours", value: { ...closed, tz: "No/Existe" } }];
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
@@ -918,10 +923,66 @@ describe("horario de atención en handoff", () => {
   });
 
   test("sin config: siempre abierto (respuesta normal)", async () => {
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
     expect(sentText()).toMatch(NORMAL);
     expect(sentText()).not.toMatch(/fuera del horario/);
+  });
+});
+
+describe("consultas: flujo del paciente", () => {
+  beforeEach(() => seedConv({ bot_state: session() }));
+
+  test("Consultas -> tema -> Ver más temas -> Otra consulta termina en handoff con el equipo a cargo", async () => {
+    await runBot("c1", null, "consultas");
+    expect(botState().state).toBe("consultas");
+    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(9);
+    await runBot("c1", null, "tema:costo");
+    expect(botState().state).toBe("consulta_tema");
+    await runBot("c1", null, "mas_temas");
+    expect(botState().state).toBe("consultas");
+    expect(db.tables.leads).toHaveLength(0);
+    await runBot("c1", null, "otra_consulta");
+    expect(sentText()).toMatch(/la recibe una persona del equipo/);
+    const conv = db.tables.conversations[0];
+    expect(conv.handled_by).toBe("human");
+    expect(conv.bot_active).toBe(false);
+    expect(db.tables.leads[0].status).toBe("handoff");
+    expect(conv.lead_id).toBeTruthy();
+  });
+
+  test("botón viejo otra_consulta de la bienvenida abre la lista de temas (no deriva)", async () => {
+    await runBot("c1", null, "otra_consulta");
+    expect(botState().state).toBe("consultas");
+    expect(db.tables.conversations[0].bot_active).toBe(true);
+    expect(db.tables.leads).toHaveLength(0);
+  });
+
+  test("fuera de horario, Otra consulta reemplaza la respuesta por el aviso de horario", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    try {
+      seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consulta_tema" }) });
+      db.tables.business_settings = [
+        { key: "business_hours", value: { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } } },
+      ];
+      await runBot("c1", null, "otra_consulta");
+      expect(sentText()).toMatch(/horario de atención/);
+      expect(sentText()).not.toMatch(/la recibe una persona/);
+      expect(db.tables.leads[0].status).toBe("handoff");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("texto libre en la lista pasa por el NLU acotado con las filas como opciones", async () => {
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tema:medico" });
+    await runBot("c1", "quien me atiende");
+    expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toContain("tema:costo");
+    expect(botState().state).toBe("consulta_tema");
   });
 });
 
@@ -1014,7 +1075,7 @@ describe("reconocer solicitante por teléfono", () => {
       expect(msgs).toHaveLength(2);
       expect(msgs[0].body).toContain("Ana");
       expect(msgs[0].body).toContain("socio");
-      expect(msgs[1].buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+      expect(msgs[1].buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
       expect(botState()).toMatchObject({ state: "menu", consent: false, answers: {} });
       expect(db.tables.leads).toHaveLength(0);
       expect(db.tables[BORRADORES]).toHaveLength(0);
@@ -1090,7 +1151,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana" } }];
     await runBot("c1", "Ana Gómez", null, deps());
     expect(sentMsgs()[0].body).toBe(COPY.sesionVencida);
-    expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+    expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
     expect(botState()).toMatchObject({ state: "menu", retries: 0, consent: false, answers: {} });
     expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana" });
   });
@@ -1323,7 +1384,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       seedConv({ bot_state: JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1) }) });
       await runBot("c1", "Hola", null, deps());
       expect(sentText()).not.toContain(COPY.noEntendido);
-      expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+      expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
       expect(botState().state).toBe("menu");
     });
 
@@ -1342,7 +1403,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
         await runBot("c1", DIAG, null, deps(), "w1");
         expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
         expect(conv().last_message_preview).toBe(RED);
-        expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+        expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
         expect(botState().state).toBe("menu");
         expect("closedFrom" in botState()).toBe(false);
       });

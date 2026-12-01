@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { advance, freshSession, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
 import { nodeMessage } from "./flow";
+import { NODES } from "@/lib/publico/chat-script";
+import { SITE_URL } from "@/lib/meta/config";
 import { isBotStateId, type BotStateId } from "./flow.types";
 import { COPY } from "./copy";
 
@@ -24,7 +26,7 @@ describe("bienvenida / sesión nueva", () => {
     expect(o.out).toHaveLength(1);
     const m = o.out[0];
     expect(m.buttons?.map((b) => b.title)).toEqual(["🤝 Quiero asociarme", "💬 Consultas", "📚 Guías/Tutoriales"]);
-    expect(m.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+    expect(m.buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
     expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
     expect(m.body).toContain("confidencialidad");
     expect(m.body.endsWith("¿En qué podemos ayudarte hoy? Elegí una de las siguientes opciones 👇")).toBe(true);
@@ -45,12 +47,14 @@ describe("advance", () => {
     ]);
   });
 
-  test("menu + otra_consulta -> handoff con leadUpdate handoff", () => {
-    const o = advance(s("menu"), { kind: "option", optionId: "otra_consulta" }, ctx);
-    expect(o.session.state).toBe("handoff");
-    expect(o.handoff).toBe(true);
-    expect(o.leadUpdate).toEqual({ status: "handoff" });
-    expect(o.out.length).toBeGreaterThan(0);
+  test("menu + consultas -> lista de temas; otra_consulta (botón viejo) es alias", () => {
+    for (const id of ["consultas", "otra_consulta"]) {
+      const o = advance(s("menu"), { kind: "option", optionId: id }, ctx);
+      expect(o.session.state).toBe("consultas");
+      expect(o.handoff).toBeFalsy();
+      expect(o.leadUpdate).toBeUndefined();
+      expect(o.out[0].list?.rows).toHaveLength(9);
+    }
   });
 
   test("toHandoff limpia answers.corrigiendo", () => {
@@ -236,5 +240,79 @@ describe("isMidFlow", () => {
     "%s está a medias",
     (st) => expect(isMidFlow(st)).toBe(true),
   );
-  test.each<BotStateId>(["menu", "guias", "fin", "handoff", "a_firma"])("%s no está a medias", (st) => expect(isMidFlow(st)).toBe(false));
+  test.each<BotStateId>(["menu", "guias", "consultas", "consulta_tema", "fin", "handoff", "a_firma"])("%s no está a medias", (st) => expect(isMidFlow(st)).toBe(false));
+});
+
+describe("consultas", () => {
+  const opt = (optionId: string) => ({ kind: "option", optionId }) as const;
+  const TEMAS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "datos"];
+
+  test("estados declarados y no a medias", () => {
+    for (const st of ["consultas", "consulta_tema"] as const) {
+      expect(isBotStateId(st)).toBe(true);
+      expect(isMidFlow(st)).toBe(false);
+    }
+  });
+
+  test("la lista tiene 9 filas: 7 temas, Otra consulta e Inicio", () => {
+    const rows = nodeMessage("consultas", "whatsapp").list!.rows;
+    expect(rows.map((r) => r.id)).toEqual([...TEMAS.map((t) => `tema:${t}`), "otra_consulta", "inicio"]);
+    expect(rows.map((r) => r.title)).toEqual([
+      "¿Cómo me asocio?", "¿Qué es el REPROCANN?", "¿Cuánto cuesta?", "¿Cuánto demora?", "¿Cómo pido turno?",
+      "¿Quién me atiende?", "Mis datos y privacidad", "✍️ Otra consulta", "🏠 Volver al inicio",
+    ]);
+  });
+
+  test.each(TEMAS)("tema %s: la respuesta del chat web, 3 botones y el enlace solo si hay acción", (t) => {
+    const o = advance(s("consultas", { retries: 1 }), opt(`tema:${t}`), ctx);
+    const n = NODES.find((x) => x.id === t)!;
+    expect(o.session).toMatchObject({ state: "consulta_tema", retries: 0 });
+    expect(o.out).toHaveLength(1);
+    expect(o.out[0].body.startsWith(n.answer.join("\n\n"))).toBe(true);
+    if (n.action) expect(o.out[0].body).toContain(`${n.action.label}: ${SITE_URL}${n.action.href}`);
+    else expect(o.out[0].body).toBe(n.answer.join("\n\n"));
+    expect(o.out[0].buttons?.map((b) => b.id)).toEqual(["mas_temas", "otra_consulta", "inicio"]);
+    expect(o.handoff).toBeFalsy();
+  });
+
+  test("mas_temas vuelve a la lista; inicio vuelve a la bienvenida", () => {
+    expect(advance(s("consulta_tema"), opt("mas_temas"), ctx).out).toEqual([nodeMessage("consultas", "whatsapp")]);
+    for (const st of ["consultas", "consulta_tema"] as const) {
+      const o = advance(s(st), opt("inicio"), ctx);
+      expect(o.session.state).toBe("menu");
+      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
+    }
+  });
+
+  test("otra_consulta deriva con el copy de consultas desde la lista y desde un tema", () => {
+    for (const st of ["consultas", "consulta_tema"] as const) {
+      const o = advance(s(st), opt("otra_consulta"), ctx);
+      expect(o.session.state).toBe("handoff");
+      expect(o.handoff).toBe(true);
+      expect(o.leadUpdate).toEqual({ status: "handoff" });
+      expect(o.out).toEqual([{ body: COPY.consultas.derivada }]);
+    }
+  });
+
+  test("id viejo/ajeno: mismo estado, mismo mensaje, retries sin cambios", () => {
+    for (const [st, id] of [["consultas", "guia:reprocann"], ["consultas", "mas_temas"], ["consulta_tema", "tema:costo"]] as const) {
+      const o = advance(s(st, { retries: 1 }), opt(id), ctx);
+      expect(o.session).toMatchObject({ state: st, retries: 1 });
+      expect(o.out).toEqual([nodeMessage(st, "whatsapp")]);
+      expect(o.handoff).toBeFalsy();
+    }
+  });
+
+  test("texto libre dos veces seguidas deriva; «persona» y «menú» siguen andando", () => {
+    for (const st of ["consultas", "consulta_tema"] as const) {
+      const o1 = advance(s(st), { kind: "intent", intent: "no_entendido" }, ctx);
+      expect(o1.session.retries).toBe(1);
+      expect(o1.handoff).toBeFalsy();
+      const o2 = advance(o1.session, { kind: "intent", intent: "no_entendido" }, ctx);
+      expect(o2.handoff).toBe(true);
+      expect(advance(s(st), { kind: "intent", intent: "humano" }, ctx).handoff).toBe(true);
+      expect(advance(s(st), { kind: "intent", intent: "menu" }, ctx).session.state).toBe("menu");
+    }
+    expect(advance(s("consultas"), { kind: "text", text: "hola" }, ctx).session.retries).toBe(1);
+  });
 });
