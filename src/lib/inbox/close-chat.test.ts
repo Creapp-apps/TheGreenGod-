@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { closedConversationPatch, nextAfterRemoval } from "./close-chat";
+import { closedConversationPatch } from "./close-chat";
 import { freshSession } from "@/lib/bot/state-machine";
 
 describe("closedConversationPatch", () => {
@@ -22,21 +22,5 @@ describe("closedConversationPatch", () => {
   test("nunca deja bot_active=true con handled_by='human'", () => {
     const p = closedConversationPatch(now);
     expect(p.bot_active && (p.handled_by as string) === "human").toBe(false);
-  });
-});
-
-describe("nextAfterRemoval", () => {
-  test("elige el siguiente de la lista", () => {
-    expect(nextAfterRemoval(["a", "b", "c"], "b")).toBe("c");
-  });
-  test("si era el último, elige el anterior", () => {
-    expect(nextAfterRemoval(["a", "b", "c"], "c")).toBe("b");
-  });
-  test("si era el único, no queda nada seleccionado", () => {
-    expect(nextAfterRemoval(["a"], "a")).toBeNull();
-  });
-  test("si no estaba en la lista, el primero (o nada)", () => {
-    expect(nextAfterRemoval(["a", "b"], "z")).toBe("a");
-    expect(nextAfterRemoval([], "z")).toBeNull();
   });
 });

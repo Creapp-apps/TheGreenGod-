@@ -24,10 +24,3 @@ export function closedConversationPatch(nowIso: string): ClosedConversationPatch
     bot_nudged_at: null,
   };
 }
-
-/** Qué queda seleccionado al quitar `removedId`: el siguiente, si no el anterior, si no nada. */
-export function nextAfterRemoval(ids: readonly string[], removedId: string): string | null {
-  const i = ids.indexOf(removedId);
-  if (i === -1) return ids[0] ?? null;
-  return ids[i + 1] ?? ids[i - 1] ?? null;
-}

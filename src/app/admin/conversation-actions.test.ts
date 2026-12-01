@@ -7,13 +7,14 @@ const h = vi.hoisted(() => ({
   adminCalls: [] as [string, unknown[]][],
   adminResult: { data: [{ id: "c1" }], error: null } as { data: unknown; error: unknown },
   revalidate: [] as string[],
+  role: "admin" as "admin" | "agente",
 }));
 
 // Builder encadenable falso: registra cada llamada y resuelve con h.results[`tabla.modo`].
 function builder(table: string, sink: Call[], resolve: (mode: string) => unknown) {
   const b: Record<string, unknown> = {};
   let mode = "select";
-  for (const m of ["select", "eq", "is", "update", "insert", "delete"]) {
+  for (const m of ["select", "eq", "is", "or", "update", "insert", "delete"]) {
     b[m] = (...args: unknown[]) => {
       sink.push([`${table}.${m}`, args]);
       if (m === "update" || m === "insert" || m === "delete") mode = m;
@@ -27,7 +28,11 @@ function builder(table: string, sink: Call[], resolve: (mode: string) => unknown
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => h.revalidate.push(p) }));
 vi.mock("@/lib/auth/roles", () => ({
-  requireRole: vi.fn(async () => ({ id: "staff1", role: "agente", full_name: null })),
+  // Jerárquico como el real: admin cumple "agente"; sin permiso redirige (tira).
+  requireRole: vi.fn(async (needed: "admin" | "agente") => {
+    if (needed === "admin" && h.role !== "admin") throw new Error("REDIRECT:/acceso-denegado");
+    return { id: "staff1", role: h.role, full_name: null };
+  }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
@@ -52,6 +57,7 @@ beforeEach(() => {
   h.revalidate.length = 0;
   h.results = {};
   h.adminResult = { data: [{ id: "c1" }], error: null };
+  h.role = "admin";
   vi.mocked(requireRole).mockClear();
 });
 
@@ -79,6 +85,27 @@ describe("closeConversation", () => {
     expect(typeof session.touchedAt).toBe("string");
     expect(callsOf(h.calls, "conversations.eq")).toContainEqual(["id", "c1"]);
     expect(h.revalidate).toContain("/admin/leads");
+  });
+
+  test("solo aplica a chats tomados por una persona (guardia server-side)", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    await closeConversation("c1");
+    expect(callsOf(h.calls, "conversations.or")).toEqual([["handled_by.eq.human,bot_active.eq.false"]]);
+  });
+
+  test("un chat que atiende el bot se rechaza y no cambia nada", async () => {
+    // El filtro handled_by=human|bot_active=false no matchea: 0 filas.
+    h.results["conversations.update"] = { data: [], error: null };
+    expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
+    expect(callsOf(h.calls, "leads.update")).toHaveLength(0);
+    expect(callsOf(h.calls, "lead_events.insert")).toHaveLength(0);
+    expect(h.revalidate).toHaveLength(0);
+  });
+
+  test("un agente puede cerrar", async () => {
+    h.role = "agente";
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    expect(await closeConversation("c1")).toEqual({ ok: true });
   });
 
   test("lead en handoff pasa a en_seguimiento (solo si sigue en handoff)", async () => {
@@ -132,12 +159,18 @@ describe("closeConversation", () => {
 });
 
 describe("deleteConversation", () => {
-  test("exige rol de staff y borra la conversación por service_role", async () => {
+  test("exige rol admin y borra la conversación por service_role", async () => {
     const res = await deleteConversation("c1");
-    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(requireRole).toHaveBeenCalledWith("admin");
     expect(res).toEqual({ ok: true });
     expect(callsOf(h.adminCalls, "conversations.delete")).toHaveLength(1);
     expect(callsOf(h.adminCalls, "conversations.eq")).toContainEqual(["id", "c1"]);
+  });
+
+  test("un agente (no admin) es rechazado y no se borra nada", async () => {
+    h.role = "agente";
+    await expect(deleteConversation("c1")).rejects.toThrow("REDIRECT:/acceso-denegado");
+    expect(h.adminCalls).toHaveLength(0);
   });
 
   test("no borra leads, contactos ni socios", async () => {

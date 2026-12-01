@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { LIST_STAGGER_CAP, MESSAGE_STAGGER_CAP, listStaggerIndex, messageStagger } from "./stagger";
+import {
+  LIST_STAGGER_CAP,
+  MESSAGE_STAGGER_CAP,
+  listKey,
+  listStaggerIndex,
+  messageStagger,
+} from "./stagger";
 
 describe("listStaggerIndex", () => {
   test("escalona los primeros y topea el resto", () => {
@@ -32,5 +38,16 @@ describe("messageStagger", () => {
     const before = [...Array(12).keys()].map((i) => messageStagger(i, 12));
     const after = [...Array(13).keys()].map((i) => messageStagger(i, 12)).slice(0, 12);
     expect(after).toEqual(before);
+  });
+});
+
+describe("listKey", () => {
+  test("cambia solo con pestaña o toggles (no con un refresh de datos)", () => {
+    const a = listKey("todos", false, false);
+    expect(listKey("todos", false, false)).toBe(a);
+    expect(listKey("whatsapp", false, false)).not.toBe(a);
+    expect(listKey("todos", true, false)).not.toBe(a);
+    expect(listKey("todos", false, true)).not.toBe(a);
+    expect(listKey("todos", true, false)).not.toBe(listKey("todos", false, true));
   });
 });

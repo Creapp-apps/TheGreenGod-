@@ -20,8 +20,10 @@ export async function closeConversation(conversationId: string): Promise<Result>
     .from("conversations")
     .update(closedConversationPatch(new Date().toISOString()))
     .eq("id", conversationId)
+    // Solo chats tomados por una persona: nunca se "cierra" uno que ya atiende el bot.
+    .or("handled_by.eq.human,bot_active.eq.false")
     .select("id, lead_id");
-  // RLS que bloquea devuelve 0 filas sin error.
+  // RLS que bloquea, chat inexistente o atendido por el bot: 0 filas sin error.
   if (error || !data || data.length === 0) return { ok: false, error: "No se pudo cerrar el chat." };
 
   const leadId = (data[0] as { lead_id: string | null }).lead_id;
@@ -53,11 +55,12 @@ export async function closeConversation(conversationId: string): Promise<Result>
 
 /**
  * "Eliminar chat": borra la conversación (los mensajes y el borrador de asociación caen
- * por cascade). Leads, contactos y socios NO se borran. Sin policy de DELETE para
+ * por cascade). Solo admin. Leads, contactos y socios NO se borran. Sin policy de DELETE para
  * authenticated: va por service_role tras validar el rol.
  */
 export async function deleteConversation(conversationId: string): Promise<Result> {
-  await requireRole("agente");
+  // Solo admin, igual que deleteLead.
+  await requireRole("admin");
   if (!conversationId) return { ok: false, error: "No se pudo eliminar el chat." };
   const { data, error } = await createAdminClient()
     .from("conversations")

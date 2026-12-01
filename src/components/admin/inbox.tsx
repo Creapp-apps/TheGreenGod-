@@ -27,8 +27,12 @@ import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-dr
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { closeConversation } from "@/app/admin/conversation-actions";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
-import { nextAfterRemoval } from "@/lib/inbox/close-chat";
-import { listStaggerIndex, messageStagger } from "@/lib/inbox/stagger";
+import {
+  CASCADE_WINDOW_MS,
+  listKey,
+  listStaggerIndex,
+  messageStagger,
+} from "@/lib/inbox/stagger";
 import {
   getConversationMessages,
   markConversationRead,
@@ -215,6 +219,22 @@ export function Inbox({
     [items, hiddenIds, tab, onlyUnread, onlyPending, filters, userId],
   );
 
+  // Cascada solo al montar y al cambiar pestaña/toggle; un router.refresh() que reordena
+  // filas existentes no la repite (React reinserta los nodos y el CSS reiniciaría la animación).
+  const currentListKey = listKey(tab, onlyPending, onlyUnread);
+  const [cascadeKey, setCascadeKey] = useState<string | null>(currentListKey);
+  const [seenListKey, setSeenListKey] = useState(currentListKey);
+  if (seenListKey !== currentListKey) {
+    setSeenListKey(currentListKey);
+    setCascadeKey(currentListKey);
+  }
+  const cascade = cascadeKey === currentListKey;
+  useEffect(() => {
+    if (cascadeKey === null) return;
+    const t = setTimeout(() => setCascadeKey(null), CASCADE_WINDOW_MS);
+    return () => clearTimeout(t);
+  }, [cascadeKey]);
+
   const selected = items.find((i) => i.id === selectedId) ?? null;
   const selectedConv = selected?.kind === "conversation" ? selected : null;
   const selectedLead = selected?.kind === "lead" ? selected : null;
@@ -232,9 +252,10 @@ export function Inbox({
     }, 520);
   }
 
+  // No se abre otro chat solo: lo marcaría como leído y en móvil dejaría al staff dentro
+  // del chat de otro paciente. Queda el estado vacío (en móvil, vuelve a la lista).
   function onConversationDeleted(id: string) {
-    const convIds = list.filter((i) => i.kind === "conversation").map((i) => i.id);
-    setSelectedId(nextAfterRemoval(convIds, id));
+    setSelectedId(null);
     removeWithAnimation(id);
   }
 
@@ -370,7 +391,7 @@ export function Inbox({
 
             {/* Al cambiar pestaña o toggle se remonta: fundido + cascada de nuevo (sin salto de layout). */}
             <div
-              key={`${tab}|${onlyPending ? 1 : 0}|${onlyUnread ? 1 : 0}`}
+              key={currentListKey}
               className="tgg-list-swap flex-1 overflow-y-auto"
             >
               {list.length === 0 ? (
@@ -384,6 +405,7 @@ export function Inbox({
                     <ConversationRow
                       key={i.id}
                       index={idx}
+                      cascade={cascade}
                       c={i}
                       active={selectedId === i.id}
                       removing={removingId === i.id}
@@ -393,6 +415,7 @@ export function Inbox({
                     <LeadRow
                       key={i.id}
                       index={idx}
+                      cascade={cascade}
                       l={i}
                       active={selectedId === i.id}
                       removing={removingId === i.id}
@@ -420,6 +443,7 @@ export function Inbox({
                 staff={staff}
                 onBack={() => setSelectedId(null)}
                 onDeleted={() => onConversationDeleted(selectedConv.id)}
+                isAdmin={isAdmin}
               />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center text-neutral-500">
@@ -489,12 +513,14 @@ function ToggleChip({
 function ConversationRow({
   c,
   index,
+  cascade,
   active,
   removing = false,
   onClick,
 }: {
   c: ConversationItem;
   index: number;
+  cascade: boolean;
   active: boolean;
   removing?: boolean;
   onClick: () => void;
@@ -507,7 +533,8 @@ function ConversationRow({
       onClick={onClick}
       style={staggerStyle(listStaggerIndex(index))}
       className={cn(
-        "tgg-cascade flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left transition-colors duration-150 hover:bg-neutral-50",
+        "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left transition-colors duration-150 hover:bg-neutral-50",
+        cascade && "tgg-cascade",
         active && "bg-neutral-100",
         removing && "tgg-row-out",
       )}
@@ -540,12 +567,14 @@ function ConversationRow({
 function LeadRow({
   l,
   index,
+  cascade,
   active,
   removing = false,
   onClick,
 }: {
   l: Extract<InboxItem, { kind: "lead" }>;
   index: number;
+  cascade: boolean;
   active: boolean;
   removing?: boolean;
   onClick: () => void;
@@ -561,7 +590,8 @@ function LeadRow({
       onFocus={warm}
       style={staggerStyle(listStaggerIndex(index))}
       className={cn(
-        "tgg-cascade relative flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        "relative flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        cascade && "tgg-cascade",
         isNew && !active && "bg-emerald-50/60",
         active && "bg-neutral-100",
         removing && "tgg-row-out",
@@ -598,11 +628,13 @@ function Thread({
   staff,
   onBack,
   onDeleted,
+  isAdmin,
 }: {
   conversation: Conversation;
   staff: Staff[];
   onBack: () => void;
   onDeleted: () => void;
+  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [confirmClose, setConfirmClose] = useState(false);
@@ -715,7 +747,8 @@ function Thread({
   return (
     // Al cambiar de chat el hilo se remonta (key): entra con un fundido corto.
     <div className="tgg-thread-in flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-neutral-200 px-4 py-3">
+      {/* flex-wrap: en móvil los controles bajan a una segunda línea en vez de recortarse. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 px-4 py-3">
         <button
           type="button"
           onClick={onBack}
@@ -727,7 +760,7 @@ function Thread({
         <span className="flex size-8 items-center justify-center rounded-full bg-neutral-100">
           <Icon className={cn("size-4", meta.color)} />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-32">
           <p className="truncate font-medium leading-tight">
             {nameOf(conversation)}
           </p>
@@ -784,7 +817,7 @@ function Thread({
             ]}
           />
         ) : null}
-        {confirmClose ? (
+        {botOn ? null : confirmClose ? (
           <span
             role="group"
             aria-label="Confirmar cierre del chat"
@@ -795,7 +828,6 @@ function Thread({
               type="button"
               onClick={closeChat}
               disabled={closing}
-              autoFocus
               className="flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
             >
               {closing && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
@@ -805,6 +837,7 @@ function Thread({
               type="button"
               onClick={() => setConfirmClose(false)}
               disabled={closing}
+              autoFocus
               className="rounded px-2 py-0.5 hover:bg-emerald-100 disabled:opacity-60"
             >
               Cancelar
@@ -820,15 +853,17 @@ function Thread({
             Cerrar chat
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setDeleteOpen(true)}
-          aria-label="Eliminar chat"
-          title="Eliminar chat"
-          className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
-        >
-          <Trash2 className="size-4" aria-hidden="true" />
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={() => setDeleteOpen(true)}
+            aria-label="Eliminar chat"
+            title="Eliminar chat"
+            className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+          </button>
+        ) : null}
       </header>
 
       {closedNotice ? (
@@ -937,7 +972,7 @@ function Thread({
           )}
         </button>
       </div>
-      {deleteOpen ? (
+      {deleteOpen && isAdmin ? (
         <DeleteConversationDialog
           conversationId={conversation.id}
           name={nameOf(conversation)}

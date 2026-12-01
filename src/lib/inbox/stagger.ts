@@ -22,3 +22,14 @@ export function messageStagger(index: number, initialCount: number): number | nu
   const first = initialCount - MESSAGE_STAGGER_CAP;
   return index < first ? null : index - Math.max(first, 0);
 }
+
+/**
+ * Clave de la lista visible: cambia solo con pestaña o toggles. La cascada corre al montar y
+ * cuando cambia esta clave, nunca en un router.refresh() (que reordena filas existentes).
+ */
+export function listKey(tab: string, onlyPending: boolean, onlyUnread: boolean): string {
+  return `${tab}|${onlyPending ? 1 : 0}|${onlyUnread ? 1 : 0}`;
+}
+
+/** Cuánto dura la ventana en la que las filas tienen la clase de cascada. */
+export const CASCADE_WINDOW_MS = 800;
