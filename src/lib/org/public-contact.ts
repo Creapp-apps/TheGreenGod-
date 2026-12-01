@@ -25,3 +25,21 @@ export async function getPublicContact(): Promise<PublicContact> {
     return { email: null, phone: null, address: null };
   }
 }
+
+// Correo para ejercer derechos sobre datos personales (política de privacidad y eliminación de
+// datos). A diferencia del pie de página, NO respeta el interruptor "mostrar correo": la ley
+// exige un canal de contacto visible. Si no hay correo cargado devuelve null.
+export async function getPrivacyContactEmail(): Promise<string | null> {
+  try {
+    const { data } = await createAdminClient()
+      .from("business_settings")
+      .select("value")
+      .eq("key", ORG_SETTINGS_KEY)
+      .maybeSingle();
+    const o = parseOrg((data as { value?: unknown } | null)?.value);
+    return o.contact_email || null;
+  } catch (e) {
+    console.error("[privacidad] getPrivacyContactEmail falló", e);
+    return null;
+  }
+}

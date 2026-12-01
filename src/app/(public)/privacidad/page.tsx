@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { getPrivacyContactEmail } from "@/lib/org/public-contact";
 
 export const metadata: Metadata = { title: "Política de privacidad" };
 
-export default function PrivacidadPage() {
+export default async function PrivacidadPage() {
+  const email = await getPrivacyContactEmail();
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 pb-12 pt-28 sm:px-6">
       <h1 className="font-pub-serif text-3xl font-semibold text-pub-ink">
@@ -35,8 +38,27 @@ export default function PrivacidadPage() {
         <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Tus derechos</h2>
         <p>
           Podés pedir acceso, rectificación o eliminación de tus datos en cualquier momento
-          escribiéndonos a [correo de contacto]. La Agencia de Acceso a la Información Pública es
-          el órgano de control de la ley.
+          {email ? (
+            <>
+              {" "}escribiéndonos a <a className="underline" href={`mailto:${email}`}>{email}</a>
+            </>
+          ) : (
+            " a través del formulario de contacto del sitio"
+          )}
+          . La Agencia de Acceso a la Información Pública es el órgano de control de la ley.
+        </p>
+        <p>
+          Para borrar tus datos seguí las instrucciones en{" "}
+          <Link className="underline" href="/eliminar-datos">Eliminación de datos</Link>.
+        </p>
+      </section>
+      <section className="space-y-2 leading-relaxed text-pub-muted">
+        <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Mensajes por WhatsApp e Instagram</h2>
+        <p>
+          Si nos escribís por WhatsApp o Instagram, recibimos tu nombre de perfil, tu número o
+          identificador y el contenido de tus mensajes, a través de la plataforma de Meta. Los
+          usamos solo para responderte y gestionar tu consulta. Meta trata esos datos según sus
+          propias políticas.
         </p>
       </section>
     </div>

@@ -34,6 +34,7 @@ export async function SiteFooter() {
             <li><Link href="/asociarme" className={link}>Asociarme al club</Link></li>
             <li><Link href="/turnos" className={link}>Reservar un turno</Link></li>
             <li><Link href="/privacidad" className={link}>Política de privacidad</Link></li>
+            <li><Link href="/terminos" className={link}>Términos del servicio</Link></li>
           </ul>
         </nav>
 
