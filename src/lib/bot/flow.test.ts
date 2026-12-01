@@ -15,8 +15,12 @@ function reachable(from: BotStateId, blocked?: BotStateId): Set<BotStateId> {
 }
 
 describe("BOT_FLOW", () => {
-  test("menu ofrece 4 opciones", () => {
-    expect(getNode("menu").options).toHaveLength(4);
+  test("menu ofrece 2 opciones: asociarme y consultas", () => {
+    const opts = getNode("menu").options!;
+    expect(opts.map((o) => [o.label, o.next])).toEqual([
+      ["🤝 Quiero asociarme", "consentimiento"],
+      ["💬 Consultas", "handoff"],
+    ]);
   });
 
   test("salud viene después de consentimiento", () => {

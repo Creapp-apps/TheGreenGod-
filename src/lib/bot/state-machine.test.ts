@@ -12,7 +12,7 @@ const s = (state: BotStateId, over: Partial<BotSession> = {}): BotSession => ({
 
 describe("advance", () => {
   test("menu opción 1 -> consentimiento, status calificando", () => {
-    const o = advance(s("menu"), { kind: "option", optionId: "tramitar" });
+    const o = advance(s("menu"), { kind: "option", optionId: "asociarme" });
     expect(o.session.state).toBe("consentimiento");
     expect(o.leadUpdate?.status).toBe("calificando");
     expect(o.reply).toContain("Ley 25.326");
