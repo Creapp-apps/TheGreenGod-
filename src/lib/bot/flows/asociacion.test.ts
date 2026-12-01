@@ -252,6 +252,67 @@ describe("asociación: corregir un dato", () => {
     expect(advance(session, text("abc"), wa).handoff).toBe(true);
   });
 
+  describe("teléfono (solo canales sin WhatsApp)", () => {
+    const pickIg = (id: string, session = sess("a_corregir"), ctx: BotContext = ig) =>
+      advance(session, { kind: "option", optionId: id }, ctx);
+
+    test.each(["instagram", "messenger"] as const)("%s: la lista tiene 10 filas con Teléfono, títulos <= 24", (channel) => {
+      const o = advance(sess("a_resumen"), { kind: "option", optionId: "corregir" }, { channel });
+      const list = o.out[0].list!;
+      expect(list.rows).toHaveLength(10);
+      expect(list.rows.map((r) => r.title).slice(-2)).toEqual(["Teléfono", "Volver al resumen"]);
+      expect(list.rows.map((r) => r.id)).toContain("grupo:telefono");
+      expect(list.cta.length).toBeLessThanOrEqual(20);
+      for (const r of list.rows) expect(r.title.length).toBeLessThanOrEqual(24);
+      expect(o.out).toEqual([nodeMessage("a_corregir", channel)]);
+    });
+
+    test("whatsapp: 9 filas, sin Teléfono", () => {
+      const rows = nodeMessage("a_corregir", "whatsapp").list!.rows;
+      expect(rows).toHaveLength(9);
+      expect(rows.map((r) => r.title)).not.toContain("Teléfono");
+    });
+
+    test("instagram: corregir teléfono pregunta solo el teléfono y vuelve al resumen con draft_summary", () => {
+      let o = pickIg("grupo:telefono");
+      expect(o.session.state).toBe("a_telefono");
+      expect(o.session.answers.corrigiendo).toBe("telefono");
+      expect(o.out).toEqual([nodeMessage("a_telefono")]);
+      o = advance(o.session, text("11 2345-6789"), ig);
+      expect(o.session.state).toBe("a_resumen");
+      expect(o.out).toEqual([]);
+      expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
+      expect(o.effects[0]).toMatchObject({ type: "draft", field: "telefono" });
+      expect(o.session.answers).toEqual({ flujo: "asociacion" });
+    });
+
+    test("instagram: teléfono inválido reintenta con el error y la 3.ª deriva", () => {
+      let session = pickIg("grupo:telefono").session;
+      const o = advance(session, text("abc"), ig);
+      expect(o.session).toMatchObject({ state: "a_telefono", retries: 1 });
+      expect(o.out).toHaveLength(2);
+      expect(o.out[0].body).not.toBe(COPY.noEntendido);
+      session = o.session;
+      session = advance(session, text("abc"), ig).session;
+      expect(advance(session, text("abc"), ig).handoff).toBe(true);
+    });
+
+    test("whatsapp: grupo:telefono es ajeno, reenvía la lista de WhatsApp sin avanzar ni sumar reintento", () => {
+      const o = pickIg("grupo:telefono", sess("a_corregir", { retries: 1 }), wa);
+      expect(o.session).toMatchObject({ state: "a_corregir", retries: 1 });
+      expect(o.session.answers.corrigiendo).toBeUndefined();
+      expect(o.out).toEqual([nodeMessage("a_corregir", "whatsapp")]);
+      expect(o.out[0].list!.rows).toHaveLength(9);
+      expect(o.effects).toEqual([]);
+    });
+
+    test("instagram: texto en la lista cuenta reintento y reenvía la lista de 10 filas", () => {
+      const o = advance(sess("a_corregir"), text("hola"), ig);
+      expect(o.session.retries).toBe(1);
+      expect(o.out.at(-1)!.list!.rows).toHaveLength(10);
+    });
+  });
+
   test("el intent menú sigue funcionando", () => {
     expect(advance(sess("a_corregir"), { kind: "intent", intent: "menu" }, wa).session.state).toBe("menu");
   });

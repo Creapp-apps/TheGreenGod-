@@ -201,7 +201,7 @@ export async function runBot(
 
   /** Mensaje del estado actual, re-renderizado (los t_* con datos frescos). */
   const renderCurrent = async (): Promise<OutMessage[]> =>
-    isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state)];
+    isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state, conv.channel)];
 
   // ------------------------------------------------------------------ evento -> outcome
   let outcome: BotOutcome;
@@ -242,7 +242,7 @@ export async function runBot(
       event = { kind: "option", optionId };
     } else if (BUTTON_STATES.has(prev.state)) {
       const current =
-        prev.state === "t_confirmar" ? (await renderTurnoState(prev, await getTurno(), tctx))[0] : nodeMessage(prev.state);
+        prev.state === "t_confirmar" ? (await renderTurnoState(prev, await getTurno(), tctx))[0] : nodeMessage(prev.state, conv.channel);
       // Primero los intents globales deterministas («persona», «menú»): no dependen del LLM.
       event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, toOptions(current)));
     } else {

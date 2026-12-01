@@ -823,6 +823,15 @@ describe("corregir un dato", () => {
     expect(botState()).toMatchObject({ state: "a_domicilio", answers: { flujo: "asociacion", corrigiendo: "domicilio" } });
   });
 
+  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 10 filas", async () => {
+    seedConv({ channel: "instagram", external_id: "ig-1", bot_state: session({ state: "a_corregir", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", null, "grupo:inexistente");
+    expect(botState()).toMatchObject({ state: "a_corregir", retries: 0 });
+    expect(sentMsgs()[0].list?.rows).toHaveLength(10);
+    await runBot("c1", null, "grupo:telefono");
+    expect(botState()).toMatchObject({ state: "a_telefono", answers: { corrigiendo: "telefono" } });
+  });
+
   test("corregir el DNI a uno de un socio existente deriva por el resumen", async () => {
     seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion", corrigiendo: "dni" } }) });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];

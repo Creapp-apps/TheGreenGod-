@@ -97,6 +97,7 @@ export const COPY = {
         domicilio: "Domicilio",
         medico: "Médico y matrícula",
         diagnostico: "Diagnóstico",
+        telefono: "Teléfono",
       },
     },
     firma:

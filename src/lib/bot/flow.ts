@@ -2,7 +2,7 @@ import { SITE_URL } from "@/lib/meta/config";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
 import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
-import { CORREGIR_NODE } from "./flows/asociacion";
+import { corregirMessage } from "./flows/asociacion";
 import type { OutMessage } from "./out-message";
 import {
   parseApellido, parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombre,
@@ -147,12 +147,12 @@ const FIRMA_NODE: OutMessage = {
  * Mensaje del estado. a_resumen real lo arma el runner con `buildResumen` (datos del borrador);
  * acá queda una versión genérica con los mismos botones. Los t_* sin handler caen al menú.
  */
-export function nodeMessage(id: BotStateId): OutMessage {
+export function nodeMessage(id: BotStateId, channel = "whatsapp"): OutMessage {
   if (isStaticState(id)) return BOT_FLOW[id].message;
   const step = asocStep(id);
   if (step) return { body: step.prompt };
   if (id === "a_resumen") return RESUMEN_NODE;
-  if (id === "a_corregir") return CORREGIR_NODE;
+  if (id === "a_corregir") return corregirMessage(channel);
   if (id === "a_firma") return FIRMA_NODE;
   return BOT_FLOW.menu.message;
 }

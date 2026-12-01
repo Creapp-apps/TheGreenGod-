@@ -2,8 +2,8 @@ import { COPY } from "../copy";
 import type { BotStateId } from "../flow.types";
 import type { OutMessage } from "../out-message";
 
-/** Datos que se pueden corregir desde el resumen y los pasos que se vuelven a preguntar (`a_telefono` no entra). */
-export const CORRECCION_GRUPOS: { id: string; titulo: string; pasos: BotStateId[] }[] = [
+/** Datos que se pueden corregir desde el resumen y los pasos que se vuelven a preguntar (`telefono` solo se ofrece fuera de WhatsApp). */
+export const CORRECCION_GRUPOS: { id: string; titulo: string; pasos: BotStateId[]; soloSinWhatsapp?: boolean }[] = [
   { id: "nombre", titulo: COPY.asoc.corregir.grupos.nombre, pasos: ["a_nombre", "a_apellido"] },
   { id: "nacimiento", titulo: COPY.asoc.corregir.grupos.nacimiento, pasos: ["a_nacimiento"] },
   { id: "dni", titulo: COPY.asoc.corregir.grupos.dni, pasos: ["a_dni"] },
@@ -12,22 +12,28 @@ export const CORRECCION_GRUPOS: { id: string; titulo: string; pasos: BotStateId[
   { id: "domicilio", titulo: COPY.asoc.corregir.grupos.domicilio, pasos: ["a_domicilio", "a_localidad", "a_provincia"] },
   { id: "medico", titulo: COPY.asoc.corregir.grupos.medico, pasos: ["a_medico", "a_matricula"] },
   { id: "diagnostico", titulo: COPY.asoc.corregir.grupos.diagnostico, pasos: ["a_diagnostico"] },
+  // En WhatsApp el teléfono es el wa_id: solo se corrige en canales donde se pregunta.
+  { id: "telefono", titulo: COPY.asoc.corregir.grupos.telefono, pasos: ["a_telefono"], soloSinWhatsapp: true },
 ];
+
+/** Grupos corregibles en el canal (en WhatsApp no está el teléfono). */
+export const gruposFor = (channel: string) =>
+  CORRECCION_GRUPOS.filter((g) => !g.soloSinWhatsapp || channel !== "whatsapp");
 
 export const GRUPO_PREFIX = "grupo:";
 export const VOLVER_RESUMEN = "volver_resumen";
 
 /** Lista «¿Qué dato querés corregir?». */
-export const CORREGIR_NODE: OutMessage = {
+export const corregirMessage = (channel: string): OutMessage => ({
   body: COPY.asoc.corregir.body,
   list: {
     cta: COPY.asoc.corregir.cta,
     rows: [
-      ...CORRECCION_GRUPOS.map((g) => ({ id: `${GRUPO_PREFIX}${g.id}`, title: g.titulo })),
+      ...gruposFor(channel).map((g) => ({ id: `${GRUPO_PREFIX}${g.id}`, title: g.titulo })),
       { id: VOLVER_RESUMEN, title: COPY.asoc.corregir.volver },
     ],
   },
-};
+});
 
 const val = (v: string | undefined) => (v && v.trim() ? v : "—");
 

@@ -6,7 +6,7 @@ import {
   asocStep, asocStepsFor, GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
 import type { BotStateId } from "./flow.types";
-import { CORRECCION_GRUPOS, GRUPO_PREFIX, VOLVER_RESUMEN } from "./flows/asociacion";
+import { CORRECCION_GRUPOS, gruposFor, GRUPO_PREFIX, VOLVER_RESUMEN } from "./flows/asociacion";
 import { optionIds, type OutMessage } from "./out-message";
 
 export type BotEvent =
@@ -81,10 +81,16 @@ export function toHandoff(session: BotSession): BotOutcome {
 }
 
 /** Transición exitosa (resetea retries); envía el mensaje del destino. */
-function go(session: BotSession, next: BotStateId, patch: Partial<BotSession> = {}, extra: Partial<BotOutcome> = {}): BotOutcome {
+function go(
+  session: BotSession,
+  next: BotStateId,
+  patch: Partial<BotSession> = {},
+  extra: Partial<BotOutcome> = {},
+  channel?: string,
+): BotOutcome {
   return {
     session: { ...session, ...patch, state: next, retries: 0 },
-    out: [nodeMessage(next)],
+    out: [nodeMessage(next, channel)],
     effects: [],
     ...extra,
   };
@@ -95,16 +101,16 @@ export function toMenu(session: BotSession): BotOutcome {
 }
 
 /** Mismo estado, mismo mensaje, retries sin cambios (botón viejo de otro estado). */
-function resend(session: BotSession): BotOutcome {
-  return { session: { ...session }, out: [nodeMessage(session.state)], effects: [] };
+function resend(session: BotSession, channel?: string): BotOutcome {
+  return { session: { ...session }, out: [nodeMessage(session.state, channel)], effects: [] };
 }
 
-function retry(session: BotSession): BotOutcome {
+function retry(session: BotSession, channel?: string): BotOutcome {
   const retries = session.retries + 1;
   if (retries >= MAX_RETRIES) return toHandoff({ ...session, retries });
   return {
     session: { ...session, retries },
-    out: [{ body: COPY.noEntendido }, nodeMessage(session.state)],
+    out: [{ body: COPY.noEntendido }, nodeMessage(session.state, channel)],
     effects: [],
   };
 }
@@ -168,18 +174,19 @@ function backToResumen(session: BotSession, effects: Effect[] = []): BotOutcome 
   };
 }
 
-function asocCorregir(session: BotSession, event: BotEvent): BotOutcome {
-  if (event.kind !== "option") return retry(session);
-  if (!optionIds(nodeMessage("a_corregir")).includes(event.optionId)) return resend(session);
+function asocCorregir(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
+  if (event.kind !== "option") return retry(session, ctx.channel);
+  // Los ids se validan contra la lista del canal (en WhatsApp `grupo:telefono` es ajeno).
+  if (!optionIds(nodeMessage("a_corregir", ctx.channel)).includes(event.optionId)) return resend(session, ctx.channel);
   if (event.optionId === VOLVER_RESUMEN) return backToResumen(session);
-  const grupo = CORRECCION_GRUPOS.find((g) => `${GRUPO_PREFIX}${g.id}` === event.optionId)!;
+  const grupo = gruposFor(ctx.channel).find((g) => `${GRUPO_PREFIX}${g.id}` === event.optionId)!;
   return go(session, grupo.pasos[0], { answers: { ...session.answers, corrigiendo: grupo.id } });
 }
 
-function asocResumen(session: BotSession, event: BotEvent): BotOutcome {
+function asocResumen(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
   if (event.kind !== "option") return retry(session);
   if (!optionIds(nodeMessage("a_resumen")).includes(event.optionId)) return resend(session);
-  if (event.optionId === "corregir") return go(session, "a_corregir");
+  if (event.optionId === "corregir") return go(session, "a_corregir", {}, {}, ctx.channel);
   return {
     session: { ...session, state: "a_firma", retries: 0 },
     out: [],
@@ -206,8 +213,8 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
   if (session.state === "fin") return toMenu(session);
 
   if (asocStep(session.state)) return asocTextStep(session, event, ctx);
-  if (session.state === "a_resumen") return asocResumen(session, event);
-  if (session.state === "a_corregir") return asocCorregir(session, event);
+  if (session.state === "a_resumen") return asocResumen(session, event, ctx);
+  if (session.state === "a_corregir") return asocCorregir(session, event, ctx);
   if (session.state === "a_firma") return asocFirma(session, event);
 
   // Pasos t_* sin handler todavía (Tarea 9): vuelven al menú.
