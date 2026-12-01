@@ -104,6 +104,50 @@ export type Database = {
           },
         ]
       }
+      asociacion_borradores: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          data: Json
+          expires_at: string | null
+          id: string
+          links_issued: number
+          links_window_start: string | null
+          token_hash: string | null
+          used_at: string | null
+        }
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          data?: Json
+          expires_at?: string | null
+          id?: string
+          links_issued?: number
+          links_window_start?: string | null
+          token_hash?: string | null
+          used_at?: string | null
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          data?: Json
+          expires_at?: string | null
+          id?: string
+          links_issued?: number
+          links_window_start?: string | null
+          token_hash?: string | null
+          used_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "asociacion_borradores_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: true
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       business_settings: {
         Row: {
           key: string
@@ -229,7 +273,9 @@ export type Database = {
         Row: {
           assigned_to: string | null
           bot_active: boolean
+          bot_nudged_at: string | null
           bot_state: string | null
+          bot_waiting_since: string | null
           channel: string
           contact_handle: string | null
           contact_id: string | null
@@ -247,7 +293,9 @@ export type Database = {
         Insert: {
           assigned_to?: string | null
           bot_active?: boolean
+          bot_nudged_at?: string | null
           bot_state?: string | null
+          bot_waiting_since?: string | null
           channel: string
           contact_handle?: string | null
           contact_id?: string | null
@@ -265,7 +313,9 @@ export type Database = {
         Update: {
           assigned_to?: string | null
           bot_active?: boolean
+          bot_nudged_at?: string | null
           bot_state?: string | null
+          bot_waiting_since?: string | null
           channel?: string
           contact_handle?: string | null
           contact_id?: string | null
