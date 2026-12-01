@@ -1,0 +1,244 @@
+// Núcleo de reserva compartido por la web (server actions) y el bot de WhatsApp.
+// SIN "use server": los server actions son endpoints públicos y esto no debe serlo.
+import type { createAdminClient } from "@/lib/supabase/admin";
+import { resolveTz } from "@/lib/time/zone";
+import { resolveContactId } from "@/lib/socios/contacts";
+import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
+import type { Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
+
+type Db = ReturnType<typeof createAdminClient>;
+
+const PG_EXCLUSION_VIOLATION = "23P01";
+const DAY_MS = 86_400_000;
+export const MAX_WINDOW_DAYS = 45;
+export const MAX_ACTIVE_APPTS = 2;
+const MAX_DAYS_LISTED = 10;
+const WEEKDAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+export type PublicDoctor = {
+  id: string;
+  full_name: string;
+  especialidad: string | null;
+  avatar_url: string | null;
+  matricula: string | null;
+  refeps: string | null;
+};
+
+export type BookInput = {
+  doctorId: string;
+  startsAt: string;
+  durationMin: number;
+  nombre: string;
+  dni: string;
+  telefono: string;
+  email: string;
+  origin: "web" | "whatsapp";
+  consentKind: "booking_web" | "booking_whatsapp";
+};
+
+export function localDate(ms: number, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(ms));
+}
+
+export async function listBookableDoctors(db: Db): Promise<PublicDoctor[]> {
+  const { data } = await db
+    .from("doctors")
+    .select("id,full_name,especialidad,avatar_url,matricula,refeps")
+    .eq("active", true)
+    .order("full_name");
+  return ((data ?? []) as PublicDoctor[]).map((d) => ({
+    id: d.id,
+    full_name: d.full_name,
+    especialidad: d.especialidad,
+    avatar_url: d.avatar_url,
+    matricula: d.matricula,
+    refeps: d.refeps,
+  }));
+}
+
+export async function loadSchedule(db: Db, doctorId: string, fromIso: string, toIso: string) {
+  const [av, off, appts] = await Promise.all([
+    db
+      .from("doctor_availability")
+      .select("weekday,start_time,end_time,slot_minutes")
+      .eq("doctor_id", doctorId)
+      .eq("active", true),
+    db.from("doctor_time_off").select("date,start_time,end_time").eq("doctor_id", doctorId),
+    db
+      .from("appointments")
+      .select("starts_at,ends_at,status")
+      .eq("doctor_id", doctorId)
+      .not("status", "in", "(cancelado,ausente)")
+      .gte("starts_at", fromIso)
+      .lt("starts_at", toIso)
+      .order("starts_at"),
+  ]);
+  const norm = (t: string) => t.slice(0, 5);
+  const availability = ((av.data ?? []) as Availability[]).map((a) => ({
+    ...a,
+    start_time: norm(a.start_time),
+    end_time: norm(a.end_time),
+  }));
+  const timeOff = ((off.data ?? []) as TimeOff[]).map((o) => ({
+    ...o,
+    start_time: o.start_time ? norm(o.start_time) : null,
+    end_time: o.end_time ? norm(o.end_time) : null,
+  }));
+  return {
+    failed: !!(av.error || off.error || appts.error),
+    availability,
+    timeOff,
+    appointments: (appts.data ?? []) as ApptSpan[],
+  };
+}
+
+/** Horarios libres futuros de un doctor activo entre dos fechas locales (AAAA-MM-DD), con tope de ventana. */
+export async function listSlotsInRange(
+  db: Db,
+  doctorId: string,
+  range: { from: string; to: string },
+  tz: string,
+  nowMs: number = Date.now(),
+): Promise<Slot[]> {
+  const today = localDate(nowMs, tz);
+  const from = range.from > today ? range.from : today;
+  const maxTo = new Date(Date.parse(`${from}T00:00:00Z`) + MAX_WINDOW_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const to = range.to < maxTo ? range.to : maxTo;
+  if (to < from) return [];
+
+  const { data: doctor } = await db.from("doctors").select("id,active").eq("id", doctorId).eq("active", true).single();
+  if (!doctor) return [];
+
+  const fromIso = new Date(Date.parse(`${from}T00:00:00Z`) - DAY_MS).toISOString();
+  const toIso = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
+  const sched = await loadSchedule(db, doctorId, fromIso, toIso);
+  if (sched.failed) return [];
+  return generateSlots({
+    availability: sched.availability,
+    timeOff: sched.timeOff,
+    appointments: sched.appointments,
+    dateRange: { from, to },
+    tz,
+  })
+    .filter((s) => Date.parse(s.starts_at) > nowMs)
+    .map((s) => ({ starts_at: s.starts_at, ends_at: s.ends_at }));
+}
+
+export async function listSlotsForDay(db: Db, doctorId: string, dayKey: string, tz: string): Promise<Slot[]> {
+  return listSlotsInRange(db, doctorId, { from: dayKey, to: dayKey }, tz);
+}
+
+export async function listAvailableDays(
+  db: Db,
+  doctorId: string,
+  tz: string,
+  nowMs: number = Date.now(),
+): Promise<{ dayKey: string; label: string; count: number }[]> {
+  const today = localDate(nowMs, tz);
+  const to = new Date(Date.parse(`${today}T00:00:00Z`) + MAX_WINDOW_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const slots = await listSlotsInRange(db, doctorId, { from: today, to }, tz, nowMs);
+  const counts = new Map<string, number>();
+  for (const s of slots) {
+    const k = localDate(Date.parse(s.starts_at), tz);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, MAX_DAYS_LISTED)
+    .map(([dayKey, count]) => {
+      const [, m, d] = dayKey.split("-");
+      const wd = WEEKDAYS[new Date(`${dayKey}T12:00:00Z`).getUTCDay()];
+      return { dayKey, label: `${wd} ${d}/${m}`, count };
+    });
+}
+
+export async function bookAppointmentCore(
+  db: Db,
+  v: BookInput,
+): Promise<{ ok: boolean; error?: "slot_invalido" | "slot_ocupado" | "limite_turnos" | "error" }> {
+  const startMs = Date.parse(v.startsAt);
+  if (Number.isNaN(startMs) || startMs <= Date.now()) return { ok: false, error: "slot_invalido" };
+
+  const phone = v.telefono.trim();
+  const email = v.email.trim().toLowerCase();
+
+  const { data: doctor } = await db
+    .from("doctors")
+    .select("id,fee_amount,active")
+    .eq("id", v.doctorId)
+    .single();
+  if (!doctor || !(doctor as { active?: boolean }).active) return { ok: false, error: "slot_invalido" };
+
+  // TZ leída con el cliente recibido (el bot no tiene cookies de sesión).
+  const { data: hours } = await db.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
+  const tz = resolveTz((hours as { value?: unknown } | null)?.value);
+  const sched = await loadSchedule(
+    db,
+    v.doctorId,
+    new Date(startMs - DAY_MS).toISOString(),
+    new Date(startMs + 2 * DAY_MS).toISOString(),
+  );
+  if (sched.failed) return { ok: false, error: "error" };
+  const check = canBookSlot({
+    startsAt: v.startsAt,
+    durationMin: v.durationMin,
+    availability: sched.availability,
+    timeOff: sched.timeOff,
+    appointments: sched.appointments,
+    tz,
+  });
+  if (!check.ok) return { ok: false, error: "slot_invalido" };
+
+  const c = await resolveContactId(db, { email, phone, display: v.nombre });
+  if (c.error || !c.contactId) return { ok: false, error: "error" };
+
+  // Tope por contact_id (matchee por email o teléfono, el mismo contacto siempre cuenta).
+  const { count } = await db
+    .from("appointments")
+    .select("id", { count: "exact", head: true })
+    .eq("contact_id", c.contactId)
+    .in("status", ["pendiente_pago", "confirmado"]);
+  if ((count ?? 0) >= MAX_ACTIVE_APPTS) return { ok: false, error: "limite_turnos" };
+
+  // Consentimiento primero y verificado: es la evidencia legal (Ley 25.326).
+  const { error: ce } = await db.from("consents").insert({
+    contact_id: c.contactId,
+    kind: v.consentKind,
+    accepted_at: new Date().toISOString(),
+  });
+  if (ce) return { ok: false, error: "error" };
+
+  const notes = `DNI: ${v.dni.trim()}`;
+  const { error } = await db
+    .from("appointments")
+    .insert({
+      doctor_id: v.doctorId,
+      contact_id: c.contactId,
+      starts_at: new Date(startMs).toISOString(),
+      ends_at: new Date(startMs + v.durationMin * 60_000).toISOString(),
+      status: "pendiente_pago",
+      origin: v.origin,
+      notes,
+      fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    return { ok: false, error: (error as { code?: string }).code === PG_EXCLUSION_VIOLATION ? "slot_ocupado" : "error" };
+  }
+
+  // Lead DESPUÉS del turno (un 23P01 no deja lead huérfano). appointments.lead_id queda
+  // null a propósito: el turno ya existe y es el dato crítico; si el lead falla se loguea.
+  const { error: le } = await db
+    .from("leads")
+    .insert({ contact_id: c.contactId, channel_source: v.origin === "web" ? "web" : "whatsapp", notes })
+    .select("id")
+    .single();
+  if (le) console.error("bookAppointmentCore: lead insert failed", le);
+  return { ok: true };
+}
