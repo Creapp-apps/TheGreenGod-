@@ -120,7 +120,7 @@ describe("asociación: resumen y firma", () => {
   ]);
 
   test("buildResumen incluye los datos, no el diagnóstico, y trae los botones", () => {
-    const m = buildResumen(data);
+    const m = buildResumen(data, "whatsapp");
     for (const v of ["Ana Pérez", "30123456", "15/03/1990", "ana@mail.com", "ABC123DEF4567", "123456", "Av. Siempre Viva 742", "Rosario", "Santa Fe", "Dra. Gómez", "MN 1234"]) {
       expect(m.body).toContain(v);
     }
@@ -139,10 +139,31 @@ describe("asociación: resumen y firma", () => {
       expect(m.body).toContain("📞 Teléfono: +54 9 341 555 0000");
       expect(m.body).not.toContain("ZZ-DIAG-SECRETO-ZZ");
     }
-    for (const m of [buildResumen(d, "whatsapp"), buildResumen(d)]) {
+    for (const m of [buildResumen(d, "whatsapp")]) {
       expect(m.body).not.toContain("Teléfono");
       expect(m.body).not.toContain("+54 9 341 555 0000");
       expect(m.body).not.toContain("ZZ-DIAG-SECRETO-ZZ");
+    }
+  });
+
+  test("buildResumen con datos de largo máximo: <= 1000 caracteres en todos los canales, sin diagnóstico", () => {
+    const big = (n: number) => "Ñ".repeat(n);
+    const max = {
+      nombre: big(80), apellido: big(80), dni: "1".repeat(20), fecha_nacimiento: "1990-03-15",
+      email: big(254), codigo_vinculacion: big(20), numero_tramite: big(20),
+      domicilio: big(160), localidad: big(80), provincia: big(80),
+      medico_tratante: big(120), medico_matricula: big(60), telefono: big(30),
+      diagnostico: "ZZ-DIAG-SECRETO-ZZ",
+    };
+    for (const ch of ["whatsapp", "instagram", "messenger"]) {
+      const m = buildResumen(max, ch);
+      expect(m.body.length).toBeLessThanOrEqual(1000);
+      expect(m.body).toContain("…");
+      expect(m.body).not.toContain("ZZ-DIAG-SECRETO-ZZ");
+      expect(m.buttons).toEqual([
+        { id: "confirmar", title: "Confirmar" },
+        { id: "corregir", title: "Corregir" },
+      ]);
     }
   });
 
@@ -291,7 +312,7 @@ describe("asociación: corregir un dato", () => {
       let o = pickIg("grupo:telefono");
       expect(o.session.state).toBe("a_telefono");
       expect(o.session.answers.corrigiendo).toBe("telefono");
-      expect(o.out).toEqual([nodeMessage("a_telefono", "whatsapp")]);
+      expect(o.out).toEqual([nodeMessage("a_telefono", "instagram")]);
       o = advance(o.session, text("11 2345-6789"), ig);
       expect(o.session.state).toBe("a_resumen");
       expect(o.out).toEqual([]);

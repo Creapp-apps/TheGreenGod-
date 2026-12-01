@@ -37,6 +37,12 @@ export const corregirMessage = (channel: string): OutMessage => ({
 
 const val = (v: string | undefined) => (v && v.trim() ? v : "—");
 
+/** Recorta un valor para mostrarlo (el borrador guardado no cambia). */
+const clip = (v: string | undefined, max: number) => {
+  const x = val(v);
+  return x.length > max ? `${x.slice(0, max - 1)}…` : x;
+};
+
 /** Formatea ISO (AAAA-MM-DD) como DD/MM/AAAA; si no es ISO lo deja tal cual. */
 function fechaAr(v: string | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v ?? "");
@@ -44,21 +50,21 @@ function fechaAr(v: string | undefined): string {
 }
 
 /** Mensaje de resumen de la asociación. Nunca incluye el diagnóstico. */
-export function buildResumen(data: Record<string, string>, channel = "whatsapp"): OutMessage {
+export function buildResumen(data: Record<string, string>, channel: string): OutMessage {
   const lines = [
     COPY.asoc.resumen.titulo,
     "",
-    `👤 Nombre y apellido: ${val(data.nombre)} ${val(data.apellido)}`,
-    `🪪 DNI: ${val(data.dni)}`,
+    `👤 Nombre y apellido: ${clip(`${val(data.nombre)} ${val(data.apellido)}`, 40)}`,
+    `🪪 DNI: ${clip(data.dni, 20)}`,
     `🎂 Fecha de nacimiento: ${fechaAr(data.fecha_nacimiento)}`,
-    `📧 Email: ${val(data.email)}`,
-    `🔑 Código de vinculación: ${val(data.codigo_vinculacion)}`,
-    `📄 N.º de trámite: ${val(data.numero_tramite)}`,
-    `🏠 Domicilio: ${val(data.domicilio)}, ${val(data.localidad)}, ${val(data.provincia)}`,
-    `🩺 Médico/a: ${val(data.medico_tratante)}`,
-    `🏥 Matrícula: ${val(data.medico_matricula)}`,
+    `📧 Email: ${clip(data.email, 50)}`,
+    `🔑 Código de vinculación: ${clip(data.codigo_vinculacion, 20)}`,
+    `📄 N.º de trámite: ${clip(data.numero_tramite, 20)}`,
+    `🏠 Domicilio: ${clip(data.domicilio, 40)}, ${clip(data.localidad, 40)}, ${clip(data.provincia, 40)}`,
+    `🩺 Médico/a: ${clip(data.medico_tratante, 40)}`,
+    `🏥 Matrícula: ${clip(data.medico_matricula, 40)}`,
     // En WhatsApp el teléfono es el wa_id; en otros canales el paciente lo carga y puede corregirlo.
-    ...(channel !== "whatsapp" ? [`📞 Teléfono: ${val(data.telefono)}`] : []),
+    ...(channel !== "whatsapp" ? [`📞 Teléfono: ${clip(data.telefono, 30)}`] : []),
     "📋 Diagnóstico: cargado ✔",
     "",
     COPY.asoc.resumen.pie,
