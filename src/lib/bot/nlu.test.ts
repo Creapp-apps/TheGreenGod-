@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { classifyReply, mapLlmResult } from "./nlu";
+import { classifyReply, detectGlobalIntent, mapLlmResult } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -43,6 +43,18 @@ describe("classifyReply (determinista)", () => {
       kind: "intent",
       intent: "humano",
     });
+  });
+
+  test("la palabra sola «persona»/«humano» deriva (classifyReply y detectGlobalIntent)", async () => {
+    for (const text of ["persona", "Persona.", "humano", "una persona", "HUMANO!", "asesora", "operador", "agente"]) {
+      expect(await classifyReply({ text, options: OPTIONS })).toEqual({ kind: "intent", intent: "humano" });
+      expect(detectGlobalIntent(text)).toEqual({ kind: "intent", intent: "humano" });
+    }
+  });
+  test("«persona» dentro de una frase más larga no deriva (detectGlobalIntent)", () => {
+    for (const text of ["Calle La Persona 123", "dolor que afecta a la persona", "persona jurídica", "humano 12"]) {
+      expect(detectGlobalIntent(text)).toBeNull();
+    }
   });
 
   test("consultas de compra, catálogo o dispensa se derivan a una persona", async () => {

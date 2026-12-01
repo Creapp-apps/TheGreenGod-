@@ -380,11 +380,39 @@ describe("pasos de texto libre", () => {
     expect(sentMsgs()[0].list?.rows[0].id).toBe("day:2026-12-10");
   });
 
-  test("«persona» en un paso de datos deriva sin LLM", async () => {
+  test("«quiero hablar con una persona» en un paso de datos deriva sin LLM", async () => {
     seedConv({ bot_state: session({ state: "a_domicilio", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot("c1", "quiero hablar con una persona");
     expect(classifyReply).not.toHaveBeenCalled();
     expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test.each([
+    ["a_nombre", { flujo: "asociacion" }],
+    ["t_nombre", { flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30" }],
+    ["a_firma", { flujo: "asociacion" }],
+  ])("la palabra sola «persona» en %s deriva y no se guarda como dato", async (state, answers) => {
+    seedConv({ bot_state: session({ state, consent: true, answers }) });
+    await runBot("c1", "persona", null, { turno: fakeTurno() });
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+    expect(db.tables[BORRADORES]).toHaveLength(0);
+    expect(botState().answers.t_nombre).toBeUndefined();
+  });
+
+  test("la palabra sola «humano» en un estado de botones deriva (capa determinista del NLU)", async () => {
+    const real = await vi.importActual<typeof import("./nlu")>("./nlu");
+    classifyReply.mockImplementation(real.classifyReply);
+    await runBot("c1", "humano");
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test("«persona» dentro de un domicilio se guarda normal", async () => {
+    seedConv({ bot_state: session({ state: "a_domicilio", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", "Pasaje La Persona 123");
+    expect(db.tables.conversations[0].handled_by).toBe("bot");
+    expect(db.tables[BORRADORES][0].data).toEqual({ domicilio: "Pasaje La Persona 123" });
+    expect(botState().state).toBe("a_localidad");
   });
 
   test("el diagnóstico va al borrador y NUNCA a conversations", async () => {

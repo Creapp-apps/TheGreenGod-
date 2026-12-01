@@ -36,6 +36,9 @@ const HUMANO_PATTERNS: RegExp[] = [
   /\b(persona|humano) real\b/,
   /\bno (quiero|me sirve) (hablar con )?(un )?(bot|robot)\b/,
   /\bcomunicarme con (alguien|una persona|un humano)\b/,
+  // La palabra sola como mensaje completo ("persona", "humano"). Anclado: dentro de una frase más
+  // larga (un domicilio, un diagnóstico) no dispara.
+  /^(una |un )?(persona|humano|asesora?|operadora?|agente)$/,
 ];
 
 /**
