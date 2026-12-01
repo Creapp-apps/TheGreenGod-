@@ -86,6 +86,13 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient() }
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4" }),
 }));
+const conf = vi.hoisted(() => ({ fn: vi.fn(async (..._a: unknown[]) => "sent"), throws: false }));
+vi.mock("@/lib/asociacion/confirmacion", () => ({
+  enviarConfirmacionFirma: (...a: unknown[]) => {
+    if (conf.throws) throw new Error("boom");
+    return conf.fn(...a);
+  },
+}));
 vi.mock("@/lib/publico/rate-limit", () => ({ rateLimit: async () => st.limited }));
 
 import { createHash } from "node:crypto";
@@ -113,6 +120,8 @@ const row = (over: Partial<Row> = {}): Row => ({
 const leads = () => st.inserts.filter((i) => i.table === "leads");
 
 beforeEach(() => {
+  conf.fn.mockClear();
+  conf.throws = false;
   st.rows = [row()];
   st.inserts = [];
   st.limited = false;
@@ -256,5 +265,31 @@ describe("submitByToken", () => {
     st.limited = true;
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos" });
     expect(leads()).toHaveLength(0);
+  });
+});
+
+describe("mensaje de cierre por WhatsApp", () => {
+  test("firma exitosa: se envía una vez para la conversación del claim", async () => {
+    const r = await submitByToken(TOKEN, FIRMA);
+    expect(r.ok).toBe(true);
+    expect(conf.fn).toHaveBeenCalledTimes(1);
+    expect(conf.fn.mock.calls[0][1]).toBe("conv1");
+  });
+  test("lead fallido: no se envía nada", async () => {
+    st.createFails = true;
+    const r = await submitByToken(TOKEN, FIRMA);
+    expect(r.ok).toBe(false);
+    expect(conf.fn).not.toHaveBeenCalled();
+  });
+  test("segunda llamada con el mismo token: falla antes y no reenvía", async () => {
+    expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(true);
+    expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(false);
+    expect(conf.fn).toHaveBeenCalledTimes(1);
+  });
+  test("si el envío lanza, la firma sigue ok", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    conf.throws = true;
+    expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(true);
+    spy.mockRestore();
   });
 });

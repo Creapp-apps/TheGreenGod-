@@ -7,6 +7,7 @@ import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schem
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft } from "@/lib/asociacion/borrador";
+import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 
 // Nunca se loguea el token, el borrador ni el diagnóstico.
@@ -75,6 +76,12 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
     console.error("[asociacion] no se pudo consumir el borrador");
   }
   await closeBotSession(db, claim.conversationId);
+  // Best-effort: el envío nunca cambia el resultado de la firma.
+  try {
+    await enviarConfirmacionFirma(db, claim.conversationId);
+  } catch {
+    console.error("[asociacion] no se pudo enviar la confirmación de firma");
+  }
   return { ok: true };
 }
 

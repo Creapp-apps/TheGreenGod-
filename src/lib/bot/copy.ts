@@ -102,6 +102,11 @@ export const COPY = {
     firma:
       "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite.\n\n" +
       "Si el enlace venció o no lo encontrás, tocá *Nuevo enlace*. Para volver al inicio, escribí «menú».",
+    /** Cierre en el chat cuando se registra la firma (sin plazos prometidos). */
+    firmaConfirmada:
+      "✅ ¡Recibimos tu declaración jurada firmada!\n\n" +
+      "Tu solicitud de asociación a The Green God ya está en revisión. Nuestro equipo se va a comunicar con vos por este mismo chat. 🤝\n\n" +
+      "¡Gracias por tu confianza! 🌿",
     nuevoEnlace: "Nuevo enlace",
     /** Mensaje con el link de firma (botón "Revisar y firmar"). */
     linkFirma:
