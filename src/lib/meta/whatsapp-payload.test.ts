@@ -2,6 +2,23 @@ import { describe, it, expect } from "vitest";
 import { buildWhatsAppPayload } from "./whatsapp-payload";
 import { renderPlainText, optionIds } from "../bot/out-message";
 
+/** Forma del payload que miran los tests (el builder devuelve `Record<string, unknown>`). */
+type Payload = {
+  to: string;
+  type: string;
+  text: { body: string };
+  interactive: {
+    type: string;
+    action: {
+      buttons?: unknown[];
+      button?: string;
+      sections: { rows: unknown[] }[];
+      name?: string;
+      parameters?: unknown;
+    };
+  };
+};
+
 const rows = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `r${i}`, title: `Fila ${i}` }));
 
@@ -10,7 +27,7 @@ describe("buildWhatsAppPayload", () => {
     const p = buildWhatsAppPayload("54911", {
       body: "Hola",
       buttons: [{ id: "a", title: "Uno" }, { id: "b", title: "Dos" }],
-    }) as any;
+    }) as Payload;
     expect(p.to).toBe("54911");
     expect(p.interactive.type).toBe("button");
     expect(p.interactive.action.buttons).toEqual([
@@ -19,14 +36,14 @@ describe("buildWhatsAppPayload", () => {
     ]);
   });
   it("lista 10 ok, 11 lanza", () => {
-    const p = buildWhatsAppPayload("1", { body: "x", list: { cta: "Ver", rows: rows(10) } }) as any;
+    const p = buildWhatsAppPayload("1", { body: "x", list: { cta: "Ver", rows: rows(10) } }) as Payload;
     expect(p.interactive.type).toBe("list");
     expect(p.interactive.action.button).toBe("Ver");
     expect(p.interactive.action.sections[0].rows).toHaveLength(10);
     expect(() => buildWhatsAppPayload("1", { body: "x", list: { cta: "Ver", rows: rows(11) } })).toThrow();
   });
   it("cta_url", () => {
-    const p = buildWhatsAppPayload("1", { body: "x", link: { label: "Abrir", url: "https://a.b" } }) as any;
+    const p = buildWhatsAppPayload("1", { body: "x", link: { label: "Abrir", url: "https://a.b" } }) as Payload;
     expect(p.interactive.type).toBe("cta_url");
     expect(p.interactive.action).toEqual({
       name: "cta_url",
@@ -34,7 +51,7 @@ describe("buildWhatsAppPayload", () => {
     });
   });
   it("texto plano sin opciones", () => {
-    const p = buildWhatsAppPayload("1", { body: "hola" }) as any;
+    const p = buildWhatsAppPayload("1", { body: "hola" }) as Payload;
     expect(p.type).toBe("text");
     expect(p.text.body).toBe("hola");
   });

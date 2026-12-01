@@ -11,7 +11,21 @@ import {
   findExistingApplicant,
 } from "./borrador";
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
+type Res = { data: Row[] | null; error: null };
+type Builder = {
+  select: () => Builder;
+  insert: (p: Row) => Builder;
+  update: (p: Row) => Builder;
+  eq: (c: string, v: unknown) => Builder;
+  is: (c: string, v: unknown) => Builder;
+  gt: (c: string, v: string) => Builder;
+  neq: (c: string, v: unknown) => Builder;
+  limit: () => Builder;
+  maybeSingle: () => Promise<{ data: Row | null; error: null }>;
+  then: <A, B = never>(ok?: (v: Res) => A | PromiseLike<A>, ko?: (e: unknown) => B | PromiseLike<B>) => Promise<A | B>;
+};
+type FakeDb = Parameters<typeof readDraft>[0];
 
 function fakeDb(seed: Record<string, Row[]> = {}) {
   const tables: Record<string, Row[]> = {
@@ -37,24 +51,25 @@ function fakeDb(seed: Record<string, Row[]> = {}) {
       }
       return { data: rows.map((r) => ({ ...r })), error: null };
     };
-    const b: any = {
+    const b: Builder = {
       select: () => b,
       insert: (p: Row) => ((op = "insert"), (payload = p), b),
       update: (p: Row) => ((op = "update"), (payload = p), b),
-      eq: (c: string, v: any) => (filters.push((r) => r[c] === v), b),
-      is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), b),
-      gt: (c: string, v: any) => (filters.push((r) => String(r[c]) > v), b),
-      neq: (c: string, v: any) => (filters.push((r) => r[c] !== v), b),
+      eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
+      is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
+      gt: (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b),
+      neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), b),
       limit: () => b,
       maybeSingle: async () => {
         const res = run();
         return { data: (res.data as Row[])[0] ?? null, error: null };
       },
-      then: (ok: any, ko: any) => Promise.resolve(run()).then(ok, ko),
+      then: (ok, ko) => Promise.resolve(run()).then(ok, ko),
     };
     return b;
   };
-  return { db: { from } as any, tables };
+  const db: FakeDb = { from };
+  return { db, tables };
 }
 
 const T0 = new Date("2026-12-01T10:00:00Z");

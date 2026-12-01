@@ -463,6 +463,35 @@ describe("pasos de texto libre", () => {
   });
 });
 
+describe("envío parcial y listas t_*", () => {
+  test("primer mensaje enviado y el segundo falla: no persiste y solo el primero va a la bandeja", async () => {
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    sendMessage
+      .mockResolvedValueOnce({ ok: true, messageId: "wamid.1" })
+      .mockResolvedValueOnce({ ok: false, error: "x" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const before = db.tables.conversations[0].bot_state;
+    await runBot("c1", "eh?");
+    err.mockRestore();
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(db.tables.conversations[0].bot_state).toBe(before);
+    expect(recordOutbound).toHaveBeenCalledTimes(1);
+    expect(recordOutbound).toHaveBeenCalledWith({ conversationId: "c1", text: COPY.noEntendido, messageExternalId: "wamid.1" });
+  });
+
+  test.each([
+    ["t_medico", { flujo: "turno" }],
+    ["t_dia", { flujo: "turno", doctorId: "d1" }],
+    ["t_hora", { flujo: "turno", doctorId: "d1", dia: "2026-12-10", pagina: "0" }],
+  ])("texto libre en %s nunca llama al NLU", async (state, answers) => {
+    seedConv({ bot_state: session({ state, consent: true, answers }) });
+    const slots = [{ starts_at: "2026-12-10T13:00:00.000Z", ends_at: "2026-12-10T13:30:00.000Z" }];
+    await runBot("c1", "el que sea más temprano", null, { turno: fakeTurno({ listSlots: vi.fn(async () => slots) }) });
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalled();
+  });
+});
+
 describe("reserva confirmada", () => {
   const ready = () =>
     session({
