@@ -46,7 +46,7 @@ export function welcomeOutcome(): BotOutcome {
   return { session: freshSession(), out: [nodeMessage("menu")], effects: [] };
 }
 
-function toHandoff(session: BotSession): BotOutcome {
+export function toHandoff(session: BotSession): BotOutcome {
   return {
     session: { ...session, state: "handoff" },
     out: [{ body: COPY.handoff }],
@@ -66,7 +66,7 @@ function go(session: BotSession, next: BotStateId, patch: Partial<BotSession> = 
   };
 }
 
-function toMenu(session: BotSession): BotOutcome {
+export function toMenu(session: BotSession): BotOutcome {
   return go(session, "menu", { answers: {}, consent: false });
 }
 
@@ -91,7 +91,7 @@ const CONSENT_KIND: Record<Flujo, "datos_personales_salud" | "booking_whatsapp">
 };
 
 /** Retries consecutivos inválidos que derivan a una persona en los pasos de datos. */
-const ASOC_MAX_INVALID = 3;
+export const ASOC_MAX_INVALID = 3;
 
 /** Paso de texto de la asociación: valida, emite drafts y avanza; 3 inválidas seguidas -> handoff. */
 function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {

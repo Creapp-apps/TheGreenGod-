@@ -76,5 +76,45 @@ export const COPY = {
     },
     firma: "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite. Si querés volver al inicio, escribí «menú».",
   },
+  /** Reserva de turno por chat (Tarea 9). */
+  turno: {
+    medico: {
+      body: "🩺 ¡Gracias por tu conformidad! Elegí con qué profesional querés atenderte 👇",
+      cta: "Ver profesionales",
+    },
+    dia: { body: "📅 Elegí el día que te quede mejor 👇", cta: "Ver días" },
+    hora: {
+      body: (dia: string) => `🕐 Estos son los horarios disponibles para el ${dia}. Elegí el que prefieras 👇`,
+      cta: "Ver horarios",
+      more: "Ver más horarios",
+    },
+    prompts: {
+      t_nombre: "✍️ ¡Perfecto! Ahora necesitamos algunos datos para la reserva.\n\n¿Cuál es tu *nombre y apellido*?",
+      t_dni: "🪪 ¿Cuál es tu *número de DNI*? Escribilo solo con números, por ejemplo 30123456.",
+      t_email: "📧 ¿Cuál es tu *email*? Por ejemplo, nombre@ejemplo.com",
+      t_telefono: "📱 ¿A qué *teléfono* podemos contactarte? Escribilo con código de área y solo números, por ejemplo 1123456789.",
+    },
+    resumen: {
+      titulo: "📝 Revisá los datos de tu turno:",
+      medico: "🩺 Profesional",
+      fecha: "📅 Fecha y hora",
+      nombre: "👤 Nombre",
+      dni: "🪪 DNI",
+      email: "📧 Email",
+      telefono: "📱 Teléfono",
+      pie: "Si está todo correcto, tocá *Confirmar turno*. Si preferís no reservar, tocá *Cancelar*.",
+      confirmar: "Confirmar turno",
+      cancelar: "Cancelar",
+    },
+    cierre: "🙌 ¡Gracias por confiar en nosotros! Si necesitás algo más, escribinos cuando quieras.",
+    cancelado: "👌 Listo, no reservamos el turno. Tus datos de la reserva se descartaron.",
+    noEntendido: "🤔 Disculpá, no te entendimos. Elegí una opción de la lista o escribí su número 👇",
+    sinMedicos:
+      "😔 En este momento no tenemos profesionales con turnos disponibles para reservar por acá. Una persona del equipo te va a ayudar a coordinarlo.",
+    sinDias:
+      "😔 Por ahora ese/a profesional no tiene horarios libres en los próximos días. Una persona del equipo te va a ayudar a coordinar tu turno.",
+    sinHorariosDia: "😔 Ese día ya no tiene horarios libres. Elegí otro día, por favor 👇",
+    slotInvalido: "🙏 Disculpá, ese horario ya no está disponible. Elegí otro día, por favor 👇",
+  },
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
 } as const;
