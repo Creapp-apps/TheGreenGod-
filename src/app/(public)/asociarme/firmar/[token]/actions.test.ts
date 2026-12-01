@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+type Row = {
+  conversation_id: string;
+  token_hash: string | null;
+  used_at: string | null;
+  expires_at: string | null;
+  data: Record<string, string>;
+};
+const st = vi.hoisted(() => ({
+  rows: [] as Row[],
+  inserts: [] as { table: string; payload: Record<string, unknown> }[],
+  limited: false,
+  org: { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as Record<string, unknown>,
+}));
+
+function makeClient() {
+  return {
+    from: (table: string) => {
+      let op = "select";
+      let patch: Record<string, unknown> = {};
+      const filters: Record<string, unknown> = {};
+      const b: Record<string, unknown> = {};
+      b.select = () => b;
+      b.insert = (p: Record<string, unknown>) => {
+        op = "insert";
+        st.inserts.push({ table, payload: p });
+        return b;
+      };
+      b.update = (p: Record<string, unknown>) => {
+        op = "update";
+        patch = p;
+        return b;
+      };
+      b.eq = (k: string, v: unknown) => {
+        filters[k] = v;
+        return b;
+      };
+      for (const m of ["or", "not", "in", "gte", "lte", "lt", "order", "limit"]) b[m] = () => b;
+      const settle = () => {
+        if (table === "asociacion_borradores") {
+          if (op === "update") {
+            for (const r of st.rows) if (r.conversation_id === filters.conversation_id) Object.assign(r, patch);
+            return { data: null, error: null };
+          }
+          return { data: st.rows.find((r) => r.token_hash === filters.token_hash) ?? null, error: null };
+        }
+        if (table === "business_settings") return { data: { value: st.org }, error: null };
+        if (table === "public_submissions") return { data: null, count: 0, error: null };
+        if (op === "insert") return { data: { id: `${table}-new` }, error: null };
+        return { data: table === "contacts" ? [{ id: "c1" }] : null, error: null };
+      };
+      b.single = async () => settle();
+      b.maybeSingle = async () => settle();
+      b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
+        Promise.resolve(settle()).then(res, rej);
+      return b;
+    },
+  };
+}
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient() }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4" }),
+}));
+vi.mock("@/lib/publico/rate-limit", () => ({ rateLimit: async () => st.limited }));
+
+import { createHash } from "node:crypto";
+import { previewByToken, submitByToken } from "./actions";
+
+const TOKEN = "tok_valido_0123456789abcdefghij";
+const h = (t: string) => createHash("sha256").update(t).digest("hex");
+const FIRMA =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+const DATA = {
+  nombre: "Ana", apellido: "García", edad: "34", telefono: "5491155550000", email: "ana@x.com",
+  dni: "30111222", codigo_vinculacion: "geQaSJR596596", numero_tramite: "123456",
+  domicilio: "Av. Siempreviva 742", localidad: "Olivos", provincia: "Buenos Aires",
+  medico_tratante: "Dra. Prueba", medico_matricula: "12345", diagnostico: "Dolor crónico",
+  fecha_nacimiento: "1992-01-01",
+};
+const row = (over: Partial<Row> = {}): Row => ({
+  conversation_id: "conv1",
+  token_hash: h(TOKEN),
+  used_at: null,
+  expires_at: new Date(Date.now() + 3600_000).toISOString(),
+  data: { ...DATA },
+  ...over,
+});
+const leads = () => st.inserts.filter((i) => i.table === "leads");
+
+beforeEach(() => {
+  st.rows = [row()];
+  st.inserts = [];
+  st.limited = false;
+  st.org = { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" };
+});
+
+describe("previewByToken", () => {
+  test("token válido: doc con el nombre", async () => {
+    const r = await previewByToken(TOKEN);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.doc.paragraphs.join(" ")).toContain("Ana García");
+  });
+  test.each([
+    ["inventado", () => {}, "tok_inventado_0123456789abcdef"],
+    ["usado", () => { st.rows = [row({ used_at: new Date().toISOString() })]; }, TOKEN],
+    ["vencido", () => { st.rows = [row({ expires_at: new Date(Date.now() - 1000).toISOString() })]; }, TOKEN],
+    ["malformado", () => {}, "x"],
+  ])("token %s: {ok:false}", async (_n, setup, tok) => {
+    setup();
+    expect(await previewByToken(tok)).toEqual({ ok: false });
+  });
+  test("rate limited: {ok:false}", async () => {
+    st.limited = true;
+    expect(await previewByToken(TOKEN)).toEqual({ ok: false });
+  });
+});
+
+describe("submitByToken", () => {
+  test.each([
+    ["inventado", () => {}, "tok_inventado_0123456789abcdef"],
+    ["usado", () => { st.rows = [row({ used_at: new Date().toISOString() })]; }, TOKEN],
+    ["vencido", () => { st.rows = [row({ expires_at: new Date(Date.now() - 1000).toISOString() })]; }, TOKEN],
+    ["malformado", () => {}, "x"],
+  ])("token %s: {ok:false} sin lead", async (_n, setup, tok) => {
+    setup();
+    expect(await submitByToken(tok, FIRMA)).toEqual({ ok: false });
+    expect(leads()).toHaveLength(0);
+  });
+
+  test("válido: un lead asociacion y consume el borrador; segundo intento falla", async () => {
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(leads()).toHaveLength(1);
+    expect(leads()[0].payload).toMatchObject({ channel_source: "asociacion", dj_firma: FIRMA, edad: 34 });
+    expect(st.rows[0].data).toEqual({});
+    expect(st.rows[0].token_hash).toBeNull();
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false });
+    expect(leads()).toHaveLength(1);
+  });
+
+  test("firma con formato inválido: rechazada, sin lead ni consumo", async () => {
+    const r = await submitByToken(TOKEN, "data:image/jpeg;base64,AAAA");
+    expect(r).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(leads()).toHaveLength(0);
+    expect(st.rows[0].used_at).toBeNull();
+  });
+
+  test("borrador incompleto: datos_invalidos, sin lead", async () => {
+    st.rows = [row({ data: { nombre: "Ana" } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(leads()).toHaveLength(0);
+  });
+
+  test("falla al crear lead (ONG incompleta): no consume el borrador", async () => {
+    st.org = {};
+    const r = await submitByToken(TOKEN, FIRMA);
+    expect(r.ok).toBe(false);
+    expect(st.rows[0].used_at).toBeNull();
+    expect(st.rows[0].token_hash).toBe(h(TOKEN));
+  });
+
+  test("rate limited: {ok:false}, sin lead", async () => {
+    st.limited = true;
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos" });
+    expect(leads()).toHaveLength(0);
+  });
+});

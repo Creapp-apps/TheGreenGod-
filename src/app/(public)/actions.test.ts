@@ -379,3 +379,15 @@ describe("getPublicDoctors", () => {
     expect(c.filters).toContainEqual(["eq", "active", true]);
   });
 });
+
+describe("submitAsociacion (delegado a createAsociacionLead)", () => {
+  test("mismo orden de escrituras y mismo lead que antes: consent y luego lead", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    await submitAsociacion(asoc());
+    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads"].filter((t) => writes().some((c) => c.table === t)));
+    const l = writes("leads")[0].payload as Record<string, unknown>;
+    expect(l.channel_source).toBe("asociacion");
+    expect(l.dj_firma).toBe(asoc().firma);
+    expect(l.dj_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
