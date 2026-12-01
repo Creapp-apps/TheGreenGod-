@@ -103,7 +103,7 @@ export function classify(session: BotSession): "calificado" | "falta_requisito" 
   return a.salud === "si" && !!a.tipo && !!a.provincia ? "calificado" : "falta_requisito";
 }
 
-export async function runBot(conversationId: string, inboundText: string | null): Promise<void> {
+export async function runBot(conversationId: string, inboundText: string | null, optionId?: string | null): Promise<void> {
   const admin = createAdminClient();
   const { data, error } = await admin.from("conversations").select(CONV_COLS).eq("id", conversationId).single();
   if (error || !data) throw new Error(`runBot: conversación no encontrada (${error?.message ?? "sin data"})`);
@@ -253,7 +253,7 @@ export async function runBot(conversationId: string, inboundText: string | null)
 }
 
 /** Resuelve la conversación por canal+external_id y corre el bot. */
-export async function maybeRunBot(channel: Channel, externalId: string, inboundText: string | null): Promise<void> {
+export async function maybeRunBot(channel: Channel, externalId: string, inboundText: string | null, optionId?: string | null): Promise<void> {
   const admin = createAdminClient();
   const { data } = await admin
     .from("conversations")
@@ -262,5 +262,5 @@ export async function maybeRunBot(channel: Channel, externalId: string, inboundT
     .eq("external_id", externalId)
     .maybeSingle();
   if (!data) return;
-  await runBot((data as { id: string }).id, inboundText);
+  await runBot((data as { id: string }).id, inboundText, optionId);
 }

@@ -1,4 +1,5 @@
 import { recordInbound } from "./inbox";
+import { parseWhatsAppMessage } from "./whatsapp-inbound";
 import { maybeRunBot } from "@/lib/bot/runner";
 import type { Channel } from "./types";
 
@@ -14,7 +15,7 @@ async function ingest(msg: Parameters<typeof recordInbound>[0]): Promise<void> {
   const isNew = await recordInbound(msg);
   if (!isNew) return;
   try {
-    await maybeRunBot(msg.channel, msg.externalId, msg.text ?? null);
+    await maybeRunBot(msg.channel, msg.externalId, msg.text ?? null, msg.interactiveId ?? null);
   } catch (e) {
     console.error("[bot] error en runner", e);
   }
@@ -71,10 +72,7 @@ async function handleWhatsApp(payload: any): Promise<void> {
           ? new Date(Number(msg.timestamp) * 1000)
           : new Date();
 
-        let text: string | null = null;
-        let mediaType: string | null = null;
-        if (msg.type === "text") text = msg.text?.body ?? null;
-        else mediaType = msg.type ?? null; // image/audio/document/...
+        const { text, interactiveId, mediaType } = parseWhatsAppMessage(msg);
 
         await ingest({
           channel: "whatsapp",
@@ -84,6 +82,7 @@ async function handleWhatsApp(payload: any): Promise<void> {
           messageExternalId: msg.id ?? null,
           text,
           mediaType,
+          interactiveId,
           at,
         });
       }

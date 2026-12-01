@@ -10,6 +10,7 @@ export type InboundMessage = {
   text?: string | null;
   mediaUrl?: string | null;
   mediaType?: string | null;
+  interactiveId?: string | null; // id de botón/lista tocado (WhatsApp)
   at?: Date;
 };
 
