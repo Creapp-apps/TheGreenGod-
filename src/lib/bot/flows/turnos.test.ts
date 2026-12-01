@@ -384,3 +384,56 @@ describe("turno: sin disponibilidad y globales", () => {
     expect(await renderTurnoState(sess("t_nombre"), fakeDeps(), wa)).toEqual([{ body: COPY.turno.prompts.t_nombre }]);
   });
 });
+
+describe("turno: handoff borra los datos personales (F11)", () => {
+  const SECRET = { t_nombre: "Zoe Secreta", t_dni: "39999111", t_email: "zoe@secreto.com", t_telefono: "1199998888" };
+  const SLOT_ISO = slotsFor(DAY, 3)[0].starts_at;
+  const full = (state: BotStateId, over: Partial<BotSession> = {}) =>
+    sess(state, { doctorId: ANA.id, dia: DAY, slot: SLOT_ISO, duracion: "20", pagina: "0", ...SECRET }, over);
+  const expectClean = (o: BotOutcome) => {
+    expect(o.handoff).toBe(true);
+    expect(o.session.state).toBe("handoff");
+    const json = JSON.stringify(o.session.answers);
+    for (const v of [...Object.values(SECRET), SLOT_ISO, ANA.id, DAY]) expect(json).not.toContain(v);
+  };
+
+  test("sin médicos (startTurno y advanceTurno)", async () => {
+    const deps = fakeDeps({ doctors: [] });
+    expectClean(await startTurno(full("t_medico"), deps));
+    expectClean(await advanceTurno(full("t_medico"), text("1"), deps, wa));
+  });
+
+  test("médico sin días", async () => {
+    expectClean(await advanceTurno(full("t_medico"), opt(`doc:${ANA.id}`), fakeDeps({ slots: {} }), wa));
+  });
+
+  test("error genérico de book", async () => {
+    expectClean(await advanceTurno(full("t_confirmar"), opt("confirmar_turno"), fakeDeps({ book: async () => ({ ok: false, error: "error" }) }), ig));
+  });
+
+  test("reintentos agotados en lista", async () => {
+    expectClean(await advanceTurno(full("t_hora", { retries: 1 }), text("nada"), fakeDeps(), wa));
+  });
+
+  test("reintentos agotados en confirmar", async () => {
+    expectClean(await advanceTurno(full("t_confirmar", { retries: 1 }), text("nada"), fakeDeps(), wa));
+  });
+
+  test("3.er dato inválido", async () => {
+    expectClean(await advanceTurno(full("t_dni", { retries: 2 }), text("abc"), fakeDeps(), wa));
+  });
+
+  test("intent humano", async () => {
+    expectClean(await advanceTurno(full("t_email"), { kind: "intent", intent: "humano" }, fakeDeps(), wa));
+  });
+
+  test("book que lanza: error genérico + handoff, sin propagar", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = fakeDeps({ book: async () => { throw new Error("network down"); } });
+    const o = await advanceTurno(full("t_confirmar"), opt("confirmar_turno"), deps, ig);
+    expect(o.out[0].body).toBe(bookingErrorMessage());
+    expect(o.leadUpdate).toEqual({ status: "handoff" });
+    expectClean(o);
+    spy.mockRestore();
+  });
+});

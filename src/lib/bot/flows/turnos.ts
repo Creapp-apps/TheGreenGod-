@@ -7,7 +7,7 @@ import { COPY } from "../copy";
 import type { BotStateId, TurnoStepId } from "../flow.types";
 import { optionIds, type OutMessage } from "../out-message";
 import {
-  ASOC_MAX_INVALID, MAX_RETRIES, toHandoff, toMenu, type BotEvent, type BotOutcome, type BotSession,
+  ASOC_MAX_INVALID, MAX_RETRIES, toHandoff as baseHandoff, toMenu, type BotEvent, type BotOutcome, type BotSession,
 } from "../state-machine";
 import { parseDni, parseEmail, parseNombre, parseTelefono, type Result } from "../validators";
 
@@ -195,6 +195,14 @@ function without(a: Record<string, string>, keys: readonly string[]): Record<str
 
 const clearTurno = (a: Record<string, string>) => without(a, TURNO_KEYS);
 
+/**
+ * Handoff desde un t_*: estado terminal persistido, así que se borran los datos del turno (F11).
+ * Envuelve el `toHandoff` compartido sin cambiar el comportamiento de la asociación.
+ */
+function toHandoff(session: BotSession): BotOutcome {
+  return baseHandoff({ ...session, answers: clearTurno(session.answers) });
+}
+
 function handoffWith(session: BotSession, body: string): BotOutcome {
   const h = toHandoff(session);
   return { ...h, out: [{ body }, ...h.out] };
@@ -371,19 +379,26 @@ async function confirmar(session: BotSession, event: BotEvent, deps: TurnoDeps, 
     return afterSlot(session, deps, ctx, a);
   }
 
-  const res = await deps.book({
-    doctorId: a.doctorId,
-    startsAt: a.slot,
-    durationMin,
-    nombre: a.t_nombre,
-    dni: a.t_dni,
-    telefono,
-    email: a.t_email,
-    // Todos los canales del bot (WhatsApp, Instagram, Messenger) reservan con origin "whatsapp" y
-    // consentimiento "booking_whatsapp": son los únicos valores no-web que aceptan la DB y BookInput.
-    origin: "whatsapp",
-    consentKind: "booking_whatsapp",
-  });
+  let res: { ok: boolean; error?: string };
+  try {
+    res = await deps.book({
+      doctorId: a.doctorId,
+      startsAt: a.slot,
+      durationMin,
+      nombre: a.t_nombre,
+      dni: a.t_dni,
+      telefono,
+      email: a.t_email,
+      // Todos los canales del bot (WhatsApp, Instagram, Messenger) reservan con origin "whatsapp" y
+      // consentimiento "booking_whatsapp": son los únicos valores no-web que aceptan la DB y BookInput.
+      origin: "whatsapp",
+      consentKind: "booking_whatsapp",
+    });
+  } catch (err) {
+    // Falla de red/DB: se trata como error genérico (mensaje + derivación), nunca se propaga.
+    console.error("advanceTurno: book failed", err);
+    res = { ok: false, error: "error" };
+  }
 
   if (res.ok) {
     return goTo(session, "fin", [{ body: `✅ ${BOOKING_SUCCESS}\n\n${COPY.turno.cierre}` }], clearTurno(a));
