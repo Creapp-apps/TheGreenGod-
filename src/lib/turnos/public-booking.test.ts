@@ -92,7 +92,7 @@ describe("bookAppointmentCore", () => {
 
   test("ok: consent con kind, turno con origin y pendiente_pago, lead", async () => {
     const r = await bookAppointmentCore(db(), input());
-    expect(r).toEqual({ ok: true });
+    expect(r).toEqual({ ok: true, leadId: "leads-new", contactId: "contacts-new" });
     expect((writes("consents")[0].payload as { kind: string }).kind).toBe("booking_whatsapp");
     const a = writes("appointments")[0].payload as Record<string, unknown>;
     expect(a.origin).toBe("whatsapp");

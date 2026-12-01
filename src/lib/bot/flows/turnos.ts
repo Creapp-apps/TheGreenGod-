@@ -23,7 +23,7 @@ export type TurnoDeps = {
   listDoctors(): Promise<PublicDoctor[]>;
   listDays(doctorId: string): Promise<{ dayKey: string; label: string; count: number }[]>;
   listSlots(doctorId: string, dayKey: string): Promise<Slot[]>;
-  book(input: BookInput): Promise<{ ok: boolean; error?: string }>;
+  book(input: BookInput): Promise<{ ok: boolean; error?: string; leadId?: string; contactId?: string }>;
   tz: string;
 };
 
@@ -379,7 +379,7 @@ async function confirmar(session: BotSession, event: BotEvent, deps: TurnoDeps, 
     return afterSlot(session, deps, ctx, a);
   }
 
-  let res: { ok: boolean; error?: string };
+  let res: { ok: boolean; error?: string; leadId?: string; contactId?: string };
   try {
     res = await deps.book({
       doctorId: a.doctorId,
@@ -403,7 +403,7 @@ async function confirmar(session: BotSession, event: BotEvent, deps: TurnoDeps, 
   if (res.ok) {
     // El turno ya existe: `committed` hace que el runner guarde `fin` aunque el envío falle (si no,
     // un segundo "Confirmar turno" chocaría con su propio turno).
-    return { ...goTo(session, "fin", [{ body: `✅ ${BOOKING_SUCCESS}\n\n${COPY.turno.cierre}` }], clearTurno(a)), committed: true };
+    return { ...goTo(session, "fin", [{ body: `✅ ${BOOKING_SUCCESS}\n\n${COPY.turno.cierre}` }], clearTurno(a)), committed: true, booked: { leadId: res.leadId, contactId: res.contactId } };
   }
   switch (res.error) {
     case "slot_ocupado": {

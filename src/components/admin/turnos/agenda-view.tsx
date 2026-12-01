@@ -6,7 +6,7 @@ import type { AppointmentRow } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
 import { BookDialog } from "./book-dialog";
 import { AppointmentActions } from "./appointment-actions";
-import { dayKey, formatDay, formatTime, slotLabel, STATUS_LABEL } from "./helpers";
+import { dayKey, formatDay, formatTime, originBadge, slotLabel, STATUS_LABEL } from "./helpers";
 
 export function AgendaView({
   doctor,
@@ -74,9 +74,9 @@ export function AgendaView({
                       </span>
                       <span>{names[a.contact_id] ?? "Paciente"}</span>
                       <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs">{STATUS_LABEL[a.status]}</span>
-                      {a.origin === "web" && (
+                      {originBadge(a.origin) && (
                         <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900">
-                          Web
+                          {originBadge(a.origin)?.label}
                         </span>
                       )}
                     </div>

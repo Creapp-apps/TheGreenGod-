@@ -65,3 +65,13 @@ export function dayKey(iso: string, tz: string): string {
 export function slotLabel(startsAt: string, endsAt: string, tz: string): string {
   return `${formatTime(startsAt, tz)} - ${formatTime(endsAt, tz)}`;
 }
+
+const ORIGIN_BADGES: Record<string, { label: string }> = {
+  web: { label: "Web" },
+  whatsapp: { label: "WhatsApp" },
+};
+
+/** Distintivo de origen del turno (null si no corresponde mostrar uno). */
+export function originBadge(origin: string): { label: string } | null {
+  return ORIGIN_BADGES[origin] ?? null;
+}

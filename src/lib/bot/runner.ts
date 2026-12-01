@@ -377,6 +377,17 @@ export async function runBot(
     leadId = (l as { id: string }).id;
     convPatch.lead_id = leadId;
   }
+  // Turno reservado: se vincula la conversación (solo campos vacíos, nunca se pisa lo existente).
+  if (outcome.booked) {
+    if (!contactId && outcome.booked.contactId) {
+      contactId = outcome.booked.contactId;
+      convPatch.contact_id = contactId;
+    }
+    if (!leadId && outcome.booked.leadId) {
+      leadId = outcome.booked.leadId;
+      convPatch.lead_id = leadId;
+    }
+  }
   if (handoff) convPatch.handled_by = "human";
 
   // Orden: primero evidencia (consents) y lead; recién después el estado de la conversación, así un

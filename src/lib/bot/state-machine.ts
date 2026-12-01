@@ -40,6 +40,8 @@ export type BotOutcome = {
   leadUpdate?: { status?: LeadStatus };
   /** Ya se escribió algo irreversible (p. ej. un turno reservado): el estado se guarda aunque falle el envío. */
   committed?: boolean;
+  /** Turno reservado por el bot: ids para vincular la conversación a la bandeja. */
+  booked?: { leadId?: string; contactId?: string };
 };
 
 export type BotContext = { channel: Channel };

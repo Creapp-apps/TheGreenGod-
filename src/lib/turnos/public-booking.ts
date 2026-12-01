@@ -163,10 +163,17 @@ export async function listAvailableDays(
     });
 }
 
+export type BookResult = {
+  ok: boolean;
+  error?: "slot_invalido" | "slot_ocupado" | "limite_turnos" | "error";
+  leadId?: string;
+  contactId?: string;
+};
+
 export async function bookAppointmentCore(
   db: Db,
   v: BookInput,
-): Promise<{ ok: boolean; error?: "slot_invalido" | "slot_ocupado" | "limite_turnos" | "error" }> {
+): Promise<BookResult> {
   const startMs = Date.parse(v.startsAt);
   if (Number.isNaN(startMs) || startMs <= Date.now()) return { ok: false, error: "slot_invalido" };
 
@@ -238,11 +245,12 @@ export async function bookAppointmentCore(
 
   // Lead DESPUÉS del turno (un 23P01 no deja lead huérfano). appointments.lead_id queda
   // null a propósito: el turno ya existe y es el dato crítico; si el lead falla se loguea.
-  const { error: le } = await db
+  const { data: lead, error: le } = await db
     .from("leads")
     .insert({ contact_id: c.contactId, channel_source: v.origin === "web" ? "web" : "whatsapp", notes })
     .select("id")
     .single();
   if (le) console.error("bookAppointmentCore: lead insert failed", le);
-  return { ok: true };
+  const leadId = le ? undefined : (lead as { id?: string } | null)?.id;
+  return { ok: true, leadId, contactId: c.contactId };
 }
