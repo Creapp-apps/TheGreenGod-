@@ -113,9 +113,23 @@ describe("runBot", () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
     await runBot("c1", "1");
     expect(sendText).toHaveBeenCalledTimes(1);
+    const sent = sendText.mock.calls[0][2] as string;
+    expect(sent).toContain("estado de tu REPROCANN");
+    expect(sent).toContain("1. Lo tengo activo");
     const conv = db.tables.conversations[0];
-    expect(JSON.parse(conv.bot_state as string).state).toBe("consentimiento");
+    expect(JSON.parse(conv.bot_state as string).state).toBe("asoc_estado");
     expect(recordOutbound).toHaveBeenCalled();
+  });
+
+  test("las opciones del mensaje actual se pasan al NLU", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "guias" });
+    await runBot("c1", "guias");
+    expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toEqual([
+      "asociarme",
+      "otra_consulta",
+      "guias",
+    ]);
+    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("guias");
   });
 
   test("si el envío falla NO avanza el estado ni crea registros", async () => {
@@ -169,43 +183,30 @@ describe("runBot", () => {
     expect(sendText).not.toHaveBeenCalled();
   });
 
-  test("aceptar consentimiento registra consents", async () => {
-    seedConv({ bot_state: session({ state: "consentimiento" }) });
+  test("aceptar consentimiento (asociación) registra consents datos_personales_salud", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
     await runBot("c1", "acepto");
     expect(db.tables.consents).toHaveLength(1);
+    expect(db.tables.consents[0].kind).toBe("datos_personales_salud");
+    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("a_nombre");
   });
 
-  test("dato sensible sin consentimiento no se guarda", async () => {
-    seedConv({ bot_state: session({ state: "salud", consent: false }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "si" });
-    await runBot("c1", "si");
+  test("aceptar consentimiento (turno) registra consents booking_whatsapp", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "turno" } }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
+    await runBot("c1", "acepto");
+    expect(db.tables.consents).toHaveLength(1);
+    expect(db.tables.consents[0].kind).toBe("booking_whatsapp");
+    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("t_medico");
+  });
+
+  test("no aceptar consentimiento no registra consents", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "no_acepto" });
+    await runBot("c1", "no acepto");
     expect(db.tables.consents).toHaveLength(0);
-    expect(JSON.stringify(db.tables.leads)).not.toContain("salud");
-  });
-
-  test("texto crudo de salud nunca va a leads.notes", async () => {
-    seedConv({ bot_state: session({ state: "salud", consent: true }) });
-    classifyReply.mockResolvedValue({ kind: "text", text: "tengo epilepsia" });
-    await runBot("c1", "tengo epilepsia");
-    expect(JSON.stringify(db.tables.leads)).not.toContain("epilepsia");
-    expect(JSON.stringify(db.tables.conversations[0].bot_state)).not.toContain("epilepsia");
-  });
-
-  test("salud negativa => falta_requisito", async () => {
-    seedConv({
-      bot_state: session({ state: "provincia", consent: true, answers: { salud: "no", tipo: "primera_vez" } }),
-    });
-    classifyReply.mockResolvedValue({ kind: "text", text: "Salta" });
-    await runBot("c1", "Salta");
-    expect(db.tables.leads[0].classification).toBe("falta_requisito");
-  });
-
-  test.each(["ninguna", "nada", "No"])("respuesta de salud '%s' se clasifica negativa", async (txt) => {
-    seedConv({ bot_state: session({ state: "salud", consent: true }) });
-    classifyReply.mockResolvedValue({ kind: "text", text: txt });
-    await runBot("c1", txt);
-    expect(JSON.parse(db.tables.conversations[0].bot_state as string).answers.salud).toBe("no");
+    expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("fin");
   });
 
   test("falla el update de conversations => throw", async () => {
@@ -216,7 +217,7 @@ describe("runBot", () => {
   });
 
   test("falla el insert de consents => throw", async () => {
-    seedConv({ bot_state: session({ state: "consentimiento" }) });
+    seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "acepto" });
     db.failInsert = "consents";
     await expect(runBot("c1", "acepto")).rejects.toThrow(/consents insert/);
@@ -226,22 +227,6 @@ describe("runBot", () => {
     expect(st.state).toBe("consentimiento");
     expect(st.consent).toBe(false);
     expect(db.tables.consents).toHaveLength(0);
-  });
-
-  test("clasificación determinista: califica y deriva a handoff", async () => {
-    seedConv({
-      bot_state: session({
-        state: "provincia",
-        consent: true,
-        answers: { salud: "si", tipo: "primera_vez" },
-      }),
-    });
-    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
-    await runBot("c1", "Córdoba");
-    const conv = db.tables.conversations[0];
-    expect(conv.handled_by).toBe("human");
-    expect(db.tables.leads[0].status).toBe("handoff");
-    expect(db.tables.leads[0].classification).toBe("calificado");
   });
 });
 
@@ -310,6 +295,19 @@ describe("sesión fresca", () => {
     await runBot("c1", "hola");
     expect(sendText.mock.calls[0][2]).toContain("¿En qué podemos ayudarte hoy?");
     expect(JSON.parse(db.tables.conversations[0].bot_state as string).state).toBe("menu");
+  });
+
+  test("sesión fresca: manda la bienvenida con los 3 botones y no procesa el evento", async () => {
+    seedConv({ bot_state: null });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "2");
+    expect(sendText).toHaveBeenCalledTimes(1);
+    const sent = sendText.mock.calls[0][2] as string;
+    expect(sent.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
+    expect(sent).toContain("1. 🤝 Quiero asociarme\n2. 💬 Consultas\n3. 📚 Guías/Tutoriales");
+    const conv = db.tables.conversations[0];
+    expect(JSON.parse(conv.bot_state as string).state).toBe("menu");
+    expect(conv.handled_by).toBe("bot");
   });
 });
 

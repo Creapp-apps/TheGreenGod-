@@ -1,93 +1,97 @@
-import type { BotNode, BotStateId } from "./flow.types";
+import { SITE_URL } from "@/lib/meta/config";
+import { GUIAS, type Guide } from "@/lib/publico/guias";
+import { COPY } from "./copy";
+import type { BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
+import type { OutMessage } from "./out-message";
 
 /**
- * Árbol de conversación del bot (spec §7.2) como datos puros.
- * Decisiones de transición:
- * - inicio -> menu (opción única "Continuar").
- * - menu 1 (asociarme) -> consentimiento; 2 (consultas) -> handoff (humano).
- * - consentimiento: aceptar -> salud; rechazar -> fin. salud nunca es
- *   alcanzable sin pasar por consentimiento (dato sensible, Ley 25.326).
- * - salud / primera_o_renovacion -> siguiente paso; provincia es texto libre
- *   (collects) y avanza por una única opción de continuación.
- * - clasificacion: calificado -> handoff; falta requisito -> seguimiento.
- * - handoff / seguimiento -> fin (nodos terminales sin opciones).
+ * Árbol de conversación del bot como datos puros (spec 2026-12-01, botones).
+ * - menu (bienvenida): asociarme -> asoc_estado; otra_consulta -> handoff; guias -> guias.
+ * - asoc_estado: activo -> consentimiento (flujo asociación); inactivo -> consentimiento (flujo turno).
+ * - consentimiento: acepto -> a_nombre | t_medico (según flujo); no_acepto -> fin.
+ * - guias: cada fila `guia:<slug>` responde con el resumen y el link; el estado queda en guias.
+ * Los pasos a_* / t_* los implementan las Tareas 8 y 9.
  */
-export const BOT_FLOW: Record<BotStateId, BotNode> = {
-  inicio: {
-    id: "inicio",
-    prompt:
-      "🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!\n\n" +
-      "Somos una organización sin fines de lucro y estamos para acompañarte, con cercanía y " +
-      "responsabilidad, en la gestión de tu REPROCANN y en tu asociación a la ONG. 🤝\n\n" +
-      "Tu información se trata con confidencialidad y respeto. 🔒",
-    options: [{ id: "continuar", label: "Continuar", next: "menu" }],
-  },
+
+const DESC_MAX = 72;
+const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
+
+const guide = (slug: Guide["slug"]): Guide => GUIAS.find((g) => g.slug === slug)!;
+
+export const GUIDE_ROWS: { slug: Guide["slug"]; title: string; description: string }[] = (
+  ["mi-argentina", "reprocann", "ley-27350"] as const
+).map((slug) => ({ slug, title: COPY.guias.rows[slug], description: clip(guide(slug).short, DESC_MAX) }));
+
+export const GUIDE_PREFIX = "guia:";
+
+export const BOT_FLOW: Record<StaticStateId, BotNode> = {
   menu: {
     id: "menu",
-    prompt: "¿En qué podemos ayudarte hoy? Elegí una de las siguientes opciones 👇",
-    options: [
-      { id: "asociarme", label: "🤝 Quiero asociarme", next: "consentimiento" },
-      { id: "otra_consulta", label: "💬 Consultas", next: "handoff" },
-    ],
+    message: {
+      body: COPY.welcome.body,
+      buttons: [
+        { id: "asociarme", title: COPY.welcome.asociarme },
+        { id: "otra_consulta", title: COPY.welcome.consultas },
+        { id: "guias", title: COPY.welcome.guias },
+      ],
+    },
+  },
+  asoc_estado: {
+    id: "asoc_estado",
+    message: {
+      body: COPY.asocEstado.body,
+      buttons: [
+        { id: "activo", title: COPY.asocEstado.activo },
+        { id: "inactivo", title: COPY.asocEstado.inactivo },
+      ],
+    },
   },
   consentimiento: {
     id: "consentimiento",
-    prompt:
-      "🔒 Para gestionar tu trámite necesitamos pedirte algunos datos personales y de salud. Los usamos solo para ese fin, y necesitamos tu conformidad previa, conforme a la Ley 25.326 de Protección de Datos Personales. Podés retirar tu consentimiento cuando quieras. ¿Aceptás que tratemos tus datos?",
-    options: [
-      { id: "acepto", label: "Acepto", next: "salud" },
-      { id: "no_acepto", label: "No acepto", next: "fin" },
-    ],
+    message: {
+      body: COPY.consentimiento.body,
+      buttons: [
+        { id: "acepto", title: COPY.consentimiento.acepto },
+        { id: "no_acepto", title: COPY.consentimiento.noAcepto },
+      ],
+    },
   },
-  salud: {
-    id: "salud",
-    prompt:
-      "🩺 ¿Tenés un diagnóstico o un médico que te haya indicado el uso de cannabis medicinal? Si querés, contanos brevemente de qué se trata.",
-    options: [
-      { id: "si", label: "Sí", next: "primera_o_renovacion" },
-      { id: "no", label: "No", next: "primera_o_renovacion" },
-    ],
-    collects: "salud",
-    sensitive: true,
+  guias: {
+    id: "guias",
+    message: {
+      body: COPY.guias.body,
+      list: {
+        cta: COPY.guias.cta,
+        rows: GUIDE_ROWS.map((r) => ({ id: `${GUIDE_PREFIX}${r.slug}`, title: r.title, description: r.description })),
+      },
+    },
   },
-  primera_o_renovacion: {
-    id: "primera_o_renovacion",
-    prompt: "¿Es la primera vez que tramitás el REPROCANN o se trata de una renovación?",
-    options: [
-      { id: "primera_vez", label: "Primera vez", next: "provincia" },
-      { id: "renovacion", label: "Renovación", next: "provincia" },
-    ],
-  },
-  provincia: {
-    id: "provincia",
-    prompt: "📍 ¿En qué provincia vivís?",
-    options: [{ id: "continuar", label: "Continuar", next: "clasificacion" }],
-    collects: "provincia",
-  },
-  clasificacion: {
-    id: "clasificacion",
-    prompt: "🙏 Gracias. Estamos revisando la información que nos brindaste.",
-    options: [
-      { id: "calificado", label: "Cumple los requisitos", next: "handoff" },
-      { id: "falta_requisito", label: "Falta algún requisito", next: "seguimiento" },
-    ],
-  },
-  handoff: {
-    id: "handoff",
-    prompt:
-      "🤝 Gracias. Una persona de nuestro equipo continuará con tu caso y se pondrá en contacto con vos a la brevedad.",
-  },
-  seguimiento: {
-    id: "seguimiento",
-    prompt:
-      "🙏 Gracias por tu información. Para avanzar falta completar algún requisito. Nuestro equipo te va a escribir para acompañarte con los próximos pasos.",
-  },
-  fin: {
-    id: "fin",
-    prompt: "🌿 Quedamos a disposición. Cuando quieras retomar la gestión, escribinos nuevamente.",
-  },
+  handoff: { id: "handoff", message: { body: COPY.handoffNode } },
+  fin: { id: "fin", message: { body: COPY.fin } },
 };
 
-export function getNode(id: BotStateId): BotNode {
-  return BOT_FLOW[id];
+export const STATIC_STATES = Object.keys(BOT_FLOW) as StaticStateId[];
+
+export function isStaticState(id: BotStateId): id is StaticStateId {
+  return Object.hasOwn(BOT_FLOW, id);
+}
+
+/** Mensaje del estado. Los pasos a_* / t_* aún sin handler caen al menú. */
+export function nodeMessage(id: BotStateId): OutMessage {
+  return (isStaticState(id) ? BOT_FLOW[id] : BOT_FLOW.menu).message;
+}
+
+/** Opciones del estado para el NLU de texto libre (id + título). */
+export function nodeOptions(id: BotStateId): BotOption[] {
+  const m = nodeMessage(id);
+  return (m.buttons ?? m.list?.rows ?? []).map((o) => ({ id: o.id, label: o.title }));
+}
+
+/** Resumen de una guía con el link a la web. */
+export function guideMessage(slug: Guide["slug"]): OutMessage {
+  const g = guide(slug);
+  return {
+    body: `📖 *${g.title}*\n\n${g.short}\n\n${COPY.guias.footer}`,
+    link: { label: COPY.guias.leer, url: `${SITE_URL}/guias/${slug}` },
+  };
 }

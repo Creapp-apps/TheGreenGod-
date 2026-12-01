@@ -3,10 +3,10 @@ import { classifyReply, mapLlmResult } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
-  { id: "tramitar", label: "Tramitar REPROCANN por primera vez", next: "consentimiento" },
-  { id: "renovar", label: "Renovar REPROCANN", next: "consentimiento" },
-  { id: "asociarme", label: "Ya tengo REPROCANN: quiero asociarme a la ONG", next: "consentimiento" },
-  { id: "otra_consulta", label: "Otra consulta", next: "handoff" },
+  { id: "tramitar", label: "Tramitar REPROCANN por primera vez" },
+  { id: "renovar", label: "Renovar REPROCANN" },
+  { id: "asociarme", label: "Ya tengo REPROCANN: quiero asociarme a la ONG" },
+  { id: "otra_consulta", label: "Otra consulta" },
 ];
 
 afterEach(() => vi.unstubAllEnvs());
@@ -53,6 +53,17 @@ describe("classifyReply (determinista)", () => {
   test("preguntas del trámite no se derivan", async () => {
     for (const text of ["cuánto cuesta el trámite", "cuánto tarda el reprocann", "quiero asociarme"]) {
       expect(await classifyReply({ text })).not.toEqual({ kind: "intent", intent: "humano" });
+    }
+  });
+  test("intent menu por palabras clave", async () => {
+    for (const text of ["menu", "Menú", "inicio", "Volver", "volver al menú", "empezar de nuevo", "Empezar de nuevo!"]) {
+      expect(await classifyReply({ text, options: OPTIONS })).toEqual({ kind: "intent", intent: "menu" });
+    }
+  });
+  test("menu no se dispara dentro de texto largo", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    for (const text of ["vivo en inicio de calle 5", "quiero volver a tramitar el reprocann"]) {
+      expect(await classifyReply({ text })).not.toEqual({ kind: "intent", intent: "menu" });
     }
   });
   test("sin match en modo simulado → no_entendido", async () => {

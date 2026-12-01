@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { advance, MAX_RETRIES, type BotSession } from "./state-machine";
+import { advance, freshSession, MAX_RETRIES, welcomeOutcome, type BotSession } from "./state-machine";
+import { nodeMessage } from "./flow";
 import type { BotStateId } from "./flow.types";
+import { COPY } from "./copy";
 
+const ctx = { channel: "whatsapp" as const };
 const s = (state: BotStateId, over: Partial<BotSession> = {}): BotSession => ({
   state,
   retries: 0,
@@ -10,116 +13,190 @@ const s = (state: BotStateId, over: Partial<BotSession> = {}): BotSession => ({
   ...over,
 });
 
+describe("bienvenida / sesión nueva", () => {
+  test("sesión nueva arranca en menu", () => {
+    expect(freshSession().state).toBe("menu");
+  });
+
+  test("bienvenida: 3 botones con títulos exactos y la pregunta en el mismo body", () => {
+    const o = welcomeOutcome();
+    expect(o.session.state).toBe("menu");
+    expect(o.out).toHaveLength(1);
+    const m = o.out[0];
+    expect(m.buttons?.map((b) => b.title)).toEqual(["🤝 Quiero asociarme", "💬 Consultas", "📚 Guías/Tutoriales"]);
+    expect(m.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+    expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
+    expect(m.body).toContain("confidencialidad");
+    expect(m.body.endsWith("¿En qué podemos ayudarte hoy? Elegí una de las siguientes opciones 👇")).toBe(true);
+    expect(o.effects).toEqual([]);
+  });
+});
+
 describe("advance", () => {
-  test("menu opción 1 -> consentimiento, status calificando", () => {
-    const o = advance(s("menu"), { kind: "option", optionId: "asociarme" });
-    expect(o.session.state).toBe("consentimiento");
-    expect(o.leadUpdate?.status).toBe("calificando");
-    expect(o.reply).toContain("Ley 25.326");
+  test("menu + asociarme -> asoc_estado con 2 botones y body exacto", () => {
+    const o = advance(s("menu"), { kind: "option", optionId: "asociarme" }, ctx);
+    expect(o.session.state).toBe("asoc_estado");
+    expect(o.out).toHaveLength(1);
+    expect(o.out[0].body).toBe("¡Perfecto! 🙌 Antes de seguir, necesitamos saber el estado de tu REPROCANN 👇");
+    expect(o.out[0].buttons).toEqual([
+      { id: "activo", title: "Lo tengo activo" },
+      { id: "inactivo", title: "No lo tengo activo" },
+    ]);
+  });
+
+  test("menu + otra_consulta -> handoff con leadUpdate handoff", () => {
+    const o = advance(s("menu"), { kind: "option", optionId: "otra_consulta" }, ctx);
+    expect(o.session.state).toBe("handoff");
+    expect(o.handoff).toBe(true);
+    expect(o.leadUpdate).toEqual({ status: "handoff" });
+    expect(o.out.length).toBeGreaterThan(0);
+  });
+
+  test("menu + guias -> lista de guías", () => {
+    const o = advance(s("menu"), { kind: "option", optionId: "guias" }, ctx);
+    expect(o.session.state).toBe("guias");
+    expect(o.out[0].list?.cta).toBe("Ver guías");
+    expect(o.out[0].list?.rows.map((r) => r.title)).toEqual([
+      "Cuenta en Mi Argentina",
+      "Alta en REPROCANN",
+      "Ley 27.350 explicada",
+    ]);
+    expect(o.out[0].list?.rows.map((r) => r.id)).toEqual(["guia:mi-argentina", "guia:reprocann", "guia:ley-27350"]);
+  });
+
+  test("Review Focus 1: id de botón ajeno al estado -> mismo estado, mismo mensaje, retries sin cambios", () => {
+    const cases: [BotStateId, string][] = [
+      ["asoc_estado", "asociarme"],
+      ["consentimiento", "activo"],
+      ["menu", "acepto"],
+      ["guias", "otra_consulta"],
+      ["menu", "guia:reprocann"],
+    ];
+    for (const [st, id] of cases) {
+      const sess = s(st, { retries: 1, answers: { flujo: "asociacion" } });
+      const o = advance(sess, { kind: "option", optionId: id }, ctx);
+      expect(o.session.state).toBe(st);
+      expect(o.session.retries).toBe(1);
+      expect(o.handoff).toBeFalsy();
+      expect(o.out).toEqual([nodeMessage(st)]);
+    }
+  });
+
+  test("guia:reprocann -> resumen + link a /guias/reprocann, se queda en guias", () => {
+    const o = advance(s("guias"), { kind: "option", optionId: "guia:reprocann" }, ctx);
+    expect(o.session.state).toBe("guias");
+    const m = o.out[0];
+    expect(m.link?.label).toBe("Leer guía");
+    expect(m.link?.url.endsWith("/guias/reprocann")).toBe(true);
+    expect(m.body).toContain("Paso a paso para registrarte");
+  });
+
+  test("asoc_estado activo/inactivo -> consentimiento con flujo", () => {
+    const a = advance(s("asoc_estado"), { kind: "option", optionId: "activo" }, ctx);
+    expect(a.session.state).toBe("consentimiento");
+    expect(a.session.answers.flujo).toBe("asociacion");
+    expect(a.out[0].body).toContain("Ley 25.326");
+    expect(a.out[0].buttons?.map((b) => b.title)).toEqual(["Acepto", "No acepto"]);
+    const i = advance(s("asoc_estado"), { kind: "option", optionId: "inactivo" }, ctx);
+    expect(i.session.state).toBe("consentimiento");
+    expect(i.session.answers.flujo).toBe("turno");
+  });
+
+  test("consentimiento acepto con flujo asociacion -> consent datos_personales_salud, a_nombre", () => {
+    const o = advance(s("consentimiento", { answers: { flujo: "asociacion" } }), { kind: "option", optionId: "acepto" }, ctx);
+    expect(o.effects).toEqual([{ type: "consent", kind: "datos_personales_salud" }]);
+    expect(o.session.state).toBe("a_nombre");
+    expect(o.session.consent).toBe(true);
+  });
+
+  test("consentimiento acepto con flujo turno -> consent booking_whatsapp, t_medico sin out", () => {
+    const o = advance(s("consentimiento", { answers: { flujo: "turno" } }), { kind: "option", optionId: "acepto" }, ctx);
+    expect(o.effects).toEqual([{ type: "consent", kind: "booking_whatsapp" }]);
+    expect(o.session.state).toBe("t_medico");
+    expect(o.out).toEqual([]);
+  });
+
+  test("consentimiento no_acepto -> fin, sin efectos", () => {
+    const o = advance(s("consentimiento", { answers: { flujo: "asociacion" } }), { kind: "option", optionId: "no_acepto" }, ctx);
+    expect(o.session.state).toBe("fin");
+    expect(o.session.consent).toBe(false);
+    expect(o.effects).toEqual([]);
+    expect(o.out).toEqual([nodeMessage("fin")]);
+  });
+
+  test("'volver' (intent menu) desde consentimiento -> menu con bienvenida", () => {
+    const o = advance(s("consentimiento", { retries: 1, answers: { flujo: "turno" } }), { kind: "intent", intent: "menu" }, ctx);
+    expect(o.session.state).toBe("menu");
+    expect(o.session.retries).toBe(0);
+    expect(o.out).toEqual([nodeMessage("menu")]);
   });
 
   test("intent humano en cualquier estado -> handoff", () => {
-    for (const st of ["inicio", "menu", "salud", "provincia"] as BotStateId[]) {
-      const o = advance(s(st), { kind: "intent", intent: "humano" });
+    for (const st of ["menu", "asoc_estado", "consentimiento", "guias", "fin", "a_nombre"] as BotStateId[]) {
+      const o = advance(s(st), { kind: "intent", intent: "humano" }, ctx);
       expect(o.handoff).toBe(true);
-      expect(o.reply).toBeTruthy();
+      expect(o.session.state).toBe("handoff");
+      expect(o.leadUpdate?.status).toBe("handoff");
     }
   });
 
   test("no_entendido incrementa retries y al llegar a MAX_RETRIES hace handoff", () => {
     expect(MAX_RETRIES).toBe(2);
-    const o1 = advance(s("menu"), { kind: "intent", intent: "no_entendido" });
+    const o1 = advance(s("menu"), { kind: "intent", intent: "no_entendido" }, ctx);
     expect(o1.session.retries).toBe(1);
     expect(o1.handoff).toBeFalsy();
-    const o2 = advance(o1.session, { kind: "text", text: "asdf" });
+    expect(o1.out.at(-1)).toEqual(nodeMessage("menu"));
+    const o2 = advance(o1.session, { kind: "text", text: "asdf" }, ctx);
     expect(o2.session.retries).toBe(2);
     expect(o2.handoff).toBe(true);
   });
 
-  test("salud sin consentimiento -> needsConsent y sin storeSensitive", () => {
-    const o = advance(s("salud", { consent: false }), { kind: "text", text: "epilepsia" });
-    expect(o.needsConsent).toBe(true);
-    expect(o.storeSensitive).toBeUndefined();
+  test("estados a_*/t_* sin handler todavía -> vuelven al menú", () => {
+    for (const st of ["a_dni", "t_hora"] as BotStateId[]) {
+      const o = advance(s(st), { kind: "text", text: "hola" }, ctx);
+      expect(o.session.state).toBe("menu");
+      expect(o.out).toEqual([nodeMessage("menu")]);
+    }
   });
 
-  test("salud con consentimiento -> storeSensitive", () => {
-    const o = advance(s("salud", { consent: true }), { kind: "text", text: "epilepsia" });
-    expect(o.storeSensitive).toEqual({ kind: "salud", value: "epilepsia" });
-    expect(o.session.state).toBe("primera_o_renovacion");
-    const o2 = advance(s("salud", { consent: true }), { kind: "option", optionId: "si" });
-    expect(o2.storeSensitive).toEqual({ kind: "salud", value: "Sí" });
+  test("estado viejo/corrupto guardado (salud, constructor) -> menu sin romper", () => {
+    for (const st of ["salud", "clasificacion", "constructor"]) {
+      const o = advance(s(st as BotStateId), { kind: "text", text: "hola" }, ctx);
+      expect(o.session.state).toBe("menu");
+      expect(o.out).toEqual([nodeMessage("menu")]);
+    }
   });
 
-  test("consentimiento acepto/no acepto", () => {
-    const a = advance(s("consentimiento"), { kind: "option", optionId: "acepto" });
-    expect(a.session.consent).toBe(true);
-    expect(a.session.state).toBe("salud");
-    const n = advance(s("consentimiento"), { kind: "option", optionId: "no_acepto" });
-    expect(n.session.state).toBe("fin");
-    expect(n.session.consent).toBe(false);
+  test("handoff: todo es no-op", () => {
+    const sess = s("handoff", { retries: 1 });
+    for (const ev of [
+      { kind: "intent", intent: "humano" },
+      { kind: "intent", intent: "menu" },
+      { kind: "text", text: "hola" },
+    ] as const) {
+      const o = advance(sess, ev, ctx);
+      expect(o.out).toEqual([]);
+      expect(o.handoff).toBeUndefined();
+      expect(o.session).toEqual(sess);
+    }
   });
 
-  test("clasificacion calificado -> status calificado + handoff", () => {
-    const o = advance(s("clasificacion"), { kind: "option", optionId: "calificado" });
-    expect(o.leadUpdate?.status).toBe("calificado");
-    expect(o.leadUpdate?.classification).toBe("calificado");
-    expect(o.handoff).toBe(true);
-  });
-
-  test("falta requisito -> classification falta_requisito, seguimiento", () => {
-    const o = advance(s("clasificacion"), { kind: "option", optionId: "falta_requisito" });
-    expect(o.leadUpdate?.classification).toBe("falta_requisito");
-    expect(o.session.state).toBe("seguimiento");
-  });
-
-  test("provincia texto libre se guarda y avanza", () => {
-    const o = advance(s("provincia"), { kind: "text", text: "Mendoza" });
-    expect(o.session.answers.provincia).toBe("Mendoza");
-    expect(o.session.state).toBe("clasificacion");
-  });
-
-  test("salud sin consent: no guarda texto, vuelve a consentimiento con su prompt", () => {
-    const o = advance(s("salud"), { kind: "text", text: "epilepsia" });
-    expect(Object.values(o.session.answers)).not.toContain("epilepsia");
-    expect(o.session.state).toBe("consentimiento");
-    expect(o.reply).toContain("Ley 25.326");
-    const n = advance(s("salud"), { kind: "intent", intent: "no_entendido" });
-    expect(n.needsConsent).toBe(true);
-    expect(n.session.state).toBe("consentimiento");
-    expect(n.reply).not.toContain("diagnóstico");
+  test("fin: escribir de nuevo vuelve a la bienvenida", () => {
+    const o = advance(s("fin"), { kind: "text", text: "hola" }, ctx);
+    expect(o.session.state).toBe("menu");
+    expect(o.out).toEqual([nodeMessage("menu")]);
   });
 
   test("no muta la sesión de entrada", () => {
-    const input = Object.freeze({ ...s("provincia"), answers: Object.freeze({ a: "b" }) }) as BotSession;
+    const input = Object.freeze({ ...s("consentimiento"), answers: Object.freeze({ flujo: "asociacion" }) }) as BotSession;
     const snap = JSON.stringify(input);
-    advance(input, { kind: "text", text: "Salta" });
-    advance(input, { kind: "intent", intent: "no_entendido" });
-    advance(s("fin"), { kind: "text", text: "x" });
+    advance(input, { kind: "option", optionId: "acepto" }, ctx);
+    advance(input, { kind: "intent", intent: "no_entendido" }, ctx);
+    advance(input, { kind: "intent", intent: "menu" }, ctx);
     expect(JSON.stringify(input)).toBe(snap);
   });
 
-  test("estados terminales: no_entendido es no-op, humano idempotente en handoff", () => {
-    for (const st of ["handoff", "seguimiento", "fin"] as BotStateId[]) {
-      const sess = s(st, { retries: 1 });
-      const o = advance(sess, { kind: "intent", intent: "no_entendido" });
-      expect(o).toEqual({ session: sess, reply: null });
-      expect(o.session).not.toBe(sess);
-    }
-    const h = advance(s("handoff"), { kind: "intent", intent: "humano" });
-    expect(h.handoff).toBeUndefined();
-    expect(h.leadUpdate).toBeUndefined();
-    expect(h.reply).toBeNull();
-    expect(advance(s("seguimiento"), { kind: "intent", intent: "humano" }).handoff).toBe(true);
-  });
-
-  test("falta_requisito -> status en_seguimiento", () => {
-    const o = advance(s("clasificacion"), { kind: "option", optionId: "falta_requisito" });
-    expect(o.leadUpdate?.status).toBe("en_seguimiento");
-  });
-
-  test("menu otra_consulta: handoff sin status calificando", () => {
-    const o = advance(s("menu"), { kind: "option", optionId: "otra_consulta" });
-    expect(o.handoff).toBe(true);
-    expect(o.leadUpdate?.status).toBe("handoff");
+  test("COPY expone los textos del bot", () => {
+    expect(COPY.asocEstado.body).toBe("¡Perfecto! 🙌 Antes de seguir, necesitamos saber el estado de tu REPROCANN 👇");
   });
 });

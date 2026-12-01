@@ -2,15 +2,22 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendText } from "@/lib/meta/send";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
-import type { LeadClassification, LeadStatus } from "@/lib/crm/types";
-import { getNode } from "./flow";
+import type { LeadStatus } from "@/lib/crm/types";
+import { nodeOptions } from "./flow";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyReply } from "./nlu";
-import { advance, type BotEvent, type BotOutcome, type BotSession } from "./state-machine";
+import { renderPlainText } from "./out-message";
+import {
+  advance,
+  freshSession,
+  welcomeOutcome,
+  type BotEvent,
+  type BotOutcome,
+  type BotSession,
+} from "./state-machine";
 
 const WINDOW_MS = 24 * 3600_000;
 const NLU_TIMEOUT_MS = 8_000;
-const CONSENT_KIND = "datos_personales_salud";
 const CONSENT_TEXT_VERSION = "v1";
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
@@ -31,9 +38,6 @@ type Conv = {
 const CONV_COLS =
   "id, channel, external_id, contact_name, last_inbound_at, bot_active, handled_by, bot_state, contact_id, lead_id";
 
-/** "no", "ninguno/a", "nada" => respuesta de salud negativa. */
-const NEGATIVE_HEALTH = /^\s*(no|ningun[oa]?|nada)\b/i;
-
 /** Config de horario; sin fila (o con error) => null => siempre abierto. */
 async function loadBusinessHours(admin: ReturnType<typeof createAdminClient>): Promise<BusinessHours | null> {
   try {
@@ -51,8 +55,6 @@ const outOfHoursReply = (cfg: BusinessHours) =>
   `Gracias. En este momento estamos fuera del horario de atención (${describeBusinessHours(cfg)}). ` +
   "Una persona de nuestro equipo retomará tu caso dentro del horario de atención y se pondrá en contacto con vos.";
 
-const freshSession = (): BotSession => ({ state: "inicio", retries: 0, consent: false, answers: {} });
-
 function parseSession(raw: string | null): BotSession | null {
   if (!raw) return null;
   try {
@@ -63,44 +65,21 @@ function parseSession(raw: string | null): BotSession | null {
   }
 }
 
-/** Texto del nodo + opciones numeradas (el NLU entiende "2", label, etc.). */
-function render(reply: string, state: BotSession["state"]): string {
-  const opts = getNode(state).options;
-  if (!opts || opts.length < 2) return reply;
-  return `${reply}\n\n${opts.map((o, i) => `${i + 1}. ${o.label}`).join("\n")}`;
-}
-
 /** NLU acotado: si tarda o falla, cuenta como "no entendido". */
 async function classifyBounded(text: string, session: BotSession): Promise<BotEvent> {
-  const node = getNode(session.state);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const ev = await Promise.race([
-      classifyReply({ text, options: node.options }),
+    return await Promise.race([
+      classifyReply({ text, options: nodeOptions(session.state) }),
       new Promise<BotEvent>((resolve) => {
         timer = setTimeout(() => resolve(NO_ENTENDIDO), NLU_TIMEOUT_MS);
       }),
     ]);
-    // Nodos de texto libre (salud/provincia): lo no reconocido ES la respuesta.
-    if (node.collects && ev.kind === "intent" && ev.intent === "no_entendido" && text.trim()) {
-      return { kind: "text", text };
-    }
-    return ev;
   } catch {
     return NO_ENTENDIDO;
   } finally {
     if (timer) clearTimeout(timer);
   }
-}
-
-/**
- * Clasificación determinista en `clasificacion` a partir de session.answers:
- *  - calificado: salud positiva (diagnóstico/médico) + tipo de trámite + provincia.
- *  - falta_requisito: cualquier otro caso.
- */
-export function classify(session: BotSession): "calificado" | "falta_requisito" {
-  const a = session.answers;
-  return a.salud === "si" && !!a.tipo && !!a.provincia ? "calificado" : "falta_requisito";
 }
 
 export async function runBot(conversationId: string, inboundText: string | null, optionId?: string | null): Promise<void> {
@@ -115,44 +94,25 @@ export async function runBot(conversationId: string, inboundText: string | null,
   const prev = stored ?? freshSession();
   const isFresh = !stored;
 
-  // Evento: sesión nueva => arranca por el saludo; si no, NLU sobre el texto.
-  let event: BotEvent;
+  // Sesión nueva: estado menu + bienvenida, sin procesar evento; salvo un pedido de humano,
+  // que escala de una.
+  let outcome: BotOutcome;
   if (isFresh) {
-    // Un pedido de humano en el primer mensaje escala de una; si no, saludo/menú.
     const first = inboundText && inboundText.trim() ? await classifyBounded(inboundText, prev) : null;
-    event =
+    outcome =
       first?.kind === "intent" && first.intent === "humano"
-        ? first
-        : { kind: "option", optionId: "continuar" };
-  } else if (inboundText && inboundText.trim()) event = await classifyBounded(inboundText, prev);
-  else event = NO_ENTENDIDO;
-
-  let outcome: BotOutcome = advance(prev, event);
-  const replies: string[] = [];
-  if (isFresh && !outcome.handoff) replies.push(getNode("inicio").prompt);
-  if (outcome.reply) replies.push(outcome.reply);
-
-  // Acumula efectos de todos los pasos (incluye el auto-avance de clasificación).
-  let leadUpdate: { status?: LeadStatus; classification?: LeadClassification } = { ...outcome.leadUpdate };
-  let handoff = !!outcome.handoff;
-
-  // Salud: el texto crudo se usa SOLO acá para derivar un flag si/no (Ley 25.326);
-  // nunca se persiste (ya queda en messages, staff-only por RLS).
-  const withHealthFlag = (o: BotOutcome): BotOutcome => {
-    if (o.storeSensitive?.kind !== "salud") return o;
-    const positive = !NEGATIVE_HEALTH.test(o.storeSensitive.value);
-    return { ...o, session: { ...o.session, answers: { ...o.session.answers, salud: positive ? "si" : "no" } } };
-  };
-  outcome = withHealthFlag(outcome);
-
-  // clasificacion no espera input: se resuelve de inmediato.
-  if (outcome.session.state === "clasificacion") {
-    const next = advance(outcome.session, { kind: "option", optionId: classify(outcome.session) });
-    if (next.reply) replies.push(next.reply);
-    leadUpdate = { ...leadUpdate, ...next.leadUpdate };
-    handoff = handoff || !!next.handoff;
-    outcome = next;
+        ? advance(prev, first, { channel: conv.channel })
+        : welcomeOutcome();
+  } else {
+    const event = inboundText && inboundText.trim() ? await classifyBounded(inboundText, prev) : NO_ENTENDIDO;
+    outcome = advance(prev, event, { channel: conv.channel });
   }
+
+  // El envío interactivo (botones/listas) llega en la Tarea 10: por ahora, texto plano.
+  const replies: string[] = outcome.out.map(renderPlainText);
+  let leadUpdate: { status?: LeadStatus } = { ...outcome.leadUpdate };
+  const handoff = !!outcome.handoff;
+
   if (handoff) {
     leadUpdate = { ...leadUpdate, status: "handoff" };
     // Fuera de horario: el lead queda en cola (status handoff) y el aviso lo aclara.
@@ -172,7 +132,8 @@ export async function runBot(conversationId: string, inboundText: string | null,
   }
 
   const session = outcome.session;
-  const consentJustGiven = session.consent && !prev.consent;
+  const consentEffect = outcome.effects.find((e) => e.type === "consent");
+  const consentJustGiven = !!consentEffect;
   const needsContact = consentJustGiven || Object.keys(leadUpdate).length > 0;
 
   // Escrituras en la base (contacto, lead, consentimiento, estado). Se ejecutan DESPUÉS del
@@ -217,10 +178,10 @@ export async function runBot(conversationId: string, inboundText: string | null,
       if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
     }
 
-    if (consentJustGiven && contactId) {
+    if (consentEffect && contactId) {
       const { error: cerr } = await admin
         .from("consents")
-        .insert({ contact_id: contactId, kind: CONSENT_KIND, text_version: CONSENT_TEXT_VERSION });
+        .insert({ contact_id: contactId, kind: consentEffect.kind, text_version: CONSENT_TEXT_VERSION });
       if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
     }
 
@@ -229,7 +190,7 @@ export async function runBot(conversationId: string, inboundText: string | null,
   };
 
   // Respuesta.
-  const text = replies.length ? render(replies.join("\n\n"), session.state) : null;
+  const text = replies.length ? replies.join("\n\n") : null;
   let delivered: { messageId: string | null } | null = null;
   const outsideWindow =
     conv.channel === "whatsapp" &&

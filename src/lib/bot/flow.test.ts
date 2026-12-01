@@ -1,42 +1,87 @@
 import { describe, expect, test } from "vitest";
-import { BOT_FLOW, getNode } from "./flow";
+import { GUIAS } from "@/lib/publico/guias";
+import { SITE_URL } from "@/lib/meta/config";
+import type { OutMessage } from "./out-message";
+import { GUIDE_ROWS, guideMessage, nodeMessage, STATIC_STATES } from "./flow";
+import { advance, freshSession, welcomeOutcome, type BotSession } from "./state-machine";
 import type { BotStateId } from "./flow.types";
 
-function reachable(from: BotStateId, blocked?: BotStateId): Set<BotStateId> {
-  const seen = new Set<BotStateId>();
-  const stack: BotStateId[] = [from];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (id === blocked || seen.has(id)) continue;
-    seen.add(id);
-    for (const o of getNode(id).options ?? []) stack.push(o.next);
+const ctx = { channel: "whatsapp" as const };
+
+/** Todos los mensajes que puede emitir la parte estática del bot. */
+function allMessages(): OutMessage[] {
+  const msgs: OutMessage[] = [...welcomeOutcome().out];
+  for (const st of STATIC_STATES) msgs.push(nodeMessage(st));
+  for (const g of GUIAS) msgs.push(guideMessage(g.slug));
+  const base: BotSession = { ...freshSession() };
+  const events = [
+    { kind: "intent", intent: "humano" },
+    { kind: "intent", intent: "no_entendido" },
+    { kind: "intent", intent: "menu" },
+    { kind: "text", text: "x" },
+  ] as const;
+  const ids = ["asociarme", "otra_consulta", "guias", "activo", "inactivo", "acepto", "no_acepto", ...GUIDE_ROWS.map((r) => `guia:${r.slug}`)];
+  for (const st of STATIC_STATES) {
+    for (const flujo of ["asociacion", "turno"]) {
+      const sess: BotSession = { ...base, state: st as BotStateId, answers: { flujo } };
+      for (const ev of events) msgs.push(...advance(sess, ev, ctx).out);
+      for (const id of ids) msgs.push(...advance(sess, { kind: "option", optionId: id }, ctx).out);
+    }
   }
-  return seen;
+  return msgs;
 }
 
-describe("BOT_FLOW", () => {
-  test("menu ofrece 2 opciones: asociarme y consultas", () => {
-    const opts = getNode("menu").options!;
-    expect(opts.map((o) => [o.label, o.next])).toEqual([
-      ["🤝 Quiero asociarme", "consentimiento"],
-      ["💬 Consultas", "handoff"],
+describe("flow", () => {
+  test("barrido de límites de WhatsApp sobre todos los mensajes", () => {
+    const msgs = allMessages();
+    expect(msgs.length).toBeGreaterThan(10);
+    for (const m of msgs) {
+      expect(m.body.length).toBeGreaterThan(0);
+      expect(m.body.length).toBeLessThanOrEqual(1024);
+      if (m.buttons) {
+        expect(m.buttons.length).toBeLessThanOrEqual(3);
+        for (const b of m.buttons) expect(b.title.length).toBeLessThanOrEqual(20);
+      }
+      if (m.list) {
+        expect(m.list.cta.length).toBeLessThanOrEqual(20);
+        for (const r of m.list.rows) {
+          expect(r.title.length).toBeLessThanOrEqual(24);
+          expect((r.description ?? "").length).toBeLessThanOrEqual(72);
+        }
+      }
+      if (m.link) expect(m.link.label.length).toBeLessThanOrEqual(20);
+    }
+  });
+
+  test("GUIDE_ROWS: títulos, slugs y descripción recortada con elipsis", () => {
+    expect(GUIDE_ROWS.map((r) => [r.slug, r.title])).toEqual([
+      ["mi-argentina", "Cuenta en Mi Argentina"],
+      ["reprocann", "Alta en REPROCANN"],
+      ["ley-27350", "Ley 27.350 explicada"],
     ]);
+    for (const r of GUIDE_ROWS) {
+      const short = GUIAS.find((g) => g.slug === r.slug)!.short;
+      expect(r.description.length).toBeLessThanOrEqual(72);
+      if (short.length > 72) {
+        expect(r.description.endsWith("…")).toBe(true);
+        expect(short.startsWith(r.description.slice(0, -1))).toBe(true);
+      } else {
+        expect(r.description).toBe(short);
+      }
+    }
   });
 
-  test("salud viene después de consentimiento", () => {
-    const nexts = getNode("consentimiento").options!.map((o) => o.next);
-    expect(nexts).toContain("salud");
-    expect(reachable("salud").has("consentimiento")).toBe(false);
-    // sin pasar por consentimiento, salud es inalcanzable
-    expect(reachable("inicio", "consentimiento").has("salud")).toBe(false);
+  test("guideMessage: título + short + link a la guía", () => {
+    for (const g of GUIAS) {
+      const m = guideMessage(g.slug);
+      expect(m.body).toContain(g.title);
+      expect(m.body).toContain(g.short);
+      expect(m.link).toEqual({ label: "Leer guía", url: `${SITE_URL}/guias/${g.slug}` });
+    }
   });
 
-  test("nodo salud es sensitive", () => {
-    expect(getNode("salud").sensitive).toBe(true);
-    expect(getNode("salud").collects).toBe("salud");
-  });
-
-  test("cada nodo coincide con su clave", () => {
-    for (const [k, n] of Object.entries(BOT_FLOW)) expect(n.id).toBe(k);
+  test("estados a_*/t_* sin nodo propio caen al mensaje del menú", () => {
+    expect(nodeMessage("a_nombre")).toEqual(nodeMessage("menu"));
+    expect(nodeMessage("t_medico")).toEqual(nodeMessage("menu"));
   });
 });

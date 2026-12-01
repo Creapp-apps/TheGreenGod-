@@ -8,6 +8,7 @@ const DEFAULT_MODEL = "anthropic/claude-sonnet-5.5";
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 const HUMANO: BotEvent = { kind: "intent", intent: "humano" };
+const MENU: BotEvent = { kind: "intent", intent: "menu" };
 
 const llmSchema = z.object({
   optionId: z.string().optional(),
@@ -47,6 +48,17 @@ const PRODUCTO_PATTERNS: RegExp[] = [
   /\b(comprar|compra|vender|venden|venta|precio|precios|cuanto sale|cuanto cuesta|cuanto vale)\b.*\b(flor|flores|cogollos?|aceites?|gramos?|productos?|semillas?|esquejes?|plantas?)\b/,
   /\b(flor|flores|cogollos?|aceites?|gramos?|productos?|semillas?|esquejes?)\b.*\b(comprar|compra|vender|venden|venta|precio|precios)\b/,
 ];
+
+/**
+ * Volver al inicio: el mensaje completo (normalizado) es la palabra clave, así no se dispara con
+ * texto libre que la contenga (p. ej. un domicilio o "quiero volver a tramitar").
+ */
+const MENU_PATTERN =
+  /^(?:(?:ir|volver) al? )?(?:menu|inicio)(?: principal)?$|^volver(?: atras)?$|^(?:empezar|arrancar) de nuevo$|^volver a empezar$/;
+
+function matchesMenu(norm: string): boolean {
+  return MENU_PATTERN.test(norm);
+}
 
 function matchesHumano(norm: string): boolean {
   return HUMANO_PATTERNS.some((re) => re.test(norm)) || PRODUCTO_PATTERNS.some((re) => re.test(norm));
@@ -109,6 +121,7 @@ export async function classifyReply(input: {
     const hit = matchOption(norm, input.options);
     if (hit) return hit;
   }
+  if (matchesMenu(norm)) return MENU;
   if (matchesHumano(norm)) return HUMANO;
   if (!norm) return NO_ENTENDIDO;
 
