@@ -16,7 +16,7 @@ export const BOT_FLOW: Record<BotStateId, BotNode> = {
   inicio: {
     id: "inicio",
     prompt:
-      "Hola, te damos la bienvenida. Te acompañamos con la gestión del REPROCANN y la asociación al cultivo solidario.",
+      "Hola, te damos la bienvenida. Te acompañamos con la gestión del REPROCANN y la asociación a la ONG.",
     options: [{ id: "continuar", label: "Continuar", next: "menu" }],
   },
   menu: {
@@ -25,7 +25,7 @@ export const BOT_FLOW: Record<BotStateId, BotNode> = {
     options: [
       { id: "tramitar", label: "Tramitar REPROCANN por primera vez", next: "consentimiento" },
       { id: "renovar", label: "Renovar REPROCANN", next: "consentimiento" },
-      { id: "asociarme", label: "Ya tengo REPROCANN: quiero asociarme al cultivo solidario", next: "consentimiento" },
+      { id: "asociarme", label: "Ya tengo REPROCANN: quiero asociarme a la ONG", next: "consentimiento" },
       { id: "otra_consulta", label: "Otra consulta", next: "handoff" },
     ],
   },

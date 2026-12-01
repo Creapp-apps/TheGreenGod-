@@ -33,6 +33,14 @@ async function graph(
   return { ok: true, messageId };
 }
 
+// Argentina: el webhook entrega móviles como 549XXXXXXXXXX, pero Meta valida
+// (lista de destinatarios de prueba, y hoy también el envío) contra 54XXXXXXXXXX.
+// Sacamos el 9 para no recibir (#131030) "not in allowed list".
+export function normalizeWaRecipient(waId: string): string {
+  const d = waId.replace(/\D/g, "");
+  return /^549\d{10}$/.test(d) ? `54${d.slice(3)}` : d;
+}
+
 // Enviar texto por el canal correspondiente.
 // OJO WhatsApp: fuera de la ventana de 24h, Meta rechaza el texto libre
 // (hay que usar una plantilla aprobada). Eso se maneja en la capa de UI.
@@ -47,7 +55,7 @@ export async function sendText(
     }
     return graph(`${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
       messaging_product: "whatsapp",
-      to: recipientExternalId,
+      to: normalizeWaRecipient(recipientExternalId),
       type: "text",
       text: { body: text },
     });

@@ -37,8 +37,19 @@ const HUMANO_PATTERNS: RegExp[] = [
   /\bcomunicarme con (alguien|una persona|un humano)\b/,
 ];
 
+/**
+ * El bot es solo informativo sobre trámites (REPROCANN / asociación a la ONG). Todo lo relativo a
+ * comprar, productos, genéticas, catálogo o dispensas se deriva a una persona: no se gestiona por
+ * WhatsApp (política de WhatsApp Business sobre productos restringidos).
+ */
+const PRODUCTO_PATTERNS: RegExp[] = [
+  /\b(catalogo|dispensario|dispensa|dispensar|dispensan|geneticas?|cepas?|strain|stock)\b/,
+  /\b(comprar|compra|vender|venden|venta|precio|precios|cuanto sale|cuanto cuesta|cuanto vale)\b.*\b(flor|flores|cogollos?|aceites?|gramos?|productos?|semillas?|esquejes?|plantas?)\b/,
+  /\b(flor|flores|cogollos?|aceites?|gramos?|productos?|semillas?|esquejes?)\b.*\b(comprar|compra|vender|venden|venta|precio|precios)\b/,
+];
+
 function matchesHumano(norm: string): boolean {
-  return HUMANO_PATTERNS.some((re) => re.test(norm));
+  return HUMANO_PATTERNS.some((re) => re.test(norm)) || PRODUCTO_PATTERNS.some((re) => re.test(norm));
 }
 
 function matchOption(norm: string, options: BotOption[]): BotEvent | null {

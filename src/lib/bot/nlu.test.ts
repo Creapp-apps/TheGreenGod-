@@ -5,7 +5,7 @@ import type { BotOption } from "./flow.types";
 const OPTIONS: BotOption[] = [
   { id: "tramitar", label: "Tramitar REPROCANN por primera vez", next: "consentimiento" },
   { id: "renovar", label: "Renovar REPROCANN", next: "consentimiento" },
-  { id: "asociarme", label: "Ya tengo REPROCANN: quiero asociarme al cultivo solidario", next: "consentimiento" },
+  { id: "asociarme", label: "Ya tengo REPROCANN: quiero asociarme a la ONG", next: "consentimiento" },
   { id: "otra_consulta", label: "Otra consulta", next: "handoff" },
 ];
 
@@ -45,6 +45,16 @@ describe("classifyReply (determinista)", () => {
     });
   });
 
+  test("consultas de compra, catálogo o dispensa se derivan a una persona", async () => {
+    for (const text of ["¿tienen catálogo de genéticas?", "quiero comprar flores", "cuánto sale el gramo de aceite", "hacen dispensa?"]) {
+      expect(await classifyReply({ text })).toEqual({ kind: "intent", intent: "humano" });
+    }
+  });
+  test("preguntas del trámite no se derivan", async () => {
+    for (const text of ["cuánto cuesta el trámite", "cuánto tarda el reprocann", "quiero asociarme"]) {
+      expect(await classifyReply({ text })).not.toEqual({ kind: "intent", intent: "humano" });
+    }
+  });
   test("sin match en modo simulado → no_entendido", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     expect(await classifyReply({ text: "qué onda con el clima", options: OPTIONS })).toEqual({
