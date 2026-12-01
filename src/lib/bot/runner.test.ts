@@ -1301,5 +1301,57 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
       expect(botState().state).toBe("menu");
     });
+
+    describe("texto después de un cierre por inactividad", () => {
+      const RED = "[dato de salud omitido]";
+      const DIAG = "Fibromialgia con dolor crónico lumbar";
+      const closed = (closedFrom: string) =>
+        JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1), closedFrom });
+      const seedMsg = (text: string) => {
+        db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text }];
+      };
+
+      test("cerrada desde a_diagnostico: el primer texto se omite y recibe la bienvenida sin marca", async () => {
+        seedConv({ bot_state: closed("a_diagnostico"), last_message_preview: DIAG });
+        seedMsg(DIAG);
+        await runBot("c1", DIAG, null, deps(), "w1");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
+        expect(conv().last_message_preview).toBe(RED);
+        expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+        expect(botState().state).toBe("menu");
+        expect("closedFrom" in botState()).toBe(false);
+      });
+
+      test("cerrada desde a_dni: el texto no se omite", async () => {
+        seedConv({ bot_state: closed("a_dni"), last_message_preview: DIAG });
+        seedMsg(DIAG);
+        await runBot("c1", DIAG, null, deps(), "w1");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([DIAG]);
+        expect(conv().last_message_preview).toBe(DIAG);
+        expect("closedFrom" in botState()).toBe(false);
+      });
+
+      test("el segundo texto después del cierre no se omite", async () => {
+        seedConv({ bot_state: closed("a_diagnostico"), last_message_preview: DIAG });
+        seedMsg(DIAG);
+        await runBot("c1", DIAG, null, deps(), "w1");
+        classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+        db.tables.messages.push({ id: "m2", conversation_id: "c1", external_id: "w2", text: "hola de nuevo" });
+        await runBot("c1", "hola de nuevo", null, deps(), "w2");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([RED, "hola de nuevo"]);
+      });
+
+      test.each([
+        ["persona", "persona", null],
+        ["menú", "menu", null],
+        ["botón", "Quiero asociarme", "asociarme"],
+      ])("%s no se omite", async (_n, text, optionId) => {
+        seedConv({ bot_state: closed("a_diagnostico"), last_message_preview: text });
+        seedMsg(text);
+        await runBot("c1", text, optionId, deps(), "w1");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([text]);
+        expect("closedFrom" in botState()).toBe(false);
+      });
+    });
   });
 });

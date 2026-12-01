@@ -24,7 +24,18 @@ const QUIET_NUDGE_MS = 30 * MIN; // último mensaje del paciente (evita pisar un
 const QUIET_CLOSE_MS = 5 * MIN;
 const BATCH = 50;
 
-type Candidate = { id: string; external_id: string };
+type Candidate = { id: string; external_id: string; bot_state?: string | null };
+
+/** Estado guardado antes del cierre (solo el nombre del estado); sin marca si no se puede leer. */
+function stateBeforeClose(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const st = (JSON.parse(raw) as { state?: unknown } | null)?.state;
+    return typeof st === "string" ? st : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 type Delivery = "ok" | "sendFailed" | "recordFailed";
 
@@ -119,7 +130,7 @@ export async function GET(request: Request) {
   // --- Cierre ---
   const { data: toClose, error: e2 } = await db
     .from("conversations")
-    .select("id, external_id")
+    .select("id, external_id, bot_state")
     .eq("channel", "whatsapp")
     .eq("bot_active", true)
     .eq("handled_by", "bot")
@@ -130,8 +141,12 @@ export async function GET(request: Request) {
     .limit(BATCH);
   if (e2) console.error("[cron inactividad] error al buscar cierres");
 
-  const freshState = JSON.stringify({ ...freshSession(), state: "fin", touchedAt: nowIso });
   for (const c of (toClose ?? []) as Candidate[]) {
+    // Marca no sensible: el diagnóstico que escriba al volver se omite del historial (ver runner).
+    const closedFrom = stateBeforeClose(c.bot_state);
+    const freshState = JSON.stringify({
+      ...freshSession(), state: "fin", touchedAt: nowIso, ...(closedFrom ? { closedFrom } : {}),
+    });
     const { data: claimed, error } = await db
       .from("conversations")
       .update({ bot_state: freshState, bot_waiting_since: null, bot_nudged_at: null })

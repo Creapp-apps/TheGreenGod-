@@ -298,6 +298,29 @@ describe("GET /api/cron/inactividad", () => {
       );
     });
 
+    it("cierre desde a_diagnostico deja closedFrom en la sesión guardada", async () => {
+      table = [conv({
+        bot_nudged_at: ago(6),
+        bot_state: JSON.stringify({ state: "a_diagnostico", retries: 0, consent: true, answers: { flujo: "asociacion" } }),
+      })];
+      await run();
+      expect(JSON.parse(table[0].bot_state)).toMatchObject({ state: "fin", closedFrom: "a_diagnostico" });
+    });
+
+    it("cierre desde otro estado marca ese estado; con bot_state ilegible no marca", async () => {
+      table = [conv({
+        bot_nudged_at: ago(6),
+        bot_state: JSON.stringify({ state: "a_dni", retries: 0, consent: true, answers: {} }),
+      })];
+      await run();
+      expect(JSON.parse(table[0].bot_state).closedFrom).toBe("a_dni");
+      table = [conv({ bot_nudged_at: ago(6), bot_state: "{no es json" })];
+      await run();
+      const s = JSON.parse(table[0].bot_state);
+      expect(s.state).toBe("fin");
+      expect("closedFrom" in s).toBe(false);
+    });
+
     it("avisada hace 4 min -> no cierra", async () => {
       table = [conv({ bot_nudged_at: ago(4) })];
       expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });

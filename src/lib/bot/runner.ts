@@ -251,7 +251,10 @@ export async function runBot(
     }
 
     // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
-    healthText = prev.state === "a_diagnostico" && event.kind === "text";
+    // Tras un cierre por inactividad desde el diagnóstico (estado fin), el primer texto libre es ese diagnóstico.
+    healthText =
+      (prev.state === "a_diagnostico" || (prev.state === "fin" && prev.closedFrom === "a_diagnostico")) &&
+      event.kind === "text";
 
     outcome = isTurnoState(prev.state)
       ? await advanceTurno(prev, event, await getTurno(), tctx)

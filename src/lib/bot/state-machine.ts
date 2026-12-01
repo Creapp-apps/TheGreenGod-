@@ -24,6 +24,8 @@ export type BotSession = {
   answers: Record<string, string>;
   /** ISO de la última persistencia (lo pone el runner). Sesiones viejas pueden no tenerlo. */
   touchedAt?: string;
+  /** Solo la marca del cierre por inactividad: de qué estado se cerró (no sensible). El runner no la persiste. */
+  closedFrom?: BotStateId;
 };
 
 export type Effect =
