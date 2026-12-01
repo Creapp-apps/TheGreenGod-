@@ -115,7 +115,7 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     return { ok: false, error: "demasiados_intentos" };
   }
 
-  return bookAppointmentCore(createAdminClient(), {
+  const r = await bookAppointmentCore(createAdminClient(), {
     doctorId: v.doctorId,
     startsAt: v.startsAt,
     durationMin: v.durationMin,
@@ -126,4 +126,6 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     origin: "web",
     consentKind: "booking_web",
   });
+  // Solo ok/error al navegador: leadId/contactId son internos y no deben serializarse al público.
+  return r.ok ? { ok: true } : { ok: false, error: r.error };
 }

@@ -378,7 +378,8 @@ export async function runBot(
     convPatch.lead_id = leadId;
   }
   // Turno reservado: se vincula la conversación (solo campos vacíos, nunca se pisa lo existente).
-  if (outcome.booked) {
+  // Solo WhatsApp: el teléfono es el wa_id verificado; en Instagram/Messenger la identidad no se verifica.
+  if (outcome.booked && conv.channel === "whatsapp") {
     if (!contactId && outcome.booked.contactId) {
       contactId = outcome.booked.contactId;
       convPatch.contact_id = contactId;

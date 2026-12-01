@@ -636,6 +636,25 @@ describe("reserva confirmada: vínculo con la bandeja", () => {
     expect(db.tables.conversations[0].contact_id).toBe("cont-old");
   });
 
+  test("lead que falló: contacto completado, fin guardado, sin excepción", async () => {
+    seedConv({ bot_state: ready() });
+    const turno = fakeTurno({ book: vi.fn(async () => ({ ok: true, contactId: "cont-n" })) });
+    await runBot("c1", "Confirmar turno", "confirmar_turno", { turno });
+    expect(db.tables.conversations[0].lead_id).toBeNull();
+    expect(db.tables.conversations[0].contact_id).toBe("cont-n");
+    expect(botState().state).toBe("fin");
+  });
+
+  test("Instagram: no se vincula la conversación", async () => {
+    const r = JSON.parse(ready());
+    r.answers.t_telefono = "1155550000";
+    seedConv({ channel: "instagram", external_id: "ig-1", bot_state: JSON.stringify(r) });
+    await runBot("c1", "Confirmar turno", "confirmar_turno", { turno: booked() });
+    expect(db.tables.conversations[0].lead_id).toBeNull();
+    expect(db.tables.conversations[0].contact_id).toBeNull();
+    expect(botState().state).toBe("fin");
+  });
+
   test("los ids se guardan aunque falle el envío de la confirmación", async () => {
     seedConv({ bot_state: ready() });
     sendMessage.mockResolvedValue({ ok: false, error: "x" });

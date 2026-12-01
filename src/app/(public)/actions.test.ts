@@ -282,6 +282,17 @@ describe("publicBookAppointment", () => {
     expect(writes("consents")[0].payload).toMatchObject({ kind: "booking_web" });
   });
 
+  test("el resultado no expone leadId/contactId (ok ni error)", async () => {
+    const ok = await publicBookAppointment(booking());
+    expect(ok).toEqual({ ok: true });
+    expect(Object.keys(ok)).not.toContain("leadId");
+    expect(Object.keys(ok)).not.toContain("contactId");
+    state.apptInsertError = { code: "23P01" };
+    const err = await publicBookAppointment(booking());
+    expect(err).toEqual({ ok: false, error: "slot_ocupado" });
+    expect(Object.keys(err)).toEqual(["ok", "error"]);
+  });
+
   test("23P01 -> slot_ocupado", async () => {
     state.apptInsertError = { code: "23P01" };
     expect(await publicBookAppointment(booking())).toEqual({ ok: false, error: "slot_ocupado" });
