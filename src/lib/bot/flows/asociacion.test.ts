@@ -408,7 +408,7 @@ describe("asociación: nombre completo en un solo paso", () => {
     expect(o.session.retries).toBe(1);
     expect(o.effects).toEqual([]);
     expect(o.out[0].body).toContain("Necesitamos tu nombre y apellido juntos");
-    expect(o.out[0].body).toContain("*María Pérez*");
+    expect(o.out[0].body).toContain("nombre y apellido juntos");
     o = advance(o.session, text("Ana"), wa);
     expect(o.session.retries).toBe(2);
     expect(o.handoff).toBeFalsy();

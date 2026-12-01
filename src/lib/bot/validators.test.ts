@@ -67,7 +67,7 @@ describe("parseNombreCompleto", () => {
     expect(val("Güemes Pingüino")).toEqual({ nombre: "Güemes", apellido: "Pingüino" });
   });
   it("una sola palabra o vacío: pide nombre y apellido juntos", () => {
-    const msg = "Necesitamos tu nombre y apellido juntos. Escribilo completo, por ejemplo: *María Pérez*.";
+    const msg = "Necesitamos tu nombre y apellido juntos. Escribilo completo, por favor.";
     expect(parseNombreCompleto("María")).toEqual({ ok: false, error: msg });
     expect(parseNombreCompleto("   ")).toEqual({ ok: false, error: msg });
   });

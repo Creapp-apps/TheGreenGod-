@@ -12,7 +12,7 @@ const NOMBRE_MAX = 80;
 const EDAD_MAX = 110;
 
 const NOMBRE_COMPLETO_FALTA =
-  "Necesitamos tu nombre y apellido juntos. Escribilo completo, por ejemplo: *María Pérez*.";
+  "Necesitamos tu nombre y apellido juntos. Escribilo completo, por favor.";
 const NOMBRE_COMPLETO_CARACTERES =
   "Tu nombre solo puede tener letras, guiones y apóstrofes, sin números ni símbolos. ¿Me lo escribís de nuevo?";
 const NOMBRE_COMPLETO_LARGO =
@@ -53,7 +53,7 @@ export function parseNombreCompleto(s: string): Result<{ nombre: string; apellid
 }
 
 const FECHA_ERROR =
-  "No pude entender esa fecha. Escribila como DD/MM/AAAA, por ejemplo 15/03/1990.";
+  "No pude entender esa fecha. Escribila como DD/MM/AAAA.";
 
 export function parseFechaNacimiento(
   s: string,
