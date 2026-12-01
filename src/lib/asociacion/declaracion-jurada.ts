@@ -5,7 +5,7 @@ import type { OrgSettings } from "@/lib/org/settings";
 // lógica de firma. Los datos de la ONG salen de Ajustes; los del paciente, del formulario.
 //
 // ESTADO LEGAL: texto aprobado por el cliente (revisión legal cerrada).
-export const DJ_VERSION = "2026-11-30-borrador";
+export const DJ_VERSION = "2026-12-01";
 export const DJ_LEGAL_REVIEW: "pendiente" | "aprobado" = "aprobado";
 
 export type DjPatient = {
