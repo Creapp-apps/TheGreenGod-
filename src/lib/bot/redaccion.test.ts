@@ -4,6 +4,7 @@ import { redactInboundText } from "./redaccion";
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
 let failOn: string | undefined;
+let failUpdates = 0; // cantidad de updates que fallan antes de andar
 
 // Cliente en memoria mínimo: select().eq()...maybeSingle() y update().eq().
 function fakeDb() {
@@ -26,7 +27,10 @@ function fakeDb() {
       update(patch: Row) {
         return {
           eq: async (c: string, v: unknown) => {
-            if (failOn === name) return { error: { message: "boom" } };
+            if (failOn === name || failUpdates > 0) {
+              failUpdates = Math.max(0, failUpdates - 1);
+              return { error: { message: "boom" } };
+            }
             (tables[name] ?? []).filter((r) => r[c] === v).forEach((r) => Object.assign(r, patch));
             return { error: null };
           },
@@ -41,6 +45,7 @@ const DIAG = "Fibromialgia con dolor crónico";
 
 beforeEach(() => {
   failOn = undefined;
+  failUpdates = 0;
   tables = {
     messages: [
       { id: "m1", conversation_id: "c1", external_id: "w1", text: "hola" },
@@ -62,19 +67,27 @@ describe("redactInboundText", () => {
     expect(tables.conversations.map((c) => c.last_message_preview)).toEqual([REDACTED, "otra conversación"]);
   });
 
-  test("id nulo o mensaje inexistente: no lanza ni cambia nada", async () => {
-    await expect(redactInboundText(fakeDb(), "c1", null)).resolves.toBeUndefined();
-    await expect(redactInboundText(fakeDb(), "c1", "nope")).resolves.toBeUndefined();
+  test("id nulo o mensaje inexistente: true, sin lanzar ni cambiar nada", async () => {
+    await expect(redactInboundText(fakeDb(), "c1", null)).resolves.toBe(true);
+    await expect(redactInboundText(fakeDb(), "c1", "nope")).resolves.toBe(true);
     expect(tables.messages[1].text).toBe(DIAG);
     expect(tables.conversations[0].last_message_preview).toBe(DIAG);
   });
 
-  test("error de DB: no lanza y el log no contiene texto ni valores", async () => {
+  test("un update falla y el reintento anda: true", async () => {
+    failUpdates = 1;
+    await expect(redactInboundText(fakeDb(), "c1", "w2")).resolves.toBe(true);
+    expect(tables.messages[1].text).toBe(REDACTED);
+    expect(tables.conversations[0].last_message_preview).toBe(REDACTED);
+  });
+
+  test("fallan ambos intentos: false, sin lanzar ni loguear texto", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     failOn = "messages";
-    await expect(redactInboundText(fakeDb(), "c1", "w2")).resolves.toBeUndefined();
-    expect(JSON.stringify(err.mock.calls)).not.toContain("secreto");
+    await expect(redactInboundText(fakeDb(), "c1", "w2")).resolves.toBe(false);
+    failOn = undefined;
+    failUpdates = 2;
+    await expect(redactInboundText(fakeDb(), "c1", "w2")).resolves.toBe(false);
     expect(JSON.stringify(err.mock.calls)).not.toContain(DIAG);
-    expect(JSON.stringify(err.mock.calls)).not.toContain("w2");
   });
 });

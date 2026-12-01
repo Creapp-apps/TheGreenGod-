@@ -166,6 +166,7 @@ export async function runBot(
   // ------------------------------------------------------------------ evento -> outcome
   let outcome: BotOutcome;
   let readOnly = false; // respuesta sin cambios de estado (mensaje sin texto)
+  let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
     const first = text ? await classifyBounded(text, nodeOptions("menu")) : null;
@@ -194,6 +195,9 @@ export async function runBot(
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
     }
+
+    // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
+    healthText = prev.state === "a_diagnostico" && event.kind === "text";
 
     outcome = isTurnoState(prev.state)
       ? await advanceTurno(prev, event, await getTurno(), tctx)
@@ -227,11 +231,15 @@ export async function runBot(
     out.push({ body: COPY.asoc.reiniciar });
   };
 
+  // Privacidad: el diagnóstico queda solo en el borrador, fuera del historial del chat. Va antes de enviar y
+  // aplica a toda respuesta (válida, inválida, reintento, derivación), no solo cuando se guarda el borrador.
+  if (healthText && !(await redactInboundText(db, conv.id, inboundMessageId))) {
+    console.error("[redaccion] no se pudo omitir un dato de salud del historial");
+  }
+
   for (const effect of outcome.effects) {
     if (effect.type === "draft") {
       await saveDraftField(db, conv.id, effect.field, effect.value);
-      // Privacidad: el diagnóstico queda solo en el borrador, fuera del historial del chat.
-      if (effect.field === "diagnostico") await redactInboundText(db, conv.id, inboundMessageId);
     } else if (effect.type === "consent") {
       // F5: en WhatsApp el teléfono de la asociación sale del wa_id (idempotente).
       if (effect.kind === "datos_personales_salud" && conv.channel === "whatsapp") {

@@ -444,6 +444,51 @@ describe("pasos de texto libre", () => {
     err.mockRestore();
   });
 
+  describe("diagnóstico fuera del historial aunque no se guarde borrador", () => {
+    const RED = "[dato de salud omitido]";
+    const seedDiag = (retries = 0) => {
+      seedConv({
+        bot_state: session({ state: "a_diagnostico", consent: true, retries, answers: { flujo: "asociacion" } }),
+        last_message_preview: "SECRETO",
+      });
+      db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
+      db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: "SECRETO" }];
+    };
+
+    test("respuesta de más de 600 caracteres: se omite y no hay borrador", async () => {
+      seedDiag();
+      await runBot("c1", "x".repeat(601), null, {}, "w1");
+      expect((db.tables[BORRADORES][0].data as Row).diagnostico).toBe("");
+      expect(db.tables.messages[0].text).toBe(RED);
+      expect(db.tables.conversations[0].last_message_preview).toBe(RED);
+    });
+
+    test("tercera inválida que deriva a una persona: también se omite", async () => {
+      seedDiag(2);
+      await runBot("c1", "x".repeat(601), null, {}, "w1");
+      expect(botState().state).not.toBe("a_diagnostico");
+      expect(db.tables.messages[0].text).toBe(RED);
+      expect(db.tables.conversations[0].last_message_preview).toBe(RED);
+    });
+
+    test("«persona» es un intent global: no se omite y deriva", async () => {
+      seedDiag();
+      await runBot("c1", "persona", null, {}, "w1");
+      expect(db.tables.messages[0].text).toBe("SECRETO");
+      expect(db.tables.conversations[0].handled_by).toBe("human");
+    });
+
+    test("si la omisión falla se loguea una línea genérica sin texto", async () => {
+      seedDiag();
+      db.failUpdate = "messages";
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      await runBot("c1", "x".repeat(601), null, {}, "w1");
+      expect(err).toHaveBeenCalledWith("[redaccion] no se pudo omitir un dato de salud del historial");
+      expect(JSON.stringify(err.mock.calls)).not.toContain("xxxx");
+      err.mockRestore();
+    });
+  });
+
   test("diagnóstico sin id de mensaje entrante: no lanza y el flujo sigue", async () => {
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
