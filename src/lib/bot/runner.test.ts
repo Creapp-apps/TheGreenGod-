@@ -733,6 +733,43 @@ describe("link de firma", () => {
   });
 });
 
+describe("corregir un dato", () => {
+  test("domicilio completo vuelve al resumen desde el borrador, sin diagnóstico", async () => {
+    seedConv({ bot_state: session({ state: "a_provincia", consent: true, answers: { flujo: "asociacion", corrigiendo: "domicilio" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
+    await runBot("c1", "Córdoba");
+    expect(botState()).toMatchObject({ state: "a_resumen", answers: { flujo: "asociacion" } });
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ provincia: "Córdoba" });
+    expect(sentMsgs()[0].body).toContain("Córdoba");
+    expect(sentMsgs()[0].body).not.toContain("Dolor crónico");
+  });
+
+  test("corrigiendo se persiste en answers mientras dura la corrección", async () => {
+    seedConv({ bot_state: session({ state: "a_corregir", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", null, "grupo:domicilio");
+    expect(botState()).toMatchObject({ state: "a_domicilio", answers: { flujo: "asociacion", corrigiendo: "domicilio" } });
+  });
+
+  test("corregir el DNI a uno de un socio existente deriva por el resumen", async () => {
+    seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion", corrigiendo: "dni" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
+    db.tables.members = [{ id: "m1", dni: "27111222" }];
+    await runBot("c1", "27111222");
+    expect(sentText()).toContain(COPY.asoc.existente.socio);
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test("el diagnóstico corregido no aparece en conversations", async () => {
+    const DIAG = "Migraña crónica refractaria";
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion", corrigiendo: "diagnostico" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
+    await runBot("c1", DIAG);
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
+    expect(JSON.stringify(db.tables.conversations)).not.toContain("Migraña");
+    expect(botState().state).toBe("a_resumen");
+  });
+});
+
 describe("bot_state", () => {
   test("answers solo guarda flujo y claves del turno", async () => {
     seedConv({

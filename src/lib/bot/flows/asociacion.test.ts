@@ -132,10 +132,21 @@ describe("asociación: resumen y firma", () => {
     ]);
   });
 
-  test("corregir -> a_nombre con su prompt", () => {
+  test("corregir -> a_corregir con la lista de 9 filas (títulos <= 24)", () => {
     const o = advance(sess("a_resumen"), { kind: "option", optionId: "corregir" }, wa);
-    expect(o.session.state).toBe("a_nombre");
-    expect(o.out).toEqual([nodeMessage("a_nombre")]);
+    expect(o.session.state).toBe("a_corregir");
+    expect(o.out).toEqual([nodeMessage("a_corregir")]);
+    const list = o.out[0].list!;
+    expect(list.cta).toBe("Elegir dato");
+    expect(list.rows.map((r) => r.title)).toEqual([
+      "Nombre y apellido", "Fecha de nacimiento", "DNI", "Email", "Código y trámite",
+      "Domicilio", "Médico y matrícula", "Diagnóstico", "Volver al resumen",
+    ]);
+    expect(list.rows.map((r) => r.id)).toEqual([
+      "grupo:nombre", "grupo:nacimiento", "grupo:dni", "grupo:email", "grupo:codigo",
+      "grupo:domicilio", "grupo:medico", "grupo:diagnostico", "volver_resumen",
+    ]);
+    for (const r of list.rows) expect(r.title.length).toBeLessThanOrEqual(24);
   });
 
   test("confirmar -> a_firma con signing_link y sin mensajes", () => {
@@ -173,6 +184,83 @@ describe("asociación: resumen y firma", () => {
     expect(o.session).toMatchObject({ state: "a_firma", retries: 0 });
     expect(o.effects).toEqual([]);
     expect(o.out).toEqual([nodeMessage("a_firma")]);
+  });
+});
+
+describe("asociación: corregir un dato", () => {
+  const pick = (id: string, session = sess("a_corregir")) => advance(session, { kind: "option", optionId: id }, wa);
+
+  test("domicilio: pregunta solo domicilio, localidad y provincia y vuelve al resumen", () => {
+    let o = pick("grupo:domicilio");
+    expect(o.session.state).toBe("a_domicilio");
+    expect(o.session.answers.corrigiendo).toBe("domicilio");
+    expect(o.out).toEqual([nodeMessage("a_domicilio")]);
+    o = advance(o.session, text("Calle 1"), wa);
+    expect(o.session.state).toBe("a_localidad");
+    expect(o.effects).toEqual([{ type: "draft", field: "domicilio", value: "Calle 1" }]);
+    o = advance(o.session, text("Tigre"), wa);
+    expect(o.session.state).toBe("a_provincia");
+    o = advance(o.session, text("Buenos Aires"), wa);
+    expect(o.session.state).toBe("a_resumen");
+    expect(o.out).toEqual([]);
+    expect(o.effects).toEqual([{ type: "draft", field: "provincia", value: "Buenos Aires" }, { type: "draft_summary" }]);
+    expect(o.session.answers).toEqual({ flujo: "asociacion" });
+  });
+
+  test("nombre: re-pregunta solo nombre y apellido", () => {
+    let o = pick("grupo:nombre");
+    expect(o.session.state).toBe("a_nombre");
+    o = advance(o.session, text("Lucía"), wa);
+    expect(o.session.state).toBe("a_apellido");
+    o = advance(o.session, text("Gómez"), wa);
+    expect(o.session.state).toBe("a_resumen");
+    expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
+  });
+
+  test("DNI y diagnóstico: un solo paso, y el diagnóstico no queda en answers", () => {
+    let o = advance(pick("grupo:diagnostico").session, text("ZZ-DIAG-NUEVO-ZZ"), wa);
+    expect(o.session.state).toBe("a_resumen");
+    expect(JSON.stringify(o.session)).not.toContain("ZZ-DIAG-NUEVO-ZZ");
+    expect(o.effects).toContainEqual({ type: "draft", field: "diagnostico", value: "ZZ-DIAG-NUEVO-ZZ" });
+    o = advance(pick("grupo:dni").session, text("30.111.222"), wa);
+    expect(o.session.state).toBe("a_resumen");
+    expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
+  });
+
+  test("id ajeno: reenvía la lista sin avanzar ni sumar reintento", () => {
+    const o = pick("grupo:inexistente", sess("a_corregir", { retries: 1 }));
+    expect(o.session).toMatchObject({ state: "a_corregir", retries: 1 });
+    expect(o.out).toEqual([nodeMessage("a_corregir")]);
+    expect(o.effects).toEqual([]);
+  });
+
+  test("volver_resumen: solo draft_summary y vuelve al resumen", () => {
+    const o = pick("volver_resumen", sess("a_corregir", { answers: { flujo: "asociacion", corrigiendo: "dni" } }));
+    expect(o.session.state).toBe("a_resumen");
+    expect(o.session.answers).toEqual({ flujo: "asociacion" });
+    expect(o.out).toEqual([]);
+    expect(o.effects).toEqual([{ type: "draft_summary" }]);
+  });
+
+  test("dato inválido al corregir: mismo comportamiento (3.ª inválida deriva)", () => {
+    let session = pick("grupo:dni").session;
+    for (let i = 0; i < 2; i++) {
+      const o = advance(session, text("abc"), wa);
+      expect(o.session.state).toBe("a_dni");
+      session = o.session;
+    }
+    expect(advance(session, text("abc"), wa).handoff).toBe(true);
+  });
+
+  test("el intent menú sigue funcionando", () => {
+    expect(advance(sess("a_corregir"), { kind: "intent", intent: "menu" }, wa).session.state).toBe("menu");
+  });
+
+  test("camino feliz completo sigue igual (sin corrección)", () => {
+    const { session, visited } = run(wa);
+    expect(session.state).toBe("a_resumen");
+    expect(visited).toContain("a_diagnostico");
+    expect(session.answers.corrigiendo).toBeUndefined();
   });
 });
 

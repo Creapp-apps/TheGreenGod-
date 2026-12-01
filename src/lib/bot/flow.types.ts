@@ -17,6 +17,7 @@ export type AsocStepId =
   | "a_matricula"
   | "a_diagnostico"
   | "a_resumen"
+  | "a_corregir"
   | "a_firma";
 
 /** Pasos de reserva de turno (handlers en la Tarea 9). */

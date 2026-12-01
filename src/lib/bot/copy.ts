@@ -77,11 +77,27 @@ export const COPY = {
     },
     resumen: {
       titulo: "✅ ¡Gracias! Revisá que tus datos estén bien:",
-      pie: "Si está todo correcto, tocá *Confirmar*. Si querés cambiar algo, tocá *Corregir* y te volvemos a pedir los datos.",
+      pie: "Si está todo correcto, tocá *Confirmar*. Si querés cambiar algo, tocá *Corregir* y elegís qué dato cambiar.",
       confirmar: "Confirmar",
       corregir: "Corregir",
       /** Resumen genérico si se reenvía el estado sin datos a mano. */
-      generico: "📝 Revisá el resumen de tus datos y tocá *Confirmar* si está todo bien, o *Corregir* para cargarlos de nuevo.",
+      generico: "📝 Revisá el resumen de tus datos y tocá *Confirmar* si está todo bien, o *Corregir* para cambiar algún dato.",
+    },
+    /** Elegir qué dato corregir sin reiniciar la carga. */
+    corregir: {
+      body: "✏️ ¡Sin problema! ¿Qué dato querés corregir? Elegí una opción de la lista 👇",
+      cta: "Elegir dato",
+      volver: "Volver al resumen",
+      grupos: {
+        nombre: "Nombre y apellido",
+        nacimiento: "Fecha de nacimiento",
+        dni: "DNI",
+        email: "Email",
+        codigo: "Código y trámite",
+        domicilio: "Domicilio",
+        medico: "Médico y matrícula",
+        diagnostico: "Diagnóstico",
+      },
     },
     firma:
       "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite.\n\n" +

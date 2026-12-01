@@ -1,5 +1,33 @@
 import { COPY } from "../copy";
+import type { BotStateId } from "../flow.types";
 import type { OutMessage } from "../out-message";
+
+/** Datos que se pueden corregir desde el resumen y los pasos que se vuelven a preguntar (`a_telefono` no entra). */
+export const CORRECCION_GRUPOS: { id: string; titulo: string; pasos: BotStateId[] }[] = [
+  { id: "nombre", titulo: COPY.asoc.corregir.grupos.nombre, pasos: ["a_nombre", "a_apellido"] },
+  { id: "nacimiento", titulo: COPY.asoc.corregir.grupos.nacimiento, pasos: ["a_nacimiento"] },
+  { id: "dni", titulo: COPY.asoc.corregir.grupos.dni, pasos: ["a_dni"] },
+  { id: "email", titulo: COPY.asoc.corregir.grupos.email, pasos: ["a_email"] },
+  { id: "codigo", titulo: COPY.asoc.corregir.grupos.codigo, pasos: ["a_codigo", "a_tramite"] },
+  { id: "domicilio", titulo: COPY.asoc.corregir.grupos.domicilio, pasos: ["a_domicilio", "a_localidad", "a_provincia"] },
+  { id: "medico", titulo: COPY.asoc.corregir.grupos.medico, pasos: ["a_medico", "a_matricula"] },
+  { id: "diagnostico", titulo: COPY.asoc.corregir.grupos.diagnostico, pasos: ["a_diagnostico"] },
+];
+
+export const GRUPO_PREFIX = "grupo:";
+export const VOLVER_RESUMEN = "volver_resumen";
+
+/** Lista «¿Qué dato querés corregir?». */
+export const CORREGIR_NODE: OutMessage = {
+  body: COPY.asoc.corregir.body,
+  list: {
+    cta: COPY.asoc.corregir.cta,
+    rows: [
+      ...CORRECCION_GRUPOS.map((g) => ({ id: `${GRUPO_PREFIX}${g.id}`, title: g.titulo })),
+      { id: VOLVER_RESUMEN, title: COPY.asoc.corregir.volver },
+    ],
+  },
+};
 
 const val = (v: string | undefined) => (v && v.trim() ? v : "—");
 

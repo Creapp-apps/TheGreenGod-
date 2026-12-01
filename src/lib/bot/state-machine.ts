@@ -6,6 +6,7 @@ import {
   asocStep, asocStepsFor, GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
 import type { BotStateId } from "./flow.types";
+import { CORRECCION_GRUPOS, GRUPO_PREFIX, VOLVER_RESUMEN } from "./flows/asociacion";
 import { optionIds, type OutMessage } from "./out-message";
 
 export type BotEvent =
@@ -115,6 +116,13 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
     };
   }
   const effects: Effect[] = Object.entries(r.value).map(([field, value]) => ({ type: "draft", field, value }));
+  // Corrigiendo un dato del resumen: solo se re-preguntan los pasos del grupo y se vuelve al resumen.
+  const grupo = CORRECCION_GRUPOS.find((g) => g.id === session.answers.corrigiendo);
+  if (grupo) {
+    const next = grupo.pasos[grupo.pasos.indexOf(step.state) + 1];
+    if (next) return { session: { ...session, state: next, retries: 0 }, out: [nodeMessage(next)], effects };
+    return backToResumen(session, effects);
+  }
   const steps = asocStepsFor(ctx.channel);
   const nextStep = steps[steps.findIndex((st) => st.state === step.state) + 1];
   if (nextStep) {
@@ -132,10 +140,29 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
   };
 }
 
+/** Vuelve al resumen (el runner lo arma desde el borrador) y limpia la corrección en curso. */
+function backToResumen(session: BotSession, effects: Effect[] = []): BotOutcome {
+  const { corrigiendo: _c, ...answers } = session.answers;
+  void _c;
+  return {
+    session: { ...session, state: "a_resumen", retries: 0, answers },
+    out: [],
+    effects: [...effects, { type: "draft_summary" }],
+  };
+}
+
+function asocCorregir(session: BotSession, event: BotEvent): BotOutcome {
+  if (event.kind !== "option") return retry(session);
+  if (!optionIds(nodeMessage("a_corregir")).includes(event.optionId)) return resend(session);
+  if (event.optionId === VOLVER_RESUMEN) return backToResumen(session);
+  const grupo = CORRECCION_GRUPOS.find((g) => `${GRUPO_PREFIX}${g.id}` === event.optionId)!;
+  return go(session, grupo.pasos[0], { answers: { ...session.answers, corrigiendo: grupo.id } });
+}
+
 function asocResumen(session: BotSession, event: BotEvent): BotOutcome {
   if (event.kind !== "option") return retry(session);
   if (!optionIds(nodeMessage("a_resumen")).includes(event.optionId)) return resend(session);
-  if (event.optionId === "corregir") return go(session, "a_nombre");
+  if (event.optionId === "corregir") return go(session, "a_corregir");
   return {
     session: { ...session, state: "a_firma", retries: 0 },
     out: [],
@@ -163,6 +190,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
   if (asocStep(session.state)) return asocTextStep(session, event, ctx);
   if (session.state === "a_resumen") return asocResumen(session, event);
+  if (session.state === "a_corregir") return asocCorregir(session, event);
   if (session.state === "a_firma") return asocFirma(session, event);
 
   // Pasos t_* sin handler todavía (Tarea 9): vuelven al menú.

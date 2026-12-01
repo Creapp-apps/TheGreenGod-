@@ -2,6 +2,7 @@ import { SITE_URL } from "@/lib/meta/config";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
 import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
+import { CORREGIR_NODE } from "./flows/asociacion";
 import type { OutMessage } from "./out-message";
 import {
   parseApellido, parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombre,
@@ -151,6 +152,7 @@ export function nodeMessage(id: BotStateId): OutMessage {
   const step = asocStep(id);
   if (step) return { body: step.prompt };
   if (id === "a_resumen") return RESUMEN_NODE;
+  if (id === "a_corregir") return CORREGIR_NODE;
   if (id === "a_firma") return FIRMA_NODE;
   return BOT_FLOW.menu.message;
 }
