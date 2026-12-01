@@ -72,6 +72,12 @@ describe("parseEmail", () => {
     expect(parseEmail("no-es-mail").ok).toBe(false);
     expect(parseEmail("a@b").ok).toBe(false);
   });
+  it("aplica el mismo criterio que zod (lo que la página de firma acepta)", () => {
+    expect(parseEmail("juan@gmail.com.").ok).toBe(false);
+    expect(parseEmail("josé@correo.com").ok).toBe(false);
+    expect(parseEmail("juan..perez@gmail.com").ok).toBe(false);
+    expect(parseEmail("juan.perez+bot@gmail.com")).toEqual({ ok: true, value: "juan.perez+bot@gmail.com" });
+  });
 });
 
 describe("parseTelefono", () => {

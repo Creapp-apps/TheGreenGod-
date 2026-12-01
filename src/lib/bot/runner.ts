@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
+import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { SITE_URL } from "@/lib/meta/config";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessage } from "@/lib/meta/send";
@@ -210,6 +211,20 @@ export async function runBot(
   let leadUpdate: { status?: LeadStatus } = { ...outcome.leadUpdate };
   const consentEffect = outcome.effects.find((e) => e.type === "consent");
 
+  /**
+   * El borrador debe pasar el mismo esquema que la página de firma (puede haberse vencido y limpiado,
+   * o traer un dato que la web rechaza). Si no, se reinicia la carga desde el nombre.
+   */
+  const validDraft = async () => {
+    const draft = await readDraft(db, conv.id);
+    return draftToAsociacionDatos(draft) ? draft : null;
+  };
+  const restartAsoc = async () => {
+    if (conv.channel === "whatsapp") await saveDraftField(db, conv.id, "telefono", conv.external_id);
+    session = { ...session, state: "a_nombre", retries: 0 };
+    out.push({ body: COPY.asoc.reiniciar });
+  };
+
   for (const effect of outcome.effects) {
     if (effect.type === "draft") {
       await saveDraftField(db, conv.id, effect.field, effect.value);
@@ -219,9 +234,11 @@ export async function runBot(
         await saveDraftField(db, conv.id, "telefono", conv.external_id);
       }
     } else if (effect.type === "draft_summary") {
-      const draft = await readDraft(db, conv.id);
-      const existing = draft.dni ? await findExistingApplicant(db, draft.dni) : null;
-      if (existing) {
+      const draft = await validDraft();
+      const existing = draft ? await findExistingApplicant(db, draft.dni) : null;
+      if (!draft) {
+        await restartAsoc();
+      } else if (existing) {
         const h = toHandoff(session);
         session = h.session;
         handoff = true;
@@ -231,6 +248,10 @@ export async function runBot(
         out.push(buildResumen(draft));
       }
     } else if (effect.type === "signing_link") {
+      if (!(await validDraft())) {
+        await restartAsoc();
+        continue;
+      }
       const r = await createSigningToken(db, conv.id, now());
       if (r.ok) {
         out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${SIGNING_PATH}${r.token}` } });

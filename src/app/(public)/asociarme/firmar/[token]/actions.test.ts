@@ -195,10 +195,23 @@ describe("submitByToken", () => {
     expect(st.rows[0].used_at).toBeNull();
   });
 
-  test("borrador incompleto: datos_invalidos, sin lead", async () => {
-    st.rows = [row({ data: { nombre: "Ana" } })];
+  test("borrador incompleto: datos_invalidos, sin lead; marca en el log sin datos", async () => {
+    st.rows = [row({ data: { nombre: "Anabela" } })];
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "datos_invalidos" });
     expect(leads()).toHaveLength(0);
+    expect(err).toHaveBeenCalledWith("[asociacion] token válido con borrador inválido");
+    expect(JSON.stringify(err.mock.calls)).not.toContain("Anabela");
+    err.mockRestore();
+  });
+
+  test("preview con borrador inválido: {ok:false} y marca en el log sin datos", async () => {
+    st.rows = [row({ data: { ...DATA, email: "juan@gmail.com." } })];
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await previewByToken(TOKEN)).toEqual({ ok: false });
+    expect(err).toHaveBeenCalledWith("[asociacion] token válido con borrador inválido");
+    expect(JSON.stringify(err.mock.calls)).not.toContain("juan@");
+    err.mockRestore();
   });
 
   test("falla al crear lead (ONG incompleta): no consume el borrador", async () => {

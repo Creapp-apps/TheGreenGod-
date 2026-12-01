@@ -426,7 +426,7 @@ describe("pasos de texto libre", () => {
   test("el diagnóstico va al borrador y NUNCA a conversations", async () => {
     const DIAG = "Fibromialgia con dolor crónico lumbar";
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
     await runBot("c1", DIAG);
     expect(classifyReply).not.toHaveBeenCalled();
     expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
@@ -442,7 +442,7 @@ describe("pasos de texto libre", () => {
 
   test("DNI ya socio al armar el resumen: mensaje informativo y derivación", async () => {
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
     db.tables.members = [{ id: "m1", dni: "30123456" }];
     await runBot("c1", "Dolor crónico");
     expect(sentText()).toContain(COPY.asoc.existente.socio);
@@ -455,11 +455,42 @@ describe("pasos de texto libre", () => {
 
   test("DNI con lead abierto: mensaje informativo y derivación", async () => {
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { dni: "30123456" } }];
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
     db.tables.leads = [{ id: "l0", dni: "30123456", status: "nuevo" }];
     await runBot("c1", "Dolor crónico");
     expect(sentText()).toContain(COPY.asoc.existente.lead_abierto);
     expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+});
+
+describe("borrador inválido o vencido", () => {
+  test("resumen con borrador incompleto (cron lo limpió): reinicia en a_nombre, sin resumen", async () => {
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
+    await runBot("c1", "Dolor crónico");
+    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.asoc.reiniciar]);
+    expect(botState()).toMatchObject({ state: "a_nombre", retries: 0 });
+    // En WhatsApp el teléfono no se vuelve a preguntar: se re-guarda del wa_id.
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ telefono: "5491100000000" });
+    expect(db.tables.conversations[0].handled_by).toBe("bot");
+  });
+
+  test("confirmar con el borrador borrado: reinicia, sin link ni token", async () => {
+    seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", null, "confirmar");
+    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.asoc.reiniciar]);
+    expect(sentMsgs().some((m) => m.link)).toBe(false);
+    expect(botState().state).toBe("a_nombre");
+    expect(db.tables[BORRADORES].some((r) => r.token_hash)).toBe(false);
+  });
+
+  test("email que la web rechazaría: reinicia en vez de mandar un link inservible", async () => {
+    seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, email: "juan@gmail.com." } }];
+    await runBot("c1", null, "confirmar");
+    expect(sentMsgs().some((m) => m.link)).toBe(false);
+    expect(db.tables[BORRADORES][0].token_hash).toBeUndefined();
+    expect(botState().state).toBe("a_nombre");
   });
 });
 

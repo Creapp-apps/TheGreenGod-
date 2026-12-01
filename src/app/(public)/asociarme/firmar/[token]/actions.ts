@@ -3,7 +3,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
-import { asociacionDatosSchema, asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schemas";
+import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schemas";
+import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft } from "@/lib/asociacion/borrador";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
@@ -13,9 +14,11 @@ import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submi
 
 type Db = ReturnType<typeof createAdminClient>;
 
+/** Valida el borrador; si un token válido trae un borrador inválido deja una marca sin datos. */
 function toDatos(data: Record<string, string>): AsociacionDatosInput | null {
-  const parsed = asociacionDatosSchema.safeParse({ ...data, edad: Number(data.edad), consentimiento: true });
-  return parsed.success ? parsed.data : null;
+  const datos = draftToAsociacionDatos(data);
+  if (!datos) console.error("[asociacion] token válido con borrador inválido");
+  return datos;
 }
 
 async function draftToDatos(db: Db, token: string) {

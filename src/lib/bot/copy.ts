@@ -83,6 +83,10 @@ export const COPY = {
       "✅ ¡Listo! Ya preparamos tu solicitud. Tocá el botón para revisarla y firmarla. 🔒\n\n" +
       "El enlace vence en 48 h y se puede usar una sola vez.",
     linkLabel: "Revisar y firmar",
+    /** Borrador vencido o con un dato que la web no acepta: se vuelve a cargar desde el nombre. */
+    reiniciar:
+      "🙏 Tus datos vencieron o hay alguno que revisar, así que empecemos de nuevo. Te los pedimos de a uno.\n\n" +
+      "¿Cuál es tu *nombre*?",
     demasiadosLinks:
       "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y volvé a intentarlo, o escribí «persona» y te ayuda alguien del equipo.",
     /** Usuario existente detectado por DNI al armar el resumen (se deriva al equipo). */

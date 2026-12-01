@@ -1,6 +1,8 @@
 // Validadores puros de los datos que el bot pide por WhatsApp.
 // Los `error` se le muestran tal cual al paciente: voseo, amables, sin jerga.
 
+import { asociacionDatosSchema } from "@/lib/publico/schemas";
+
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -79,7 +81,8 @@ export function parseDni(s: string): Result<string> {
 
 export function parseEmail(s: string): Result<string> {
   const v = s.trim().toLowerCase();
-  if (v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) {
+  // Mismo esquema que la página de firma: un email que el bot acepta nunca lo rechaza la web.
+  if (v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) || !asociacionDatosSchema.shape.email.safeParse(v).success) {
     return fail("Ese email no parece válido. Escribilo así: nombre@ejemplo.com");
   }
   return ok(v);
