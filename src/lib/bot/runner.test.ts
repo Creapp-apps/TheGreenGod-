@@ -423,6 +423,34 @@ describe("pasos de texto libre", () => {
     expect(botState().state).toBe("a_localidad");
   });
 
+  test("el diagnóstico se omite del historial: messages y preview, el borrador conserva el real", async () => {
+    const DIAG = "Fibromialgia con dolor crónico lumbar";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    seedConv({
+      bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }),
+      last_message_preview: DIAG,
+    });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
+    db.tables.messages = [
+      { id: "m0", conversation_id: "c1", external_id: "w0", text: "Av. Siempreviva 742" },
+      { id: "m1", conversation_id: "c1", external_id: "w1", text: DIAG },
+    ];
+    sendMessage.mockResolvedValue({ ok: false, error: "caído" }); // aun si el envío falla
+    await runBot("c1", DIAG, null, {}, "w1");
+    expect(db.tables.messages.map((m) => m.text)).toEqual(["Av. Siempreviva 742", "[dato de salud omitido]"]);
+    expect(db.tables.conversations[0].last_message_preview).toBe("[dato de salud omitido]");
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
+    expect(JSON.stringify(err.mock.calls)).not.toContain("Fibromialgia");
+    err.mockRestore();
+  });
+
+  test("diagnóstico sin id de mensaje entrante: no lanza y el flujo sigue", async () => {
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
+    await expect(runBot("c1", "Asma severa")).resolves.toBeUndefined();
+    expect(botState().state).toBe("a_resumen");
+  });
+
   test("el diagnóstico va al borrador y NUNCA a conversations", async () => {
     const DIAG = "Fibromialgia con dolor crónico lumbar";
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });

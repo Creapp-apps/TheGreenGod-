@@ -17,6 +17,7 @@ import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyReply, detectGlobalIntent } from "./nlu";
+import { redactInboundText } from "./redaccion";
 import { renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -144,6 +145,7 @@ export async function runBot(
   inboundText: string | null,
   optionId?: string | null,
   deps: Partial<RunnerDeps> = {},
+  inboundMessageId: string | null = null,
 ): Promise<void> {
   const db = deps.db ?? createAdminClient();
   const now = deps.now ?? (() => new Date());
@@ -228,6 +230,8 @@ export async function runBot(
   for (const effect of outcome.effects) {
     if (effect.type === "draft") {
       await saveDraftField(db, conv.id, effect.field, effect.value);
+      // Privacidad: el diagnóstico queda solo en el borrador, fuera del historial del chat.
+      if (effect.field === "diagnostico") await redactInboundText(db, conv.id, inboundMessageId);
     } else if (effect.type === "consent") {
       // F5: en WhatsApp el teléfono de la asociación sale del wa_id (idempotente).
       if (effect.kind === "datos_personales_salud" && conv.channel === "whatsapp") {
@@ -386,6 +390,7 @@ export async function maybeRunBot(
   externalId: string,
   inboundText: string | null,
   optionId?: string | null,
+  inboundMessageId?: string | null,
 ): Promise<void> {
   const admin = createAdminClient();
   const { data } = await admin
@@ -395,5 +400,5 @@ export async function maybeRunBot(
     .eq("external_id", externalId)
     .maybeSingle();
   if (!data) return;
-  await runBot((data as { id: string }).id, inboundText, optionId);
+  await runBot((data as { id: string }).id, inboundText, optionId, {}, inboundMessageId ?? null);
 }

@@ -15,7 +15,7 @@ async function ingest(msg: Parameters<typeof recordInbound>[0]): Promise<void> {
   const isNew = await recordInbound(msg);
   if (!isNew) return;
   try {
-    await maybeRunBot(msg.channel, msg.externalId, msg.text ?? null, msg.interactiveId ?? null);
+    await maybeRunBot(msg.channel, msg.externalId, msg.text ?? null, msg.interactiveId ?? null, msg.messageExternalId ?? null);
   } catch (e) {
     console.error("[bot] error en runner", e);
   }
