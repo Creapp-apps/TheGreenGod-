@@ -1,0 +1,228 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+type Row = Record<string, any>;
+let table: Row[] = [];
+let dbCalls = 0;
+
+// Fake con semántica honesta: el update aplica los filtros y escribe en un solo paso síncrono.
+function makeDb() {
+  return {
+    from(t: string) {
+      if (t !== "conversations") throw new Error("tabla inesperada " + t);
+      dbCalls++;
+      const filters: Array<(r: Row) => boolean> = [];
+      let patch: Row | null = null;
+      const run = () => {
+        const hit = table.filter((r) => filters.every((f) => f(r)));
+        if (patch) {
+          for (const r of hit) Object.assign(r, patch);
+          return { data: hit.map((r) => ({ id: r.id })), error: null };
+        }
+        return { data: hit.map((r) => ({ ...r })), error: null };
+      };
+      const b: any = {
+        select: () => b,
+        update: (p: Row) => ((patch = p), b),
+        eq: (c: string, v: any) => (filters.push((r) => r[c] === v), b),
+        lt: (c: string, v: string) => (filters.push((r) => r[c] != null && r[c] < v), b),
+        gt: (c: string, v: string) => (filters.push((r) => r[c] != null && r[c] > v), b),
+        is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), b),
+        not: (c: string, op: string, v: any) => (
+          op === "is" && v === null && filters.push((r) => (r[c] ?? null) !== null), b
+        ),
+        then: (ok: any, ko: any) => {
+          // Un tick de espera para que dos ejecuciones se intercalen, pero el cuerpo es atómico.
+          return Promise.resolve().then(run).then(ok, ko);
+        },
+      };
+      return b;
+    },
+  };
+}
+
+const sendMessage = vi.fn();
+const recordOutbound = vi.fn();
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeDb() }));
+vi.mock("@/lib/meta/send", () => ({ sendMessage: (...a: any[]) => sendMessage(...a) }));
+vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: (...a: any[]) => recordOutbound(...a) }));
+
+import { GET } from "./route";
+import { COPY } from "@/lib/bot/copy";
+
+const NOW = new Date("2026-12-01T12:00:00Z");
+const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
+
+function conv(over: Row = {}): Row {
+  return {
+    id: "c1",
+    channel: "whatsapp",
+    external_id: "5491122334455",
+    bot_active: true,
+    handled_by: "bot",
+    bot_state: JSON.stringify({ state: "t_dia", retries: 0, consent: true, answers: { flujo: "turno", t_dia: "x" } }),
+    bot_waiting_since: ago(31),
+    bot_nudged_at: null,
+    last_inbound_at: ago(31),
+    ...over,
+  };
+}
+
+function req(auth?: string) {
+  return new Request("http://x/api/cron/inactividad", { headers: auth ? { authorization: auth } : {} });
+}
+const run = () => GET(req("Bearer s3cret"));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  process.env.CRON_SECRET = "s3cret";
+  dbCalls = 0;
+  table = [];
+  sendMessage.mockReset().mockResolvedValue({ ok: true, messageId: "w1" });
+  recordOutbound.mockReset().mockResolvedValue(undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  delete process.env.CRON_SECRET;
+});
+
+describe("GET /api/cron/inactividad", () => {
+  it("sin cabecera, secret malo o sin CRON_SECRET -> 401 sin DB ni envíos", async () => {
+    table = [conv()];
+    expect((await GET(req())).status).toBe(401);
+    expect((await GET(req("Bearer nope"))).status).toBe(401);
+    delete process.env.CRON_SECRET;
+    expect((await GET(req("Bearer "))).status).toBe(401);
+    expect(dbCalls).toBe(0);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(table[0].bot_nudged_at).toBeNull();
+  });
+
+  describe("aviso", () => {
+    it("a medias hace 31 min -> un aviso enviado y registrado", async () => {
+      table = [conv()];
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ nudged: 1, closed: 0 });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadAviso });
+      expect(recordOutbound).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: "c1", text: COPY.inactividadAviso, messageExternalId: "w1" }),
+      );
+      expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
+    });
+
+    it("dos ejecuciones simultáneas mandan un solo aviso", async () => {
+      table = [conv()];
+      const [a, b] = await Promise.all([run(), run()]);
+      const total = (await a.json()).nudged + (await b.json()).nudged;
+      expect(total).toBe(1);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(recordOutbound).toHaveBeenCalledTimes(1);
+    });
+
+    it("espera de 29 min -> sin aviso", async () => {
+      table = [conv({ bot_waiting_since: ago(29) })];
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("last_inbound_at de hace 24 h (fuera de ventana) -> sin aviso", async () => {
+      table = [conv({ last_inbound_at: ago(24 * 60) })];
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("ya avisada -> no se vuelve a avisar", async () => {
+      table = [conv({ bot_nudged_at: ago(2) })];
+      expect((await (await run()).json()).nudged).toBe(0);
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["menu", { bot_waiting_since: null, bot_state: JSON.stringify({ state: "menu", retries: 0, consent: false, answers: {} }) }],
+      ["fin", { bot_waiting_since: null }],
+      ["guias", { bot_waiting_since: null }],
+      ["handoff", { bot_waiting_since: null }],
+      ["derivada a una persona", { handled_by: "human" }],
+      ["bot inactivo", { bot_active: false }],
+      ["no WhatsApp", { channel: "instagram" }],
+    ])("%s -> ni aviso ni cierre", async (_n, over) => {
+      table = [conv({ ...over }), conv({ ...over, id: "c2", bot_nudged_at: ago(6) })];
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(recordOutbound).not.toHaveBeenCalled();
+    });
+
+    it("el envío falla -> no rompe, no cuenta, el reclamo queda y no hay registro", async () => {
+      table = [conv()];
+      sendMessage.mockResolvedValue({ ok: false, error: "x" });
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ nudged: 0, closed: 0 });
+      expect(recordOutbound).not.toHaveBeenCalled();
+      expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
+      expect(JSON.stringify(err.mock.calls)).not.toMatch(/c1|5491122334455/);
+      err.mockRestore();
+    });
+
+    it("el envío lanza -> no rompe la corrida", async () => {
+      table = [conv(), conv({ id: "c2" })];
+      sendMessage.mockRejectedValueOnce(new Error("boom"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect((await res.json()).nudged).toBe(1);
+    });
+  });
+
+  describe("cierre", () => {
+    it("avisada hace 6 min -> cierra: estado menu, nulos y un mensaje", async () => {
+      table = [conv({ bot_nudged_at: ago(6) })];
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 1 });
+      const r = table[0];
+      expect(r.bot_waiting_since).toBeNull();
+      expect(r.bot_nudged_at).toBeNull();
+      const s = JSON.parse(r.bot_state);
+      expect(s).toMatchObject({ state: "menu", answers: {}, touchedAt: NOW.toISOString() });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadCierre });
+      expect(recordOutbound).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: "c1", text: COPY.inactividadCierre }),
+      );
+    });
+
+    it("avisada hace 4 min -> no cierra", async () => {
+      table = [conv({ bot_nudged_at: ago(4) })];
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(table[0].bot_waiting_since).not.toBeNull();
+    });
+
+    it("el paciente contestó (nudged nulo, waiting reciente) -> no cierra", async () => {
+      table = [conv({ bot_nudged_at: null, bot_waiting_since: ago(1) })];
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("dos cierres simultáneos mandan un solo mensaje", async () => {
+      table = [conv({ bot_nudged_at: ago(6) })];
+      const [a, b] = await Promise.all([run(), run()]);
+      expect((await a.json()).closed + (await b.json()).closed).toBe(1);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(recordOutbound).toHaveBeenCalledTimes(1);
+    });
+
+    it("el envío del cierre falla -> no cuenta ni rompe", async () => {
+      table = [conv({ bot_nudged_at: ago(6) })];
+      sendMessage.mockResolvedValue({ ok: false, error: "x" });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(await res.json()).toEqual({ nudged: 0, closed: 0 });
+      expect(recordOutbound).not.toHaveBeenCalled();
+    });
+  });
+});

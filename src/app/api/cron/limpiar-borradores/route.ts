@@ -1,7 +1,7 @@
-export const runtime = "nodejs"; // usa node:crypto
+export const runtime = "nodejs"; // usa node:crypto (cron-auth)
 
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { isCronAuthorized } from "@/lib/cron-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Los borradores contienen datos de salud (diagnóstico): no deben quedar vencidos
@@ -9,17 +9,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 const TOKENLESS_TTL_MS = 48 * 60 * 60 * 1000;
 
-function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false; // falla cerrado
-  const header = request.headers.get("authorization") ?? "";
-  const a = Buffer.from(header);
-  const b = Buffer.from(`Bearer ${secret}`);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 export async function GET(request: Request) {
-  if (!authorized(request)) {
+  if (!isCronAuthorized(request)) {
     return new Response("Unauthorized", { status: 401 });
   }
 
