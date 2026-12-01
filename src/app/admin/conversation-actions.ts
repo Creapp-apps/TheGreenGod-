@@ -8,6 +8,9 @@ import { closedConversationPatch } from "@/lib/inbox/close-chat";
 
 type Result = { ok: boolean; error?: string };
 
+const TAKEN_FILTER = "handled_by.eq.human,bot_active.eq.false";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * "Cerrar chat": devuelve la conversación al bot (sesión nueva, sin asignar) y, si el lead
  * estaba en handoff, lo pasa a en_seguimiento para que deje de figurar como "Requiere atención".
@@ -16,19 +19,23 @@ type Result = { ok: boolean; error?: string };
 export async function closeConversation(conversationId: string): Promise<Result> {
   const me = await requireRole("agente");
   const supabase = await createServerClient();
-  const { data, error } = await supabase
-    .from("conversations")
-    .update(closedConversationPatch(new Date().toISOString()))
-    .eq("id", conversationId)
-    // Solo chats tomados por una persona: nunca se "cierra" uno que ya atiende el bot.
-    .or("handled_by.eq.human,bot_active.eq.false")
-    .select("id, lead_id");
-  // RLS que bloquea, chat inexistente o atendido por el bot: 0 filas sin error.
-  if (error || !data || data.length === 0) return { ok: false, error: "No se pudo cerrar el chat." };
+  const failed = { ok: false, error: "No se pudo cerrar el chat." };
 
-  const leadId = (data[0] as { lead_id: string | null }).lead_id;
+  // 1) Lectura con la guardia: solo chats tomados por una persona (nunca uno que atiende el bot).
+  const { data: conv, error: readErr } = await supabase
+    .from("conversations")
+    .select("id, lead_id")
+    .eq("id", conversationId)
+    .or(TAKEN_FILTER)
+    .maybeSingle();
+  // RLS que bloquea, chat inexistente o atendido por el bot: sin fila.
+  if (readErr || !conv) return failed;
+
+  // 2) Lead primero: si falla, no se toca la conversación (nada queda a medias).
+  // Solo se mueve si sigue en handoff; cualquier otro estado queda igual.
+  const leadId = (conv as { lead_id: string | null }).lead_id;
+  let leadMoved = false;
   if (leadId) {
-    // Solo se toca el lead si sigue en handoff; cualquier otro estado queda igual.
     const { data: moved, error: leadErr } = await supabase
       .from("leads")
       .update({ status: "en_seguimiento" })
@@ -37,16 +44,29 @@ export async function closeConversation(conversationId: string): Promise<Result>
       .select("id");
     if (leadErr) {
       console.error("[bandeja] cerrar chat: no se pudo actualizar el lead");
-    } else if (moved && moved.length > 0) {
-      // Auditoría best-effort, igual que setLeadStatus.
-      const { error: evErr } = await supabase.from("lead_events").insert({
-        lead_id: leadId,
-        actor_id: me.id,
-        kind: "status",
-        data: { from: "handoff", to: "en_seguimiento" },
-      });
-      if (evErr) console.error("[bandeja] cerrar chat: lead_events insert falló");
+      return failed;
     }
+    leadMoved = !!moved && moved.length > 0;
+  }
+
+  // 3) Conversación de vuelta al bot (misma guardia, por si cambió en el medio).
+  const { data, error } = await supabase
+    .from("conversations")
+    .update(closedConversationPatch(new Date().toISOString()))
+    .eq("id", conversationId)
+    .or(TAKEN_FILTER)
+    .select("id");
+  if (error || !data || data.length === 0) return failed;
+
+  // 4) Auditoría best-effort, solo si el lead realmente cambió (igual que setLeadStatus).
+  if (leadId && leadMoved) {
+    const { error: evErr } = await supabase.from("lead_events").insert({
+      lead_id: leadId,
+      actor_id: me.id,
+      kind: "status",
+      data: { from: "handoff", to: "en_seguimiento" },
+    });
+    if (evErr) console.error("[bandeja] cerrar chat: lead_events insert falló");
   }
 
   revalidatePath("/admin/leads");
@@ -72,4 +92,33 @@ export async function deleteConversation(conversationId: string): Promise<Result
   // Sin revalidatePath: refrescaría la Bandeja al instante y cortaría la animación de salida;
   // el cliente hace router.refresh() cuando termina.
   return { ok: true };
+}
+
+export type DeleteChatInfo =
+  | { ok: true; pendingSigningLink: boolean }
+  | { ok: false; error: string };
+
+/**
+ * Para el diálogo "Eliminar chat": ¿la persona tiene un link de firma vigente (borrador con
+ * token emitido, sin usar y sin vencer)? Solo admin, igual que deleteConversation. Devuelve
+ * solo un booleano: nunca el token ni datos del borrador.
+ */
+export async function getDeleteChatInfo(conversationId: string): Promise<DeleteChatInfo> {
+  await requireRole("admin");
+  const failed = { ok: false as const, error: "No se pudo cargar la información." };
+  if (!UUID.test(conversationId)) return failed;
+  // asociacion_borradores no tiene policies: solo service_role, tras validar el rol.
+  const { data, error } = await createAdminClient()
+    .from("asociacion_borradores")
+    .select("id")
+    .eq("conversation_id", conversationId)
+    .not("token_hash", "is", null)
+    .is("used_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .limit(1);
+  if (error) {
+    console.error("[bandeja] info para eliminar chat falló");
+    return failed;
+  }
+  return { ok: true, pendingSigningLink: (data ?? []).length > 0 };
 }

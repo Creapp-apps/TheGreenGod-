@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
-import { deleteConversation } from "@/app/admin/conversation-actions";
+import { deleteConversation, getDeleteChatInfo } from "@/app/admin/conversation-actions";
+import { DELETE_CHAT_LINES, deleteChatWarning } from "@/lib/inbox/delete-chat-copy";
 
 // Mismo patrón que DeleteLeadDialog / DeleteAppointmentDialog: alertdialog exclusivo,
 // Escape en captura (no cierra lo de atrás) y sin cierre mientras se borra.
@@ -20,6 +21,22 @@ export function DeleteConversationDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // null = cargando o sin respuesta: el diálogo se usa igual y el aviso aparece al llegar.
+  const [pendingSigningLink, setPendingSigningLink] = useState<boolean | null>(null);
+  const warning = deleteChatWarning(pendingSigningLink);
+
+  useEffect(() => {
+    let alive = true;
+    getDeleteChatInfo(conversationId)
+      .then((res) => {
+        if (alive && res.ok) setPendingSigningLink(res.pendingSigningLink);
+      })
+      // Un error al consultar no impide eliminar: simplemente no se muestra el aviso.
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [conversationId]);
 
   useEffect(() => {
     // Foco en la opción segura al abrir.
@@ -72,10 +89,18 @@ export function DeleteConversationDialog({
           id="del-conv-desc"
           className="space-y-1 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900"
         >
-          <p>Se eliminan la conversación y todos sus mensajes.</p>
-          <p>El lead, el contacto y el socio (si existen) no se eliminan.</p>
-          <p>Si la persona vuelve a escribir, arranca una conversación nueva desde cero.</p>
+          {DELETE_CHAT_LINES.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
         </div>
+        {warning && (
+          <p
+            role="alert"
+            className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900"
+          >
+            {warning}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-red-600">
             {error}

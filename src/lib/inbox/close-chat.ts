@@ -24,3 +24,11 @@ export function closedConversationPatch(nowIso: string): ClosedConversationPatch
     bot_nudged_at: null,
   };
 }
+
+/**
+ * Aviso "Cerraste el chat…": solo mientras el bot sigue atendiendo y nadie lo tomó.
+ * Si lo vuelven a tomar o cambia el estado, desaparece solo.
+ */
+export function closedNoticeVisible(s: { closed: boolean; botOn: boolean; assignedTo: string }): boolean {
+  return s.closed && s.botOn && !s.assignedTo;
+}

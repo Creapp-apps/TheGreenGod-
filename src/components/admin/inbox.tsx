@@ -26,6 +26,7 @@ import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { closeConversation } from "@/app/admin/conversation-actions";
+import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
 import {
   CASCADE_WINDOW_MS,
@@ -720,6 +721,7 @@ function Thread({
 
   function claim() {
     startAssign(async () => {
+      setClosedNotice(false);
       const res = await claimConversation(conversation.id);
       if (!res.ok) setError(res.error ?? "No se pudo tomar la conversación.");
     });
@@ -866,7 +868,7 @@ function Thread({
         ) : null}
       </header>
 
-      {closedNotice ? (
+      {closedNoticeVisible({ closed: closedNotice, botOn, assignedTo }) ? (
         <div
           role="status"
           className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"

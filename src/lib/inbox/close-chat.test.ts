@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { closedConversationPatch } from "./close-chat";
+import { closedConversationPatch, closedNoticeVisible } from "./close-chat";
 import { freshSession } from "@/lib/bot/state-machine";
 
 describe("closedConversationPatch", () => {
@@ -22,5 +22,18 @@ describe("closedConversationPatch", () => {
   test("nunca deja bot_active=true con handled_by='human'", () => {
     const p = closedConversationPatch(now);
     expect(p.bot_active && (p.handled_by as string) === "human").toBe(false);
+  });
+});
+
+describe("closedNoticeVisible", () => {
+  test("se ve tras cerrar mientras el bot atiende y nadie lo tomó", () => {
+    expect(closedNoticeVisible({ closed: true, botOn: true, assignedTo: "" })).toBe(true);
+  });
+  test("desaparece si lo vuelven a tomar o cambia el estado", () => {
+    expect(closedNoticeVisible({ closed: true, botOn: false, assignedTo: "" })).toBe(false);
+    expect(closedNoticeVisible({ closed: true, botOn: true, assignedTo: "u1" })).toBe(false);
+  });
+  test("sin cierre, nunca", () => {
+    expect(closedNoticeVisible({ closed: false, botOn: true, assignedTo: "" })).toBe(false);
   });
 });

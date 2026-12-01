@@ -21,6 +21,7 @@ function builder(table: string, sink: Call[], resolve: (mode: string) => unknown
       return b;
     };
   }
+  b.maybeSingle = async () => resolve(mode);
   b.then = (res: (v: unknown) => unknown) => Promise.resolve(resolve(mode)).then(res);
   return b;
 }
@@ -49,6 +50,12 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { requireRole } from "@/lib/auth/roles";
 import { closeConversation, deleteConversation } from "./conversation-actions";
 
+/** Conversación tomada por una persona (lectura con la guardia) y su update. */
+function setConv(leadId: string | null) {
+  h.results["conversations.select"] = { data: { id: "c1", lead_id: leadId }, error: null };
+  h.results["conversations.update"] = { data: [{ id: "c1" }], error: null };
+}
+
 const callsOf = (sink: Call[], name: string) => sink.filter(([n]) => n === name).map(([, a]) => a);
 
 beforeEach(() => {
@@ -63,13 +70,13 @@ beforeEach(() => {
 
 describe("closeConversation", () => {
   test("exige rol de staff", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    setConv(null);
     await closeConversation("c1");
     expect(requireRole).toHaveBeenCalledWith("agente");
   });
 
   test("devuelve la conversación al bot con sesión nueva y sin asignar", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    setConv(null);
     const res = await closeConversation("c1");
     expect(res).toEqual({ ok: true });
     const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
@@ -87,16 +94,20 @@ describe("closeConversation", () => {
     expect(h.revalidate).toContain("/admin/leads");
   });
 
-  test("solo aplica a chats tomados por una persona (guardia server-side)", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+  test("solo aplica a chats tomados por una persona (guardia server-side en lectura y update)", async () => {
+    setConv(null);
     await closeConversation("c1");
-    expect(callsOf(h.calls, "conversations.or")).toEqual([["handled_by.eq.human,bot_active.eq.false"]]);
+    expect(callsOf(h.calls, "conversations.or")).toEqual([
+      ["handled_by.eq.human,bot_active.eq.false"],
+      ["handled_by.eq.human,bot_active.eq.false"],
+    ]);
   });
 
   test("un chat que atiende el bot se rechaza y no cambia nada", async () => {
-    // El filtro handled_by=human|bot_active=false no matchea: 0 filas.
-    h.results["conversations.update"] = { data: [], error: null };
+    // El filtro handled_by=human|bot_active=false no matchea: la lectura no trae fila.
+    h.results["conversations.select"] = { data: null, error: null };
     expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
     expect(callsOf(h.calls, "leads.update")).toHaveLength(0);
     expect(callsOf(h.calls, "lead_events.insert")).toHaveLength(0);
     expect(h.revalidate).toHaveLength(0);
@@ -104,12 +115,12 @@ describe("closeConversation", () => {
 
   test("un agente puede cerrar", async () => {
     h.role = "agente";
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    setConv(null);
     expect(await closeConversation("c1")).toEqual({ ok: true });
   });
 
   test("lead en handoff pasa a en_seguimiento (solo si sigue en handoff)", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: "l1" }], error: null };
+    setConv("l1");
     h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
     expect(await closeConversation("c1")).toEqual({ ok: true });
     expect(callsOf(h.calls, "leads.update")).toEqual([[{ status: "en_seguimiento" }]]);
@@ -126,35 +137,54 @@ describe("closeConversation", () => {
   });
 
   test("lead en otro estado no se toca (sin auditoría)", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: "l1" }], error: null };
+    setConv("l1");
     h.results["leads.update"] = { data: [], error: null }; // el filtro status=handoff no matcheó
     expect(await closeConversation("c1")).toEqual({ ok: true });
     expect(callsOf(h.calls, "lead_events.insert")).toHaveLength(0);
   });
 
   test("sin lead no consulta leads", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    setConv(null);
     await closeConversation("c1");
     expect(callsOf(h.calls, "leads.update")).toHaveLength(0);
   });
 
-  test("si el update no afecta filas (RLS o inexistente) devuelve error", async () => {
+  test("si el update no afecta filas (RLS o cambió en el medio) devuelve error", async () => {
+    setConv(null);
     h.results["conversations.update"] = { data: [], error: null };
     expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
     expect(h.revalidate).toHaveLength(0);
   });
 
   test("si el update falla devuelve error", async () => {
+    setConv(null);
     h.results["conversations.update"] = { data: null, error: { message: "db" } };
     expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
   });
 
-  test("si falla el lead igual cierra el chat (best-effort)", async () => {
-    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: "l1" }], error: null };
+  test("si falla el lead no se toca la conversación (nada a medias)", async () => {
+    setConv("l1");
     h.results["leads.update"] = { data: null, error: { message: "db" } };
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await closeConversation("c1")).toEqual({ ok: true });
+    expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
     spy.mockRestore();
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
+    expect(callsOf(h.calls, "lead_events.insert")).toHaveLength(0);
+    expect(h.revalidate).toHaveLength(0);
+  });
+
+  test("el lead se actualiza antes que la conversación", async () => {
+    setConv("l1");
+    h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+    await closeConversation("c1");
+    const order = h.calls.map(([n]) => n).filter((n) => n === "leads.update" || n === "conversations.update");
+    expect(order).toEqual(["leads.update", "conversations.update"]);
+  });
+
+  test("si la lectura falla devuelve error sin cambios", async () => {
+    h.results["conversations.select"] = { data: null, error: { message: "db" } };
+    expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
   });
 });
 
