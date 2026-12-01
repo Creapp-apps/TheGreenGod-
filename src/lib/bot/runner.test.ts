@@ -118,6 +118,40 @@ describe("runBot", () => {
     expect(recordOutbound).toHaveBeenCalled();
   });
 
+  test("si el envío falla NO avanza el estado ni crea registros", async () => {
+    sendText.mockResolvedValue({ ok: false, error: "(#131030) Recipient phone number not in allowed list" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tramitar" });
+    const before = db.tables.conversations[0].bot_state;
+    await runBot("c1", "1");
+    const conv = db.tables.conversations[0];
+    expect(conv.bot_state).toBe(before);
+    expect(conv.lead_id).toBeNull();
+    expect(db.tables.leads).toHaveLength(0);
+    expect(db.tables.consents).toHaveLength(0);
+    expect(recordOutbound).not.toHaveBeenCalled();
+  });
+
+  test("envíos fallidos repetidos no suman reintentos hasta derivar", async () => {
+    sendText.mockResolvedValue({ ok: false, error: "x" });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot("c1", "hola");
+    await runBot("c1", "hola?");
+    await runBot("c1", "holaa");
+    const conv = db.tables.conversations[0];
+    expect(conv.bot_active).toBe(true);
+    expect(JSON.parse(conv.bot_state as string).retries).toBe(0);
+  });
+
+  test("derivación a humano se guarda aunque el envío falle", async () => {
+    sendText.mockResolvedValue({ ok: false, error: "x" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    await runBot("c1", "4");
+    const conv = db.tables.conversations[0];
+    expect(conv.handled_by).toBe("human");
+    expect(conv.lead_id).toBeTruthy();
+    expect(recordOutbound).not.toHaveBeenCalled();
+  });
+
   test("handoff apaga el bot y marca lead", async () => {
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");

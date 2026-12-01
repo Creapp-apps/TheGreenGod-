@@ -175,67 +175,81 @@ export async function runBot(conversationId: string, inboundText: string | null)
   const consentJustGiven = session.consent && !prev.consent;
   const needsContact = consentJustGiven || Object.keys(leadUpdate).length > 0;
 
-  // Contacto + lead.
-  let { contact_id: contactId, lead_id: leadId } = conv;
-  const convPatch: Record<string, unknown> = {
-    bot_state: JSON.stringify(session),
-    bot_active: !handoff,
+  // Escrituras en la base (contacto, lead, consentimiento, estado). Se ejecutan DESPUÉS del
+  // envío: si Meta rechaza el mensaje, el paciente no lo vio y el estado no debe avanzar
+  // (si no, los reintentos acumulados lo derivan a humano sin haber visto nada).
+  const persist = async () => {
+    // Contacto + lead.
+    let { contact_id: contactId, lead_id: leadId } = conv;
+    const convPatch: Record<string, unknown> = {
+      bot_state: JSON.stringify(session),
+      bot_active: !handoff,
+    };
+    if (needsContact && !contactId) {
+      const { data: c, error: ce } = await admin
+        .from("contacts")
+        .insert({
+          display_name: conv.contact_name,
+          phone: conv.channel === "whatsapp" ? conv.external_id : null,
+        })
+        .select("id")
+        .single();
+      if (ce || !c) throw new Error(`runBot: contacts insert: ${ce?.message ?? "sin data"}`);
+      contactId = (c as { id: string }).id;
+      convPatch.contact_id = contactId;
+    }
+    if (Object.keys(leadUpdate).length > 0 && !leadId) {
+      const { data: l, error: le } = await admin
+        .from("leads")
+        .insert({ contact_id: contactId, channel_source: CHANNEL_SOURCE[conv.channel] })
+        .select("id")
+        .single();
+      if (le || !l) throw new Error(`runBot: leads insert: ${le?.message ?? "sin data"}`);
+      leadId = (l as { id: string }).id;
+      convPatch.lead_id = leadId;
+    }
+    if (handoff) convPatch.handled_by = "human";
+
+    // Orden: primero evidencia (consents) y lead; recién después el estado de la
+    // conversación, así un fallo no deja bot_state avanzado ni consent marcado.
+    if (leadId && Object.keys(leadUpdate).length > 0) {
+      const { error: lue } = await admin.from("leads").update(leadUpdate).eq("id", leadId);
+      if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
+    }
+
+    if (consentJustGiven && contactId) {
+      const { error: cerr } = await admin
+        .from("consents")
+        .insert({ contact_id: contactId, kind: CONSENT_KIND, text_version: CONSENT_TEXT_VERSION });
+      if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
+    }
+
+    const { error: upErr } = await admin.from("conversations").update(convPatch).eq("id", conv.id);
+    if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
   };
-  if (needsContact && !contactId) {
-    const { data: c, error: ce } = await admin
-      .from("contacts")
-      .insert({
-        display_name: conv.contact_name,
-        phone: conv.channel === "whatsapp" ? conv.external_id : null,
-      })
-      .select("id")
-      .single();
-    if (ce || !c) throw new Error(`runBot: contacts insert: ${ce?.message ?? "sin data"}`);
-    contactId = (c as { id: string }).id;
-    convPatch.contact_id = contactId;
-  }
-  if (Object.keys(leadUpdate).length > 0 && !leadId) {
-    const { data: l, error: le } = await admin
-      .from("leads")
-      .insert({ contact_id: contactId, channel_source: CHANNEL_SOURCE[conv.channel] })
-      .select("id")
-      .single();
-    if (le || !l) throw new Error(`runBot: leads insert: ${le?.message ?? "sin data"}`);
-    leadId = (l as { id: string }).id;
-    convPatch.lead_id = leadId;
-  }
-  if (handoff) convPatch.handled_by = "human";
-
-  // Orden: primero evidencia (consents) y lead; recién después el estado de la
-  // conversación, así un fallo no deja bot_state avanzado ni consent marcado.
-  if (leadId && Object.keys(leadUpdate).length > 0) {
-    const { error: lue } = await admin.from("leads").update(leadUpdate).eq("id", leadId);
-    if (lue) throw new Error(`runBot: leads update: ${lue.message}`);
-  }
-
-  if (consentJustGiven && contactId) {
-    const { error: cerr } = await admin
-      .from("consents")
-      .insert({ contact_id: contactId, kind: CONSENT_KIND, text_version: CONSENT_TEXT_VERSION });
-    if (cerr) throw new Error(`runBot: consents insert: ${cerr.message}`);
-  }
-
-  const { error: upErr } = await admin.from("conversations").update(convPatch).eq("id", conv.id);
-  if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
 
   // Respuesta.
   const text = replies.length ? render(replies.join("\n\n"), session.state) : null;
-  if (!text) return;
-  if (conv.channel === "whatsapp") {
-    const last = conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0;
-    if (Date.now() - last > WINDOW_MS) return; // fuera de ventana de 24h: texto libre no permitido
+  let delivered: { messageId: string | null } | null = null;
+  const outsideWindow =
+    conv.channel === "whatsapp" &&
+    Date.now() - (conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0) > WINDOW_MS; // texto libre no permitido
+  if (text && !outsideWindow) {
+    const res = await sendText(conv.channel, conv.external_id, text);
+    if (!res.ok) {
+      console.error("[bot] sendText falló", res.error);
+      // Envío fallido: no se avanza el estado. Salvo la derivación a humano, que se guarda
+      // igual para que el equipo vea el lead en la bandeja.
+      if (!handoff) return;
+    } else {
+      delivered = { messageId: res.messageId ?? null };
+    }
   }
-  const res = await sendText(conv.channel, conv.external_id, text);
-  if (!res.ok) {
-    console.error("[bot] sendText falló", res.error);
-    return;
+
+  await persist();
+  if (text && delivered) {
+    await recordOutbound({ conversationId: conv.id, text, messageExternalId: delivered.messageId });
   }
-  await recordOutbound({ conversationId: conv.id, text, messageExternalId: res.messageId ?? null });
 }
 
 /** Resuelve la conversación por canal+external_id y corre el bot. */
