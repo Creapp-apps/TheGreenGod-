@@ -9,7 +9,7 @@ import { optionIds, type OutMessage } from "../out-message";
 import {
   ASOC_MAX_INVALID, MAX_RETRIES, toHandoff as baseHandoff, toMenu, type BotEvent, type BotOutcome, type BotSession,
 } from "../state-machine";
-import { parseDni, parseEmail, parseNombre, parseTelefono, type Result } from "../validators";
+import { parseDni, parseEmail, parseNombreCompleto, parseTelefono, type Result } from "../validators";
 
 /**
  * Reserva de turno dentro del chat (spec 2026-12-01, botones; Tarea 9).
@@ -130,7 +130,11 @@ function localKey(ms: number, tz: string): string {
 
 type DataStep = "t_nombre" | "t_dni" | "t_email" | "t_telefono";
 const DATA_PARSERS: Record<DataStep, (s: string) => Result<string>> = {
-  t_nombre: parseNombre,
+  // Un solo campo (la web de reservas también toma el nombre completo): mismas reglas que la asociación.
+  t_nombre: (s) => {
+    const r = parseNombreCompleto(s);
+    return r.ok ? { ok: true, value: `${r.value.nombre} ${r.value.apellido}` } : r;
+  },
   t_dni: parseDni,
   t_email: parseEmail,
   t_telefono: parseTelefono,

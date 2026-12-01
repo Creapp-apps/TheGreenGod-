@@ -4,7 +4,7 @@ import type { OutMessage } from "../out-message";
 
 /** Datos que se pueden corregir desde el resumen y los pasos que se vuelven a preguntar (`telefono` solo se ofrece fuera de WhatsApp). */
 export const CORRECCION_GRUPOS: { id: string; titulo: string; pasos: BotStateId[]; soloSinWhatsapp?: boolean }[] = [
-  { id: "nombre", titulo: COPY.asoc.corregir.grupos.nombre, pasos: ["a_nombre", "a_apellido"] },
+  { id: "nombre", titulo: COPY.asoc.corregir.grupos.nombre, pasos: ["a_nombre"] },
   { id: "nacimiento", titulo: COPY.asoc.corregir.grupos.nacimiento, pasos: ["a_nacimiento"] },
   { id: "dni", titulo: COPY.asoc.corregir.grupos.dni, pasos: ["a_dni"] },
   { id: "email", titulo: COPY.asoc.corregir.grupos.email, pasos: ["a_email"] },

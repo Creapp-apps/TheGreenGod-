@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { advance, freshSession, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
 import { nodeMessage } from "./flow";
-import type { BotStateId } from "./flow.types";
+import { isBotStateId, type BotStateId } from "./flow.types";
 import { COPY } from "./copy";
 
 const ctx = { channel: "whatsapp" as const };
@@ -185,6 +185,16 @@ describe("advance", () => {
       expect(o.session.state).toBe("menu");
       expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
     }
+  });
+
+  test("sesión guardada en a_apellido (desplegada antes del cambio) -> menu sin romper", () => {
+    for (const ev of [{ kind: "text", text: "Pérez" }, { kind: "option", optionId: "x" }] as const) {
+      const o = advance(s("a_apellido" as BotStateId), ev, ctx);
+      expect(o.session.state).toBe("menu");
+      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
+      expect(o.effects).toEqual([]);
+    }
+    expect(isBotStateId("a_apellido")).toBe(false);
   });
 
   test("handoff: todo es no-op", () => {

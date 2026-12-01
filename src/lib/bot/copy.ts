@@ -57,8 +57,7 @@ export const COPY = {
   /** Pasos de la asociación por chat (Tarea 8). */
   asoc: {
     prompts: {
-      a_nombre: "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\n¿Cuál es tu *nombre*?",
-      a_apellido: "👤 ¿Y tu *apellido*?",
+      a_nombre: "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\nPor favor, indicanos tu *nombre completo* 👤",
       a_nacimiento: "🎂 ¿Cuál es tu *fecha de nacimiento*? Escribila como DD/MM/AAAA, por ejemplo 15/03/1990.",
       a_dni: "🪪 ¿Cuál es tu *número de DNI*? Escribilo solo con números, por ejemplo 30123456.",
       a_email: "📧 ¿Cuál es tu *email*? Por ejemplo, nombre@ejemplo.com",
@@ -89,7 +88,7 @@ export const COPY = {
       cta: "Elegir dato",
       volver: "Volver al resumen",
       grupos: {
-        nombre: "Nombre y apellido",
+        nombre: "Nombre completo",
         nacimiento: "Fecha de nacimiento",
         dni: "DNI",
         email: "Email",
@@ -112,7 +111,7 @@ export const COPY = {
     /** Borrador vencido o con un dato que la web no acepta: se vuelve a cargar desde el nombre. */
     reiniciar:
       "🙏 Tus datos vencieron o hay alguno que revisar, así que empecemos de nuevo. Te los pedimos de a uno.\n\n" +
-      "¿Cuál es tu *nombre*?",
+      "Por favor, indicanos tu *nombre completo* 👤",
     demasiadosLinks:
       "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y volvé a intentarlo, o escribí «persona» y te ayuda alguien del equipo.",
     /** Usuario existente detectado por DNI al armar el resumen (se deriva al equipo). */
@@ -134,7 +133,7 @@ export const COPY = {
       more: "Ver más horarios",
     },
     prompts: {
-      t_nombre: "✍️ ¡Perfecto! Ahora necesitamos algunos datos para la reserva.\n\n¿Cuál es tu *nombre y apellido*?",
+      t_nombre: "✍️ ¡Perfecto! Ahora necesitamos algunos datos para la reserva.\n\nPor favor, indicanos tu *nombre completo* 👤",
       t_dni: "🪪 ¿Cuál es tu *número de DNI*? Escribilo solo con números, por ejemplo 30123456.",
       t_email: "📧 ¿Cuál es tu *email*? Por ejemplo, nombre@ejemplo.com",
       t_telefono: "📱 ¿A qué *teléfono* podemos contactarte? Escribilo con código de área y solo números, por ejemplo 1123456789.",

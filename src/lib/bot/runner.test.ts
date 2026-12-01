@@ -378,10 +378,26 @@ describe("runBot", () => {
 describe("pasos de texto libre", () => {
   test("texto en un paso a_* no llama al NLU y va al borrador", async () => {
     seedConv({ bot_state: session({ state: "a_nombre", consent: true, answers: { flujo: "asociacion" } }) });
-    await runBot("c1", "Ana");
+    await runBot("c1", "Ana María Pérez");
     expect(classifyReply).not.toHaveBeenCalled();
-    expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana" });
-    expect(botState()).toMatchObject({ state: "a_apellido", answers: { flujo: "asociacion" } });
+    expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana María", apellido: "Pérez" });
+    expect(botState()).toMatchObject({ state: "a_nacimiento", answers: { flujo: "asociacion" } });
+  });
+
+  test("un solo nombre en a_nombre: error amable, no guarda nada y suma reintento", async () => {
+    seedConv({ bot_state: session({ state: "a_nombre", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", "Ana");
+    expect(db.tables[BORRADORES]).toHaveLength(0);
+    expect(botState()).toMatchObject({ state: "a_nombre", retries: 1 });
+    expect(sentMsgs().map((m) => m.body).join("\n")).toContain("nombre y apellido juntos");
+  });
+
+  test("sesión vieja guardada en a_apellido: vuelve a la bienvenida sin error", async () => {
+    seedConv({ bot_state: session({ state: "a_apellido", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot("c1", "Pérez");
+    expect(botState().state).toBe("menu");
+    expect(sentMsgs().length).toBeGreaterThan(0);
+    expect(db.tables[BORRADORES]).toHaveLength(0);
   });
 
   test("texto en un paso t_* de datos no llama al NLU", async () => {

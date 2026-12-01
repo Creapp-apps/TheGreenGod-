@@ -11,16 +11,23 @@ const fail = <T>(error: string): Result<T> => ({ ok: false, error });
 const NOMBRE_MAX = 80;
 const EDAD_MAX = 110;
 
-function parsePersona(s: string, etiqueta: string): Result<string> {
-  const v = s.trim().replace(/\s+/g, " ");
-  if (!v) return fail(`Necesito tu ${etiqueta}. ¿Me lo escribís?`);
-  if (v.length > NOMBRE_MAX) return fail(`Tu ${etiqueta} es demasiado largo. ¿Podés escribirlo de nuevo, más corto?`);
-  if (/\d/.test(v)) return fail(`Tu ${etiqueta} no puede tener números. ¿Me lo escribís de nuevo?`);
-  return ok(v);
-}
+const NOMBRE_COMPLETO_FALTA =
+  "Necesitamos tu nombre y apellido juntos. Escribilo completo, por ejemplo: *María Pérez*.";
+const NOMBRE_COMPLETO_INVALIDO =
+  "Tu nombre solo puede tener letras, guiones y apóstrofes, y no más de 80 caracteres por parte. ¿Me lo escribís de nuevo?";
+// Letras (con tildes, ñ, ü), apóstrofes y guiones.
+const PALABRA_NOMBRE = /^[\p{L}\p{M}'’-]+$/u;
 
-export const parseNombre = (s: string) => parsePersona(s, "nombre");
-export const parseApellido = (s: string) => parsePersona(s, "apellido");
+/** Nombre completo en un solo texto: apellido = última palabra, nombre = las anteriores. */
+export function parseNombreCompleto(s: string): Result<{ nombre: string; apellido: string }> {
+  const palabras = s.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+  if (palabras.length < 2) return fail(NOMBRE_COMPLETO_FALTA);
+  if (!palabras.every((w) => PALABRA_NOMBRE.test(w))) return fail(NOMBRE_COMPLETO_INVALIDO);
+  const apellido = palabras[palabras.length - 1];
+  const nombre = palabras.slice(0, -1).join(" ");
+  if (nombre.length > NOMBRE_MAX || apellido.length > NOMBRE_MAX) return fail(NOMBRE_COMPLETO_INVALIDO);
+  return ok({ nombre, apellido });
+}
 
 const FECHA_ERROR =
   "No pude entender esa fecha. Escribila como DD/MM/AAAA, por ejemplo 15/03/1990.";

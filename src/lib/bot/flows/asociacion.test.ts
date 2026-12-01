@@ -13,8 +13,7 @@ const sess = (state: BotStateId, over: Partial<BotSession> = {}): BotSession => 
 const text = (text: string) => ({ kind: "text" as const, text });
 
 const ANSWERS: [BotStateId, string][] = [
-  ["a_nombre", "Ana"],
-  ["a_apellido", "Pérez"],
+  ["a_nombre", "Ana Pérez"],
   ["a_nacimiento", "15/3/90"],
   ["a_dni", "30.123.456"],
   ["a_email", "Ana@Mail.com"],
@@ -174,7 +173,7 @@ describe("asociación: resumen y firma", () => {
     const list = o.out[0].list!;
     expect(list.cta).toBe("Elegir dato");
     expect(list.rows.map((r) => r.title)).toEqual([
-      "Nombre y apellido", "Fecha de nacimiento", "DNI", "Email", "Código y trámite",
+      "Nombre completo", "Fecha de nacimiento", "DNI", "Email", "Código y trámite",
       "Domicilio", "Médico y matrícula", "Diagnóstico", "Volver al resumen",
     ]);
     expect(list.rows.map((r) => r.id)).toEqual([
@@ -242,14 +241,17 @@ describe("asociación: corregir un dato", () => {
     expect(o.session.answers).toEqual({ flujo: "asociacion" });
   });
 
-  test("nombre: re-pregunta solo nombre y apellido", () => {
+  test("nombre: re-pregunta solo el nombre completo y vuelve al resumen", () => {
     let o = pick("grupo:nombre");
     expect(o.session.state).toBe("a_nombre");
-    o = advance(o.session, text("Lucía"), wa);
-    expect(o.session.state).toBe("a_apellido");
-    o = advance(o.session, text("Gómez"), wa);
+    expect(o.out).toEqual([nodeMessage("a_nombre", "whatsapp")]);
+    o = advance(o.session, text("Lucía Inés Gómez"), wa);
     expect(o.session.state).toBe("a_resumen");
-    expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
+    expect(o.effects).toEqual([
+      { type: "draft", field: "nombre", value: "Lucía Inés" },
+      { type: "draft", field: "apellido", value: "Gómez" },
+      { type: "draft_summary" },
+    ]);
   });
 
   test("DNI y diagnóstico: un solo paso, y el diagnóstico no queda en answers", () => {
@@ -365,5 +367,64 @@ describe("toMenu", () => {
     const o = advance(sess("a_dni", { consent: true }), { kind: "intent", intent: "menu" }, wa);
     expect(o.session.state).toBe("menu");
     expect(o.session.consent).toBe(false);
+  });
+});
+
+describe("asociación: nombre completo en un solo paso", () => {
+  test("el prompt de a_nombre pide el nombre completo y conserva la intro", () => {
+    expect(COPY.asoc.prompts.a_nombre).toBe(
+      "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\nPor favor, indicanos tu *nombre completo* 👤",
+    );
+    expect(ASOC_STEPS.map((s) => s.state)).not.toContain("a_apellido");
+  });
+
+  test("«Ana María Pérez»: dos drafts en orden y avanza a a_nacimiento", () => {
+    const o = advance(sess("a_nombre"), text("  Ana  María Pérez "), wa);
+    expect(o.session.state).toBe("a_nacimiento");
+    expect(o.session.retries).toBe(0);
+    expect(o.effects).toEqual([
+      { type: "draft", field: "nombre", value: "Ana María" },
+      { type: "draft", field: "apellido", value: "Pérez" },
+    ]);
+    expect(o.out).toEqual([nodeMessage("a_nacimiento", "whatsapp")]);
+  });
+
+  test.each([
+    ["Juan Pérez", "Juan", "Pérez"],
+    ["Juan Carlos Pérez Gómez", "Juan Carlos Pérez", "Gómez"],
+    ["José-Luis Núñez", "José-Luis", "Núñez"],
+    ["Ñandú O'Brien", "Ñandú", "O'Brien"],
+  ])("«%s» -> %s / %s", (input, nombre, apellido) => {
+    const o = advance(sess("a_nombre"), text(input), wa);
+    expect(o.effects).toEqual([
+      { type: "draft", field: "nombre", value: nombre },
+      { type: "draft", field: "apellido", value: apellido },
+    ]);
+  });
+
+  test("una sola palabra: error amable, retries+1, sin drafts; la 3.ª inválida seguida deriva", () => {
+    let o = advance(sess("a_nombre"), text("Ana"), wa);
+    expect(o.session.state).toBe("a_nombre");
+    expect(o.session.retries).toBe(1);
+    expect(o.effects).toEqual([]);
+    expect(o.out[0].body).toContain("Necesitamos tu nombre y apellido juntos");
+    expect(o.out[0].body).toContain("*María Pérez*");
+    o = advance(o.session, text("Ana"), wa);
+    expect(o.session.retries).toBe(2);
+    expect(o.handoff).toBeFalsy();
+    o = advance(o.session, text("Ana"), wa);
+    expect(o.handoff).toBe(true);
+    expect(o.session.state).toBe("handoff");
+  });
+
+  test.each(["Ana 123", "Ana P3rez", "Ana @Pérez", "Ana Pérez!"])("«%s» se rechaza", (input) => {
+    const o = advance(sess("a_nombre"), text(input), wa);
+    expect(o.session.state).toBe("a_nombre");
+    expect(o.session.retries).toBe(1);
+    expect(o.effects).toEqual([]);
+  });
+
+  test("camino feliz: a_nombre -> a_nacimiento", () => {
+    expect(run(wa).visited.slice(0, 2)).toEqual(["a_nombre", "a_nacimiento"]);
   });
 });

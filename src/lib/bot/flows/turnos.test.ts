@@ -136,6 +136,17 @@ describe("turno: camino feliz", () => {
     for (const k of TURNO_KEYS) expect(o.session.answers[k]).toBeUndefined();
   });
 
+  test("t_nombre pide nombre completo: una palabra se rechaza y dos se guardan juntas", async () => {
+    const base = { doctorId: ANA.id, dia: DAY, slot: slotsFor(DAY, 3)[0].starts_at, duracion: "20" };
+    let o = await advanceTurno(sess("t_nombre", base), text("Ana"), fakeDeps(), wa);
+    expect(o.session.state).toBe("t_nombre");
+    expect(o.session.retries).toBe(1);
+    expect(o.session.answers.t_nombre).toBeUndefined();
+    o = await advanceTurno(sess("t_nombre", base), text("  Ana  María Pérez "), fakeDeps(), wa);
+    expect(o.session.state).toBe("t_dni");
+    expect(o.session.answers.t_nombre).toBe("Ana María Pérez");
+  });
+
   test("canal sin teléfono (instagram) pide t_telefono y lo usa en la reserva", async () => {
     const deps = fakeDeps();
     const slot = slotsFor(DAY, 3)[0];

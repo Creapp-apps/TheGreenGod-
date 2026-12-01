@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  parseNombre,
-  parseApellido,
+  parseNombreCompleto,
   parseFechaNacimiento,
   parseDni,
   parseEmail,
@@ -13,16 +12,42 @@ import {
 
 const NOW = new Date(2026, 11, 1, 12); // 1/12/2026, hora local
 
-describe("parseNombre / parseApellido", () => {
-  it("acepta y recorta", () => {
-    expect(parseNombre("  María José ")).toEqual({ ok: true, value: "María José" });
-    expect(parseApellido("Pérez")).toEqual({ ok: true, value: "Pérez" });
+describe("parseNombreCompleto", () => {
+  const val = (s: string) => {
+    const r = parseNombreCompleto(s);
+    if (!r.ok) throw new Error("esperaba ok");
+    return r.value;
+  };
+  it("separa nombre y apellido (apellido = última palabra)", () => {
+    expect(val("Juan Pérez")).toEqual({ nombre: "Juan", apellido: "Pérez" });
+    expect(val("Ana María Pérez")).toEqual({ nombre: "Ana María", apellido: "Pérez" });
+    expect(val("Juan Carlos de la Vega")).toEqual({ nombre: "Juan Carlos de la", apellido: "Vega" });
   });
-  it("rechaza vacío, dígitos y largo > 80", () => {
-    expect(parseNombre("  ").ok).toBe(false);
-    expect(parseNombre("Juan3").ok).toBe(false);
-    expect(parseApellido("a".repeat(81)).ok).toBe(false);
-    expect(parseApellido("a".repeat(80)).ok).toBe(true);
+  it("recorta y colapsa espacios", () => {
+    expect(val("  Ana   María \n Pérez ")).toEqual({ nombre: "Ana María", apellido: "Pérez" });
+  });
+  it("acepta guiones, apóstrofes, tildes, ñ y ü", () => {
+    expect(val("José-Luis Núñez")).toEqual({ nombre: "José-Luis", apellido: "Núñez" });
+    expect(val("Ñandú O'Brien")).toEqual({ nombre: "Ñandú", apellido: "O'Brien" });
+    expect(val("Güemes Pingüino")).toEqual({ nombre: "Güemes", apellido: "Pingüino" });
+  });
+  it("una sola palabra o vacío: pide nombre y apellido juntos", () => {
+    const msg = "Necesitamos tu nombre y apellido juntos. Escribilo completo, por ejemplo: *María Pérez*.";
+    expect(parseNombreCompleto("María")).toEqual({ ok: false, error: msg });
+    expect(parseNombreCompleto("   ")).toEqual({ ok: false, error: msg });
+  });
+  it("rechaza dígitos y símbolos con un error distinto", () => {
+    for (const bad of ["Juan3 Pérez", "Ana P3rez", "Ana @Pérez", "Ana Pérez!", "Ana_Pérez Gómez", "Ana. Pérez", "Ana 😀 Pérez"]) {
+      const r = parseNombreCompleto(bad);
+      expect(r.ok, bad).toBe(false);
+      if (!r.ok) expect(r.error).toContain("letras");
+    }
+  });
+  it("cada parte <= 80 caracteres", () => {
+    expect(parseNombreCompleto(`Ana ${"a".repeat(81)}`).ok).toBe(false);
+    expect(parseNombreCompleto(`Ana ${"a".repeat(80)}`).ok).toBe(true);
+    expect(parseNombreCompleto(`${"a ".repeat(41)}Pérez`).ok).toBe(false);
+    expect(parseNombreCompleto(`${"a".repeat(80)} Pérez`).ok).toBe(true);
   });
 });
 

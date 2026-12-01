@@ -5,7 +5,7 @@ import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "
 import { corregirMessage } from "./flows/asociacion";
 import type { OutMessage } from "./out-message";
 import {
-  parseApellido, parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombre,
+  parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombreCompleto,
   parseNumeroTramite, parseTelefono, parseTexto, type Result,
 } from "./validators";
 
@@ -98,8 +98,16 @@ const P = COPY.asoc.prompts;
 
 /** Pasos de texto de la asociación, en orden. `a_telefono` solo fuera de WhatsApp (ver `asocStepsFor`). */
 export const ASOC_STEPS: AsocStep[] = [
-  { state: "a_nombre", field: "nombre", prompt: P.a_nombre, parse: (s) => single("nombre", parseNombre(s)) },
-  { state: "a_apellido", field: "apellido", prompt: P.a_apellido, parse: (s) => single("apellido", parseApellido(s)) },
+  {
+    state: "a_nombre",
+    field: "nombre",
+    prompt: P.a_nombre,
+    // Un solo texto con el nombre completo; se guarda en dos campos del borrador (nombre, apellido).
+    parse: (s) => {
+      const r = parseNombreCompleto(s);
+      return r.ok ? { ok: true, value: { nombre: r.value.nombre, apellido: r.value.apellido } } : r;
+    },
+  },
   {
     state: "a_nacimiento",
     field: "fecha_nacimiento",

@@ -3,7 +3,6 @@ import type { OutMessage } from "./out-message";
 /** Pasos de datos de la asociación (handlers en la Tarea 8). */
 export const ASOC_STEP_IDS = [
   "a_nombre",
-  "a_apellido",
   "a_nacimiento",
   "a_dni",
   "a_email",
