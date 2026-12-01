@@ -39,6 +39,7 @@ import type { LeadFilters } from "@/lib/leads/filters";
 import { buildLeadsQuery } from "@/lib/leads/query";
 import { channelLabel, statusLabel } from "@/lib/leads/labels";
 import { LEAD_STATUSES } from "@/lib/leads/status";
+import { ATTENTION_BADGE, ATTENTION_BANNER } from "./inbox-copy";
 
 export type Conversation = {
   id: string;
@@ -90,7 +91,7 @@ function when(iso: string | null) {
     : fmtDay.format(d);
 }
 
-/** Handoff pendiente: el lead pasó a humano y nadie lo tomó. */
+/** Requiere atención: el lead pasó a humano y nadie lo tomó. */
 const needsAttention = (c: Conversation) => c.lead_status === "handoff" && !c.assigned_to;
 
 function HandledBadge({ c }: { c: Conversation }) {
@@ -414,7 +415,7 @@ function ConversationRow({
           <HandledBadge c={c} />
           {c.needs_attention ? (
             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
-              Handoff
+              {ATTENTION_BADGE}
             </span>
           ) : null}
           <span className="ml-auto shrink-0 text-xs text-neutral-500">{when(c.last_message_at)}</span>
@@ -655,7 +656,7 @@ function Thread({
           role="alert"
           className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900"
         >
-          Handoff pendiente: el bot derivó este caso a una persona y nadie lo tomó. Usá &quot;Tomar&quot; o asignalo.
+          {ATTENTION_BANNER}
         </div>
       ) : null}
 
