@@ -165,8 +165,8 @@ describe("advance", () => {
     expect(o2.handoff).toBe(true);
   });
 
-  test("estados a_*/t_* sin handler todavía -> vuelven al menú", () => {
-    for (const st of ["a_dni", "t_hora"] as BotStateId[]) {
+  test("estados t_* sin handler todavía -> vuelven al menú", () => {
+    for (const st of ["t_hora"] as BotStateId[]) {
       const o = advance(s(st), { kind: "text", text: "hola" }, ctx);
       expect(o.session.state).toBe("menu");
       expect(o.out).toEqual([nodeMessage("menu")]);

@@ -2,7 +2,7 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { Channel } from "@/lib/meta/types";
 import type { Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
-import { GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage } from "./flow";
+import { asocStep, asocStepsFor, GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage } from "./flow";
 import type { BotStateId } from "./flow.types";
 import { optionIds, type OutMessage } from "./out-message";
 
@@ -67,7 +67,7 @@ function go(session: BotSession, next: BotStateId, patch: Partial<BotSession> = 
 }
 
 function toMenu(session: BotSession): BotOutcome {
-  return go(session, "menu", { answers: {} });
+  return go(session, "menu", { answers: {}, consent: false });
 }
 
 /** Mismo estado, mismo mensaje, retries sin cambios (botón viejo de otro estado). */
@@ -90,8 +90,54 @@ const CONSENT_KIND: Record<Flujo, "datos_personales_salud" | "booking_whatsapp">
   turno: "booking_whatsapp",
 };
 
-// `ctx` queda en el contrato para los pasos que dependen del canal (Tareas 8-10).
-export function advance(session: BotSession, event: BotEvent, _ctx: BotContext): BotOutcome {
+/** Retries consecutivos inválidos que derivan a una persona en los pasos de datos. */
+const ASOC_MAX_INVALID = 3;
+
+/** Paso de texto de la asociación: valida, emite drafts y avanza; 3 inválidas seguidas -> handoff. */
+function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
+  const step = asocStep(session.state)!;
+  // Botón viejo: se vuelve a pedir el dato sin sumar reintento.
+  if (event.kind === "option") return resend(session);
+  const r = event.kind === "text" ? step.parse(event.text) : ({ ok: false, error: COPY.noEntendido } as const);
+  if (!r.ok) {
+    const retries = session.retries + 1;
+    if (retries >= ASOC_MAX_INVALID) return toHandoff({ ...session, retries });
+    return {
+      session: { ...session, retries },
+      out: [{ body: r.error }, nodeMessage(session.state)],
+      effects: [],
+    };
+  }
+  const effects: Effect[] = Object.entries(r.value).map(([field, value]) => ({ type: "draft", field, value }));
+  const steps = asocStepsFor(ctx.channel);
+  const nextStep = steps[steps.findIndex((st) => st.state === step.state) + 1];
+  if (nextStep) {
+    return {
+      session: { ...session, state: nextStep.state, retries: 0 },
+      out: [nodeMessage(nextStep.state)],
+      effects,
+    };
+  }
+  // Último dato: el runner arma el resumen desde el borrador (`buildResumen`).
+  return {
+    session: { ...session, state: "a_resumen", retries: 0 },
+    out: [],
+    effects: [...effects, { type: "draft_summary" }],
+  };
+}
+
+function asocResumen(session: BotSession, event: BotEvent): BotOutcome {
+  if (event.kind !== "option") return retry(session);
+  if (!optionIds(nodeMessage("a_resumen")).includes(event.optionId)) return resend(session);
+  if (event.optionId === "corregir") return go(session, "a_nombre");
+  return {
+    session: { ...session, state: "a_firma", retries: 0 },
+    out: [],
+    effects: [{ type: "signing_link" }],
+  };
+}
+
+export function advance(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
   // Ya atiende una persona: el bot no interviene.
   if (session.state === "handoff") return { session: { ...session, answers: { ...session.answers } }, out: [], effects: [] };
 
@@ -102,7 +148,12 @@ export function advance(session: BotSession, event: BotEvent, _ctx: BotContext):
   // Conversación cerrada: escribir de nuevo retoma desde la bienvenida.
   if (session.state === "fin") return toMenu(session);
 
-  // Pasos a_* / t_* sin handler todavía (Tareas 8 y 9): vuelven al menú.
+  if (asocStep(session.state)) return asocTextStep(session, event, ctx);
+  if (session.state === "a_resumen") return asocResumen(session, event);
+  // Link ya enviado: cualquier cosa reenvía el aviso, sin reintentos.
+  if (session.state === "a_firma") return resend(session);
+
+  // Pasos t_* sin handler todavía (Tarea 9): vuelven al menú.
   if (!isStaticState(session.state)) return toMenu(session);
 
   if (event.kind !== "option") return retry(session);
@@ -130,8 +181,8 @@ export function advance(session: BotSession, event: BotEvent, _ctx: BotContext):
       const next: BotStateId = flujo === "asociacion" ? "a_nombre" : "t_medico";
       return {
         session: { ...session, consent: true, state: next, retries: 0 },
-        // El primer mensaje de cada flujo lo renderizan las Tareas 8 (a_*) y 10 (t_*).
-        out: [],
+        // Primer mensaje del flujo de asociación; el de turno lo renderiza la Tarea 10 (t_*).
+        out: flujo === "asociacion" ? [nodeMessage("a_nombre")] : [],
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };
     }

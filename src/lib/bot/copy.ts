@@ -45,5 +45,36 @@ export const COPY = {
   handoffNode:
     "🤝 Gracias. Una persona de nuestro equipo continuará con tu caso y se pondrá en contacto con vos a la brevedad.",
   fin: "🌿 Quedamos a disposición. Cuando quieras retomar la gestión, escribinos nuevamente.",
+  /** Pasos de la asociación por chat (Tarea 8). */
+  asoc: {
+    prompts: {
+      a_nombre: "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\n¿Cuál es tu *nombre*?",
+      a_apellido: "👤 ¿Y tu *apellido*?",
+      a_nacimiento: "🎂 ¿Cuál es tu *fecha de nacimiento*? Escribila como DD/MM/AAAA, por ejemplo 15/03/1990.",
+      a_dni: "🪪 ¿Cuál es tu *número de DNI*? Escribilo solo con números, por ejemplo 30123456.",
+      a_email: "📧 ¿Cuál es tu *email*? Por ejemplo, nombre@ejemplo.com",
+      a_telefono: "📱 ¿A qué *teléfono* podemos contactarte? Escribilo con código de área y solo números, por ejemplo 1123456789.",
+      a_codigo:
+        "🔑 Ahora necesitamos tu *código de vinculación* de REPROCANN. Tiene 13 caracteres, entre letras y números, y lo encontrás en tu constancia o en tu perfil de REPROCANN.",
+      a_tramite:
+        "📄 ¿Cuál es tu *número de trámite*? Tiene 6 dígitos y figura en el comprobante del Ministerio de Salud, por ejemplo 123456.",
+      a_domicilio: "🏠 ¿Cuál es tu *domicilio* (calle y número)? Por ejemplo, Av. Corrientes 1234, piso 2.",
+      a_localidad: "📍 ¿En qué *localidad* vivís?",
+      a_provincia: "🗺️ ¿Y en qué *provincia*?",
+      a_medico: "🩺 ¿Cómo se llama tu *médico/a tratante*? Escribí nombre y apellido.",
+      a_matricula: "🏥 ¿Cuál es la *matrícula* de tu médico/a? Por ejemplo, MN 123456.",
+      a_diagnostico:
+        "📋 Por último, contanos tu *diagnóstico* o motivo de consulta. Es un dato sensible: lo guardamos con confidencialidad y no lo repetimos en el resumen.",
+    },
+    resumen: {
+      titulo: "✅ ¡Gracias! Revisá que tus datos estén bien:",
+      pie: "Si está todo correcto, tocá *Confirmar*. Si querés cambiar algo, tocá *Corregir* y te volvemos a pedir los datos.",
+      confirmar: "Confirmar",
+      corregir: "Corregir",
+      /** Resumen genérico si se reenvía el estado sin datos a mano. */
+      generico: "📝 Revisá el resumen de tus datos y tocá *Confirmar* si está todo bien, o *Corregir* para cargarlos de nuevo.",
+    },
+    firma: "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite. Si querés volver al inicio, escribí «menú».",
+  },
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
 } as const;

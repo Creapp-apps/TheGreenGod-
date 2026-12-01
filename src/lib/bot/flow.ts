@@ -1,8 +1,12 @@
 import { SITE_URL } from "@/lib/meta/config";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
-import type { BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
+import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
 import type { OutMessage } from "./out-message";
+import {
+  parseApellido, parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombre,
+  parseNumeroTramite, parseTelefono, parseTexto, type Result,
+} from "./validators";
 
 /**
  * Árbol de conversación del bot como datos puros (spec 2026-12-01, botones).
@@ -76,9 +80,72 @@ export function isStaticState(id: BotStateId): id is StaticStateId {
   return Object.hasOwn(BOT_FLOW, id);
 }
 
-/** Mensaje del estado. Los pasos a_* / t_* aún sin handler caen al menú. */
+export type AsocTextStepId = Exclude<AsocStepId, "a_resumen" | "a_firma">;
+export type AsocStep = {
+  state: AsocTextStepId;
+  /** Campo principal del borrador (el nacimiento guarda además `edad`). */
+  field: string;
+  prompt: string;
+  /** campo -> valor; un `Effect draft` por entrada, en orden. */
+  parse: (s: string) => Result<Record<string, string>>;
+};
+
+const single = (field: string, r: Result<string>): Result<Record<string, string>> =>
+  r.ok ? { ok: true, value: { [field]: r.value } } : r;
+
+const P = COPY.asoc.prompts;
+
+/** Pasos de texto de la asociación, en orden. `a_telefono` solo fuera de WhatsApp (ver `asocStepsFor`). */
+export const ASOC_STEPS: AsocStep[] = [
+  { state: "a_nombre", field: "nombre", prompt: P.a_nombre, parse: (s) => single("nombre", parseNombre(s)) },
+  { state: "a_apellido", field: "apellido", prompt: P.a_apellido, parse: (s) => single("apellido", parseApellido(s)) },
+  {
+    state: "a_nacimiento",
+    field: "fecha_nacimiento",
+    prompt: P.a_nacimiento,
+    parse: (s) => {
+      const r = parseFechaNacimiento(s);
+      return r.ok ? { ok: true, value: { fecha_nacimiento: r.value.iso, edad: String(r.value.edad) } } : r;
+    },
+  },
+  { state: "a_dni", field: "dni", prompt: P.a_dni, parse: (s) => single("dni", parseDni(s)) },
+  { state: "a_email", field: "email", prompt: P.a_email, parse: (s) => single("email", parseEmail(s)) },
+  { state: "a_telefono", field: "telefono", prompt: P.a_telefono, parse: (s) => single("telefono", parseTelefono(s)) },
+  { state: "a_codigo", field: "codigo_vinculacion", prompt: P.a_codigo, parse: (s) => single("codigo_vinculacion", parseCodigoVinculacion(s)) },
+  { state: "a_tramite", field: "numero_tramite", prompt: P.a_tramite, parse: (s) => single("numero_tramite", parseNumeroTramite(s)) },
+  { state: "a_domicilio", field: "domicilio", prompt: P.a_domicilio, parse: (s) => single("domicilio", parseTexto(s, 160, "domicilio")) },
+  { state: "a_localidad", field: "localidad", prompt: P.a_localidad, parse: (s) => single("localidad", parseTexto(s, 80, "localidad")) },
+  { state: "a_provincia", field: "provincia", prompt: P.a_provincia, parse: (s) => single("provincia", parseTexto(s, 80, "provincia")) },
+  { state: "a_medico", field: "medico_tratante", prompt: P.a_medico, parse: (s) => single("medico_tratante", parseTexto(s, 120, "médico/a tratante")) },
+  { state: "a_matricula", field: "medico_matricula", prompt: P.a_matricula, parse: (s) => single("medico_matricula", parseTexto(s, 40, "matrícula")) },
+  { state: "a_diagnostico", field: "diagnostico", prompt: P.a_diagnostico, parse: (s) => single("diagnostico", parseTexto(s, 600, "diagnóstico")) },
+];
+
+export const asocStep = (id: BotStateId): AsocStep | undefined => ASOC_STEPS.find((st) => st.state === id);
+
+/** Pasos que aplican al canal: en WhatsApp el teléfono sale del wa_id y no se pregunta. */
+export const asocStepsFor = (channel: string): AsocStep[] =>
+  ASOC_STEPS.filter((st) => st.state !== "a_telefono" || channel !== "whatsapp");
+
+const RESUMEN_NODE: OutMessage = {
+  body: COPY.asoc.resumen.generico,
+  buttons: [
+    { id: "confirmar", title: COPY.asoc.resumen.confirmar },
+    { id: "corregir", title: COPY.asoc.resumen.corregir },
+  ],
+};
+
+/**
+ * Mensaje del estado. a_resumen real lo arma el runner con `buildResumen` (datos del borrador);
+ * acá queda una versión genérica con los mismos botones. Los t_* sin handler caen al menú.
+ */
 export function nodeMessage(id: BotStateId): OutMessage {
-  return (isStaticState(id) ? BOT_FLOW[id] : BOT_FLOW.menu).message;
+  if (isStaticState(id)) return BOT_FLOW[id].message;
+  const step = asocStep(id);
+  if (step) return { body: step.prompt };
+  if (id === "a_resumen") return RESUMEN_NODE;
+  if (id === "a_firma") return { body: COPY.asoc.firma };
+  return BOT_FLOW.menu.message;
 }
 
 /** Opciones del estado para el NLU de texto libre (id + título). */

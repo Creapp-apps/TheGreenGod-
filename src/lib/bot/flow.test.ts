@@ -80,8 +80,7 @@ describe("flow", () => {
     }
   });
 
-  test("estados a_*/t_* sin nodo propio caen al mensaje del menú", () => {
-    expect(nodeMessage("a_nombre")).toEqual(nodeMessage("menu"));
+  test("estados t_* sin nodo propio caen al mensaje del menú", () => {
     expect(nodeMessage("t_medico")).toEqual(nodeMessage("menu"));
   });
 });
