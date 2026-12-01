@@ -22,3 +22,6 @@ export const PAGE_ID = process.env.PAGE_ID;
 export function isMetaConfigured(): boolean {
   return Boolean(META_APP_SECRET && META_GRAPH_TOKEN);
 }
+
+// URL pública del sitio (enlaces que manda el bot).
+export const SITE_URL = process.env.SITE_URL ?? "https://the-green-god.vercel.app";

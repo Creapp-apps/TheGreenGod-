@@ -5,8 +5,10 @@ import {
   IG_USER_ID,
 } from "./config";
 import type { Channel } from "./types";
+import { renderPlainText, type OutMessage } from "../bot/out-message";
+import { buildWhatsAppPayload } from "./whatsapp-payload";
 
-type SendResult = { ok: boolean; messageId?: string; error?: string };
+export type SendResult = { ok: boolean; messageId?: string; error?: string };
 
 async function graph(
   path: string,
@@ -75,4 +77,27 @@ export async function sendText(
     messaging_type: "RESPONSE",
     message: { text },
   });
+}
+
+// Envía un mensaje estructurado. WhatsApp: interactivo, con reintento a texto
+// plano si Graph lo rechaza. Otros canales: texto plano.
+export async function sendMessage(
+  channel: Channel,
+  recipientExternalId: string,
+  m: OutMessage,
+): Promise<SendResult> {
+  if (channel !== "whatsapp") {
+    return sendText(channel, recipientExternalId, renderPlainText(m));
+  }
+  if (!WHATSAPP_PHONE_NUMBER_ID) {
+    return { ok: false, error: "Falta WHATSAPP_PHONE_NUMBER_ID" };
+  }
+  const path = `${WHATSAPP_PHONE_NUMBER_ID}/messages`;
+  const to = normalizeWaRecipient(recipientExternalId);
+  const res = await graph(path, buildWhatsAppPayload(to, m));
+  if (res.ok) return res;
+  return graph(
+    path,
+    buildWhatsAppPayload(to, { body: renderPlainText(m) }),
+  );
 }
