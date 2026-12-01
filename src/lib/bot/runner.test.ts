@@ -74,12 +74,22 @@ function table(name: string) {
     },
     update(patch: Row) {
       return {
-        eq: async (c: string, v: unknown) => {
-          if (db.failUpdate === name) return { error: { message: "boom" } };
-          rows()
-            .filter((r) => r[c] === v)
-            .forEach((r) => Object.assign(r, patch));
-          return { error: null };
+        eq: (c: string, v: unknown) => {
+          const extra: ((r: Row) => boolean)[] = [];
+          const run = async () => {
+            if (db.failUpdate === name) return { error: { message: "boom" } };
+            rows()
+              .filter((r) => r[c] === v && extra.every((f) => f(r)))
+              .forEach((r) => Object.assign(r, patch));
+            return { error: null };
+          };
+          const q = {
+            not: (col: string, op: string, val: unknown) => (
+              op === "is" && val === null && extra.push((r) => (r[col] ?? null) !== null), q
+            ),
+            then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => run().then(ok, ko),
+          };
+          return q;
         },
       };
     },

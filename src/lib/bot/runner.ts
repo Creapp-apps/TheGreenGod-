@@ -190,7 +190,9 @@ export async function runBot(
       const { error: ne } = await db
         .from("conversations")
         .update({ bot_nudged_at: null, bot_waiting_since: now().toISOString() })
-        .eq("id", conv.id);
+        .eq("id", conv.id)
+        // compare-and-set: no pisa lo que haya reclamado el cron de inactividad (cierre)
+        .not("bot_nudged_at", "is", null);
       if (ne) console.error("[bot] no se pudo limpiar el aviso de inactividad");
     } catch {
       console.error("[bot] no se pudo limpiar el aviso de inactividad");

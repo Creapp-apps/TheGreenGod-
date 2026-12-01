@@ -104,7 +104,12 @@ export async function GET(request: Request) {
     else if (r === "sendFailed") {
       // No salió: se libera el reclamo (solo el nuestro) para reintentar en la próxima corrida.
       try {
-        await db.from("conversations").update({ bot_nudged_at: null }).eq("id", c.id).eq("bot_nudged_at", nowIso);
+        const { error: re } = await db
+          .from("conversations")
+          .update({ bot_nudged_at: null })
+          .eq("id", c.id)
+          .eq("bot_nudged_at", nowIso);
+        if (re) console.error("[cron inactividad] no se pudo liberar un reclamo");
       } catch {
         console.error("[cron inactividad] no se pudo liberar un reclamo");
       }

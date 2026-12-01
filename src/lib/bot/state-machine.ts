@@ -63,8 +63,10 @@ export function welcomeOutcome(): BotOutcome {
 }
 
 export function toHandoff(session: BotSession): BotOutcome {
+  const answers = { ...session.answers };
+  delete answers.corrigiendo; // no dejar un grupo de corrección viejo en una sesión derivada
   return {
-    session: { ...session, state: "handoff" },
+    session: { ...session, state: "handoff", answers },
     out: [{ body: COPY.handoff }],
     effects: [],
     handoff: true,
@@ -151,8 +153,8 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
 
 /** Vuelve al resumen (el runner lo arma desde el borrador) y limpia la corrección en curso. */
 function backToResumen(session: BotSession, effects: Effect[] = []): BotOutcome {
-  const { corrigiendo: _c, ...answers } = session.answers;
-  void _c;
+  const answers = { ...session.answers };
+  delete answers.corrigiendo;
   return {
     session: { ...session, state: "a_resumen", retries: 0, answers },
     out: [],

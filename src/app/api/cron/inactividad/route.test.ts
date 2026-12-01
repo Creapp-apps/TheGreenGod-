@@ -7,6 +7,7 @@ type Row = Record<string, any>;
 let table: Row[] = [];
 let dbCalls = 0;
 let beforeRelease: (() => void) | null = null;
+let failRelease = false;
 
 // Fake con semántica honesta: el update aplica los filtros y escribe en un solo paso síncrono.
 function makeDb() {
@@ -22,6 +23,9 @@ function makeDb() {
           const f = beforeRelease;
           beforeRelease = null;
           f();
+        }
+        if (failRelease && patch && "bot_nudged_at" in patch && patch.bot_nudged_at === null && !("bot_state" in patch)) {
+          return { data: null, error: { message: "boom c1" } };
         }
         const hit = table.filter((r) => filters.every((f) => f(r)));
         if (patch) {
@@ -85,6 +89,7 @@ const run = () => GET(req("Bearer s3cret"));
 
 beforeEach(() => {
   vi.useFakeTimers();
+  failRelease = false;
   vi.setSystemTime(NOW);
   process.env.CRON_SECRET = "s3cret";
   dbCalls = 0;
@@ -175,6 +180,18 @@ describe("GET /api/cron/inactividad", () => {
       expect(await res.json()).toEqual({ nudged: 0, closed: 0 });
       expect(recordOutbound).not.toHaveBeenCalled();
       expect(table[0].bot_nudged_at).toBeNull();
+      expect(JSON.stringify(err.mock.calls)).not.toMatch(/c1|5491122334455/);
+      err.mockRestore();
+    });
+
+    it("falla la liberación del reclamo (error devuelto, no lanzado) -> se loguea sin ids", async () => {
+      table = [conv()];
+      sendMessage.mockResolvedValue({ ok: false, error: "x" });
+      failRelease = true;
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect(err).toHaveBeenCalledWith("[cron inactividad] no se pudo liberar un reclamo");
       expect(JSON.stringify(err.mock.calls)).not.toMatch(/c1|5491122334455/);
       err.mockRestore();
     });

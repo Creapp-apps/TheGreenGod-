@@ -48,6 +48,29 @@ describe("findApplicantByPhone", () => {
     },
   );
 
+  it.each(["011 15 3344-5566", "0111533445566", "(011) 15-3344-5566", "11 15 3344 5566"])(
+    "reconoce el celular con 15 guardado como %s",
+    async (stored) => {
+      const db = fakeDb({
+        contacts: [{ id: "c1", display_name: "Ana García", phone: stored }],
+        members: [{ id: "m1", contact_id: "c1", status: "activo" }],
+        leads: [],
+      });
+      expect(await findApplicantByPhone(db, WA)).toEqual({ kind: "socio", nombre: "Ana" });
+    },
+  );
+
+  it.each(["0221 15 3344-5566", "223 15 3344 5566", "15 3344 5566", "3344 5566"])(
+    "no matchea otra característica con los mismos 8 dígitos locales (%s)",
+    async (stored) => {
+      const db = fakeDb({
+        contacts: [{ id: "c1", display_name: "Ana", phone: stored }],
+        members: [{ id: "m1", contact_id: "c1", status: "activo" }],
+      });
+      expect(await findApplicantByPhone(db, WA)).toBeNull();
+    },
+  );
+
   it("no confunde números distintos", async () => {
     const db = fakeDb({
       contacts: [{ id: "c1", display_name: "Ana", phone: "113364353532" }],

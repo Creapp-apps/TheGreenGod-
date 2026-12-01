@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { advance, freshSession, isMidFlow, MAX_RETRIES, welcomeOutcome, type BotSession } from "./state-machine";
+import { advance, freshSession, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
 import { nodeMessage } from "./flow";
 import type { BotStateId } from "./flow.types";
 import { COPY } from "./copy";
@@ -51,6 +51,12 @@ describe("advance", () => {
     expect(o.handoff).toBe(true);
     expect(o.leadUpdate).toEqual({ status: "handoff" });
     expect(o.out.length).toBeGreaterThan(0);
+  });
+
+  test("toHandoff limpia answers.corrigiendo", () => {
+    const o = toHandoff({ ...s("a_dni"), answers: { flujo: "asociacion", corrigiendo: "identidad" } });
+    expect(o.session.state).toBe("handoff");
+    expect(o.session.answers).toEqual({ flujo: "asociacion" });
   });
 
   test("menu + guias -> lista de guías", () => {

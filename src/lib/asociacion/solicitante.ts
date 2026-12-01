@@ -11,8 +11,22 @@ const MAX_CANDIDATES = 50;
 
 const digits = (s: string) => s.replace(/\D/g, "");
 
-/** `contacts.phone` es texto libre: se compara por los últimos 10 dígitos (ignora 549/54/+54, espacios y guiones). */
-const sameLine = (a: string, b: string) => digits(a).slice(-TAIL) === b;
+/**
+ * Quita el "15" de celular entre la característica (2-4 dígitos) y el número local.
+ * Solo aplica a 12 dígitos (10 nacionales + "15", tras sacar un 0 inicial); el resultado se compara
+ * contra los 10 dígitos esperados, así que otra característica nunca coincide.
+ */
+function without15(d: string): string[] {
+  const n = d.replace(/^0/, "");
+  if (n.length !== TAIL + 2) return [];
+  return [2, 3, 4].filter((a) => n.slice(a, a + 2) === "15").map((a) => n.slice(0, a) + n.slice(a + 2));
+}
+
+/** `contacts.phone` es texto libre: se compara por los últimos 10 dígitos (ignora 549/54/+54, espacios y guiones) o sin el "15" de celular. */
+const sameLine = (a: string, b: string) => {
+  const d = digits(a);
+  return d.slice(-TAIL) === b || without15(d).includes(b);
+};
 
 type Candidate = { id: string; display_name: string | null; phone: string | null };
 
