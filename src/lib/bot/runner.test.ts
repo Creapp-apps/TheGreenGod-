@@ -1360,6 +1360,30 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
         expect("closedFrom" in botState()).toBe(false);
       });
 
+      describe("bordes de la marca de cierre", () => {
+        const withTouched = (touchedAt: unknown) =>
+          JSON.stringify({ ...JSON.parse(session()), state: "fin", closedFrom: "a_diagnostico", touchedAt });
+        const redactedWith = async (touchedAt: unknown) => {
+          seedConv({ bot_state: withTouched(touchedAt), last_message_preview: DIAG });
+          seedMsg(DIAG);
+          await runBot("c1", DIAG, null, deps(), "w1");
+          return db.tables.messages[0].text === RED;
+        };
+        test("exactamente 24 h: conserva la marca (omite)", async () => {
+          expect(await redactedWith(ago(24))).toBe(true);
+        });
+        test("24 h + 1 ms: ignora la marca", async () => {
+          expect(await redactedWith(new Date(NOW.getTime() - 24 * 3600_000 - 1).toISOString())).toBe(false);
+        });
+        test("touchedAt en el futuro: conserva la marca", async () => {
+          expect(await redactedWith(new Date(NOW.getTime() + 3600_000).toISOString())).toBe(true);
+        });
+        test("touchedAt ausente o inválido: conserva la marca", async () => {
+          expect(await redactedWith(undefined)).toBe(true);
+          expect(await redactedWith("no-es-fecha")).toBe(true);
+        });
+      });
+
       test("cerrada desde a_dni: el texto no se omite", async () => {
         seedConv({ bot_state: closed("a_dni"), last_message_preview: DIAG });
         seedMsg(DIAG);
