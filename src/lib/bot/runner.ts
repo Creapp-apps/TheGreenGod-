@@ -254,7 +254,14 @@ export async function runBot(
       const current =
         prev.state === "t_confirmar" ? (await renderTurnoState(prev, await getTurno(), tctx))[0] : nodeMessage(prev.state, conv.channel);
       // Primero los intents globales deterministas («persona», «menú»): no dependen del LLM.
-      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, toOptions(current)));
+      let options = toOptions(current);
+      // consulta_tema: la lista de temas anterior sigue tocable, así que por etiqueta también vale. Los números
+      // siguen atados a los botones visibles (1-3): los temas se suman después y solo matchean por etiqueta.
+      if (prev.state === "consulta_tema" && !/^\s*\d{1,2}\s*$/.test(text!)) {
+        const extra = toOptions(nodeMessage("consultas", conv.channel)).filter((o) => !options.some((b) => b.id === o.id));
+        options = [...options, ...extra];
+      }
+      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options));
     } else {
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
@@ -364,7 +371,9 @@ export async function runBot(
     }
     if (hours && closed) {
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
-      const msg: OutMessage = { body: outOfHoursReply(hours) };
+      // Si era la derivación de Consultas, se conserva el pedido de dejar la consulta escrita.
+      const esConsulta = out.at(-1)?.body === COPY.consultas.derivada;
+      const msg: OutMessage = { body: outOfHoursReply(hours) + (esConsulta ? `\n\n${COPY.consultas.fueraDeHorario}` : "") };
       if (out.length) out[out.length - 1] = msg;
       else out.push(msg);
     }

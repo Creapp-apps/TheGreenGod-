@@ -924,7 +924,6 @@ describe("horario de atención en handoff", () => {
 
   test("sin config: siempre abierto (respuesta normal)", async () => {
     seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
-    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
     await runBot("c1", "4");
     expect(sentText()).toMatch(NORMAL);
@@ -972,6 +971,39 @@ describe("consultas: flujo del paciente", () => {
       expect(sentText()).toMatch(/horario de atención/);
       expect(sentText()).not.toMatch(/la recibe una persona/);
       expect(db.tables.leads[0].status).toBe("handoff");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("consulta_tema: número 1-3 mapea a los botones; una etiqueta de tema de la lista vieja también vale", async () => {
+    seedConv({ bot_state: session({ state: "consulta_tema" }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "mas_temas" });
+    await runBot("c1", "1");
+    expect(classifyReply.mock.calls[0][0].options[0].id).toBe("mas_temas"); // 1 = primer botón
+    expect(botState().state).toBe("consultas");
+    seedConv({ bot_state: session({ state: "consulta_tema" }) });
+    classifyReply.mockClear();
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tema:costo" });
+    await runBot("c1", "cuanto cuesta");
+    expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toContain("tema:costo");
+    expect(botState().state).toBe("consulta_tema");
+    classifyReply.mockClear();
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot("c1", "4");
+    expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toEqual(["mas_temas", "otra_consulta", "inicio"]);
+  });
+
+  test("fuera de horario, Otra consulta conserva el pedido de dejar la consulta escrita", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    try {
+      seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
+      db.tables.business_settings = [
+        { key: "business_hours", value: { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } } },
+      ];
+      await runBot("c1", null, "otra_consulta");
+      expect(sentText()).toContain(COPY.consultas.fueraDeHorario);
     } finally {
       vi.useRealTimers();
     }

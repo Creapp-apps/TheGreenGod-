@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { advance, freshSession, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
-import { nodeMessage } from "./flow";
+import { nodeMessage, temaMessage } from "./flow";
 import { NODES } from "@/lib/publico/chat-script";
 import { SITE_URL } from "@/lib/meta/config";
 import { isBotStateId, type BotStateId } from "./flow.types";
@@ -295,11 +295,35 @@ describe("consultas", () => {
   });
 
   test("id viejo/ajeno: mismo estado, mismo mensaje, retries sin cambios", () => {
-    for (const [st, id] of [["consultas", "guia:reprocann"], ["consultas", "mas_temas"], ["consulta_tema", "tema:costo"]] as const) {
+    for (const [st, id] of [["consultas", "guia:reprocann"], ["consultas", "mas_temas"], ["consulta_tema", "guia:reprocann"]] as const) {
       const o = advance(s(st, { retries: 1 }), opt(id), ctx);
       expect(o.session).toMatchObject({ state: st, retries: 1 });
       expect(o.out).toEqual([nodeMessage(st, "whatsapp")]);
       expect(o.handoff).toBeFalsy();
+    }
+  });
+
+  test("consulta_tema: la lista anterior sigue tocable (otro tema, otra consulta, inicio)", () => {
+    const t1 = advance(s("consultas"), opt("tema:costo"), ctx);
+    const t2 = advance(t1.session, opt("tema:tiempo"), ctx);
+    expect(t2.session.state).toBe("consulta_tema");
+    expect(t2.out[0].body.startsWith(NODES.find((n) => n.id === "tiempo")!.answer.join("\n\n"))).toBe(true);
+    const h = advance(t1.session, opt("otra_consulta"), ctx);
+    expect(h.handoff).toBe(true);
+    expect(advance(t1.session, opt("inicio"), ctx).out).toEqual([nodeMessage("menu", "whatsapp")]);
+  });
+
+  test("temaMessage: una respuesta larguísima se recorta sin cortar el enlace", () => {
+    const n = NODES.find((x) => x.id === "asociarme")!;
+    const orig = n.answer;
+    n.answer = ["a".repeat(2000)];
+    try {
+      const b = temaMessage("asociarme").body;
+      expect(b.length).toBeLessThanOrEqual(1024);
+      expect(b.endsWith(`${n.action!.label}: ${SITE_URL}${n.action!.href}`)).toBe(true);
+      expect(b).toContain("…");
+    } finally {
+      n.answer = orig;
     }
   });
 

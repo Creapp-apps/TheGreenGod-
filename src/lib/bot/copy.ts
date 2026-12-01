@@ -33,6 +33,8 @@ export const COPY = {
     masTemas: "📋 Ver más temas",
     /** Cuerpo genérico si se reenvía el estado del tema sin saber cuál era. */
     temaGenerico: "💬 ¿Querés consultar otro tema? Elegí una opción 👇",
+    /** Se suma al aviso de fuera de horario cuando el paciente eligió «Otra consulta». */
+    fueraDeHorario: "Dejanos tu consulta por escrito acá y la vemos apenas volvamos. ✍️",
     derivada:
       "✍️ ¡Listo! Escribí tu consulta acá abajo: la recibe una persona del equipo y te responde por este mismo chat. 🤝",
   },
@@ -40,10 +42,10 @@ export const COPY = {
   solicitante: {
     socio: (nombre: string | null) =>
       `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya sos socio/a de The Green God 🤝, así que no hace falta una nueva solicitud.\n\n` +
-      "Si necesitás algo, tocá 💬 Consultas y te ayuda una persona del equipo.",
+      "Si necesitás algo, tocá 💬 Consultas y elegí ✍️ Otra consulta: te ayuda una persona del equipo.",
     lead_abierto: (nombre: string | null) =>
       `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya tenemos tu solicitud en curso 📝, así que no hace falta cargar otra.\n\n` +
-      "Nuestro equipo se va a comunicar con vos. Si necesitás algo mientras tanto, tocá 💬 Consultas.",
+      "Nuestro equipo se va a comunicar con vos. Si necesitás algo mientras tanto, tocá 💬 Consultas y elegí ✍️ Otra consulta.",
   },
   asocEstado: {
     body: "¡Perfecto! 🙌 Antes de seguir, necesitamos saber el estado de tu REPROCANN 👇",

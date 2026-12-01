@@ -62,9 +62,10 @@ const CONSULTA_BUTTONS: OutMessage["buttons"] = [
 export function temaMessage(temaId: string): OutMessage {
   const n = consultaNode(temaId);
   if (!n) return BOT_FLOW.consulta_tema.message;
-  let body = n.answer.join("\n\n");
-  if (n.action) body += `\n\n${n.action.label}: ${SITE_URL}${n.action.href}`;
-  return { body: clip(body, 1024), buttons: CONSULTA_BUTTONS };
+  const answer = n.answer.join("\n\n");
+  // Se recorta solo la respuesta: la línea del enlace nunca se corta.
+  const link = n.action ? `\n\n${n.action.label}: ${SITE_URL}${n.action.href}` : "";
+  return { body: clip(answer, 1024 - link.length) + link, buttons: CONSULTA_BUTTONS };
 }
 
 export const BOT_FLOW: Record<StaticStateId, BotNode> = {

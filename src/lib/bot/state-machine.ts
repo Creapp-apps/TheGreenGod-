@@ -226,7 +226,11 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
   if (session.state === "menu" && event.optionId === OTRA_CONSULTA) event = { kind: "option", optionId: CONSULTAS_BTN };
 
   // Review Focus 1: un id que no pertenece al mensaje actual (botón viejo) no avanza ni suma reintento.
-  if (!optionIds(nodeMessage(session.state, ctx.channel)).includes(event.optionId)) return resend(session, ctx.channel);
+  // En consulta_tema la lista anterior sigue tocable en WhatsApp: sus ids también valen.
+  const valid = optionIds(nodeMessage(session.state, ctx.channel)).concat(
+    session.state === "consulta_tema" ? optionIds(nodeMessage("consultas", ctx.channel)) : [],
+  );
+  if (!valid.includes(event.optionId)) return resend(session, ctx.channel);
 
   const id = event.optionId;
   switch (session.state) {
