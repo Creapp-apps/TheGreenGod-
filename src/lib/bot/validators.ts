@@ -13,19 +13,42 @@ const EDAD_MAX = 110;
 
 const NOMBRE_COMPLETO_FALTA =
   "Necesitamos tu nombre y apellido juntos. Escribilo completo, por ejemplo: *María Pérez*.";
-const NOMBRE_COMPLETO_INVALIDO =
-  "Tu nombre solo puede tener letras, guiones y apóstrofes, y no más de 80 caracteres por parte. ¿Me lo escribís de nuevo?";
+const NOMBRE_COMPLETO_CARACTERES =
+  "Tu nombre solo puede tener letras, guiones y apóstrofes, sin números ni símbolos. ¿Me lo escribís de nuevo?";
+const NOMBRE_COMPLETO_LARGO =
+  "Tu nombre es demasiado largo: el nombre y el apellido pueden tener hasta 80 caracteres cada uno. ¿Me lo escribís de nuevo, más corto?";
 // Letras (con tildes, ñ, ü), apóstrofes y guiones.
-const PALABRA_NOMBRE = /^[\p{L}\p{M}'’-]+$/u;
+const PALABRA_NOMBRE = /^[\p{L}\p{M}'-]+$/u;
 
-/** Nombre completo en un solo texto: apellido = última palabra, nombre = las anteriores. */
+/** Partículas de apellidos compuestos (comparadas sin tildes ni mayúsculas). */
+const PARTICULAS_APELLIDO = new Set([
+  "de", "del", "la", "las", "los", "y", "e", "van", "von", "da", "das", "do", "dos", "di", "du",
+  "san", "santa", "le", "mac", "mc", "der", "den", "ter",
+]);
+const esParticula = (w: string) =>
+  PARTICULAS_APELLIDO.has(w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase());
+
+/** Nombre completo en un solo texto: apellido = última palabra (con sus partículas, ej. «de la Vega»), nombre = el resto. */
 export function parseNombreCompleto(s: string): Result<{ nombre: string; apellido: string }> {
-  const palabras = s.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+  const limpio = s
+    .normalize("NFC")
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[´ʼ’]/g, "'")
+    .trim()
+    // Punto/coma final: se ignora, salvo que sea una inicial («Ana P.»), que se rechaza más abajo.
+    .replace(/(\p{L}{2})\s*[.,]+$/u, "$1")
+    .trim()
+    .replace(/\s+/g, " ");
+  const palabras = limpio.split(" ").filter(Boolean);
   if (palabras.length < 2) return fail(NOMBRE_COMPLETO_FALTA);
-  if (!palabras.every((w) => PALABRA_NOMBRE.test(w))) return fail(NOMBRE_COMPLETO_INVALIDO);
-  const apellido = palabras[palabras.length - 1];
-  const nombre = palabras.slice(0, -1).join(" ");
-  if (nombre.length > NOMBRE_MAX || apellido.length > NOMBRE_MAX) return fail(NOMBRE_COMPLETO_INVALIDO);
+  if (!palabras.every((w) => PALABRA_NOMBRE.test(w) && /\p{L}/u.test(w))) return fail(NOMBRE_COMPLETO_CARACTERES);
+  let corte = palabras.length - 1;
+  while (corte > 0 && esParticula(palabras[corte - 1])) corte -= 1;
+  // El nombre conserva al menos una palabra; si no, solo la última es el apellido.
+  if (corte === 0) corte = palabras.length - 1;
+  const nombre = palabras.slice(0, corte).join(" ");
+  const apellido = palabras.slice(corte).join(" ");
+  if (nombre.length > NOMBRE_MAX || apellido.length > NOMBRE_MAX) return fail(NOMBRE_COMPLETO_LARGO);
   return ok({ nombre, apellido });
 }
 

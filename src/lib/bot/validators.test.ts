@@ -21,7 +21,42 @@ describe("parseNombreCompleto", () => {
   it("separa nombre y apellido (apellido = última palabra)", () => {
     expect(val("Juan Pérez")).toEqual({ nombre: "Juan", apellido: "Pérez" });
     expect(val("Ana María Pérez")).toEqual({ nombre: "Ana María", apellido: "Pérez" });
-    expect(val("Juan Carlos de la Vega")).toEqual({ nombre: "Juan Carlos de la", apellido: "Vega" });
+    expect(val("Juan Carlos de la Vega")).toEqual({ nombre: "Juan Carlos", apellido: "de la Vega" });
+  });
+  it("apellidos compuestos: las partículas pegadas al apellido van con él", () => {
+    expect(val("Juan de la Vega")).toEqual({ nombre: "Juan", apellido: "de la Vega" });
+    expect(val("Carlos van der Berg")).toEqual({ nombre: "Carlos", apellido: "van der Berg" });
+    expect(val("Ana María del Carmen Santos")).toEqual({ nombre: "Ana María del Carmen", apellido: "Santos" });
+    expect(val("María de los Ángeles Pérez")).toEqual({ nombre: "María de los Ángeles", apellido: "Pérez" });
+    expect(val("Pedro DÉ la Torre")).toEqual({ nombre: "Pedro", apellido: "DÉ la Torre" });
+  });
+  it("guarda: el nombre conserva al menos una palabra", () => {
+    expect(val("de la Vega")).toEqual({ nombre: "de la", apellido: "Vega" });
+  });
+  it("normaliza: NFC, guiones unicode, apóstrofes, NBSP y punto final", () => {
+    expect(val("Ana O\u2019Brien")).toEqual({ nombre: "Ana", apellido: "O'Brien" });
+    expect(val("Ana O\u02BCBrien")).toEqual({ nombre: "Ana", apellido: "O'Brien" });
+    expect(val("José\u2013Luis Núñez")).toEqual({ nombre: "José-Luis", apellido: "Núñez" });
+    expect(val("Ana\u00A0\u00A0Pérez .")).toEqual({ nombre: "Ana", apellido: "Pérez" });
+    expect(val("Ana Pérez.")).toEqual({ nombre: "Ana", apellido: "Pérez" });
+    expect(val("Ana Pérez,")).toEqual({ nombre: "Ana", apellido: "Pérez" });
+    const nfd = val("Ana Nu\u0301n\u0303ez");
+    expect(nfd.apellido).toBe("Núñez".normalize("NFC"));
+    expect(nfd.apellido.length).toBe(5);
+  });
+  it("rechaza palabras sin letras y puntos internos", () => {
+    for (const bad of ["Ana -", "Ana '", "Ana --", "Ana - Pérez", "Ana P. Pérez", "Dr. Ana Pérez", "Ana P."]) {
+      const r = parseNombreCompleto(bad);
+      expect(r.ok, bad).toBe(false);
+    }
+  });
+  it("mensajes distintos: caracteres inválidos vs demasiado largo", () => {
+    const sym = parseNombreCompleto("Ana P3rez");
+    const largo = parseNombreCompleto(`Ana ${"a".repeat(81)}`);
+    if (sym.ok || largo.ok) throw new Error("esperaba error");
+    expect(sym.error).not.toContain("80");
+    expect(largo.error).toContain("80");
+    expect(sym.error).not.toBe(largo.error);
   });
   it("recorta y colapsa espacios", () => {
     expect(val("  Ana   María \n Pérez ")).toEqual({ nombre: "Ana María", apellido: "Pérez" });
