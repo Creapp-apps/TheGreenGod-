@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { FirmarPorLink } from "@/components/publico/asociacion/firmar-por-link";
+import { whatsappChatUrl } from "@/lib/publico/whatsapp-link";
 import { previewByToken } from "./actions";
 
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ export default async function FirmarPage({ params }: { params: Promise<{ token: 
               Firmá tu declaración jurada
             </h1>
             <div className="mt-8 rounded-2xl border border-pub-line-dark bg-pub-night-2/40 p-6 sm:p-8">
-              <FirmarPorLink token={token} doc={r.doc} />
+              <FirmarPorLink token={token} doc={r.doc} chatUrl={whatsappChatUrl(process.env.WHATSAPP_CHAT_NUMBER)} />
             </div>
           </>
         ) : (

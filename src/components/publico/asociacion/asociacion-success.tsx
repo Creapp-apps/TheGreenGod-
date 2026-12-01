@@ -12,12 +12,15 @@ export function AsociacionSuccess({
   message = "En breve nos estaremos comunicando con vos.",
   note,
   tone = "dark",
+  cta,
 }: {
   title?: string;
   message?: string;
   note?: string;
   /** "light": sobre fondo blanco (toast / página de turnos). */
   tone?: "dark" | "light";
+  /** Botón de acción opcional (p. ej. volver al chat de WhatsApp). */
+  cta?: { label: string; href: string };
 } = {}) {
   const light = tone === "light";
   const reduced = prefersReducedMotion();
@@ -77,6 +80,19 @@ export function AsociacionSuccess({
           >
             {note}
           </p>
+        )}
+        {cta && (
+          <a
+            href={cta.href}
+            rel="noopener"
+            className={`mt-6 inline-flex min-h-11 items-center justify-center rounded-md px-6 text-base font-semibold hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              light
+                ? "bg-pub-green-700 text-white focus-visible:outline-pub-green-700"
+                : "bg-pub-lime text-pub-night focus-visible:outline-pub-lime"
+            }`}
+          >
+            {cta.label}
+          </a>
         )}
       </motion.div>
     </div>
