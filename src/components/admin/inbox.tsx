@@ -12,6 +12,7 @@ import {
   MessageCircle,
   MessageSquare,
   Send,
+  Trash2,
   User,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,6 +23,9 @@ import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
+import { closeConversation } from "@/app/admin/conversation-actions";
+import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
+import { nextAfterRemoval } from "@/lib/inbox/close-chat";
 import {
   getConversationMessages,
   markConversationRead,
@@ -163,6 +167,8 @@ export function Inbox({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Fila que se está descartando (slide-out) antes de refrescar la lista.
   const [removingId, setRemovingId] = useState<string | null>(null);
+  // Chats ya borrados: se ocultan hasta que el refresh del servidor los saque de `items`.
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const router = useRouter();
   const pathname = usePathname();
@@ -186,13 +192,14 @@ export function Inbox({
   const list = useMemo(
     () =>
       items.filter((i) => {
+        if (hiddenIds.has(i.id)) return false;
         if (!matchesTab(i, tab)) return false;
         if (i.kind === "lead") return !onlyUnread && !onlyPending; // toggles son de chat
         if (onlyUnread && i.unread <= 0) return false;
         if (onlyPending && !i.needs_attention) return false;
         return convMatchesFilters(i, filters, userId);
       }),
-    [items, tab, onlyUnread, onlyPending, filters, userId],
+    [items, hiddenIds, tab, onlyUnread, onlyPending, filters, userId],
   );
 
   const selected = items.find((i) => i.id === selectedId) ?? null;
@@ -201,6 +208,22 @@ export function Inbox({
   const pending = items.filter((i) => i.kind === "conversation" && i.needs_attention).length;
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
   const capped = webTotal > loadedWeb;
+
+  // Deja correr el slide-out de la fila y recién ahí refresca la lista.
+  function removeWithAnimation(id: string) {
+    setRemovingId(id);
+    setTimeout(() => {
+      setHiddenIds((prev) => new Set(prev).add(id));
+      setRemovingId(null);
+      router.refresh();
+    }, 520);
+  }
+
+  function onConversationDeleted(id: string) {
+    const convIds = list.filter((i) => i.kind === "conversation").map((i) => i.id);
+    setSelectedId(nextAfterRemoval(convIds, id));
+    removeWithAnimation(id);
+  }
 
   return (
     <div className="flex h-[calc(100dvh-5rem)] flex-col">
@@ -325,6 +348,7 @@ export function Inbox({
                     key={i.id}
                     c={i}
                     active={selectedId === i.id}
+                    removing={removingId === i.id}
                     onClick={() => setSelectedId(i.id)}
                   />
                 ) : (
@@ -356,6 +380,7 @@ export function Inbox({
               conversation={selectedConv}
               staff={staff}
               onBack={() => setSelectedId(null)}
+              onDeleted={() => onConversationDeleted(selectedConv.id)}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center text-neutral-500">
@@ -372,12 +397,7 @@ export function Inbox({
           onClose={() => setSelectedId(null)}
           onDeleted={(id) => {
             setSelectedId(null);
-            setRemovingId(id);
-            // Deja correr la animación de salida y recién ahí se actualiza la lista.
-            setTimeout(() => {
-              router.refresh();
-              setRemovingId(null);
-            }, 520);
+            removeWithAnimation(id);
           }}
           isAdmin={isAdmin}
         />
@@ -389,10 +409,12 @@ export function Inbox({
 function ConversationRow({
   c,
   active,
+  removing = false,
   onClick,
 }: {
   c: ConversationItem;
   active: boolean;
+  removing?: boolean;
   onClick: () => void;
 }) {
   const meta = chan(c.channel);
@@ -404,6 +426,7 @@ function ConversationRow({
       className={cn(
         "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
         active && "bg-neutral-100",
+        removing && "tgg-row-out",
       )}
     >
       <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
@@ -488,11 +511,18 @@ function Thread({
   conversation,
   staff,
   onBack,
+  onDeleted,
 }: {
   conversation: Conversation;
   staff: Staff[];
   onBack: () => void;
+  onDeleted: () => void;
 }) {
+  const router = useRouter();
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [closing, startClose] = useTransition();
+  const [closedNotice, setClosedNotice] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
@@ -574,6 +604,21 @@ function Thread({
     });
   }
 
+  function closeChat() {
+    setError(null);
+    startClose(async () => {
+      const res = await closeConversation(conversation.id);
+      setConfirmClose(false);
+      if (!res.ok) {
+        setError(res.error ?? "No se pudo cerrar el chat.");
+        return;
+      }
+      setAssignedTo("");
+      setClosedNotice(true);
+      router.refresh();
+    });
+  }
+
   const unassignedHandoff = needsAttention(conversation) && !assignedTo;
 
   const botOn = conversation.bot_active && conversation.handled_by === "bot";
@@ -649,7 +694,61 @@ function Thread({
             ]}
           />
         ) : null}
+        {confirmClose ? (
+          <span
+            role="group"
+            aria-label="Confirmar cierre del chat"
+            className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 py-0.5 pr-0.5 pl-2 text-xs text-emerald-900"
+          >
+            ¿Devolver al bot?
+            <button
+              type="button"
+              onClick={closeChat}
+              disabled={closing}
+              autoFocus
+              className="flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+            >
+              {closing && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+              Sí, cerrar
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClose(false)}
+              disabled={closing}
+              className="rounded px-2 py-0.5 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmClose(true)}
+            title="Termina la atención humana: el bot vuelve a responder y el próximo mensaje recibe la bienvenida."
+            className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
+          >
+            Cerrar chat
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setDeleteOpen(true)}
+          aria-label="Eliminar chat"
+          title="Eliminar chat"
+          className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+        </button>
       </header>
+
+      {closedNotice ? (
+        <div
+          role="status"
+          className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"
+        >
+          Cerraste el chat: el bot vuelve a atender y el próximo mensaje recibe la bienvenida.
+        </div>
+      ) : null}
 
       {unassignedHandoff ? (
         <div
@@ -743,6 +842,17 @@ function Thread({
           )}
         </button>
       </div>
+      {deleteOpen ? (
+        <DeleteConversationDialog
+          conversationId={conversation.id}
+          name={nameOf(conversation)}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            setDeleteOpen(false);
+            onDeleted();
+          }}
+        />
+      ) : null}
       {convertOpen && cta.kind === "convert" ? (
         <ConvertDialog leadId={cta.leadId} onClose={() => setConvertOpen(false)} />
       ) : null}

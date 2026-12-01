@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+type Call = [string, unknown[]];
+const h = vi.hoisted(() => ({
+  calls: [] as [string, unknown[]][],
+  results: {} as Record<string, unknown>,
+  adminCalls: [] as [string, unknown[]][],
+  adminResult: { data: [{ id: "c1" }], error: null } as { data: unknown; error: unknown },
+  revalidate: [] as string[],
+}));
+
+// Builder encadenable falso: registra cada llamada y resuelve con h.results[`tabla.modo`].
+function builder(table: string, sink: Call[], resolve: (mode: string) => unknown) {
+  const b: Record<string, unknown> = {};
+  let mode = "select";
+  for (const m of ["select", "eq", "is", "update", "insert", "delete"]) {
+    b[m] = (...args: unknown[]) => {
+      sink.push([`${table}.${m}`, args]);
+      if (m === "update" || m === "insert" || m === "delete") mode = m;
+      return b;
+    };
+  }
+  b.then = (res: (v: unknown) => unknown) => Promise.resolve(resolve(mode)).then(res);
+  return b;
+}
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string) => h.revalidate.push(p) }));
+vi.mock("@/lib/auth/roles", () => ({
+  requireRole: vi.fn(async () => ({ id: "staff1", role: "agente", full_name: null })),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createServerClient: async () => ({
+    from: (t: string) =>
+      builder(t, h.calls, (mode) => h.results[`${t}.${mode}`] ?? { data: [], error: null }),
+  }),
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (t: string) => builder(t, h.adminCalls, () => h.adminResult),
+  }),
+}));
+
+import { requireRole } from "@/lib/auth/roles";
+import { closeConversation, deleteConversation } from "./conversation-actions";
+
+const callsOf = (sink: Call[], name: string) => sink.filter(([n]) => n === name).map(([, a]) => a);
+
+beforeEach(() => {
+  h.calls.length = 0;
+  h.adminCalls.length = 0;
+  h.revalidate.length = 0;
+  h.results = {};
+  h.adminResult = { data: [{ id: "c1" }], error: null };
+  vi.mocked(requireRole).mockClear();
+});
+
+describe("closeConversation", () => {
+  test("exige rol de staff", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    await closeConversation("c1");
+    expect(requireRole).toHaveBeenCalledWith("agente");
+  });
+
+  test("devuelve la conversación al bot con sesión nueva y sin asignar", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    const res = await closeConversation("c1");
+    expect(res).toEqual({ ok: true });
+    const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
+    expect(patch).toMatchObject({
+      handled_by: "bot",
+      bot_active: true,
+      assigned_to: null,
+      bot_waiting_since: null,
+      bot_nudged_at: null,
+    });
+    const session = JSON.parse(patch.bot_state as string);
+    expect(session.state).toBe("fin");
+    expect(typeof session.touchedAt).toBe("string");
+    expect(callsOf(h.calls, "conversations.eq")).toContainEqual(["id", "c1"]);
+    expect(h.revalidate).toContain("/admin/leads");
+  });
+
+  test("lead en handoff pasa a en_seguimiento (solo si sigue en handoff)", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: "l1" }], error: null };
+    h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+    expect(await closeConversation("c1")).toEqual({ ok: true });
+    expect(callsOf(h.calls, "leads.update")).toEqual([[{ status: "en_seguimiento" }]]);
+    const eqs = callsOf(h.calls, "leads.eq");
+    expect(eqs).toContainEqual(["id", "l1"]);
+    expect(eqs).toContainEqual(["status", "handoff"]);
+    // Auditoría del cambio de estado.
+    expect(callsOf(h.calls, "lead_events.insert")[0]?.[0]).toMatchObject({
+      lead_id: "l1",
+      actor_id: "staff1",
+      kind: "status",
+      data: { from: "handoff", to: "en_seguimiento" },
+    });
+  });
+
+  test("lead en otro estado no se toca (sin auditoría)", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: "l1" }], error: null };
+    h.results["leads.update"] = { data: [], error: null }; // el filtro status=handoff no matcheó
+    expect(await closeConversation("c1")).toEqual({ ok: true });
+    expect(callsOf(h.calls, "lead_events.insert")).toHaveLength(0);
+  });
+
+  test("sin lead no consulta leads", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: null }], error: null };
+    await closeConversation("c1");
+    expect(callsOf(h.calls, "leads.update")).toHaveLength(0);
+  });
+
+  test("si el update no afecta filas (RLS o inexistente) devuelve error", async () => {
+    h.results["conversations.update"] = { data: [], error: null };
+    expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
+    expect(h.revalidate).toHaveLength(0);
+  });
+
+  test("si el update falla devuelve error", async () => {
+    h.results["conversations.update"] = { data: null, error: { message: "db" } };
+    expect(await closeConversation("c1")).toEqual({ ok: false, error: "No se pudo cerrar el chat." });
+  });
+
+  test("si falla el lead igual cierra el chat (best-effort)", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1", lead_id: "l1" }], error: null };
+    h.results["leads.update"] = { data: null, error: { message: "db" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await closeConversation("c1")).toEqual({ ok: true });
+    spy.mockRestore();
+  });
+});
+
+describe("deleteConversation", () => {
+  test("exige rol de staff y borra la conversación por service_role", async () => {
+    const res = await deleteConversation("c1");
+    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(res).toEqual({ ok: true });
+    expect(callsOf(h.adminCalls, "conversations.delete")).toHaveLength(1);
+    expect(callsOf(h.adminCalls, "conversations.eq")).toContainEqual(["id", "c1"]);
+  });
+
+  test("no borra leads, contactos ni socios", async () => {
+    await deleteConversation("c1");
+    const tables = new Set(h.adminCalls.map(([n]) => n.split(".")[0]));
+    expect([...tables]).toEqual(["conversations"]);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  test("sin revalidatePath: el cliente refresca tras la animación de salida", async () => {
+    await deleteConversation("c1");
+    expect(h.revalidate).toHaveLength(0);
+  });
+
+  test("si no borró filas devuelve error", async () => {
+    h.adminResult = { data: [], error: null };
+    expect(await deleteConversation("c1")).toEqual({ ok: false, error: "No se pudo eliminar el chat." });
+  });
+
+  test("si falla el borrado devuelve error", async () => {
+    h.adminResult = { data: null, error: { message: "db" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await deleteConversation("c1")).toEqual({ ok: false, error: "No se pudo eliminar el chat." });
+    spy.mockRestore();
+  });
+
+  test("id vacío no llama a la base", async () => {
+    expect(await deleteConversation("")).toEqual({ ok: false, error: "No se pudo eliminar el chat." });
+    expect(h.adminCalls).toHaveLength(0);
+  });
+});
