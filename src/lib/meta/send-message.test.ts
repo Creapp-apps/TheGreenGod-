@@ -28,4 +28,23 @@ describe("sendMessage", () => {
     expect(second.type).toBe("text");
     expect(second.text.body).toBe("Hola\n\n1. Uno");
   });
+
+  it("título inválido: manda texto plano sin lanzar", async () => {
+    const f = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ messages: [{ id: "m2" }] }) });
+    vi.stubGlobal("fetch", f);
+    const r = await sendMessage("whatsapp", "5491122334455", {
+      body: "Hola",
+      buttons: [{ id: "a", title: "a".repeat(21) }],
+    });
+    expect(r.ok).toBe(true);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(f.mock.calls[0][1].body).type).toBe("text");
+  });
+
+  it("ambos intentos fallan: ok false", async () => {
+    const f = vi.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: "bad" } }) });
+    vi.stubGlobal("fetch", f);
+    const r = await sendMessage("whatsapp", "5491122334455", { body: "Hola", buttons: [{ id: "a", title: "Uno" }] });
+    expect(r.ok).toBe(false);
+  });
 });

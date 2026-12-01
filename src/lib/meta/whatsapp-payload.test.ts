@@ -43,7 +43,7 @@ describe("buildWhatsAppPayload", () => {
     expect(() => buildWhatsAppPayload("1", t("a".repeat(21)))).toThrow();
     expect(() => buildWhatsAppPayload("1", t("a".repeat(20)))).not.toThrow();
     expect(() => buildWhatsAppPayload("1", { body: "x", buttons: [1, 2, 3, 4].map((i) => ({ id: `${i}`, title: "t" })) })).toThrow();
-    expect(() => buildWhatsAppPayload("1", { body: "a".repeat(1025) })).toThrow();
+    expect(() => buildWhatsAppPayload("1", { body: "a".repeat(4097) })).toThrow();
     expect(() => buildWhatsAppPayload("1", { body: "x", list: { cta: "a".repeat(21), rows: rows(1) } })).toThrow();
     expect(() => buildWhatsAppPayload("1", { body: "x", list: { cta: "v", rows: [{ id: "a", title: "a".repeat(25) }] } })).toThrow();
     expect(() => buildWhatsAppPayload("1", { body: "x", list: { cta: "v", rows: [{ id: "a", title: "a", description: "d".repeat(73) }] } })).toThrow();
@@ -52,6 +52,14 @@ describe("buildWhatsAppPayload", () => {
   it("lanza si se mezclan buttons/list/link", () => {
     expect(() => buildWhatsAppPayload("1", { body: "x", buttons: [{ id: "a", title: "a" }], link: { label: "l", url: "https://a.b" } })).toThrow();
     expect(() => buildWhatsAppPayload("1", { body: "x", buttons: [{ id: "a", title: "a" }], list: { cta: "v", rows: rows(1) } })).toThrow();
+  });
+});
+
+describe("límite de body", () => {
+  it("texto 3000 ok, interactivo 1025 lanza", () => {
+    expect(() => buildWhatsAppPayload("1", { body: "a".repeat(3000) })).not.toThrow();
+    expect(() => buildWhatsAppPayload("1", { body: "a".repeat(4097) })).toThrow();
+    expect(() => buildWhatsAppPayload("1", { body: "a".repeat(1025), buttons: [{ id: "a", title: "t" }] })).toThrow();
   });
 });
 

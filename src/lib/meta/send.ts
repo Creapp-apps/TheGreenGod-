@@ -94,10 +94,18 @@ export async function sendMessage(
   }
   const path = `${WHATSAPP_PHONE_NUMBER_ID}/messages`;
   const to = normalizeWaRecipient(recipientExternalId);
-  const res = await graph(path, buildWhatsAppPayload(to, m));
-  if (res.ok) return res;
-  return graph(
-    path,
-    buildWhatsAppPayload(to, { body: renderPlainText(m) }),
-  );
+  try {
+    try {
+      const res = await graph(path, buildWhatsAppPayload(to, m));
+      if (res.ok) return res;
+    } catch {
+      // payload interactivo inválido: caemos a texto plano
+    }
+    return await graph(
+      path,
+      buildWhatsAppPayload(to, { body: renderPlainText(m) }),
+    );
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }

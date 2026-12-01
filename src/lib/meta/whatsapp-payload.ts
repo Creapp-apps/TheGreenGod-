@@ -14,7 +14,8 @@ export function buildWhatsAppPayload(
   if (kinds > 1) {
     throw new Error("buttons, list y link no se pueden combinar");
   }
-  max("body", m.body, 1024);
+  const interactive = Boolean(m.buttons?.length || m.list || m.link);
+  max("body", m.body, interactive ? 1024 : 4096);
   const base = { messaging_product: "whatsapp", to };
 
   if (m.buttons?.length) {
