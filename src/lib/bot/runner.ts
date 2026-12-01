@@ -182,6 +182,21 @@ export async function runBot(
   const stored = parseSession(conv.bot_state);
   const prev = stored ?? freshSession();
 
+  // Respondió después del aviso de inactividad (con lo que sea: texto, audio, foto...): se limpia el aviso
+  // antes de todo, así el cierre por inactividad no lo alcanza aunque después falle el envío o no se persista.
+  const nudged = !!conv.bot_nudged_at;
+  if (nudged) {
+    try {
+      const { error: ne } = await db
+        .from("conversations")
+        .update({ bot_nudged_at: null, bot_waiting_since: now().toISOString() })
+        .eq("id", conv.id);
+      if (ne) console.error("[bot] no se pudo limpiar el aviso de inactividad");
+    } catch {
+      console.error("[bot] no se pudo limpiar el aviso de inactividad");
+    }
+  }
+
   /** Mensaje del estado actual, re-renderizado (los t_* con datos frescos). */
   const renderCurrent = async (): Promise<OutMessage[]> =>
     isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state)];
@@ -200,9 +215,15 @@ export async function runBot(
   } else if (isExpired(stored, now())) {
     // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
     // bienvenida. El mensaje entrante no se procesa como respuesta.
-    const fresh = welcomeOutcome();
-    outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
-  } else if (conv.bot_nudged_at && !optionId && text && AFIRMACIONES.has(normalize(text))) {
+    // Un pedido de persona escala igual (como en la sesión nueva).
+    const g = text ? detectGlobalIntent(text) : null;
+    if (g?.kind === "intent" && g.intent === "humano") {
+      outcome = advance(freshSession(), g, { channel: conv.channel });
+    } else {
+      const fresh = welcomeOutcome();
+      outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
+    }
+  } else if (nudged && !optionId && text && AFIRMACIONES.has(normalize(text))) {
     // Respuesta al aviso de inactividad: se repite la pregunta sin avanzar ni tocar reintentos (Review Focus 2).
     // Sí persiste: limpia el aviso y renueva la espera.
     outcome = { session: prev, out: [{ body: COPY.seguimos }, ...(await renderCurrent())], effects: [] };

@@ -1153,7 +1153,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     expect(botState()).toMatchObject({ state: "a_dni", retries: 2 });
   });
 
-  test("respuesta al aviso con envío fallido: no persiste nada", async () => {
+  test("respuesta al aviso con envío fallido: no persiste el estado, pero el aviso queda limpio", async () => {
     const st = dniSession({ touchedAt: ago(1) });
     seedConv({ bot_state: st, bot_nudged_at: ago(0.5) });
     sendMessage.mockResolvedValue({ ok: false, error: "x" });
@@ -1161,7 +1161,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     await runBot("c1", "sí", null, deps());
     err.mockRestore();
     expect(conv().bot_state).toBe(st);
-    expect(conv().bot_nudged_at).toBe(ago(0.5));
+    expect(conv().bot_nudged_at).toBeNull();
   });
 
   test("reinicio por vencimiento con envío fallido: no persiste nada", async () => {
@@ -1172,6 +1172,68 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     await runBot("c1", "hola", null, deps());
     err.mockRestore();
     expect(conv().bot_state).toBe(st);
+  });
+
+  describe("limpieza temprana del aviso", () => {
+    test("audio después del aviso: aviso limpio y espera renovada aunque no se persista el estado", async () => {
+      const st = dniSession({ touchedAt: ago(1) });
+      seedConv({ bot_state: st, bot_nudged_at: ago(0.5), bot_waiting_since: ago(1) });
+      await runBot("c1", null, null, deps());
+      expect(sentMsgs()[0].body).toBe(COPY.soloTexto);
+      expect(conv().bot_state).toBe(st);
+      expect(conv().bot_nudged_at).toBeNull();
+      expect(conv().bot_waiting_since).toBe(NOW.toISOString());
+    });
+
+    test("texto + envío fallido después del aviso: aviso limpio", async () => {
+      const st = dniSession({ touchedAt: ago(1) });
+      seedConv({ bot_state: st, bot_nudged_at: ago(0.5), bot_waiting_since: ago(1) });
+      sendMessage.mockResolvedValue({ ok: false, error: "x" });
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      await runBot("c1", "30123456", null, deps());
+      err.mockRestore();
+      expect(conv().bot_state).toBe(st);
+      expect(conv().bot_nudged_at).toBeNull();
+      expect(conv().bot_waiting_since).toBe(NOW.toISOString());
+    });
+
+    test("vencida + aviso + envío fallido: aviso limpio", async () => {
+      seedConv({ bot_state: dniSession({ touchedAt: ago(5) }), bot_nudged_at: ago(0.5) });
+      sendMessage.mockResolvedValue({ ok: false, error: "x" });
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      await runBot("c1", "hola", null, deps());
+      err.mockRestore();
+      expect(conv().bot_nudged_at).toBeNull();
+    });
+
+    test("sin aviso no hay escritura extra", async () => {
+      const st = dniSession({ touchedAt: ago(1) });
+      seedConv({ bot_state: st, bot_nudged_at: null, bot_waiting_since: ago(1) });
+      await runBot("c1", null, null, deps());
+      expect(conv().bot_waiting_since).toBe(ago(1));
+      expect(conv().bot_nudged_at).toBeNull();
+    });
+
+    test("si la limpieza falla, el flujo sigue y se loguea genérico", async () => {
+      seedConv({ bot_state: dniSession({ touchedAt: ago(1) }), bot_nudged_at: ago(0.5) });
+      db.failUpdate = "conversations";
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(runBot("c1", null, null, deps())).resolves.toBeUndefined();
+      expect(err).toHaveBeenCalledWith("[bot] no se pudo limpiar el aviso de inactividad");
+      expect(sentMsgs()[0].body).toBe(COPY.soloTexto);
+      err.mockRestore();
+    });
+  });
+
+  test("vencida + «quiero hablar con una persona»: deriva en vez de reiniciar", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(5) }) });
+    await runBot("c1", "quiero hablar con una persona", null, deps());
+    expect(sentText()).not.toContain(COPY.sesionVencida);
+    expect(conv().handled_by).toBe("human");
+    expect(conv().bot_active).toBe(false);
+    expect(botState().state).toBe("handoff");
+    expect(db.tables.leads[0].status).toBe("handoff");
+    expect(conv().bot_waiting_since).toBeNull();
   });
 
   describe("bot_waiting_since / bot_nudged_at en cada persistencia", () => {
