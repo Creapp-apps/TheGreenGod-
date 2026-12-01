@@ -1314,8 +1314,8 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     describe("texto después de un cierre por inactividad", () => {
       const RED = "[dato de salud omitido]";
       const DIAG = "Fibromialgia con dolor crónico lumbar";
-      const closed = (closedFrom: string) =>
-        JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1), closedFrom });
+      const closed = (closedFrom: string, hoursAgo = 0.1) =>
+        JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(hoursAgo), closedFrom });
       const seedMsg = (text: string) => {
         db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text }];
       };
@@ -1343,6 +1343,20 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
         seedMsg(DIAG);
         await runBot("c1", DIAG, null, deps(), "w1");
         expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
+        expect("closedFrom" in botState()).toBe(false);
+      });
+
+      test("la marca vence a las 24 h: cerrada hace 2 h se omite; hace 30 h no", async () => {
+        seedConv({ bot_state: closed("a_diagnostico", 2), last_message_preview: DIAG });
+        seedMsg(DIAG);
+        await runBot("c1", DIAG, null, deps(), "w1");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
+
+        seedConv({ bot_state: closed("a_diagnostico", 30), last_message_preview: DIAG });
+        seedMsg(DIAG);
+        await runBot("c1", DIAG, null, deps(), "w1");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([DIAG]);
+        expect(conv().last_message_preview).toBe(DIAG);
         expect("closedFrom" in botState()).toBe(false);
       });
 

@@ -127,6 +127,16 @@ function toStored(s: BotSession, touchedAt: string): BotSession {
   return { state: s.state, retries: s.retries, consent: s.consent, answers, touchedAt };
 }
 
+/** La marca de cierre por inactividad vence a las 24 h (un mensaje de días después no es el diagnóstico). */
+const CLOSED_FROM_TTL_MS = 24 * 3600_000;
+function closedFromFresh(s: BotSession, now: Date): BotSession["closedFrom"] {
+  if (!s.closedFrom) return undefined;
+  const t = s.touchedAt ? Date.parse(s.touchedAt) : NaN;
+  // Sin fecha válida se conserva la marca (ante la duda, el texto se omite del historial).
+  if (Number.isNaN(t)) return s.closedFrom;
+  return now.getTime() - t > CLOSED_FROM_TTL_MS ? undefined : s.closedFrom;
+}
+
 /** A medias y sin tocar por más de 4 h. Sin `touchedAt` (o inválido) nunca vence. */
 function isExpired(s: BotSession, now: Date): boolean {
   if (!isMidFlow(s.state) || !s.touchedAt) return false;
@@ -253,7 +263,7 @@ export async function runBot(
     // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
     // Tras un cierre por inactividad desde el diagnóstico (estado fin), el primer texto libre es ese diagnóstico.
     healthText =
-      (prev.state === "a_diagnostico" || (prev.state === "fin" && prev.closedFrom === "a_diagnostico")) &&
+      (prev.state === "a_diagnostico" || (prev.state === "fin" && closedFromFresh(prev, now()) === "a_diagnostico")) &&
       event.kind === "text";
 
     outcome = isTurnoState(prev.state)
