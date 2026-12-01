@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 type Row = Record<string, any>;
 let table: Row[] = [];
 let dbCalls = 0;
+let beforeRelease: (() => void) | null = null;
 
 // Fake con semántica honesta: el update aplica los filtros y escribe en un solo paso síncrono.
 function makeDb() {
@@ -15,16 +16,23 @@ function makeDb() {
       dbCalls++;
       const filters: Array<(r: Row) => boolean> = [];
       let patch: Row | null = null;
+      let max = Infinity;
       const run = () => {
+        if (patch && "bot_nudged_at" in patch && patch.bot_nudged_at === null && !("bot_state" in patch) && beforeRelease) {
+          const f = beforeRelease;
+          beforeRelease = null;
+          f();
+        }
         const hit = table.filter((r) => filters.every((f) => f(r)));
         if (patch) {
           for (const r of hit) Object.assign(r, patch);
           return { data: hit.map((r) => ({ id: r.id })), error: null };
         }
-        return { data: hit.map((r) => ({ ...r })), error: null };
+        return { data: hit.slice(0, max).map((r) => ({ ...r })), error: null };
       };
       const b: any = {
         select: () => b,
+        limit: (n: number) => ((max = n), b),
         update: (p: Row) => ((patch = p), b),
         eq: (c: string, v: any) => (filters.push((r) => r[c] === v), b),
         lt: (c: string, v: string) => (filters.push((r) => r[c] != null && r[c] < v), b),
@@ -80,6 +88,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   process.env.CRON_SECRET = "s3cret";
   dbCalls = 0;
+  beforeRelease = null;
   table = [];
   sendMessage.mockReset().mockResolvedValue({ ok: true, messageId: "w1" });
   recordOutbound.mockReset().mockResolvedValue(undefined);
@@ -157,7 +166,7 @@ describe("GET /api/cron/inactividad", () => {
       expect(recordOutbound).not.toHaveBeenCalled();
     });
 
-    it("el envío falla -> no rompe, no cuenta, el reclamo queda y no hay registro", async () => {
+    it("el envío falla -> no rompe, no cuenta, libera el reclamo y no hay registro", async () => {
       table = [conv()];
       sendMessage.mockResolvedValue({ ok: false, error: "x" });
       const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -165,7 +174,7 @@ describe("GET /api/cron/inactividad", () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ nudged: 0, closed: 0 });
       expect(recordOutbound).not.toHaveBeenCalled();
-      expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
+      expect(table[0].bot_nudged_at).toBeNull();
       expect(JSON.stringify(err.mock.calls)).not.toMatch(/c1|5491122334455/);
       err.mockRestore();
     });
@@ -177,6 +186,74 @@ describe("GET /api/cron/inactividad", () => {
       const res = await run();
       expect(res.status).toBe(200);
       expect((await res.json()).nudged).toBe(1);
+    });
+  });
+
+  describe("ronda de correcciones", () => {
+    it("envío fallido del aviso -> libera el reclamo y la próxima corrida reintenta", async () => {
+      table = [conv()];
+      sendMessage.mockResolvedValueOnce({ ok: false, error: "x" });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await run();
+      expect(table[0].bot_nudged_at).toBeNull();
+      expect((await (await run()).json()).nudged).toBe(1);
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("si el paciente contestó antes de la liberación, no se pisa", async () => {
+      table = [conv()];
+      sendMessage.mockResolvedValue({ ok: false, error: "x" });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      beforeRelease = () => {
+        table[0].bot_nudged_at = "otro-valor";
+      };
+      await run();
+      expect(table[0].bot_nudged_at).toBe("otro-valor");
+    });
+
+    it("falla solo recordOutbound -> no libera ni reenvía", async () => {
+      table = [conv()];
+      recordOutbound.mockRejectedValue(new Error("db"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
+      await run();
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("esperando hace 3 h -> no se avisa", async () => {
+      table = [conv({ bot_waiting_since: ago(180) })];
+      expect((await (await run()).json()).nudged).toBe(0);
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("último mensaje hace 10 s (respuesta en vuelo) -> no se avisa", async () => {
+      table = [conv({ last_inbound_at: new Date(NOW.getTime() - 10_000).toISOString() })];
+      expect((await (await run()).json()).nudged).toBe(0);
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("avisada pero último mensaje hace 1 min -> no se cierra", async () => {
+      table = [conv({ bot_nudged_at: ago(6), last_inbound_at: ago(1) })];
+      expect((await (await run()).json()).closed).toBe(0);
+      expect(table[0].bot_waiting_since).not.toBeNull();
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("ventana vencida (25 h) -> no se cierra ni se reinicia", async () => {
+      table = [conv({ bot_nudged_at: ago(6), last_inbound_at: ago(25 * 60) })];
+      expect((await (await run()).json()).closed).toBe(0);
+      expect(table[0].bot_waiting_since).not.toBeNull();
+      expect(sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("con 60 elegibles procesa a lo sumo 50 por fase", async () => {
+      table = Array.from({ length: 60 }, (_, i) => conv({ id: "n" + i }));
+      expect((await (await run()).json()).nudged).toBe(50);
+      table = Array.from({ length: 60 }, (_, i) => conv({ id: "k" + i, bot_nudged_at: ago(6) }));
+      sendMessage.mockClear();
+      expect((await (await run()).json()).closed).toBe(50);
     });
   });
 

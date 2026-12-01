@@ -1,4 +1,5 @@
 export const runtime = "nodejs"; // usa node:crypto (cron-auth)
+export const maxDuration = 60;
 
 import { NextResponse } from "next/server";
 import { COPY } from "@/lib/bot/copy";
@@ -17,27 +18,37 @@ const MIN = 60_000;
 const NUDGE_AFTER_MS = 30 * MIN;
 const CLOSE_AFTER_NUDGE_MS = 5 * MIN;
 const WINDOW_MS = 23 * 60 * MIN; // ventana de 24 h de WhatsApp con margen
+const CLOSE_WINDOW_MS = 24 * 60 * MIN; // el cierre solo si la ventana sigue abierta
+const MAX_WAIT_MS = 2 * 60 * MIN; // una espera más vieja no vale el aviso
+const QUIET_NUDGE_MS = 30 * MIN; // último mensaje del paciente (evita pisar una respuesta en vuelo)
+const QUIET_CLOSE_MS = 5 * MIN;
+const BATCH = 50;
 
 type Candidate = { id: string; external_id: string };
 
-/** Envía y registra el mensaje; true solo si salió. Nunca lanza. */
-async function deliver(c: Candidate, m: OutMessage): Promise<boolean> {
+type Delivery = "ok" | "sendFailed" | "recordFailed";
+
+/** Envía y registra el mensaje. Nunca lanza. */
+async function deliver(c: Candidate, m: OutMessage): Promise<Delivery> {
+  let messageId: string | null = null;
   try {
     const res = await sendMessage("whatsapp", c.external_id, m);
     if (!res.ok) {
       console.error("[cron inactividad] falló un envío");
-      return false;
+      return "sendFailed";
     }
-    await recordOutbound({
-      conversationId: c.id,
-      text: renderPlainText(m),
-      messageExternalId: res.messageId ?? null,
-    });
-    return true;
+    messageId = res.messageId ?? null;
   } catch {
     console.error("[cron inactividad] falló un envío");
-    return false;
+    return "sendFailed";
   }
+  try {
+    await recordOutbound({ conversationId: c.id, text: renderPlainText(m), messageExternalId: messageId });
+  } catch {
+    console.error("[cron inactividad] falló un registro");
+    return "recordFailed";
+  }
+  return "ok";
 }
 
 export async function GET(request: Request) {
@@ -51,6 +62,10 @@ export async function GET(request: Request) {
   const waitingLimit = new Date(now - NUDGE_AFTER_MS).toISOString();
   const nudgedLimit = new Date(now - CLOSE_AFTER_NUDGE_MS).toISOString();
   const windowLimit = new Date(now - WINDOW_MS).toISOString();
+  const closeWindowLimit = new Date(now - CLOSE_WINDOW_MS).toISOString();
+  const maxWaitLimit = new Date(now - MAX_WAIT_MS).toISOString();
+  const quietNudge = new Date(now - QUIET_NUDGE_MS).toISOString();
+  const quietClose = new Date(now - QUIET_CLOSE_MS).toISOString();
   let nudged = 0;
   let closed = 0;
 
@@ -63,7 +78,10 @@ export async function GET(request: Request) {
     .eq("handled_by", "bot")
     .lt("bot_waiting_since", waitingLimit)
     .is("bot_nudged_at", null)
-    .gt("last_inbound_at", windowLimit);
+    .gt("bot_waiting_since", maxWaitLimit)
+    .gt("last_inbound_at", windowLimit)
+    .lt("last_inbound_at", quietNudge)
+    .limit(BATCH);
   if (e1) console.error("[cron inactividad] error al buscar avisos");
 
   for (const c of (toNudge ?? []) as Candidate[]) {
@@ -76,10 +94,21 @@ export async function GET(request: Request) {
       .eq("handled_by", "bot")
       .is("bot_nudged_at", null)
       .lt("bot_waiting_since", waitingLimit)
+      .gt("bot_waiting_since", maxWaitLimit)
       .gt("last_inbound_at", windowLimit)
+      .lt("last_inbound_at", quietNudge)
       .select("id");
     if (error || !claimed?.length) continue;
-    if (await deliver(c, { body: COPY.inactividadAviso })) nudged++;
+    const r = await deliver(c, { body: COPY.inactividadAviso });
+    if (r === "ok") nudged++;
+    else if (r === "sendFailed") {
+      // No salió: se libera el reclamo (solo el nuestro) para reintentar en la próxima corrida.
+      try {
+        await db.from("conversations").update({ bot_nudged_at: null }).eq("id", c.id).eq("bot_nudged_at", nowIso);
+      } catch {
+        console.error("[cron inactividad] no se pudo liberar un reclamo");
+      }
+    }
   }
 
   // --- Cierre ---
@@ -90,7 +119,10 @@ export async function GET(request: Request) {
     .eq("bot_active", true)
     .eq("handled_by", "bot")
     .not("bot_waiting_since", "is", null)
-    .lt("bot_nudged_at", nudgedLimit);
+    .lt("bot_nudged_at", nudgedLimit)
+    .gt("last_inbound_at", closeWindowLimit)
+    .lt("last_inbound_at", quietClose)
+    .limit(BATCH);
   if (e2) console.error("[cron inactividad] error al buscar cierres");
 
   const freshState = JSON.stringify({ ...freshSession(), touchedAt: nowIso });
@@ -105,9 +137,11 @@ export async function GET(request: Request) {
       .not("bot_waiting_since", "is", null)
       .not("bot_nudged_at", "is", null)
       .lt("bot_nudged_at", nudgedLimit)
+      .gt("last_inbound_at", closeWindowLimit)
+      .lt("last_inbound_at", quietClose)
       .select("id");
     if (error || !claimed?.length) continue;
-    if (await deliver(c, { body: COPY.inactividadCierre })) closed++;
+    if ((await deliver(c, { body: COPY.inactividadCierre })) === "ok") closed++;
   }
 
   console.log(`[cron inactividad] avisos: ${nudged}, cierres: ${closed}`);
