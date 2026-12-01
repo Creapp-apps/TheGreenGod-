@@ -6,6 +6,8 @@ import {
   createSigningToken,
   loadDraftByToken,
   consumeDraft,
+  claimDraft,
+  releaseDraft,
   findExistingApplicant,
 } from "./borrador";
 
@@ -31,7 +33,7 @@ function fakeDb(seed: Record<string, Row[]> = {}) {
       }
       if (op === "update") {
         rows.forEach((r) => Object.assign(r, payload));
-        return { data: null, error: null };
+        return { data: rows.map((r) => ({ ...r })), error: null };
       }
       return { data: rows.map((r) => ({ ...r })), error: null };
     };
@@ -40,6 +42,8 @@ function fakeDb(seed: Record<string, Row[]> = {}) {
       insert: (p: Row) => ((op = "insert"), (payload = p), b),
       update: (p: Row) => ((op = "update"), (payload = p), b),
       eq: (c: string, v: any) => (filters.push((r) => r[c] === v), b),
+      is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), b),
+      gt: (c: string, v: any) => (filters.push((r) => String(r[c]) > v), b),
       neq: (c: string, v: any) => (filters.push((r) => r[c] !== v), b),
       limit: () => b,
       maybeSingle: async () => {
@@ -159,5 +163,35 @@ describe("borradores", () => {
     expect(await findExistingApplicant(db, "333")).toBeNull();
     expect(await findExistingApplicant(db, "999")).toBeNull();
     expect(await findExistingApplicant(db, "abc")).toBeNull();
+  });
+});
+
+describe("claimDraft / releaseDraft", () => {
+  async function setup() {
+    const { db, tables } = fakeDb();
+    await saveDraftField(db, "c1", "nombre", "Ana");
+    const t = await createSigningToken(db, "c1", T0);
+    if (!t.ok) throw new Error("x");
+    return { db, tables, token: t.token };
+  }
+  it("malformado / inventado -> null", async () => {
+    const { db } = await setup();
+    expect(await claimDraft(db, "x", T0)).toBeNull();
+    expect(await claimDraft(db, "inventado".padEnd(30, "z"), T0)).toBeNull();
+  });
+  it("válido -> datos; segunda llamada -> null", async () => {
+    const { db, token } = await setup();
+    expect(await claimDraft(db, token, min(T0, 5))).toEqual({ conversationId: "c1", data: { nombre: "Ana" } });
+    expect(await claimDraft(db, token, min(T0, 5))).toBeNull();
+  });
+  it("vencido -> null", async () => {
+    const { db, token } = await setup();
+    expect(await claimDraft(db, token, min(T0, 49 * 60))).toBeNull();
+  });
+  it("releaseDraft devuelve el claim", async () => {
+    const { db, token } = await setup();
+    await claimDraft(db, token, min(T0, 5));
+    await releaseDraft(db, "c1");
+    expect(await claimDraft(db, token, min(T0, 6))).not.toBeNull();
   });
 });

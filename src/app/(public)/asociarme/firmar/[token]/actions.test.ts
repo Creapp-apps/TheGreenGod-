@@ -11,6 +11,8 @@ const st = vi.hoisted(() => ({
   rows: [] as Row[],
   inserts: [] as { table: string; payload: Record<string, unknown> }[],
   limited: false,
+  consumeThrows: false,
+  createFails: false,
   org: { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as Record<string, unknown>,
 }));
 
@@ -32,22 +34,35 @@ function makeClient() {
         patch = p;
         return b;
       };
+      const preds: ((r: Row) => boolean)[] = [];
       b.eq = (k: string, v: unknown) => {
         filters[k] = v;
+        preds.push((r) => (r as Record<string, unknown>)[k] === v);
+        return b;
+      };
+      b.is = (k: string, v: unknown) => {
+        preds.push((r) => ((r as Record<string, unknown>)[k] ?? null) === v);
+        return b;
+      };
+      b.gt = (k: string, v: string) => {
+        preds.push((r) => String((r as Record<string, unknown>)[k]) > v);
         return b;
       };
       for (const m of ["or", "not", "in", "gte", "lte", "lt", "order", "limit"]) b[m] = () => b;
       const settle = () => {
         if (table === "asociacion_borradores") {
           if (op === "update") {
-            for (const r of st.rows) if (r.conversation_id === filters.conversation_id) Object.assign(r, patch);
-            return { data: null, error: null };
+            // Síncrono => atómico: emula el UPDATE condicional de Postgres.
+            if (st.consumeThrows && "token_hash" in patch) return { data: null, error: { message: "boom" } };
+            const hit = st.rows.filter((r) => preds.every((p) => p(r)));
+            for (const r of hit) Object.assign(r, patch);
+            return { data: hit[0] ? { conversation_id: hit[0].conversation_id, data: hit[0].data } : null, error: null };
           }
           return { data: st.rows.find((r) => r.token_hash === filters.token_hash) ?? null, error: null };
         }
         if (table === "business_settings") return { data: { value: st.org }, error: null };
         if (table === "public_submissions") return { data: null, count: 0, error: null };
-        if (op === "insert") return { data: { id: `${table}-new` }, error: null };
+        if (op === "insert") return { data: table === "leads" && st.createFails ? null : { id: `${table}-new` }, error: table === "leads" && st.createFails ? { code: "x" } : null };
         return { data: table === "contacts" ? [{ id: "c1" }] : null, error: null };
       };
       b.single = async () => settle();
@@ -94,6 +109,8 @@ beforeEach(() => {
   st.rows = [row()];
   st.inserts = [];
   st.limited = false;
+  st.consumeThrows = false;
+  st.createFails = false;
   st.org = { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" };
 });
 
@@ -159,6 +176,35 @@ describe("submitByToken", () => {
     expect(r.ok).toBe(false);
     expect(st.rows[0].used_at).toBeNull();
     expect(st.rows[0].token_hash).toBe(h(TOKEN));
+  });
+
+  test("dos envíos concurrentes con el mismo token: un solo lead, uno ok", async () => {
+    const rs = await Promise.all([submitByToken(TOKEN, FIRMA), submitByToken(TOKEN, FIRMA)]);
+    expect(rs.filter((r) => r.ok)).toHaveLength(1);
+    expect(leads()).toHaveLength(1);
+  });
+
+  test("falla createAsociacionLead: libera el claim y el reintento funciona", async () => {
+    st.createFails = true;
+    expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(false);
+    expect(st.rows[0].used_at).toBeNull();
+    st.createFails = false;
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+  });
+
+  test("consumeDraft falla tras el éxito: ok y el token no se reutiliza", async () => {
+    st.consumeThrows = true;
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    st.consumeThrows = false;
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false });
+    expect(leads()).toHaveLength(1);
+  });
+
+  test("firma inválida: mismo resultado con token válido o inválido", async () => {
+    const a = await submitByToken(TOKEN, "basura");
+    const b = await submitByToken("tok_inventado_0123456789abcdef", "basura");
+    expect(a).toEqual(b);
+    expect(a).toEqual({ ok: false, error: "datos_invalidos" });
   });
 
   test("rate limited: {ok:false}, sin lead", async () => {

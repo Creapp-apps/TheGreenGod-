@@ -104,6 +104,34 @@ export async function loadDraftByToken(
   return { conversationId: row.conversation_id, data: row.data ?? {} };
 }
 
+/**
+ * Reclama el token de forma atómica: un único UPDATE condicional marca used_at.
+ * Solo una llamada concurrente obtiene el borrador; el resto recibe null.
+ */
+export async function claimDraft(
+  db: Db,
+  token: string,
+  now: Date = new Date(),
+): Promise<{ conversationId: string; data: Draft } | null> {
+  if (typeof token !== "string" || token.length < 20 || token.length > 100) return null;
+  const { data: row, error } = await db
+    .from(TABLE)
+    .update({ used_at: now.toISOString() })
+    .eq("token_hash", hashToken(token))
+    .is("used_at", null)
+    .gt("expires_at", now.toISOString())
+    .select("conversation_id, data")
+    .maybeSingle();
+  if (error || !row) return null;
+  return { conversationId: row.conversation_id, data: row.data ?? {} };
+}
+
+/** Deshace un claim cuando el lead NO se creó (el link sigue usable). */
+export async function releaseDraft(db: Db, conversationId: string): Promise<void> {
+  const { error } = await db.from(TABLE).update({ used_at: null }).eq("conversation_id", conversationId);
+  if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
+}
+
 export async function consumeDraft(db: Db, conversationId: string): Promise<void> {
   const { error } = await db
     .from(TABLE)

@@ -5,7 +5,7 @@ import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
 import { asociacionDatosSchema, asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
-import { consumeDraft, loadDraftByToken } from "@/lib/asociacion/borrador";
+import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft } from "@/lib/asociacion/borrador";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 
 // Nunca se loguea el token, el borrador ni el diagnóstico.
@@ -13,15 +13,16 @@ import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submi
 
 type Db = ReturnType<typeof createAdminClient>;
 
+function toDatos(data: Record<string, string>): AsociacionDatosInput | null {
+  const parsed = asociacionDatosSchema.safeParse({ ...data, edad: Number(data.edad), consentimiento: true });
+  return parsed.success ? parsed.data : null;
+}
+
 async function draftToDatos(db: Db, token: string) {
   const draft = await loadDraftByToken(db, token);
   if (!draft) return null;
-  const parsed = asociacionDatosSchema.safeParse({
-    ...draft.data,
-    edad: Number(draft.data.edad),
-    consentimiento: true,
-  });
-  return parsed.success ? { conversationId: draft.conversationId, datos: parsed.data as AsociacionDatosInput } : "invalid";
+  const datos = toDatos(draft.data);
+  return datos ? { conversationId: draft.conversationId, datos } : "invalid";
 }
 
 export async function previewByToken(token: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
@@ -41,20 +42,42 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
   if (await rateLimit("asociacion_firma", await clientIpHash(), null)) {
     return { ok: false, error: "demasiados_intentos" };
   }
-  const db = createAdminClient();
-  const r = await draftToDatos(db, token);
-  if (!r) return { ok: false };
-  if (r === "invalid") return { ok: false, error: "datos_invalidos" };
+  // Primero la firma: un formato inválido responde igual con token válido o no.
   const f = asociacionSchema.shape.firma.safeParse(firma);
   if (!f.success) return { ok: false, error: "datos_invalidos" };
 
-  const res = await createAsociacionLead(db, r.datos, f.data, new Date());
-  if (!res.ok) return res;
-  // Solo tras crear el lead: se borran los datos y el token deja de valer.
+  const db = createAdminClient();
+  const claim = await claimDraft(db, token);
+  if (!claim) return { ok: false };
+
+  const datos = toDatos(claim.data);
+  if (!datos) {
+    await release(db, claim.conversationId);
+    return { ok: false, error: "datos_invalidos" };
+  }
+  let res: { ok: boolean; error?: string };
   try {
-    await consumeDraft(db, r.conversationId);
+    res = await createAsociacionLead(db, datos, f.data, new Date());
+  } catch {
+    res = { ok: false, error: "error" };
+  }
+  if (!res.ok) {
+    await release(db, claim.conversationId);
+    return res;
+  }
+  // El claim ya mató el token; esto además borra los datos del borrador.
+  try {
+    await consumeDraft(db, claim.conversationId);
   } catch {
     console.error("[asociacion] no se pudo consumir el borrador");
   }
   return { ok: true };
+}
+
+async function release(db: Db, conversationId: string) {
+  try {
+    await releaseDraft(db, conversationId);
+  } catch {
+    console.error("[asociacion] no se pudo liberar el borrador");
+  }
 }
