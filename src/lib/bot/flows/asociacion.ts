@@ -44,7 +44,7 @@ function fechaAr(v: string | undefined): string {
 }
 
 /** Mensaje de resumen de la asociación. Nunca incluye el diagnóstico. */
-export function buildResumen(data: Record<string, string>): OutMessage {
+export function buildResumen(data: Record<string, string>, channel = "whatsapp"): OutMessage {
   const lines = [
     COPY.asoc.resumen.titulo,
     "",
@@ -57,6 +57,8 @@ export function buildResumen(data: Record<string, string>): OutMessage {
     `🏠 Domicilio: ${val(data.domicilio)}, ${val(data.localidad)}, ${val(data.provincia)}`,
     `🩺 Médico/a: ${val(data.medico_tratante)}`,
     `🏥 Matrícula: ${val(data.medico_matricula)}`,
+    // En WhatsApp el teléfono es el wa_id; en otros canales el paciente lo carga y puede corregirlo.
+    ...(channel !== "whatsapp" ? [`📞 Teléfono: ${val(data.telefono)}`] : []),
     "📋 Diagnóstico: cargado ✔",
     "",
     COPY.asoc.resumen.pie,

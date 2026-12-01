@@ -323,7 +323,7 @@ export async function runBot(
         leadUpdate = { ...leadUpdate, ...h.leadUpdate };
         out.push({ body: COPY.asoc.existente[existing] }, ...h.out);
       } else {
-        out.push(buildResumen(draft));
+        out.push(buildResumen(draft, conv.channel));
       }
     } else if (effect.type === "signing_link") {
       if (!(await validDraft())) {

@@ -132,6 +132,20 @@ describe("asociación: resumen y firma", () => {
     ]);
   });
 
+  test("buildResumen: el teléfono se muestra fuera de WhatsApp y nunca el diagnóstico", () => {
+    const d = { ...data, telefono: "+54 9 341 555 0000" };
+    for (const ch of ["instagram", "messenger"]) {
+      const m = buildResumen(d, ch);
+      expect(m.body).toContain("📞 Teléfono: +54 9 341 555 0000");
+      expect(m.body).not.toContain("ZZ-DIAG-SECRETO-ZZ");
+    }
+    for (const m of [buildResumen(d, "whatsapp"), buildResumen(d)]) {
+      expect(m.body).not.toContain("Teléfono");
+      expect(m.body).not.toContain("+54 9 341 555 0000");
+      expect(m.body).not.toContain("ZZ-DIAG-SECRETO-ZZ");
+    }
+  });
+
   test("corregir -> a_corregir con la lista de 9 filas (títulos <= 24)", () => {
     const o = advance(sess("a_resumen"), { kind: "option", optionId: "corregir" }, wa);
     expect(o.session.state).toBe("a_corregir");
