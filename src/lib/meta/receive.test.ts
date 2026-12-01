@@ -129,6 +129,8 @@ describe("recordInbound detección NEW", () => {
   test("nuevo => true y update de unread", async () => {
     const { res, update } = await run([{ id: "m1" }]);
     expect(res).toBe(true);
-    expect(update).toHaveBeenCalledWith({ unread: 1 });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ unread: 1, last_message_preview: "hola" }),
+    );
   });
 });

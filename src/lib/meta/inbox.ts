@@ -14,7 +14,8 @@ export type InboundMessage = {
   at?: Date;
 };
 
-// Guarda un mensaje entrante: upsert de la conversación + insert del mensaje.
+// Guarda un mensaje entrante: upsert de la conversación (sin vista previa ni
+// marcas) + insert del mensaje + actualización de la conversación si es nuevo.
 // Idempotente por messages.external_id. Usa service_role (lo llama el webhook).
 // Devuelve true si el mensaje es NUEVO, false si era un duplicado ignorado
 // (el bot solo corre con mensajes nuevos).
@@ -31,9 +32,6 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
         external_id: msg.externalId,
         contact_name: msg.contactName ?? null,
         contact_handle: msg.contactHandle ?? null,
-        last_message_at: at.toISOString(),
-        last_message_preview: preview.slice(0, 200),
-        last_inbound_at: at.toISOString(),
       },
       { onConflict: "channel,external_id" },
     )
@@ -61,11 +59,19 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
   const isNew = (inserted?.length ?? 0) > 0;
   if (!isNew) return false;
 
-  // unread +1 (no hay RPC; update directo sobre el valor leído arriba).
-  await admin
+  // Solo un mensaje nuevo mueve la vista previa y las marcas de tiempo: una
+  // reentrega de Meta no debe reescribirlas. unread +1 (no hay RPC; update
+  // directo sobre el valor leído arriba).
+  const { error: updErr } = await admin
     .from("conversations")
-    .update({ unread: (conv.unread ?? 0) + 1 })
+    .update({
+      last_message_at: at.toISOString(),
+      last_message_preview: preview.slice(0, 200),
+      last_inbound_at: at.toISOString(),
+      unread: (conv.unread ?? 0) + 1,
+    })
     .eq("id", conv.id);
+  if (updErr) throw new Error(`conversations update: ${updErr.message}`);
   return true;
 }
 
