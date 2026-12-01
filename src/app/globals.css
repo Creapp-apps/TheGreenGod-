@@ -273,3 +273,15 @@ html[data-splash="out"] .tgg-splash {
   .tgg-core-glow, .tgg-core-ring { animation: none; }
   .tgg-core img { transition: none; }
 }
+
+/* Bandeja: al cambiar de pestaña/toggle la lista se remonta con un fundido corto (solo opacidad). */
+@keyframes tgg-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.tgg-list-swap {
+  animation: tgg-fade-in 0.2s ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tgg-list-swap { animation: none; }
+}

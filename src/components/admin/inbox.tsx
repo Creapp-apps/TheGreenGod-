@@ -16,6 +16,7 @@ import {
   User,
 } from "lucide-react";
 import Link from "next/link";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion, type Transition } from "motion/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { convertCta } from "@/lib/socios/convert-cta";
@@ -124,6 +125,13 @@ const TAB_LABEL: Record<InboxTab, string> = {
   whatsapp: "WhatsApp",
   web: "Web",
 };
+// Selector de canal: la "pastilla" activa se desliza entre pestañas (layoutId).
+// Resorte crítico-amortiguado: se asienta en ~250 ms sin rebote.
+const PILL_SPRING: Transition = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 };
+const PRESS = { scale: 0.95 };
+const TAB_BASE =
+  "relative rounded-md px-2 py-1.5 text-xs transition-colors duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600";
+
 const CLASSIFICATIONS: [string, string][] = [
   ["calificado", "Calificado"],
   ["falta_requisito", "Falta requisito"],
@@ -226,183 +234,248 @@ export function Inbox({
   }
 
   return (
-    <div className="flex h-[calc(100dvh-5rem)] flex-col">
-      <header className="mb-4">
-        <h1 className="text-2xl font-semibold">Bandeja</h1>
-        <p className="text-sm text-neutral-500">
-          {items.length} en bandeja
-          {webPending > 0 ? ` · ${webPending} solicitud${webPending === 1 ? "" : "es"} web` : ""} ·{" "}
-          {userEmail}
-        </p>
-      </header>
+    // reducedMotion="user": con movimiento reducido, motion omite transform/layout (queda solo opacidad).
+    <MotionConfig reducedMotion="user">
+      <div className="flex h-[calc(100dvh-5rem)] flex-col">
+        <header className="mb-4">
+          <h1 className="text-2xl font-semibold">Bandeja</h1>
+          <p className="text-sm text-neutral-500">
+            {items.length} en bandeja
+            {webPending > 0 ? ` · ${webPending} solicitud${webPending === 1 ? "" : "es"} web` : ""} ·{" "}
+            {userEmail}
+          </p>
+        </header>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200">
-        <aside
-          className={cn(
-            "flex w-full flex-col border-r border-neutral-200 md:w-80 lg:w-96",
-            selectedConv && "hidden md:flex",
-          )}
-        >
-          <div className="flex flex-wrap gap-1 border-b border-neutral-200 p-2">
-            {TABS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setTab(f)}
-                className={cn(
-                  "rounded-md px-2 py-1.5 text-xs",
-                  tab === f
-                    ? "bg-neutral-900 text-white"
-                    : "text-neutral-600 hover:bg-neutral-100",
-                )}
-              >
-                {TAB_LABEL[f]}
-                {f === "web" && webPending > 0 ? ` (${webPending})` : ""}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setOnlyPending((v) => !v)}
-              className={cn(
-                "ml-auto rounded-md px-2 py-1.5 text-xs",
-                onlyPending
-                  ? "bg-amber-600 text-white"
-                  : pending > 0
-                    ? "bg-amber-100 text-amber-900"
-                    : "text-neutral-600 hover:bg-neutral-100",
-              )}
-            >
-              Pendientes{pending > 0 ? ` (${pending})` : ""}
-            </button>
-            <button
-              type="button"
-              onClick={() => setOnlyUnread((v) => !v)}
-              className={cn(
-                "rounded-md px-2 py-1.5 text-xs",
-                onlyUnread ? "bg-neutral-900 text-white" : "text-neutral-600 hover:bg-neutral-100",
-              )}
-            >
-              Sin leer
-            </button>
-          </div>
-
-          <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2">
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Nombre, email o teléfono"
-              className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
-              aria-label="Buscar en la bandeja"
-            />
-            <Select
-              size="sm"
-              className="min-w-28 flex-1"
-              aria-label="Estado"
-              placeholder="Estado"
-              value={filters.status ?? ""}
-              onChange={(v) => pushFilter({ status: v || undefined })}
-              options={[
-                { value: "", label: "Estado" },
-                ...LEAD_STATUSES.map((st) => ({ value: st, label: statusLabel(st) })),
-              ]}
-            />
-            <Select
-              size="sm"
-              className="min-w-28 flex-1"
-              aria-label="Asignado"
-              placeholder="Asignado"
-              value={filters.assigned ?? ""}
-              onChange={(v) => pushFilter({ assigned: v || undefined })}
-              options={[
-                { value: "", label: "Asignado" },
-                { value: "none", label: "Sin asignar" },
-                { value: "me", label: "Míos" },
-                ...staff.map((st) => ({ value: st.id, label: st.full_name || "Agente" })),
-              ]}
-            />
-            <Select
-              size="sm"
-              className="min-w-28 flex-1"
-              aria-label="Clasificación"
-              placeholder="Clasificación"
-              value={filters.classification ?? ""}
-              onChange={(v) => pushFilter({ classification: v || undefined })}
-              options={[
-                { value: "", label: "Clasificación" },
-                ...CLASSIFICATIONS.map(([v, label]) => ({ value: v, label })),
-              ]}
-            />
-          </div>
-
-          <div className="tgg-stagger flex-1 overflow-y-auto">
-            {list.length === 0 ? (
-              <div className="flex flex-col items-center p-10 text-center">
-                <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
-                <p className="mt-2 text-sm text-neutral-500">No hay elementos.</p>
-              </div>
-            ) : (
-              list.map((i) =>
-                i.kind === "conversation" ? (
-                  <ConversationRow
-                    key={i.id}
-                    c={i}
-                    active={selectedId === i.id}
-                    removing={removingId === i.id}
-                    onClick={() => setSelectedId(i.id)}
-                  />
-                ) : (
-                  <LeadRow
-                    key={i.id}
-                    l={i}
-                    active={selectedId === i.id}
-                    removing={removingId === i.id}
-                    onClick={() => setSelectedId(i.id)}
-                  />
-                ),
-              )
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200">
+          <aside
+            className={cn(
+              "flex w-full flex-col border-r border-neutral-200 md:w-80 lg:w-96",
+              selectedConv && "hidden md:flex",
             )}
-            {capped ? (
-              <p className="p-3 text-center text-xs text-neutral-500">
-                Mostrando las solicitudes web más recientes de {webTotal}. Afiná la búsqueda o los
-                filtros para encontrar una específica.
-              </p>
-            ) : null}
-          </div>
-        </aside>
+          >
+            <LayoutGroup id="inbox-tabs">
+              <div
+                role="group"
+                aria-label="Canal"
+                className="flex flex-wrap gap-1 border-b border-neutral-200 p-2"
+              >
+                {TABS.map((f) => {
+                  const active = tab === f;
+                  return (
+                    <motion.button
+                      key={f}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setTab(f)}
+                      whileTap={PRESS}
+                      className={cn(
+                        TAB_BASE,
+                        active ? "text-white" : "text-neutral-600 hover:bg-neutral-100",
+                      )}
+                    >
+                      {active ? (
+                        <motion.span
+                          layoutId="inbox-tab-pill"
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-md bg-neutral-900 shadow-sm"
+                          transition={PILL_SPRING}
+                        />
+                      ) : null}
+                      <span className="relative">
+                        {TAB_LABEL[f]}
+                        {f === "web" && webPending > 0 ? ` (${webPending})` : ""}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+                <ToggleChip
+                  pressed={onlyPending}
+                  onToggle={() => setOnlyPending((v) => !v)}
+                  pillClass="bg-amber-600"
+                  className={cn(
+                    "ml-auto",
+                    onlyPending
+                      ? "text-white"
+                      : pending > 0
+                        ? "bg-amber-100 text-amber-900 hover:bg-amber-200/70"
+                        : "text-neutral-600 hover:bg-neutral-100",
+                  )}
+                >
+                  Pendientes{pending > 0 ? ` (${pending})` : ""}
+                </ToggleChip>
+                <ToggleChip
+                  pressed={onlyUnread}
+                  onToggle={() => setOnlyUnread((v) => !v)}
+                  pillClass="bg-neutral-900"
+                  className={onlyUnread ? "text-white" : "text-neutral-600 hover:bg-neutral-100"}
+                >
+                  Sin leer
+                </ToggleChip>
+              </div>
+            </LayoutGroup>
 
-        <section
-          className={cn("flex min-w-0 flex-1 flex-col", !selectedConv && "hidden md:flex")}
-        >
-          {selectedConv ? (
-            <Thread
-              key={selectedConv.id}
-              conversation={selectedConv}
-              staff={staff}
-              onBack={() => setSelectedId(null)}
-              onDeleted={() => onConversationDeleted(selectedConv.id)}
-            />
-          ) : (
-            <div className="flex flex-1 flex-col items-center justify-center text-neutral-500">
-              <InboxIcon className="size-10" strokeWidth={1.25} />
-              <p className="mt-3 text-sm">Elegí un elemento.</p>
+            <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2">
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Nombre, email o teléfono"
+                className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
+                aria-label="Buscar en la bandeja"
+              />
+              <Select
+                size="sm"
+                className="min-w-28 flex-1"
+                aria-label="Estado"
+                placeholder="Estado"
+                value={filters.status ?? ""}
+                onChange={(v) => pushFilter({ status: v || undefined })}
+                options={[
+                  { value: "", label: "Estado" },
+                  ...LEAD_STATUSES.map((st) => ({ value: st, label: statusLabel(st) })),
+                ]}
+              />
+              <Select
+                size="sm"
+                className="min-w-28 flex-1"
+                aria-label="Asignado"
+                placeholder="Asignado"
+                value={filters.assigned ?? ""}
+                onChange={(v) => pushFilter({ assigned: v || undefined })}
+                options={[
+                  { value: "", label: "Asignado" },
+                  { value: "none", label: "Sin asignar" },
+                  { value: "me", label: "Míos" },
+                  ...staff.map((st) => ({ value: st.id, label: st.full_name || "Agente" })),
+                ]}
+              />
+              <Select
+                size="sm"
+                className="min-w-28 flex-1"
+                aria-label="Clasificación"
+                placeholder="Clasificación"
+                value={filters.classification ?? ""}
+                onChange={(v) => pushFilter({ classification: v || undefined })}
+                options={[
+                  { value: "", label: "Clasificación" },
+                  ...CLASSIFICATIONS.map(([v, label]) => ({ value: v, label })),
+                ]}
+              />
             </div>
-          )}
-        </section>
-      </div>
 
-      {selectedLead ? (
-        <LeadDrawer
-          leadId={selectedLead.id}
-          onClose={() => setSelectedId(null)}
-          onDeleted={(id) => {
-            setSelectedId(null);
-            removeWithAnimation(id);
-          }}
-          isAdmin={isAdmin}
-        />
-      ) : null}
-    </div>
+            {/* Al cambiar pestaña o toggle se remonta: fundido + cascada de nuevo (sin salto de layout). */}
+            <div
+              key={`${tab}|${onlyPending ? 1 : 0}|${onlyUnread ? 1 : 0}`}
+              className="tgg-stagger tgg-list-swap flex-1 overflow-y-auto"
+            >
+              {list.length === 0 ? (
+                <div className="flex flex-col items-center p-10 text-center">
+                  <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
+                  <p className="mt-2 text-sm text-neutral-500">No hay elementos.</p>
+                </div>
+              ) : (
+                list.map((i) =>
+                  i.kind === "conversation" ? (
+                    <ConversationRow
+                      key={i.id}
+                      c={i}
+                      active={selectedId === i.id}
+                      removing={removingId === i.id}
+                      onClick={() => setSelectedId(i.id)}
+                    />
+                  ) : (
+                    <LeadRow
+                      key={i.id}
+                      l={i}
+                      active={selectedId === i.id}
+                      removing={removingId === i.id}
+                      onClick={() => setSelectedId(i.id)}
+                    />
+                  ),
+                )
+              )}
+              {capped ? (
+                <p className="p-3 text-center text-xs text-neutral-500">
+                  Mostrando las solicitudes web más recientes de {webTotal}. Afiná la búsqueda o los
+                  filtros para encontrar una específica.
+                </p>
+              ) : null}
+            </div>
+          </aside>
+
+          <section
+            className={cn("flex min-w-0 flex-1 flex-col", !selectedConv && "hidden md:flex")}
+          >
+            {selectedConv ? (
+              <Thread
+                key={selectedConv.id}
+                conversation={selectedConv}
+                staff={staff}
+                onBack={() => setSelectedId(null)}
+                onDeleted={() => onConversationDeleted(selectedConv.id)}
+              />
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center text-neutral-500">
+                <InboxIcon className="size-10" strokeWidth={1.25} />
+                <p className="mt-3 text-sm">Elegí un elemento.</p>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {selectedLead ? (
+          <LeadDrawer
+            leadId={selectedLead.id}
+            onClose={() => setSelectedId(null)}
+            onDeleted={(id) => {
+              setSelectedId(null);
+              removeWithAnimation(id);
+            }}
+            isAdmin={isAdmin}
+          />
+        ) : null}
+      </div>
+    </MotionConfig>
+  );
+}
+
+/** Toggle (Pendientes / Sin leer): el fondo activo aparece con fundido + escala, sin salto. */
+function ToggleChip({
+  pressed,
+  onToggle,
+  pillClass,
+  className,
+  children,
+}: {
+  pressed: boolean;
+  onToggle: () => void;
+  pillClass: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <motion.button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onToggle}
+      whileTap={PRESS}
+      className={cn(TAB_BASE, className)}
+    >
+      <AnimatePresence initial={false}>
+        {pressed ? (
+          <motion.span
+            key="pill"
+            aria-hidden="true"
+            className={cn("absolute inset-0 rounded-md shadow-sm", pillClass)}
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          />
+        ) : null}
+      </AnimatePresence>
+      <span className="relative">{children}</span>
+    </motion.button>
   );
 }
 
