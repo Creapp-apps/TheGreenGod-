@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   convs: [] as Row[],
   msgs: [] as Row[],
-  failUpdate: false,
+  failUpdates: 0,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -16,7 +16,11 @@ vi.mock("@/lib/supabase/admin", () => ({
             let c = db.convs.find(
               (x) => x.channel === row.channel && x.external_id === row.external_id,
             );
-            if (c) Object.assign(c, row);
+            if (c) {
+              for (const k of ["last_message_at", "last_message_preview", "last_inbound_at"])
+                if (k in row) throw new Error(`upsert no debe enviar ${k}`);
+              Object.assign(c, row);
+            }
             else {
               c = {
                 id: `c${db.convs.length + 1}`,
@@ -35,7 +39,10 @@ vi.mock("@/lib/supabase/admin", () => ({
           },
           update: (patch: Row) => ({
             eq: async (_k: string, id: string) => {
-              if (db.failUpdate) return { error: { message: "boom" } };
+              if (db.failUpdates > 0) {
+                db.failUpdates--;
+                return { error: { message: "boom" } };
+              }
               Object.assign(db.convs.find((x) => x.id === id)!, patch);
               return { error: null };
             },
@@ -68,7 +75,7 @@ describe("recordInbound", () => {
   beforeEach(() => {
     db.convs = [];
     db.msgs = [];
-    db.failUpdate = false;
+    db.failUpdates = 0;
   });
 
   it("mensaje nuevo: actualiza vista previa, last_message_at, last_inbound_at y unread", async () => {
@@ -107,8 +114,35 @@ describe("recordInbound", () => {
     expect(db.convs[0]).toMatchObject({ last_message_preview: "b", unread: 2 });
   });
 
-  it("falla del update posterior lanza", async () => {
-    db.failUpdate = true;
-    await expect(recordInbound({ ...base, text: "a" })).rejects.toThrow(/conversations update/);
+  it("update falla una vez: reintenta, marcas seteadas, true", async () => {
+    db.failUpdates = 1;
+    expect(await recordInbound({ ...base, messageExternalId: "w1", text: "a", at: t1 })).toBe(true);
+    expect(db.convs[0]).toMatchObject({ last_inbound_at: t1.toISOString(), unread: 1 });
+  });
+
+  it("update falla dos veces: true, no lanza, log genérico sin texto", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.failUpdates = 2;
+    expect(await recordInbound({ ...base, messageExternalId: "w1", text: "secreto", at: t1 })).toBe(true);
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain("[inbox]");
+    expect(logged).not.toContain("secreto");
+    expect(logged).not.toContain("w1");
+    log.mockRestore();
+  });
+
+  it("duplicado con last_inbound_at null: repara marcas y vista previa, false", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const m = { ...base, messageExternalId: "w1", text: "hola", at: t1 };
+    db.failUpdates = 2;
+    await recordInbound(m);
+    expect(db.convs[0].last_inbound_at).toBeNull();
+    expect(await recordInbound(m)).toBe(false);
+    expect(db.convs[0]).toMatchObject({
+      last_message_preview: "hola",
+      last_message_at: t1.toISOString(),
+      last_inbound_at: t1.toISOString(),
+    });
+    log.mockRestore();
   });
 });

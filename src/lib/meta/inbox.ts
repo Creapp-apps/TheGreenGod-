@@ -24,6 +24,12 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
   const at = msg.at ?? new Date();
   const preview = msg.text ?? (msg.mediaType ? `[${msg.mediaType}]` : "");
 
+  const convFields = () => ({
+    last_message_at: at.toISOString(),
+    last_message_preview: preview.slice(0, 200),
+    last_inbound_at: at.toISOString(),
+  });
+
   const { data: conv, error: convErr } = await admin
     .from("conversations")
     .upsert(
@@ -35,7 +41,7 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
       },
       { onConflict: "channel,external_id" },
     )
-    .select("id, unread")
+    .select("id, unread, last_inbound_at")
     .single();
 
   if (convErr || !conv) {
@@ -57,21 +63,32 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
   if (msgErr) throw new Error(`messages insert: ${msgErr.message}`);
   // Con ignoreDuplicates (ON CONFLICT DO NOTHING) un duplicado no devuelve fila.
   const isNew = (inserted?.length ?? 0) > 0;
-  if (!isNew) return false;
+  if (!isNew) {
+    // Autorreparación: si la conversación quedó sin last_inbound_at (falló el
+    // update de un mensaje nuevo), se completa. Si ya tiene marca, no se toca
+    // nada (una reentrega no debe restaurar una vista previa redactada).
+    if (conv.last_inbound_at == null) {
+      await admin
+        .from("conversations")
+        .update(convFields())
+        .eq("id", conv.id);
+    }
+    return false;
+  }
 
   // Solo un mensaje nuevo mueve la vista previa y las marcas de tiempo: una
   // reentrega de Meta no debe reescribirlas. unread +1 (no hay RPC; update
   // directo sobre el valor leído arriba).
-  const { error: updErr } = await admin
-    .from("conversations")
-    .update({
-      last_message_at: at.toISOString(),
-      last_message_preview: preview.slice(0, 200),
-      last_inbound_at: at.toISOString(),
-      unread: (conv.unread ?? 0) + 1,
-    })
-    .eq("id", conv.id);
-  if (updErr) throw new Error(`conversations update: ${updErr.message}`);
+  const patch = { ...convFields(), unread: (conv.unread ?? 0) + 1 };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error: updErr } = await admin
+      .from("conversations")
+      .update(patch)
+      .eq("id", conv.id);
+    if (!updErr) return true;
+  }
+  // El mensaje ES nuevo: el bot debe correr aunque falle el update.
+  console.error("[inbox] no se pudo actualizar la conversación");
   return true;
 }
 

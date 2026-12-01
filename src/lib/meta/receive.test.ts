@@ -62,7 +62,7 @@ describe("recordInbound idempotencia (admin mockeado)", () => {
             upsert: () => ({
               select: () => ({
                 single: async () => ({
-                  data: { id: "c1", unread: 0 },
+                  data: { id: "c1", unread: 0, last_inbound_at: "2026-01-01T00:00:00Z" },
                   error: null,
                 }),
               }),
@@ -106,7 +106,7 @@ describe("recordInbound detección NEW", () => {
         table === "conversations"
           ? {
               upsert: () => ({
-                select: () => ({ single: async () => ({ data: { id: "c1", unread: 0 }, error: null }) }),
+                select: () => ({ single: async () => ({ data: { id: "c1", unread: 0, last_inbound_at: "2026-01-01T00:00:00Z" }, error: null }) }),
               }),
               update,
             }
