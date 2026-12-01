@@ -1331,6 +1331,21 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
         expect("closedFrom" in botState()).toBe(false);
       });
 
+      test("un audio (sin texto) después del cierre no persiste nada y conserva la marca; el primer texto se omite", async () => {
+        const stored = closed("a_diagnostico");
+        seedConv({ bot_state: stored, last_message_preview: "[audio]" });
+        await runBot("c1", null, null, deps(), "w0");
+        expect(conv().bot_state).toBe(stored);
+        expect(botState().closedFrom).toBe("a_diagnostico");
+        expect(sentText()).toContain(COPY.soloTexto);
+
+        conv().last_message_preview = DIAG;
+        seedMsg(DIAG);
+        await runBot("c1", DIAG, null, deps(), "w1");
+        expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
+        expect("closedFrom" in botState()).toBe(false);
+      });
+
       test("cerrada desde a_dni: el texto no se omite", async () => {
         seedConv({ bot_state: closed("a_dni"), last_message_preview: DIAG });
         seedMsg(DIAG);

@@ -321,6 +321,19 @@ describe("GET /api/cron/inactividad", () => {
       expect("closedFrom" in s).toBe(false);
     });
 
+    it("bot_state con un estado desconocido: cierra sin closedFrom", async () => {
+      for (const st of ["estado_inventado", 42, null, "__proto__"]) {
+        table = [conv({
+          bot_nudged_at: ago(6),
+          bot_state: JSON.stringify({ state: st, retries: 0, consent: true, answers: {} }),
+        })];
+        await run();
+        const s = JSON.parse(table[0].bot_state);
+        expect(s.state).toBe("fin");
+        expect("closedFrom" in s).toBe(false);
+      }
+    });
+
     it("avisada hace 4 min -> no cierra", async () => {
       table = [conv({ bot_nudged_at: ago(4) })];
       expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });

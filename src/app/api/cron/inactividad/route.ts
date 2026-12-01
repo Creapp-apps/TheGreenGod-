@@ -3,6 +3,7 @@ export const maxDuration = 60;
 
 import { NextResponse } from "next/server";
 import { COPY } from "@/lib/bot/copy";
+import { isBotStateId, type BotStateId } from "@/lib/bot/flow.types";
 import { renderPlainText, type OutMessage } from "@/lib/bot/out-message";
 import { freshSession } from "@/lib/bot/state-machine";
 import { isCronAuthorized } from "@/lib/cron-auth";
@@ -26,12 +27,12 @@ const BATCH = 50;
 
 type Candidate = { id: string; external_id: string; bot_state?: string | null };
 
-/** Estado guardado antes del cierre (solo el nombre del estado); sin marca si no se puede leer. */
-function stateBeforeClose(raw: string | null | undefined): string | undefined {
+/** Estado guardado antes del cierre (solo el nombre del estado); sin marca si no se puede leer o no es un estado conocido. */
+function stateBeforeClose(raw: string | null | undefined): BotStateId | undefined {
   if (!raw) return undefined;
   try {
     const st = (JSON.parse(raw) as { state?: unknown } | null)?.state;
-    return typeof st === "string" ? st : undefined;
+    return isBotStateId(st) ? st : undefined;
   } catch {
     return undefined;
   }
