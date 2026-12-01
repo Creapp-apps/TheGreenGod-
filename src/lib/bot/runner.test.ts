@@ -999,7 +999,7 @@ describe("reconocer solicitante por teléfono", () => {
 
   test("trámite abierto: info + bienvenida, sin derivar", async () => {
     db.tables.contacts = [person("5491100000000")];
-    db.tables.leads = [{ id: "l1", contact_id: "p1", status: "nuevo" }];
+    db.tables.leads = [{ id: "l1", contact_id: "p1", status: "nuevo", channel_source: "asociacion" }];
     await runBot("c1", null, "asociarme");
     const msgs = sentMsgs();
     expect(msgs[0].body).toContain("solicitud en curso");
@@ -1268,6 +1268,38 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(conv().handled_by).toBe("human");
       expect(conv().bot_waiting_since).toBeNull();
       expect(conv().bot_nudged_at).toBeNull();
+    });
+    test("a_firma de hace 5 h: no se reinicia y «Nuevo enlace» vuelve a emitir el link", async () => {
+      seedConv({ bot_state: session({ state: "a_firma", consent: true, touchedAt: ago(5), answers: { flujo: "asociacion" } }) });
+      db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
+      await runBot("c1", "Nuevo enlace", "nuevo_enlace", deps());
+      expect(sentText()).not.toContain(COPY.sesionVencida);
+      expect(sentMsgs()[0].link?.url.startsWith(`${SITE_URL}/asociarme/firmar/`)).toBe(true);
+      expect(botState().state).toBe("a_firma");
+      expect(conv().bot_waiting_since).toBeNull();
+      expect(conv().bot_nudged_at).toBeNull();
+    });
+
+    test("diagnóstico con la sesión vencida (5 h): se redacta del historial y se reinicia igual", async () => {
+      const DIAG = "Fibromialgia con dolor crónico lumbar";
+      seedConv({
+        bot_state: session({ state: "a_diagnostico", consent: true, touchedAt: ago(5), answers: { flujo: "asociacion" } }),
+        last_message_preview: DIAG,
+      });
+      db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: DIAG }];
+      await runBot("c1", DIAG, null, deps(), "w1");
+      expect(db.tables.messages.map((m) => m.text)).toEqual(["[dato de salud omitido]"]);
+      expect(conv().last_message_preview).toBe("[dato de salud omitido]");
+      expect(sentMsgs()[0].body).toBe(COPY.sesionVencida);
+      expect(botState().state).toBe("menu");
+    });
+
+    test("después de un cierre del cron (estado fin), «Hola» da la bienvenida y no «no entendimos»", async () => {
+      seedConv({ bot_state: JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1) }) });
+      await runBot("c1", "Hola", null, deps());
+      expect(sentText()).not.toContain(COPY.noEntendido);
+      expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+      expect(botState().state).toBe("menu");
     });
   });
 });

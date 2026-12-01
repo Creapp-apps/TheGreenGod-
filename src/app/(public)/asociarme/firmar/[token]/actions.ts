@@ -86,7 +86,12 @@ async function closeBotSession(db: Db, conversationId: string) {
   try {
     const { error } = await db
       .from("conversations")
-      .update({ bot_state: JSON.stringify({ state: "fin", retries: 0, consent: false, answers: {} }) })
+      .update({
+        bot_state: JSON.stringify({ state: "fin", retries: 0, consent: false, answers: {} }),
+        // Terminó: que el cron de inactividad no lo avise ni lo cierre.
+        bot_waiting_since: null,
+        bot_nudged_at: null,
+      })
       .eq("id", conversationId);
     if (error) console.error("[asociacion] no se pudo cerrar la sesión del bot");
   } catch {

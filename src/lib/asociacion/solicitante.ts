@@ -52,6 +52,7 @@ export async function findApplicantByPhone(db: Db, phone: string): Promise<Solic
         .from("leads")
         .select("id")
         .eq("contact_id", c.id)
+        .eq("channel_source", "asociacion") // los leads de turnos o del formulario web no son una solicitud de asociación
         .neq("status", "fuera")
         .limit(1)
         .maybeSingle();

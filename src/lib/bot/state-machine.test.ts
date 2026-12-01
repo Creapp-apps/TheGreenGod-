@@ -222,9 +222,9 @@ describe("advance", () => {
 });
 
 describe("isMidFlow", () => {
-  test.each<BotStateId>(["asoc_estado", "consentimiento", "a_nombre", "a_dni", "a_corregir", "a_firma", "a_resumen", "t_medico", "t_confirmar"])(
+  test.each<BotStateId>(["asoc_estado", "consentimiento", "a_nombre", "a_dni", "a_corregir", "a_resumen", "t_medico", "t_confirmar"])(
     "%s está a medias",
     (st) => expect(isMidFlow(st)).toBe(true),
   );
-  test.each<BotStateId>(["menu", "guias", "fin", "handoff"])("%s no está a medias", (st) => expect(isMidFlow(st)).toBe(false));
+  test.each<BotStateId>(["menu", "guias", "fin", "handoff", "a_firma"])("%s no está a medias", (st) => expect(isMidFlow(st)).toBe(false));
 });

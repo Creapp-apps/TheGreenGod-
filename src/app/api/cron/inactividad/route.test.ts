@@ -274,15 +274,23 @@ describe("GET /api/cron/inactividad", () => {
     });
   });
 
+  it("a_firma nunca se avisa ni se cierra por el reloj (sin bot_waiting_since)", async () => {
+    table = [
+      conv({ bot_state: JSON.stringify({ state: "a_firma", retries: 0, consent: true, answers: {} }), bot_waiting_since: null }),
+    ];
+    expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
   describe("cierre", () => {
-    it("avisada hace 6 min -> cierra: estado menu, nulos y un mensaje", async () => {
+    it("avisada hace 6 min -> cierra: estado fin, nulos y un mensaje", async () => {
       table = [conv({ bot_nudged_at: ago(6) })];
       expect(await (await run()).json()).toEqual({ nudged: 0, closed: 1 });
       const r = table[0];
       expect(r.bot_waiting_since).toBeNull();
       expect(r.bot_nudged_at).toBeNull();
       const s = JSON.parse(r.bot_state);
-      expect(s).toMatchObject({ state: "menu", answers: {}, touchedAt: NOW.toISOString() });
+      expect(s).toMatchObject({ state: "fin", answers: {}, touchedAt: NOW.toISOString() });
       expect(sendMessage).toHaveBeenCalledTimes(1);
       expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadCierre });
       expect(recordOutbound).toHaveBeenCalledWith(

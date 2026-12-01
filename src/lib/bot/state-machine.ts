@@ -52,7 +52,11 @@ export const MAX_RETRIES = 2;
 
 /** Estados en los que el bot espera una respuesta para seguir el trámite (aviso de inactividad y reinicio a las 4 h). */
 export function isMidFlow(state: BotStateId): boolean {
-  return state === "asoc_estado" || state === "consentimiento" || state.startsWith("a_") || state.startsWith("t_");
+  // a_firma no cuenta: el paciente está en la página web (el enlace dura 48 h) y el silencio es normal.
+  return (
+    (state === "asoc_estado" || state === "consentimiento" || state.startsWith("a_") || state.startsWith("t_")) &&
+    state !== "a_firma"
+  );
 }
 
 export const freshSession = (): BotSession => ({ state: "menu", retries: 0, consent: false, answers: {} });

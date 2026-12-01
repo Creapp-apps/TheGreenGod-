@@ -171,6 +171,7 @@ describe("submitByToken", () => {
     expect(st.convUpdates).toHaveLength(1);
     expect(st.convUpdates[0].filters).toEqual({ id: "conv1" });
     expect(JSON.parse(st.convUpdates[0].patch.bot_state as string)).toMatchObject({ state: "fin", retries: 0, answers: {} });
+    expect(st.convUpdates[0].patch).toMatchObject({ bot_waiting_since: null, bot_nudged_at: null });
   });
 
   test("éxito con falla al cerrar la sesión del bot: igual ok, sin datos en el log", async () => {

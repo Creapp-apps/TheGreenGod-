@@ -222,6 +222,8 @@ export async function runBot(
     if (g?.kind === "intent" && g.intent === "humano") {
       outcome = advance(freshSession(), g, { channel: conv.channel });
     } else {
+      // El diagnóstico no se persiste aunque la sesión haya vencido (misma regla que el camino normal).
+      healthText = stored.state === "a_diagnostico" && !!text && !optionId && !g;
       const fresh = welcomeOutcome();
       outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
     }

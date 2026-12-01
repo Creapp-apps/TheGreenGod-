@@ -130,7 +130,7 @@ export async function GET(request: Request) {
     .limit(BATCH);
   if (e2) console.error("[cron inactividad] error al buscar cierres");
 
-  const freshState = JSON.stringify({ ...freshSession(), touchedAt: nowIso });
+  const freshState = JSON.stringify({ ...freshSession(), state: "fin", touchedAt: nowIso });
   for (const c of (toClose ?? []) as Candidate[]) {
     const { data: claimed, error } = await db
       .from("conversations")
@@ -149,6 +149,6 @@ export async function GET(request: Request) {
     if ((await deliver(c, { body: COPY.inactividadCierre })) === "ok") closed++;
   }
 
-  console.log(`[cron inactividad] avisos: ${nudged}, cierres: ${closed}`);
+  if (nudged + closed > 0) console.log(`[cron inactividad] avisos: ${nudged}, cierres: ${closed}`);
   return NextResponse.json({ nudged, closed });
 }

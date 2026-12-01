@@ -81,11 +81,20 @@ describe("findApplicantByPhone", () => {
 
   it("lead abierto; lead 'fuera' no cuenta", async () => {
     const base = { contacts: [{ id: "c1", display_name: "", phone: "11 3344 5566" }], members: [] };
-    expect(await findApplicantByPhone(fakeDb({ ...base, leads: [{ contact_id: "c1", status: "nuevo" }] }), WA)).toEqual({
+    expect(await findApplicantByPhone(fakeDb({ ...base, leads: [{ contact_id: "c1", status: "nuevo", channel_source: "asociacion" }] }), WA)).toEqual({
       kind: "lead_abierto",
       nombre: null,
     });
-    expect(await findApplicantByPhone(fakeDb({ ...base, leads: [{ contact_id: "c1", status: "fuera" }] }), WA)).toBeNull();
+    expect(await findApplicantByPhone(fakeDb({ ...base, leads: [{ contact_id: "c1", status: "fuera", channel_source: "asociacion" }] }), WA)).toBeNull();
+  });
+
+  it.each(["whatsapp", "web", null])("un lead de origen %s no cuenta como solicitud de asociación", async (src) => {
+    const db = fakeDb({
+      contacts: [{ id: "c1", display_name: "Ana", phone: "11 3344 5566" }],
+      members: [],
+      leads: [{ contact_id: "c1", status: "nuevo", channel_source: src }],
+    });
+    expect(await findApplicantByPhone(db, WA)).toBeNull();
   });
 
   it("entre varios contactos prefiere el socio", async () => {
@@ -94,7 +103,7 @@ describe("findApplicantByPhone", () => {
         { id: "c1", display_name: "Lead Uno", phone: WA },
         { id: "c2", display_name: "Socio Dos", phone: "+54 9 11 3344-5566" },
       ],
-      leads: [{ contact_id: "c1", status: "nuevo" }],
+      leads: [{ contact_id: "c1", status: "nuevo", channel_source: "asociacion" }],
       members: [{ contact_id: "c2", status: "activo" }],
     });
     expect(await findApplicantByPhone(db, WA)).toEqual({ kind: "socio", nombre: "Socio" });
