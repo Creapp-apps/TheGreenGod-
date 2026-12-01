@@ -1,0 +1,163 @@
+import { describe, it, expect } from "vitest";
+import { createHash } from "node:crypto";
+import {
+  saveDraftField,
+  readDraft,
+  createSigningToken,
+  loadDraftByToken,
+  consumeDraft,
+  findExistingApplicant,
+} from "./borrador";
+
+type Row = Record<string, any>;
+
+function fakeDb(seed: Record<string, Row[]> = {}) {
+  const tables: Record<string, Row[]> = {
+    asociacion_borradores: [],
+    members: [],
+    leads: [],
+    ...seed,
+  };
+  let n = 0;
+  const from = (t: string) => {
+    const filters: Array<(r: Row) => boolean> = [];
+    let op: "select" | "insert" | "update" = "select";
+    let payload: Row = {};
+    const run = () => {
+      const rows = tables[t].filter((r) => filters.every((f) => f(r)));
+      if (op === "insert") {
+        tables[t].push({ id: `id${++n}`, ...payload });
+        return { data: null, error: null };
+      }
+      if (op === "update") {
+        rows.forEach((r) => Object.assign(r, payload));
+        return { data: null, error: null };
+      }
+      return { data: rows.map((r) => ({ ...r })), error: null };
+    };
+    const b: any = {
+      select: () => b,
+      insert: (p: Row) => ((op = "insert"), (payload = p), b),
+      update: (p: Row) => ((op = "update"), (payload = p), b),
+      eq: (c: string, v: any) => (filters.push((r) => r[c] === v), b),
+      neq: (c: string, v: any) => (filters.push((r) => r[c] !== v), b),
+      limit: () => b,
+      maybeSingle: async () => {
+        const res = run();
+        return { data: (res.data as Row[])[0] ?? null, error: null };
+      },
+      then: (ok: any, ko: any) => Promise.resolve(run()).then(ok, ko),
+    };
+    return b;
+  };
+  return { db: { from } as any, tables };
+}
+
+const T0 = new Date("2026-12-01T10:00:00Z");
+const min = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
+
+describe("borradores", () => {
+  it("guarda y lee campos", async () => {
+    const { db } = fakeDb();
+    await saveDraftField(db, "c1", "nombre", "Ana");
+    await saveDraftField(db, "c1", "dni", "123");
+    expect(await readDraft(db, "c1")).toEqual({ nombre: "Ana", dni: "123" });
+    expect(await readDraft(db, "otra")).toEqual({});
+  });
+
+  it("guarda solo el hash, no el token", async () => {
+    const { db, tables } = fakeDb();
+    const r = await createSigningToken(db, "c1", T0);
+    if (!r.ok) throw new Error("x");
+    const row = tables.asociacion_borradores[0];
+    expect(row.token_hash).not.toBe(r.token);
+    expect(row.token_hash).toBe(createHash("sha256").update(r.token).digest("hex"));
+    expect(r.expiresAt.getTime()).toBe(T0.getTime() + 48 * 3600_000);
+    expect(JSON.stringify(row)).not.toContain(r.token);
+  });
+
+  it("un segundo token invalida el primero", async () => {
+    const { db } = fakeDb();
+    await saveDraftField(db, "c1", "nombre", "Ana");
+    const a = await createSigningToken(db, "c1", T0);
+    const b = await createSigningToken(db, "c1", min(T0, 1));
+    if (!a.ok || !b.ok) throw new Error("x");
+    expect(await loadDraftByToken(db, a.token, min(T0, 2))).toBeNull();
+    expect(await loadDraftByToken(db, b.token, min(T0, 2))).toEqual({
+      conversationId: "c1",
+      data: { nombre: "Ana" },
+    });
+  });
+
+  it("max 3 por hora; el cuarto falla y luego vuelve a andar", async () => {
+    const { db } = fakeDb();
+    for (let i = 0; i < 3; i++) {
+      expect((await createSigningToken(db, "c1", min(T0, i))).ok).toBe(true);
+    }
+    expect(await createSigningToken(db, "c1", min(T0, 10))).toEqual({
+      ok: false,
+      error: "demasiados_links",
+    });
+    expect((await createSigningToken(db, "c1", min(T0, 61))).ok).toBe(true);
+    // ventana reiniciada con cuenta 1: caben 2 mas
+    expect((await createSigningToken(db, "c1", min(T0, 62))).ok).toBe(true);
+    expect((await createSigningToken(db, "c1", min(T0, 63))).ok).toBe(true);
+    expect((await createSigningToken(db, "c1", min(T0, 64))).ok).toBe(false);
+  });
+
+  it("vencido, usado, desconocido o malformado -> null", async () => {
+    const { db } = fakeDb();
+    const r = await createSigningToken(db, "c1", T0);
+    if (!r.ok) throw new Error("x");
+    const exp = new Date(T0.getTime() + 48 * 3600_000);
+    expect(await loadDraftByToken(db, r.token, new Date(exp.getTime() - 1000))).not.toBeNull();
+    expect(await loadDraftByToken(db, r.token, exp)).toBeNull();
+    expect(await loadDraftByToken(db, r.token, new Date(exp.getTime() + 1000))).toBeNull();
+    expect(await loadDraftByToken(db, "desconocido", T0)).toBeNull();
+    expect(await loadDraftByToken(db, "", T0)).toBeNull();
+    await consumeDraft(db, "c1");
+    expect(await loadDraftByToken(db, r.token, min(T0, 1))).toBeNull();
+  });
+
+  it("consume borra datos y hash, marca used_at", async () => {
+    const { db, tables } = fakeDb();
+    await saveDraftField(db, "c1", "nombre", "Ana");
+    await createSigningToken(db, "c1", T0);
+    await consumeDraft(db, "c1");
+    const row = tables.asociacion_borradores[0];
+    expect(row.data).toEqual({});
+    expect(row.token_hash).toBeNull();
+    expect(row.used_at).toBeTruthy();
+  });
+
+  it("guardar sobre fila usada la resetea y conserva contadores", async () => {
+    const { db, tables } = fakeDb();
+    await saveDraftField(db, "c1", "nombre", "Ana");
+    await createSigningToken(db, "c1", T0);
+    await consumeDraft(db, "c1");
+    await saveDraftField(db, "c1", "nombre", "Beto");
+    const row = tables.asociacion_borradores[0];
+    expect(row.data).toEqual({ nombre: "Beto" });
+    expect(row.used_at).toBeNull();
+    expect(row.token_hash).toBeNull();
+    expect(row.expires_at).toBeNull();
+    expect(row.links_issued).toBe(1);
+    expect(row.links_window_start).toBeTruthy();
+  });
+
+  it("findExistingApplicant", async () => {
+    const { db } = fakeDb({
+      members: [{ dni: "111" }],
+      leads: [
+        { dni: "222", status: "nuevo" },
+        { dni: "333", status: "fuera" },
+      ],
+    });
+    expect(await findExistingApplicant(db, "111")).toBe("socio");
+    expect(await findExistingApplicant(db, "11.1")).toBe("socio");
+    expect(await findExistingApplicant(db, "222")).toBe("lead_abierto");
+    expect(await findExistingApplicant(db, "333")).toBeNull();
+    expect(await findExistingApplicant(db, "999")).toBeNull();
+    expect(await findExistingApplicant(db, "abc")).toBeNull();
+  });
+});
