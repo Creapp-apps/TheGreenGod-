@@ -135,6 +135,13 @@ const RESUMEN_NODE: OutMessage = {
   ],
 };
 
+/** Link ya enviado: se ofrece pedir uno nuevo (vencido, perdido). */
+export const NUEVO_ENLACE = "nuevo_enlace";
+const FIRMA_NODE: OutMessage = {
+  body: COPY.asoc.firma,
+  buttons: [{ id: NUEVO_ENLACE, title: COPY.asoc.nuevoEnlace }],
+};
+
 /**
  * Mensaje del estado. a_resumen real lo arma el runner con `buildResumen` (datos del borrador);
  * acá queda una versión genérica con los mismos botones. Los t_* sin handler caen al menú.
@@ -144,7 +151,7 @@ export function nodeMessage(id: BotStateId): OutMessage {
   const step = asocStep(id);
   if (step) return { body: step.prompt };
   if (id === "a_resumen") return RESUMEN_NODE;
-  if (id === "a_firma") return { body: COPY.asoc.firma };
+  if (id === "a_firma") return FIRMA_NODE;
   return BOT_FLOW.menu.message;
 }
 

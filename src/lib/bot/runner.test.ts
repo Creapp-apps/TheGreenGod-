@@ -93,6 +93,14 @@ const session = (over: Record<string, unknown> = {}) =>
 
 const BORRADORES = "asociacion_borradores";
 
+/** Borrador completo que pasa `asociacionDatosSchema`. */
+const VALID_DRAFT: Record<string, string> = {
+  nombre: "Ana", apellido: "García", fecha_nacimiento: "1992-01-01", edad: "34", dni: "30123456",
+  email: "ana@x.com", telefono: "5491100000000", codigo_vinculacion: "geQaSJR596596", numero_tramite: "123456",
+  domicilio: "Av. Siempreviva 742", localidad: "Olivos", provincia: "Buenos Aires",
+  medico_tratante: "Dra. Prueba", medico_matricula: "MN 12345", diagnostico: "Dolor crónico",
+};
+
 function seedConv(over: Row = {}) {
   db.tables = {
     conversations: [
@@ -489,7 +497,7 @@ describe("mensajes sin texto (audio, foto...)", () => {
 describe("link de firma", () => {
   test("confirmar el resumen manda el link; el token solo queda como hash", async () => {
     seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { dni: "30123456", diagnostico: "x" } }];
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
     const logs: unknown[] = [];
     const spies = (["log", "info", "warn", "error"] as const).map((k) =>
       vi.spyOn(console, k).mockImplementation((...a: unknown[]) => void logs.push(a)),
@@ -514,7 +522,7 @@ describe("link de firma", () => {
   test("demasiados_links: aviso de espera, sin link, sigue en a_resumen", async () => {
     seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
     db.tables[BORRADORES] = [
-      { id: "b1", conversation_id: "c1", data: {}, links_issued: 3, links_window_start: new Date().toISOString() },
+      { id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT }, links_issued: 3, links_window_start: new Date().toISOString() },
     ];
     await runBot("c1", null, "confirmar");
     const msgs = sentMsgs();
@@ -522,6 +530,35 @@ describe("link de firma", () => {
     expect(msgs[0].body).toBe(COPY.asoc.demasiadosLinks);
     expect(msgs[0].link).toBeUndefined();
     expect(botState().state).toBe("a_resumen");
+  });
+
+  test("a_firma: «Nuevo enlace» manda otro link y sigue en a_firma", async () => {
+    seedConv({ bot_state: session({ state: "a_firma", retries: 1, consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
+    await runBot("c1", "Nuevo enlace", "nuevo_enlace");
+    const m = sentMsgs()[0];
+    expect(m.link?.url.startsWith(`${SITE_URL}/asociarme/firmar/`)).toBe(true);
+    expect(botState()).toMatchObject({ state: "a_firma", retries: 0 });
+  });
+
+  test("a_firma: «Nuevo enlace» con demasiados_links avisa y sigue en a_firma", async () => {
+    seedConv({ bot_state: session({ state: "a_firma", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [
+      { id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT }, links_issued: 3, links_window_start: new Date().toISOString() },
+    ];
+    await runBot("c1", null, "nuevo_enlace");
+    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.asoc.demasiadosLinks]);
+    expect(botState().state).toBe("a_firma");
+  });
+
+  test("a_firma: texto suelto cuenta reintento y a la segunda deriva", async () => {
+    seedConv({ bot_state: session({ state: "a_firma", consent: true, answers: { flujo: "asociacion" } }) });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot("c1", "listo, ya firmé");
+    expect(botState()).toMatchObject({ state: "a_firma", retries: 1 });
+    expect(sentMsgs().at(-1)?.buttons?.[0].id).toBe("nuevo_enlace");
+    await runBot("c1", "hola?");
+    expect(db.tables.conversations[0].handled_by).toBe("human");
   });
 });
 

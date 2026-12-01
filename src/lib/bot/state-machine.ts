@@ -2,7 +2,9 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { Channel } from "@/lib/meta/types";
 import type { Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
-import { asocStep, asocStepsFor, GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage } from "./flow";
+import {
+  asocStep, asocStepsFor, GUIDE_PREFIX, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
+} from "./flow";
 import type { BotStateId } from "./flow.types";
 import { optionIds, type OutMessage } from "./out-message";
 
@@ -137,6 +139,13 @@ function asocResumen(session: BotSession, event: BotEvent): BotOutcome {
   };
 }
 
+/** Link ya enviado: «Nuevo enlace» pide otro (el runner limita la tasa); texto cuenta reintento y deriva. */
+function asocFirma(session: BotSession, event: BotEvent): BotOutcome {
+  if (event.kind !== "option") return retry(session);
+  if (event.optionId !== NUEVO_ENLACE) return resend(session);
+  return { session: { ...session, retries: 0 }, out: [], effects: [{ type: "signing_link" }] };
+}
+
 export function advance(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
   // Ya atiende una persona: el bot no interviene.
   if (session.state === "handoff") return { session: { ...session, answers: { ...session.answers } }, out: [], effects: [] };
@@ -150,8 +159,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
   if (asocStep(session.state)) return asocTextStep(session, event, ctx);
   if (session.state === "a_resumen") return asocResumen(session, event);
-  // Link ya enviado: cualquier cosa reenvía el aviso, sin reintentos.
-  if (session.state === "a_firma") return resend(session);
+  if (session.state === "a_firma") return asocFirma(session, event);
 
   // Pasos t_* sin handler todavía (Tarea 9): vuelven al menú.
   if (!isStaticState(session.state)) return toMenu(session);

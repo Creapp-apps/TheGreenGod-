@@ -71,7 +71,24 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
   } catch {
     console.error("[asociacion] no se pudo consumir el borrador");
   }
+  await closeBotSession(db, claim.conversationId);
   return { ok: true };
+}
+
+/**
+ * Firmado: la conversación del bot pasa a `fin` (así "listo, ya firmé" no vuelve a pedir la firma).
+ * Best-effort: nunca hace fallar el envío ya hecho.
+ */
+async function closeBotSession(db: Db, conversationId: string) {
+  try {
+    const { error } = await db
+      .from("conversations")
+      .update({ bot_state: JSON.stringify({ state: "fin", retries: 0, consent: false, answers: {} }) })
+      .eq("id", conversationId);
+    if (error) console.error("[asociacion] no se pudo cerrar la sesión del bot");
+  } catch {
+    console.error("[asociacion] no se pudo cerrar la sesión del bot");
+  }
 }
 
 async function release(db: Db, conversationId: string) {

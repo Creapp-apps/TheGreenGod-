@@ -13,6 +13,8 @@ const st = vi.hoisted(() => ({
   limited: false,
   consumeThrows: false,
   createFails: false,
+  convUpdates: [] as { patch: Record<string, unknown>; filters: Record<string, unknown> }[],
+  convUpdateFails: false,
   org: { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as Record<string, unknown>,
 }));
 
@@ -59,6 +61,11 @@ function makeClient() {
             return { data: hit[0] ? { conversation_id: hit[0].conversation_id, data: hit[0].data } : null, error: null };
           }
           return { data: st.rows.find((r) => r.token_hash === filters.token_hash) ?? null, error: null };
+        }
+        if (table === "conversations" && op === "update") {
+          if (st.convUpdateFails) throw new Error("boom");
+          st.convUpdates.push({ patch, filters: { ...filters } });
+          return { data: null, error: null };
         }
         if (table === "business_settings") return { data: { value: st.org }, error: null };
         if (table === "public_submissions") return { data: null, count: 0, error: null };
@@ -111,6 +118,8 @@ beforeEach(() => {
   st.limited = false;
   st.consumeThrows = false;
   st.createFails = false;
+  st.convUpdates = [];
+  st.convUpdateFails = false;
   st.org = { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" };
 });
 
@@ -155,6 +164,28 @@ describe("submitByToken", () => {
     expect(st.rows[0].token_hash).toBeNull();
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false });
     expect(leads()).toHaveLength(1);
+  });
+
+  test("éxito: la sesión del bot de esa conversación pasa a fin", async () => {
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(st.convUpdates).toHaveLength(1);
+    expect(st.convUpdates[0].filters).toEqual({ id: "conv1" });
+    expect(JSON.parse(st.convUpdates[0].patch.bot_state as string)).toMatchObject({ state: "fin", retries: 0, answers: {} });
+  });
+
+  test("éxito con falla al cerrar la sesión del bot: igual ok, sin datos en el log", async () => {
+    st.convUpdateFails = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(JSON.stringify(err.mock.calls)).not.toContain("Ana");
+    expect(JSON.stringify(err.mock.calls)).not.toContain(TOKEN);
+    err.mockRestore();
+  });
+
+  test("fallo al crear el lead: no toca la sesión del bot", async () => {
+    st.createFails = true;
+    await submitByToken(TOKEN, FIRMA);
+    expect(st.convUpdates).toHaveLength(0);
   });
 
   test("firma con formato inválido: rechazada, sin lead ni consumo", async () => {

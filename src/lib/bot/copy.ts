@@ -74,14 +74,17 @@ export const COPY = {
       /** Resumen genérico si se reenvía el estado sin datos a mano. */
       generico: "📝 Revisá el resumen de tus datos y tocá *Confirmar* si está todo bien, o *Corregir* para cargarlos de nuevo.",
     },
-    firma: "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite. Si querés volver al inicio, escribí «menú».",
+    firma:
+      "📩 Ya te enviamos el enlace para firmar tu solicitud. Cuando la firmes, seguimos con tu trámite.\n\n" +
+      "Si el enlace venció o no lo encontrás, tocá *Nuevo enlace*. Para volver al inicio, escribí «menú».",
+    nuevoEnlace: "Nuevo enlace",
     /** Mensaje con el link de firma (botón "Revisar y firmar"). */
     linkFirma:
       "✅ ¡Listo! Ya preparamos tu solicitud. Tocá el botón para revisarla y firmarla. 🔒\n\n" +
       "El enlace vence en 48 h y se puede usar una sola vez.",
     linkLabel: "Revisar y firmar",
     demasiadosLinks:
-      "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y tocá *Confirmar* de nuevo, o escribí «persona» y te ayuda alguien del equipo.",
+      "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y volvé a intentarlo, o escribí «persona» y te ayuda alguien del equipo.",
     /** Usuario existente detectado por DNI al armar el resumen (se deriva al equipo). */
     existente: {
       socio: "🙌 ¡Qué bueno verte de nuevo! Con ese DNI ya figurás como socio/a de The Green God, así que no hace falta una nueva solicitud.",

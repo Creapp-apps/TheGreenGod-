@@ -43,7 +43,9 @@ const SIGNING_PATH = `${SITE_URL}/asociarme/firmar/`;
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
 /** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
-const BUTTON_STATES = new Set<BotStateId>(["menu", "asoc_estado", "consentimiento", "guias", "a_resumen", "t_confirmar"]);
+const BUTTON_STATES = new Set<BotStateId>([
+  "menu", "asoc_estado", "consentimiento", "guias", "a_resumen", "a_firma", "t_confirmar",
+]);
 
 /** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */
 const ANSWER_KEYS: readonly string[] = ["flujo", ...TURNO_KEYS];
@@ -183,7 +185,8 @@ export async function runBot(
     } else if (BUTTON_STATES.has(prev.state)) {
       const current =
         prev.state === "t_confirmar" ? (await renderTurnoState(prev, await getTurno(), tctx))[0] : nodeMessage(prev.state);
-      event = await classifyBounded(text!, toOptions(current));
+      // Primero los intents globales deterministas («persona», «menú»): no dependen del LLM.
+      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, toOptions(current)));
     } else {
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
@@ -232,8 +235,9 @@ export async function runBot(
       if (r.ok) {
         out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${SIGNING_PATH}${r.token}` } });
       } else {
-        // Sin link: sigue en el resumen para poder confirmar de nuevo más tarde.
-        session = { ...session, state: "a_resumen", retries: 0 };
+        // Sin link: desde el resumen se vuelve al resumen (Confirmar de nuevo); desde a_firma queda en
+        // a_firma (botón «Nuevo enlace»).
+        session = { ...session, state: prev.state === "a_firma" ? "a_firma" : "a_resumen", retries: 0 };
         out.push({ body: COPY.asoc.demasiadosLinks });
       }
     }

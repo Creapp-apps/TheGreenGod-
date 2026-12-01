@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { buildResumen } from "./asociacion";
+import { COPY } from "../copy";
 import { advance, type BotContext, type BotSession, type Effect } from "../state-machine";
 import { ASOC_STEPS, nodeMessage } from "../flow";
 import type { BotStateId } from "../flow.types";
@@ -144,11 +145,34 @@ describe("asociación: resumen y firma", () => {
     expect(o.out).toEqual([]);
   });
 
-  test("a_firma: texto reenvía el aviso sin cambiar de estado; 'menu' vuelve al menú", () => {
-    const o = advance(sess("a_firma"), text("hola"), wa);
-    expect(o.session.state).toBe("a_firma");
-    expect(o.out).toHaveLength(1);
+  test("a_firma: el mensaje ofrece el botón «Nuevo enlace» (≤ 20)", () => {
+    const m = nodeMessage("a_firma");
+    expect(m.buttons).toEqual([{ id: "nuevo_enlace", title: "Nuevo enlace" }]);
+    expect(m.buttons![0].title.length).toBeLessThanOrEqual(20);
+  });
+
+  test("a_firma: texto cuenta reintento (aviso + mensaje) y deriva al llegar a MAX_RETRIES; 'menu' vuelve al menú", () => {
+    const o = advance(sess("a_firma"), text("listo, ya firmé"), wa);
+    expect(o.session).toMatchObject({ state: "a_firma", retries: 1 });
+    expect(o.out).toEqual([{ body: COPY.noEntendido }, nodeMessage("a_firma")]);
+    const h = advance(o.session, text("hola?"), wa);
+    expect(h.handoff).toBe(true);
+    expect(h.session.state).toBe("handoff");
     expect(advance(sess("a_firma"), { kind: "intent", intent: "menu" }, wa).session.state).toBe("menu");
+  });
+
+  test("a_firma: «Nuevo enlace» re-emite signing_link sin mensajes", () => {
+    const o = advance(sess("a_firma", { retries: 1 }), { kind: "option", optionId: "nuevo_enlace" }, wa);
+    expect(o.session).toMatchObject({ state: "a_firma", retries: 0 });
+    expect(o.effects).toEqual([{ type: "signing_link" }]);
+    expect(o.out).toEqual([]);
+  });
+
+  test("a_firma: botón viejo reenvía sin sumar reintento", () => {
+    const o = advance(sess("a_firma"), { kind: "option", optionId: "confirmar" }, wa);
+    expect(o.session).toMatchObject({ state: "a_firma", retries: 0 });
+    expect(o.effects).toEqual([]);
+    expect(o.out).toEqual([nodeMessage("a_firma")]);
   });
 });
 
