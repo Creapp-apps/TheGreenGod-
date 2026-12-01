@@ -120,21 +120,34 @@ describe("recordInbound", () => {
     expect(db.convs[0]).toMatchObject({ last_inbound_at: t1.toISOString(), unread: 1 });
   });
 
-  it("update falla dos veces: true, no lanza, log genérico sin texto", async () => {
+  it("update completo falla dos veces: el update angosto deja last_inbound_at, true, sin log de texto", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     db.failUpdates = 2;
     expect(await recordInbound({ ...base, messageExternalId: "w1", text: "secreto", at: t1 })).toBe(true);
+    expect(db.convs[0].last_inbound_at).toBe(t1.toISOString());
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).not.toContain("secreto");
+    expect(logged).not.toContain("w1");
+    log.mockRestore();
+  });
+
+  it("todo falla: true, no lanza, log genérico sin texto ni ids", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.failUpdates = 4;
+    expect(await recordInbound({ ...base, messageExternalId: "w1", text: "secreto", at: t1 })).toBe(true);
+    expect(db.convs[0].last_inbound_at).toBeNull();
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).toContain("[inbox]");
     expect(logged).not.toContain("secreto");
     expect(logged).not.toContain("w1");
+    expect(logged).not.toContain("549111");
     log.mockRestore();
   });
 
   it("duplicado con last_inbound_at null: repara marcas y vista previa, false", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const m = { ...base, messageExternalId: "w1", text: "hola", at: t1 };
-    db.failUpdates = 2;
+    db.failUpdates = 4;
     await recordInbound(m);
     expect(db.convs[0].last_inbound_at).toBeNull();
     expect(await recordInbound(m)).toBe(false);

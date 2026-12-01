@@ -87,6 +87,15 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
       .eq("id", conv.id);
     if (!updErr) return true;
   }
+  // Último recurso: al menos last_inbound_at (la ventana de 24 h del runner y del
+  // compositor depende de esa marca); la vista previa se autorrepara al reentregar.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error: narrowErr } = await admin
+      .from("conversations")
+      .update({ last_inbound_at: at.toISOString() })
+      .eq("id", conv.id);
+    if (!narrowErr) return true;
+  }
   // El mensaje ES nuevo: el bot debe correr aunque falle el update.
   console.error("[inbox] no se pudo actualizar la conversación");
   return true;
