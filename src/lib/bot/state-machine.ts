@@ -22,6 +22,8 @@ export type BotSession = {
   consent: boolean;
   /** Solo datos no sensibles (p. ej. `flujo`). Los datos personales van al borrador vía efectos. */
   answers: Record<string, string>;
+  /** ISO de la última persistencia (lo pone el runner). Sesiones viejas pueden no tenerlo. */
+  touchedAt?: string;
 };
 
 export type Effect =
@@ -47,6 +49,11 @@ export type BotOutcome = {
 export type BotContext = { channel: Channel };
 
 export const MAX_RETRIES = 2;
+
+/** Estados en los que el bot espera una respuesta para seguir el trámite (aviso de inactividad y reinicio a las 4 h). */
+export function isMidFlow(state: BotStateId): boolean {
+  return state === "asoc_estado" || state === "consentimiento" || state.startsWith("a_") || state.startsWith("t_");
+}
 
 export const freshSession = (): BotSession => ({ state: "menu", retries: 0, consent: false, answers: {} });
 

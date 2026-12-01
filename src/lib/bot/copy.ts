@@ -163,4 +163,8 @@ export const COPY = {
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
   /** Mensaje entrante sin texto (audio, foto, documento, sticker...). */
   soloTexto: "Por ahora solo puedo leer mensajes de texto 😊. Escribime tu respuesta o tocá una de las opciones.",
+  /** Sesión a medias de más de 4 h: se reinicia y sigue la bienvenida. */
+  sesionVencida: "⏰ Pasó un tiempo desde tu último mensaje, así que empezamos de nuevo 😊",
+  /** Respuesta afirmativa al aviso de inactividad: sigue la pregunta actual. */
+  seguimos: "¡Genial, seguimos! 😊",
 } as const;

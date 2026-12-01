@@ -17,12 +17,13 @@ import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyReply, detectGlobalIntent } from "./nlu";
+import { classifyReply, detectGlobalIntent, normalize } from "./nlu";
 import { redactInboundText } from "./redaccion";
 import { renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
   freshSession,
+  isMidFlow,
   toHandoff,
   welcomeOutcome,
   type BotEvent,
@@ -42,6 +43,14 @@ const WINDOW_MS = 24 * 3600_000;
 const NLU_TIMEOUT_MS = 8_000;
 const CONSENT_TEXT_VERSION = "v1";
 const SIGNING_PATH = `${SITE_URL}/asociarme/firmar/`;
+
+/** Una sesión a medias sin tocar por más de esto se reinicia al volver a escribir. */
+const SESSION_TTL_MS = 4 * 3600_000;
+
+/** Respuestas cortas al aviso de inactividad (texto normalizado): repiten la pregunta sin avanzar. */
+const AFIRMACIONES = new Set([
+  "si", "sii", "siii", "aca", "aqui", "estoy", "estoy aca", "estoy aqui", "presente", "ok", "dale", "hola",
+]);
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
@@ -64,10 +73,12 @@ type Conv = {
   bot_state: string | null;
   contact_id: string | null;
   lead_id: string | null;
+  bot_waiting_since: string | null;
+  bot_nudged_at: string | null;
 };
 
 const CONV_COLS =
-  "id, channel, external_id, contact_name, last_inbound_at, bot_active, handled_by, bot_state, contact_id, lead_id";
+  "id, channel, external_id, contact_name, last_inbound_at, bot_active, handled_by, bot_state, contact_id, lead_id, bot_waiting_since, bot_nudged_at";
 
 const isTurnoState = (s: BotStateId) => s.startsWith("t_");
 
@@ -110,10 +121,17 @@ function parseSession(raw: string | null): BotSession | null {
 }
 
 /** Lo único que se guarda en `bot_state`: sin datos de la asociación (van al borrador). */
-function toStored(s: BotSession): BotSession {
+function toStored(s: BotSession, touchedAt: string): BotSession {
   const answers: Record<string, string> = {};
   for (const k of ANSWER_KEYS) if (typeof s.answers[k] === "string") answers[k] = s.answers[k];
-  return { state: s.state, retries: s.retries, consent: s.consent, answers };
+  return { state: s.state, retries: s.retries, consent: s.consent, answers, touchedAt };
+}
+
+/** A medias y sin tocar por más de 4 h. Sin `touchedAt` (o inválido) nunca vence. */
+function isExpired(s: BotSession, now: Date): boolean {
+  if (!isMidFlow(s.state) || !s.touchedAt) return false;
+  const t = Date.parse(s.touchedAt);
+  return Number.isFinite(t) && now.getTime() - t > SESSION_TTL_MS;
 }
 
 /** NLU acotado: si tarda o falla, cuenta como "no entendido". */
@@ -164,6 +182,10 @@ export async function runBot(
   const stored = parseSession(conv.bot_state);
   const prev = stored ?? freshSession();
 
+  /** Mensaje del estado actual, re-renderizado (los t_* con datos frescos). */
+  const renderCurrent = async (): Promise<OutMessage[]> =>
+    isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state)];
+
   // ------------------------------------------------------------------ evento -> outcome
   let outcome: BotOutcome;
   let readOnly = false; // respuesta sin cambios de estado (mensaje sin texto)
@@ -175,12 +197,18 @@ export async function runBot(
       first?.kind === "intent" && first.intent === "humano"
         ? advance(prev, first, { channel: conv.channel })
         : welcomeOutcome();
+  } else if (isExpired(stored, now())) {
+    // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
+    // bienvenida. El mensaje entrante no se procesa como respuesta.
+    const fresh = welcomeOutcome();
+    outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
+  } else if (conv.bot_nudged_at && !optionId && text && AFIRMACIONES.has(normalize(text))) {
+    // Respuesta al aviso de inactividad: se repite la pregunta sin avanzar ni tocar reintentos (Review Focus 2).
+    // Sí persiste: limpia el aviso y renueva la espera.
+    outcome = { session: prev, out: [{ body: COPY.seguimos }, ...(await renderCurrent())], effects: [] };
   } else if (!optionId && !text) {
     // Audio, foto, documento, sticker...: se repite la pregunta sin avanzar ni sumar reintento (Review Focus 2).
-    const current = isTurnoState(prev.state)
-      ? await renderTurnoState(prev, await getTurno(), tctx)
-      : [nodeMessage(prev.state)];
-    outcome = { session: prev, out: [{ body: COPY.soloTexto }, ...current], effects: [] };
+    outcome = { session: prev, out: [{ body: COPY.soloTexto }, ...(await renderCurrent())], effects: [] };
     readOnly = true;
   } else {
     let event: BotEvent;
@@ -351,9 +379,13 @@ export async function runBot(
   const withConsent = !!consentEffect && delivered;
   const needsLead = Object.keys(leadUpdate).length > 0;
   let { contact_id: contactId, lead_id: leadId } = conv;
+  const nowIso = now().toISOString();
   const convPatch: Record<string, unknown> = {
-    bot_state: JSON.stringify(toStored(session)),
+    bot_state: JSON.stringify(toStored(session, nowIso)),
     bot_active: !handoff,
+    // Espera de respuesta (para el aviso de inactividad); toda persistencia limpia el aviso enviado.
+    bot_waiting_since: !handoff && isMidFlow(session.state) ? nowIso : null,
+    bot_nudged_at: null,
   };
 
   if ((withConsent || needsLead) && !contactId) {
@@ -406,7 +438,7 @@ export async function runBot(
   }
 
   // Sin consentimiento registrado, la sesión no lo marca.
-  if (consentEffect && !withConsent) convPatch.bot_state = JSON.stringify(toStored({ ...session, consent: prev.consent }));
+  if (consentEffect && !withConsent) convPatch.bot_state = JSON.stringify(toStored({ ...session, consent: prev.consent }, nowIso));
 
   const { error: upErr } = await db.from("conversations").update(convPatch).eq("id", conv.id);
   if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);

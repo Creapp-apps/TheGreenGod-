@@ -593,7 +593,7 @@ describe("reserva confirmada", () => {
     await runBot("c1", "Confirmar turno", "confirmar_turno", { turno });
     err.mockRestore();
     expect(turno.book).toHaveBeenCalledTimes(1);
-    expect(botState()).toEqual({ state: "fin", retries: 0, consent: true, answers: { flujo: "turno" } });
+    expect(botState()).toEqual({ state: "fin", retries: 0, consent: true, answers: { flujo: "turno" }, touchedAt: expect.any(String) });
     expect(db.tables.conversations[0].handled_by).toBe("bot");
 
     sendMessage.mockResolvedValue({ ok: true, messageId: "wamid.out" });
@@ -840,7 +840,7 @@ describe("bot_state", () => {
     });
     await runBot("c1", "Ana");
     expect(botState().answers).toEqual({ flujo: "asociacion" });
-    expect(Object.keys(botState()).sort()).toEqual(["answers", "consent", "retries", "state"]);
+    expect(Object.keys(botState()).sort()).toEqual(["answers", "consent", "retries", "state", "touchedAt"]);
   });
 });
 
@@ -1034,5 +1034,168 @@ describe("reconocer solicitante por teléfono", () => {
     db.tables.members = [{ id: "m1", contact_id: "p1", status: "activo" }];
     await runBot("c1", null, "asociarme");
     expect(botState().state).toBe("asoc_estado");
+  });
+});
+
+describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
+  const NOW = new Date();
+  const ago = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
+  const deps = (over: Record<string, unknown> = {}) => ({ now: () => NOW, turno: fakeTurno(), ...over });
+  const conv = () => db.tables.conversations[0];
+  const dniSession = (over: Record<string, unknown> = {}) =>
+    session({ state: "a_dni", retries: 1, consent: true, answers: { flujo: "asociacion" }, ...over });
+
+  test("t_nombre tocada hace 5 h: aviso + bienvenida, estado menu, turno limpio, borrador intacto", async () => {
+    seedConv({
+      bot_state: session({
+        state: "t_nombre", consent: true, touchedAt: ago(5),
+        answers: { flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30" },
+      }),
+    });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana" } }];
+    await runBot("c1", "Ana Gómez", null, deps());
+    expect(sentMsgs()[0].body).toBe(COPY.sesionVencida);
+    expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["asociarme", "otra_consulta", "guias"]);
+    expect(botState()).toMatchObject({ state: "menu", retries: 0, consent: false, answers: {} });
+    expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana" });
+  });
+
+  test("a_dni de hace 5 h: no procesa el mensaje como respuesta y no toca el borrador", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(5) }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana" } }];
+    await runBot("c1", "30123456", null, deps());
+    expect(sentMsgs().map((m) => m.body)[0]).toBe(COPY.sesionVencida);
+    expect(sentMsgs()).toHaveLength(2);
+    expect(botState()).toMatchObject({ state: "menu", answers: {} });
+    expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana" });
+    expect(conv().bot_waiting_since).toBeNull();
+    expect(conv().bot_nudged_at).toBeNull();
+  });
+
+  test("a_dni de hace 3 h: se procesa normal", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(3) }) });
+    await runBot("c1", "30123456", null, deps());
+    expect(sentText()).not.toContain(COPY.sesionVencida);
+    expect(botState().state).toBe("a_email");
+    expect(db.tables[BORRADORES][0].data).toEqual({ dni: "30123456" });
+  });
+
+  test("menu de hace 10 h: no se reinicia", async () => {
+    seedConv({ bot_state: session({ touchedAt: ago(10) }) });
+    await runBot("c1", null, "asociarme", deps());
+    expect(sentText()).not.toContain(COPY.sesionVencida);
+    expect(botState().state).toBe("asoc_estado");
+  });
+
+  test("sesión guardada sin touchedAt: no se reinicia", async () => {
+    seedConv({ bot_state: dniSession() });
+    await runBot("c1", "30123456", null, deps());
+    expect(sentText()).not.toContain(COPY.sesionVencida);
+    expect(botState().state).toBe("a_email");
+  });
+
+  test("cada persistencia guarda touchedAt = now", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(1) }) });
+    await runBot("c1", "30123456", null, deps());
+    expect(botState().touchedAt).toBe(NOW.toISOString());
+  });
+
+  test("con aviso enviado, «sí» en a_dni: seguimos + pregunta, sin cambiar estado ni reintentos (Review Focus 2)", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(1) }), bot_nudged_at: ago(0.5), bot_waiting_since: ago(1) });
+    await runBot("c1", "Sí!", null, deps());
+    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.seguimos, COPY.asoc.prompts.a_dni]);
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(botState()).toMatchObject({ state: "a_dni", retries: 1, answers: { flujo: "asociacion" } });
+    expect(botState().touchedAt).toBe(NOW.toISOString());
+    expect(conv().bot_nudged_at).toBeNull();
+    expect(conv().bot_waiting_since).toBe(NOW.toISOString());
+    expect(db.tables[BORRADORES]).toHaveLength(0);
+  });
+
+  test.each(["si", "siii", "acá", "aquí", "Estoy acá 🙋", "presente", "ok", "dale!!", "hola", "¡Hola!"])(
+    "con aviso enviado, «%s» es una afirmación",
+    async (txt) => {
+      seedConv({ bot_state: dniSession({ touchedAt: ago(1) }), bot_nudged_at: ago(0.5) });
+      await runBot("c1", txt, null, deps());
+      expect(sentMsgs()[0].body).toBe(COPY.seguimos);
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
+    },
+  );
+
+  test("con aviso enviado, en un t_* repite el estado re-renderizado", async () => {
+    seedConv({ bot_state: session({ state: "t_medico", consent: true, answers: { flujo: "turno" } }), bot_nudged_at: ago(0.5) });
+    await runBot("c1", "dale", null, deps());
+    expect(sentMsgs()[0].body).toBe(COPY.seguimos);
+    expect(sentMsgs()[1].list?.rows[0].id).toBe("doc:d1");
+    expect(botState().state).toBe("t_medico");
+  });
+
+  test("con aviso enviado, «12345678» se procesa como DNI", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(1) }), bot_nudged_at: ago(0.5) });
+    await runBot("c1", "12345678", null, deps());
+    expect(sentText()).not.toContain(COPY.seguimos);
+    expect(botState().state).toBe("a_email");
+    expect(db.tables[BORRADORES][0].data).toEqual({ dni: "12345678" });
+    expect(conv().bot_nudged_at).toBeNull();
+  });
+
+  test("con aviso enviado, un toque de botón nunca es afirmación", async () => {
+    seedConv({ bot_nudged_at: ago(0.5) });
+    await runBot("c1", "ok", "asociarme", deps());
+    expect(sentText()).not.toContain(COPY.seguimos);
+    expect(botState().state).toBe("asoc_estado");
+  });
+
+  test("sin aviso, «sí» en a_dni se procesa normal (DNI inválido)", async () => {
+    seedConv({ bot_state: dniSession({ touchedAt: ago(1) }) });
+    await runBot("c1", "sí", null, deps());
+    expect(sentText()).not.toContain(COPY.seguimos);
+    expect(botState()).toMatchObject({ state: "a_dni", retries: 2 });
+  });
+
+  test("respuesta al aviso con envío fallido: no persiste nada", async () => {
+    const st = dniSession({ touchedAt: ago(1) });
+    seedConv({ bot_state: st, bot_nudged_at: ago(0.5) });
+    sendMessage.mockResolvedValue({ ok: false, error: "x" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runBot("c1", "sí", null, deps());
+    err.mockRestore();
+    expect(conv().bot_state).toBe(st);
+    expect(conv().bot_nudged_at).toBe(ago(0.5));
+  });
+
+  test("reinicio por vencimiento con envío fallido: no persiste nada", async () => {
+    const st = dniSession({ touchedAt: ago(5) });
+    seedConv({ bot_state: st });
+    sendMessage.mockResolvedValue({ ok: false, error: "x" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runBot("c1", "hola", null, deps());
+    err.mockRestore();
+    expect(conv().bot_state).toBe(st);
+  });
+
+  describe("bot_waiting_since / bot_nudged_at en cada persistencia", () => {
+    test.each([
+      ["asoc_estado (a medias)", session(), "asociarme", true],
+      ["a_nombre (a medias)", session({ state: "consentimiento", answers: { flujo: "asociacion" } }), "acepto", true],
+      ["t_medico (a medias)", session({ state: "consentimiento", answers: { flujo: "turno" } }), "acepto", true],
+      ["guias", session(), "guias", false],
+      ["fin", session({ state: "consentimiento", answers: { flujo: "asociacion" } }), "no_acepto", false],
+      ["menu", session({ state: "guias" }), null, false],
+    ])("%s", async (_n, st, optionId, waiting) => {
+      seedConv({ bot_state: st, bot_nudged_at: ago(0.5), bot_waiting_since: ago(1) });
+      if (optionId === null) classifyReply.mockResolvedValue({ kind: "intent", intent: "menu" });
+      await runBot("c1", optionId ? null : "menú", optionId, deps());
+      expect(conv().bot_waiting_since).toBe(waiting ? NOW.toISOString() : null);
+      expect(conv().bot_nudged_at).toBeNull();
+    });
+
+    test("handoff: bot_waiting_since null", async () => {
+      seedConv({ bot_state: dniSession(), bot_nudged_at: ago(0.5), bot_waiting_since: ago(1) });
+      await runBot("c1", "persona", null, deps());
+      expect(conv().handled_by).toBe("human");
+      expect(conv().bot_waiting_since).toBeNull();
+      expect(conv().bot_nudged_at).toBeNull();
+    });
   });
 });

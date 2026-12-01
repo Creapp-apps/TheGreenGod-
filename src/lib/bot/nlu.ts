@@ -17,7 +17,7 @@ const llmSchema = z.object({
 export type LlmResult = z.infer<typeof llmSchema>;
 
 /** Minúsculas, sin tildes ni puntuación, espacios colapsados. */
-function normalize(s: string): string {
+export function normalize(s: string): string {
   return s
     .toLowerCase()
     .normalize("NFD")
