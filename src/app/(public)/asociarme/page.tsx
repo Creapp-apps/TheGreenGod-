@@ -3,6 +3,8 @@ import { ReprocannGate } from "@/components/publico/asociacion/reprocann-gate";
 import { AsociarmeFaq, Benefits, FinalCta, Needs, Paths, TrustSeals } from "@/components/publico/asociarme/sections";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { getLandingMedia } from "@/lib/landing/public-media";
+import { getSiteCopy } from "@/lib/site-copy/public";
+import { tx } from "@/lib/site-copy/copy";
 
 export const metadata: Metadata = {
   title: "Asociarme",
@@ -15,18 +17,18 @@ export default async function AsociarmePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const [sp, media] = await Promise.all([searchParams, getLandingMedia()]);
+  const [sp, media, copy] = await Promise.all([searchParams, getLandingMedia(), getSiteCopy()]);
   const initial = sp.reprocann === "si" ? "si" : null;
 
   return (
     <div className="flex-1 bg-pub-night text-pub-on-night">
       <PageHero
         cfg={media.asociarme}
-        eyebrow="Club social de cultivo · ONG"
-        title="Sumate al club"
+        eyebrow={tx(copy.v, "asociarme.eyebrow")}
+        title={tx(copy.v, "asociarme.title")}
         compact
         tall
-        lead="Asociarte es el primer paso. Según tu situación con el REPROCANN te llevamos al camino correcto, siempre dentro del marco de la Ley 27.350."
+        lead={tx(copy.v, "asociarme.lead")}
         aside={
           <div id="empezar" className="scroll-mt-24">
             {/* Panel principal: borde de luz que gira, igual que el CTA de la portada */}
@@ -50,7 +52,7 @@ export default async function AsociarmePage({
         <Benefits />
         <Paths />
         <Needs />
-        <AsociarmeFaq />
+        <AsociarmeFaq copy={copy.v} items={copy.faq} />
         <FinalCta cfg={media.outro} />
       </div>
     </div>

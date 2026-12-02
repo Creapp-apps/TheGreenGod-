@@ -6,6 +6,8 @@ import { getLandingMedia } from "@/lib/landing/public-media";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
 import { CtaBand } from "@/components/publico/landing/cta-band";
+import { getSiteCopy } from "@/lib/site-copy/public";
+import { tx } from "@/lib/site-copy/copy";
 
 export const metadata: Metadata = {
   title: "Guías",
@@ -16,17 +18,17 @@ export const metadata: Metadata = {
 const ICON = { "mi-argentina": UserCheck, reprocann: FileCheck2, "ley-27350": Scale } as const;
 
 export default async function GuiasPage() {
-  const media = await getLandingMedia();
+  const [media, { v: copy }] = await Promise.all([getLandingMedia(), getSiteCopy()]);
   return (
     <>
       <PageHero
         cfg={media.guias}
-        eyebrow="Guías · paso a paso"
-        title="Guías"
+        eyebrow={tx(copy, "guias.eyebrow")}
+        title={tx(copy, "guias.title")}
         lead={
           <>
-            <span className="font-bold text-pub-on-night">Todo lo que necesitás saber, paso a paso.</span>{" "}
-            Tres guías claras y directas para que hagas tu trámite sin dudas. Seguilas en orden o andá directo a la que necesites.
+            <span className="font-bold text-pub-on-night">{tx(copy, "guias.lead_strong")}</span>{" "}
+            {tx(copy, "guias.lead")}
           </>
         }
       />
@@ -71,7 +73,7 @@ export default async function GuiasPage() {
         </ScrollReveal>
       </section>
 
-      <CtaBand cfg={media.outro} title="Empezá hoy, te acompañamos" text="Si algo no te cierra, nuestro equipo y el chat están para ayudarte." href="/asociarme" label="Quiero asociarme" />
+      <CtaBand cfg={media.outro} title={tx(copy, "guias.cta_title")} text={tx(copy, "guias.cta_text")} href="/asociarme" label={tx(copy, "guias.cta_button")} />
     </>
   );
 }

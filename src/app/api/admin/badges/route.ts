@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { getNavCounts } from "@/lib/admin/summary";
+import { countMissingOrgDocs } from "@/lib/org/documents-status";
 
 export const dynamic = "force-dynamic";
 
@@ -11,5 +12,7 @@ export async function GET() {
   const { data } = await db.auth.getClaims();
   if (!data?.claims) return NextResponse.json({ error: "no_autorizado" }, { status: 401 });
   const { bandeja, turnos, expedientes } = await getNavCounts(db);
-  return NextResponse.json({ bandeja, turnos, expedientes }, { headers: { "Cache-Control": "no-store" } });
+  const { data: prof } = await db.from("profiles").select("role").eq("id", data.claims.sub).maybeSingle();
+  const documentos = await countMissingOrgDocs(db, prof?.role === "admin");
+  return NextResponse.json({ bandeja, turnos, expedientes, documentos }, { headers: { "Cache-Control": "no-store" } });
 }

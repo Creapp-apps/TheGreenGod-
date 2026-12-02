@@ -1,0 +1,101 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireRole } from "@/lib/auth/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createServerClient } from "@/lib/supabase/server";
+import { DOC_LIMITS, ORG_DOC_KEYS, safeFileName } from "@/lib/org/documents";
+
+const BUCKET = "org-documents";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Result = { ok: boolean; error?: string };
+
+// Tabla sin tipos generados todavía: cliente sin tipos. Solo admin (y RLS lo exige igual).
+async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
+  const me = await requireRole("admin");
+  return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
+}
+
+export type OrgDocFile = { id: string; doc_key: string; file_name: string; mime: string; size_bytes: number; uploaded_at: string };
+
+export async function listOrgDocuments(): Promise<OrgDocFile[]> {
+  const { supabase } = await db();
+  const { data, error } = await supabase
+    .from("org_documents")
+    .select("id,doc_key,file_name,mime,size_bytes,uploaded_at")
+    .order("uploaded_at", { ascending: false });
+  if (error) console.error("[documentos] listOrgDocuments falló");
+  return (data ?? []) as OrgDocFile[];
+}
+
+/** FormData: doc_key, file (PDF/JPG/PNG/WebP, hasta 10 MB). Hasta 6 archivos por documento. */
+export async function uploadOrgDocument(form: FormData): Promise<Result> {
+  const { supabase, userId } = await db();
+  const key = String(form.get("doc_key") ?? "");
+  const file = form.get("file");
+  if (!ORG_DOC_KEYS.has(key)) return { ok: false, error: "Documento desconocido." };
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Elegí un archivo." };
+  const ext = DOC_LIMITS.types[file.type];
+  if (!ext) return { ok: false, error: "El archivo debe ser PDF, JPG, PNG o WebP." };
+  if (file.size > DOC_LIMITS.maxBytes) return { ok: false, error: "El archivo pesa más de 10 MB." };
+
+  const { count } = await supabase.from("org_documents").select("id", { count: "exact", head: true }).eq("doc_key", key);
+  if ((count ?? 0) >= DOC_LIMITS.maxFilesPerDoc) return { ok: false, error: `Ya hay ${DOC_LIMITS.maxFilesPerDoc} archivos en este documento. Eliminá alguno para subir otro.` };
+
+  const path = `${key}/${crypto.randomUUID()}.${ext}`;
+  const admin = createAdminClient();
+  const up = await admin.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+  if (up.error) {
+    console.error("[documentos] subida falló");
+    return { ok: false, error: "No se pudo subir el archivo." };
+  }
+
+  const { error } = await supabase.from("org_documents").insert({
+    doc_key: key,
+    file_path: path,
+    file_name: safeFileName(file.name),
+    mime: file.type,
+    size_bytes: file.size,
+    uploaded_by: userId,
+  });
+  if (error) {
+    console.error("[documentos] insert falló", error.code);
+    await admin.storage.from(BUCKET).remove([path]);
+    return { ok: false, error: "No se pudo guardar el documento." };
+  }
+  revalidatePath("/admin/ajustes/documentos");
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+export async function deleteOrgDocument(id: string): Promise<Result> {
+  const { supabase } = await db();
+  if (!UUID.test(id)) return { ok: false, error: "Archivo inválido." };
+  const { data: row } = await supabase.from("org_documents").select("file_path").eq("id", id).maybeSingle();
+  const path = (row as { file_path: string } | null)?.file_path;
+  if (!path) return { ok: false, error: "No se encontró el archivo." };
+
+  const { error } = await supabase.from("org_documents").delete().eq("id", id);
+  if (error) {
+    console.error("[documentos] delete falló", error.code);
+    return { ok: false, error: "No se pudo eliminar." };
+  }
+  // El registro ya no existe; si falla el borrado del archivo solo queda un objeto huérfano.
+  await createAdminClient().storage.from(BUCKET).remove([path]);
+  revalidatePath("/admin/ajustes/documentos");
+  revalidatePath("/admin", "layout");
+  return { ok: true };
+}
+
+/** URL firmada (5 minutos) para abrir un documento. Solo admin; el bucket es privado. */
+export async function getOrgDocumentUrl(id: string): Promise<{ ok: boolean; url?: string; error?: string }> {
+  const { supabase } = await db();
+  if (!UUID.test(id)) return { ok: false, error: "Archivo inválido." };
+  const { data: row } = await supabase.from("org_documents").select("file_path").eq("id", id).maybeSingle();
+  const path = (row as { file_path: string } | null)?.file_path;
+  if (!path) return { ok: false, error: "No se encontró el archivo." };
+  const { data, error } = await createAdminClient().storage.from(BUCKET).createSignedUrl(path, 300);
+  if (error || !data) return { ok: false, error: "No se pudo abrir el archivo." };
+  return { ok: true, url: data.signedUrl };
+}

@@ -11,3 +11,12 @@ export const NAV: NavItem[] = [
 ];
 
 export const HEADER_CTA: NavItem = { href: "/asociarme", label: "Asociarme" };
+
+/** Menú con las etiquetas que la ONG definió en Ajustes → Textos del sitio. */
+export function navFromCopy(c: Record<string, string>): { nav: NavItem[]; cta: NavItem } {
+  const labels = ["nav.home", "nav.guides", "nav.catalog", "nav.appointments", "nav.contact"];
+  return {
+    nav: NAV.map((i, k) => ({ ...i, label: c[labels[k]] || i.label })),
+    cta: { ...HEADER_CTA, label: c["nav.cta"] || HEADER_CTA.label },
+  };
+}

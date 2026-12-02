@@ -4,6 +4,8 @@ import { FocalImage } from "@/components/publico/landing/focal-image";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
 import type { SlotConfig } from "@/lib/landing/media";
 import type { PublicContact } from "@/lib/org/public-contact";
+import { parseHighlight, tx } from "@/lib/site-copy/copy";
+import { DEFAULT_COPY } from "@/lib/site-copy/schema";
 
 /**
  * Contacto: foto de fondo (slot "contacto") + mensaje a la izquierda y el formulario en un
@@ -13,10 +15,12 @@ export function ContactSection({
   cfg,
   contact,
   headingLevel = "h2",
+  copy = DEFAULT_COPY,
 }: {
   cfg: SlotConfig;
   contact?: PublicContact;
   headingLevel?: "h1" | "h2";
+  copy?: Record<string, string>;
 }) {
   const H = headingLevel;
   const rows = [
@@ -32,12 +36,12 @@ export function ContactSection({
       <div className="absolute inset-0 bg-gradient-to-b from-pub-night via-transparent to-pub-night" />
       <ScrollReveal className="relative z-10 mx-auto grid max-w-[1400px] items-center gap-12 px-5 sm:px-[4.5vw] md:grid-cols-[1.05fr_1fr] md:gap-16" y={60}>
         <div data-rv className="max-md:text-center">
-          <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">Contacto</p>
+          <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">{tx(copy, "contact.badge")}</p>
           <H id="contacto-t" className="mt-5 font-pub-serif text-[clamp(38px,5.6vw,92px)] font-bold leading-[.95] tracking-[-.04em]">
-            ¿Preferís que <span className="text-pub-lime">te contactemos?</span>
+            {parseHighlight(tx(copy, "contact.title")).map((p, i) => (p.hl ? <span key={i} className="text-pub-lime">{p.text}</span> : <span key={i}>{p.text}</span>))}
           </H>
           <p className="mt-6 max-w-[44ch] text-lg leading-relaxed text-pub-on-night/85 max-md:mx-auto">
-            Dejanos tus datos y una consulta, y te escribimos o te llamamos para orientarte. No te compromete a nada.
+            {tx(copy, "contact.text")}
           </p>
           {rows.length > 0 && (
             <ul className="mt-8 space-y-3 max-md:mx-auto max-md:w-fit">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -22,27 +23,48 @@ export function DoctorTabs({
   const [tab, setTab] = useState<Key>("datos");
   const panels: Record<Key, React.ReactNode> = { datos, horarios, licencias };
   return (
-    <div className="space-y-5">
-      <div role="tablist" className="flex gap-1 border-b border-neutral-200">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            type="button"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-sm",
-              tab === t.key
-                ? "border-neutral-900 font-medium text-neutral-900"
-                : "border-transparent text-neutral-500 hover:text-neutral-900",
-            )}
+    <MotionConfig reducedMotion="user">
+      <div className="space-y-5">
+        <LayoutGroup id="doctor-tabs">
+          <div role="tablist" className="flex gap-1 border-b border-neutral-200">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                role="tab"
+                type="button"
+                aria-selected={tab === t.key}
+                onClick={() => setTab(t.key)}
+                className={cn(
+                  "relative px-3 py-2 text-sm transition-colors duration-200",
+                  tab === t.key ? "font-medium text-neutral-900" : "text-neutral-500 hover:text-neutral-900",
+                )}
+              >
+                {t.label}
+                {tab === t.key ? (
+                  <motion.span
+                    layoutId="doctor-tab-underline"
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -bottom-px h-0.5 bg-neutral-900"
+                    transition={{ type: "spring", stiffness: 520, damping: 40, mass: 0.8 }}
+                  />
+                ) : null}
+              </button>
+            ))}
+          </div>
+        </LayoutGroup>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={tab}
+            role="tabpanel"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
           >
-            {t.label}
-          </button>
-        ))}
+            {panels[tab]}
+          </motion.div>
+        </AnimatePresence>
       </div>
-      <div role="tabpanel">{panels[tab]}</div>
-    </div>
+    </MotionConfig>
   );
 }

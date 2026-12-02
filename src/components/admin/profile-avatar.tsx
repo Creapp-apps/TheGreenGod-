@@ -1,0 +1,16 @@
+import Image from "next/image";
+import { cn } from "@/lib/utils";
+
+// Avatar de la cuenta con el logo de la ONG: medallón circular con el rostro oficial, un aro
+// lima sutil y un puntito verde de "sesión activa". Es decorativo (el nombre y el correo van al lado).
+export function ProfileAvatar({ className }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("relative inline-flex shrink-0", className)}>
+      <span className="absolute -inset-1 rounded-full bg-pub-lime/20 blur-md" />
+      <span className="relative flex size-full items-center justify-center overflow-hidden rounded-full border border-pub-lime/50 bg-pub-night-2 shadow-md shadow-black/40 ring-2 ring-pub-night">
+        <Image src="/logo-greengod.png" alt="" width={1064} height={1091} sizes="48px" className="size-[88%] object-contain drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]" />
+      </span>
+      <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-pub-night bg-pub-lime" />
+    </span>
+  );
+}

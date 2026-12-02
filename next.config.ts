@@ -10,6 +10,8 @@ const supabaseHost = (() => {
 })();
 
 const nextConfig: NextConfig = {
+  // Archivos que se suben desde el panel (comprobantes de compras y documentos de la ONG: hasta 10 MB).
+  experimental: { serverActions: { bodySizeLimit: "12mb" } },
   images: {
     remotePatterns: supabaseHost
       ? [{ protocol: "https", hostname: supabaseHost, pathname: "/storage/v1/object/public/**" }]

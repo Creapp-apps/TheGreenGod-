@@ -1,8 +1,8 @@
 import Link from "next/link";
+import { UrlSegmented } from "@/components/admin/ui/segmented";
 import { Plus } from "lucide-react";
 import { listDoctors } from "./actions";
 import { DoctorsTable } from "@/components/admin/medicos/doctors-table";
-import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -24,14 +24,6 @@ export default async function MedicosPage({
     q,
   });
 
-  const href = (value?: string) => {
-    const p = new URLSearchParams();
-    if (value) p.set("estado", value);
-    if (q) p.set("q", q);
-    const qs = p.toString();
-    return qs ? `/admin/medicos?${qs}` : "/admin/medicos";
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
@@ -46,20 +38,11 @@ export default async function MedicosPage({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <nav className="flex gap-1">
-          {TABS.map((t) => (
-            <Link
-              key={t.label}
-              href={href(t.value)}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-sm hover:bg-neutral-100",
-                status === t.value && "bg-neutral-100 font-medium",
-              )}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
+        <UrlSegmented
+          param="estado"
+          aria-label="Estado"
+          options={TABS.map((t) => ({ value: t.value ?? "", label: t.label }))}
+        />
         <form className="ml-auto flex gap-2" action="/admin/medicos">
           {status && <input type="hidden" name="estado" value={status} />}
           <input

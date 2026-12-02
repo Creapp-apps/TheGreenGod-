@@ -14,73 +14,36 @@ import { AsociacionModal } from "@/components/publico/asociacion/asociacion-moda
 import { TurnosToast } from "@/components/publico/asociacion/turnos-toast";
 import { FocalImage } from "@/components/publico/landing/focal-image";
 import type { LandingMedia, SlotId } from "@/lib/landing/media";
+import { highlightWords, parseHighlight, plain, tx } from "@/lib/site-copy/copy";
 
 const DISPLAY = "font-[family-name:var(--font-oswald)] uppercase";
 const SANS = "font-pub-serif"; // token histórico: hoy es Bricolage Grotesque (sans de display)
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
-const QUOTE =
-  "Cultivar es un derecho, no un trámite — un club social con respaldo legal y médico real, hecho para acompañarte.".split(" ");
-const HIGHLIGHT = new Set(["derecho,", "trámite"]);
-
-const TRUST = [
-  { k: "Médicos", t: "Médicos del REFEPS", d: "Profesionales con matrícula verificable." },
-  { k: "Marco legal", t: "Ley 27.350", d: "Todo dentro del marco legal vigente." },
-  { k: "Tus datos", t: "Confidencialidad", d: "Tus datos de salud, con reserva (Ley 25.326)." },
+// Lo que no cambia por ONG: orden, enlaces, fotos y descripciones de las imágenes.
+// Los textos viven en Ajustes → Textos del sitio (ver src/lib/site-copy/schema.ts).
+const PATH_BASE: { slot: SlotId; n: string; href: string; alt: string }[] = [
+  { slot: "path1", n: "01", href: "/asociarme", alt: "Planta de cannabis alta en un cuarto de cultivo" },
+  { slot: "path2", n: "02", href: "/turnos", alt: "Planta de cannabis verde y fresca" },
+  { slot: "path3", n: "03", href: "/asociarme", alt: "Flor de cannabis de hojas violetas" },
+  { slot: "path4", n: "04", href: "/guias", alt: "Macro de una flor de cannabis con tricomas" },
 ];
 
-const STEPS = [
-  { t: "Te asociás", d: "Un clic. Elegís tu camino: con o sin REPROCANN." },
-  { t: "Te acompañamos", d: "Si te falta, turno con un médico del REFEPS." },
-  { t: "Gestionamos", d: "Cargamos tus datos y la solicitud ante el REPROCANN." },
-  { t: "Sos parte", d: "Cultivo, aceites y comunidad, con respaldo legal." },
-];
+/** Texto con tramos resaltados en lima (*así*). */
+function Hl({ text }: { text: string }) {
+  return (
+    <>
+      {parseHighlight(text).map((p, i) => (p.hl ? <span key={i} className="text-pub-lime">{p.text}</span> : <span key={i}>{p.text}</span>))}
+    </>
+  );
+}
 
-type Path = { slot: SlotId; n: string; title: string; tags: string[]; body: string; cta: string; href: string; alt: string };
-const PATHS: Path[] = [
-  {
-    slot: "path1",
-    n: "01",
-    title: "Ya tengo REPROCANN",
-    tags: ["Con REPROCANN", "Alta directa"],
-    body: "Cargás tus datos y un asesor del club cierra tu asociación. Sin vueltas.",
-    cta: "Asociarme",
-    href: "/asociarme",
-    alt: "Planta de cannabis alta en un cuarto de cultivo",
-  },
-  {
-    slot: "path2",
-    n: "02",
-    title: "Quiero tramitarlo",
-    tags: ["Sin REPROCANN", "Turno médico"],
-    body: "Te acompañamos: turno con un médico del REFEPS y gestionamos tu solicitud ante el REPROCANN.",
-    cta: "Reservar turno",
-    href: "/turnos",
-    alt: "Planta de cannabis verde y fresca",
-  },
-  {
-    slot: "path3",
-    n: "03",
-    title: "Sos parte",
-    tags: ["Club social · ONG", "Comunidad"],
-    body: "Cultivo, aceites y comunidad, con respaldo legal.",
-    cta: "Quiero asociarme",
-    href: "/asociarme",
-    alt: "Flor de cannabis de hojas violetas",
-  },
-  {
-    slot: "path4",
-    n: "04",
-    title: "Aprender primero",
-    tags: ["Guías", "A tu ritmo"],
-    body: "Guías para entender el marco legal y el proceso antes de dar ningún paso.",
-    cta: "Ver guías",
-    href: "/guias",
-    alt: "Macro de una flor de cannabis con tricomas",
-  },
-];
-
-export function ImmersiveHome({ media }: { media: LandingMedia }) {
+export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Record<string, string> }) {
+  const c = (k: string) => tx(copy, k);
+  const trust = [1, 2, 3].map((n) => ({ k: c(`club.trust${n}_kicker`), t: c(`club.trust${n}_title`), d: c(`club.trust${n}_text`) }));
+  const steps4 = [1, 2, 3, 4].map((n) => ({ t: c(`steps.s${n}_title`), d: c(`steps.s${n}_text`) }));
+  const paths = PATH_BASE.map((b, i) => ({ ...b, title: c(`paths.p${i + 1}_title`), tags: [c(`paths.p${i + 1}_tag1`), c(`paths.p${i + 1}_tag2`)], body: c(`paths.p${i + 1}_body`), cta: c(`paths.p${i + 1}_cta`) }));
+  const quoteWords = highlightWords(c("quote.text"));
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [modal, setModal] = useState<{ open: boolean; initial: "si" | null }>({ open: false, initial: null });
@@ -226,12 +189,12 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
           <div className="mx-auto grid max-w-[1400px] items-center gap-7 md:grid-cols-[1.15fr_1fr] md:gap-12 max-md:text-center">
             <div>
               <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">
-                Club social de cultivo · ONG · Ley 27.350
+                {c("hero.badge")}
               </p>
               <p className={`${SANS} mt-5 text-[clamp(32px,4vw,64px)] font-bold leading-[.98] tracking-[-.035em]`}>
-                Tu ONG más cerca.
+                <Hl text={c("hero.headline")} />
                 <span className="block font-semibold text-pub-on-night/80 max-md:hidden">
-                  Cannabis medicinal con respaldo legal y médico real.
+                  <Hl text={c("hero.subheadline")} />
                 </span>
               </p>
               <div className="mt-7 flex gap-3 max-md:justify-center md:mt-9">
@@ -242,20 +205,20 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
                   style={{ animation: "cta-glow 2.4s ease-in-out infinite" }}
                 >
                   <span aria-hidden className="cta-anim pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/50 blur-md" style={{ animation: "cta-shine 3.2s ease-in-out infinite" }} />
-                  <span className="relative">Quiero asociarme</span>
+                  <span className="relative">{c("hero.cta_primary")}</span>
                   <span aria-hidden className="cta-anim relative ml-3" style={{ animation: "cta-nudge 1.4s ease-in-out infinite" }}>→</span>
                 </button>
                 <Link
                   href="/#como-funciona"
                   className={`inline-flex min-h-14 flex-1 items-center justify-center rounded-xl border-2 border-white/60 bg-white/10 px-7 text-lg font-bold backdrop-blur-md transition hover:bg-white hover:text-pub-night md:min-h-[4.25rem] md:flex-none md:px-10 md:text-xl ${focus}`}
                 >
-                  Más información
+                  {c("hero.cta_secondary")}
                 </Link>
               </div>
             </div>
 
             {/* CTA principal: borde de luz que gira + brillo que respira + flota */}
-            <aside aria-label="Empezá tu asociación" className="cta-anim md:justify-self-end md:w-[min(430px,100%)]" style={{ animation: "cta-float 4.5s ease-in-out infinite" }}>
+            <aside aria-label={c("hero.card_title")} className="cta-anim md:justify-self-end md:w-[min(430px,100%)]" style={{ animation: "cta-float 4.5s ease-in-out infinite" }}>
               <div className="relative overflow-hidden rounded-3xl p-[3px]">
                 <div
                   aria-hidden
@@ -268,9 +231,9 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
                 <div className="relative rounded-[1.35rem] bg-pub-night/90 p-6 backdrop-blur-xl md:p-8 max-md:text-left">
                   <div className="flex items-center gap-3">
                     <span aria-hidden className="cta-anim size-3 rounded-full bg-pub-lime" style={{ animation: "cta-glow 1.8s ease-in-out infinite" }} />
-                    <h2 className={`${SANS} text-2xl font-bold tracking-[-.03em] md:text-[34px] md:leading-none`}>Empezá tu asociación</h2>
+                    <h2 className={`${SANS} text-2xl font-bold tracking-[-.03em] md:text-[34px] md:leading-none`}>{c("hero.card_title")}</h2>
                   </div>
-                  <p className="mt-2 text-base text-pub-on-night-dim md:mt-3 md:text-lg">¿Tenés REPROCANN activo?</p>
+                  <p className="mt-2 text-base text-pub-on-night-dim md:mt-3 md:text-lg">{c("hero.card_question")}</p>
                   <div className="mt-4 space-y-2.5 md:mt-5 md:space-y-3">
                     <button
                       type="button"
@@ -278,7 +241,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
                       className={`cta-anim flex min-h-14 w-full items-center justify-between rounded-xl bg-pub-lime px-5 text-left text-lg font-bold text-pub-night hover:brightness-95 md:min-h-16 md:text-xl ${focus}`}
                       style={{ animation: "cta-glow 2.4s ease-in-out infinite" }}
                     >
-                      <span>Sí, ya lo tengo</span>
+                      <span>{c("hero.card_yes")}</span>
                       <span aria-hidden className="cta-anim" style={{ animation: "cta-nudge 1.4s ease-in-out infinite" }}>→</span>
                     </button>
                     <button
@@ -286,7 +249,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
                       onClick={openTurnos}
                       className={`flex min-h-14 w-full items-center justify-between rounded-xl border-2 border-pub-lime/70 px-5 text-left text-lg font-bold text-pub-lime transition hover:bg-pub-lime hover:text-pub-night md:min-h-16 md:text-xl ${focus}`}
                     >
-                      <span>No, todavía no</span>
+                      <span>{c("hero.card_no")}</span>
                       <span aria-hidden>→</span>
                     </button>
                   </div>
@@ -301,8 +264,8 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
           className={`${DISPLAY} pointer-events-none absolute inset-x-0 bottom-[3vh] z-10 whitespace-nowrap text-center text-[14.4vw] font-semibold leading-[.82] tracking-[-.005em] will-change-transform max-md:bottom-[11vh]`}
         >
           <span className="relative inline-block">
-            <span className="text-transparent [-webkit-text-stroke:2px_rgba(234,244,236,.9)]">The Green God<span className="sr-only">, tu ONG más cerca</span></span>
-            <span aria-hidden data-title-fill className="absolute inset-0 text-pub-lime [clip-path:inset(0_100%_0_0)] motion-reduce:[clip-path:none]">The Green God</span>
+            <span className="text-transparent [-webkit-text-stroke:2px_rgba(234,244,236,.9)]">{c("hero.brand")}<span className="sr-only">, {plain(c("hero.headline")).replace(/[.]+$/, "").toLowerCase()}</span></span>
+            <span aria-hidden data-title-fill className="absolute inset-0 text-pub-lime [clip-path:inset(0_100%_0_0)] motion-reduce:[clip-path:none]">{c("hero.brand")}</span>
           </span>
         </h1>
 
@@ -317,15 +280,15 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
       <section id="club" aria-labelledby="club-quote" className="relative z-10 -mt-[45vh] bg-pub-night px-5 pb-[14vh] pt-[10vh] sm:px-[4.5vw] motion-reduce:mt-0 motion-reduce:pt-[12vh]">
         <div className="mx-auto max-w-[1480px] md:pl-[calc(100%/3)]">
           <div data-label className={`${SANS} relative mb-10 inline-block text-[clamp(18px,1.5vw,24px)] font-semibold tracking-[-.02em]`}>
-            El club
+            {c("quote.label")}
             <svg aria-hidden viewBox="0 0 220 70" className="pointer-events-none absolute -left-8 -top-4 h-[calc(100%+32px)] w-[calc(100%+64px)]" fill="none" preserveAspectRatio="none">
               <path data-ring d="M18 38C8 20 60 6 112 6s102 12 100 30c-2 20-60 30-110 28S6 56 20 36" stroke="#b8f24a" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
           </div>
           <p id="club-quote" data-quote className={`${SANS} text-[clamp(34px,5vw,84px)] font-bold leading-[.98] tracking-[-.04em] text-pub-on-night [text-indent:18%]`}>
-            {QUOTE.map((w, i) => (
-              <span key={i} data-w className={`mr-[.24em] inline-block [text-indent:0] ${HIGHLIGHT.has(w) ? "text-pub-lime" : ""}`}>
-                {w}
+            {quoteWords.map((w, i) => (
+              <span key={i} data-w className={`mr-[.24em] inline-block [text-indent:0] ${w.hl ? "text-pub-lime" : ""}`}>
+                {w.word}
               </span>
             ))}
           </p>
@@ -336,12 +299,12 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
       <section data-club aria-labelledby="club-t" className="relative h-dvh min-h-[640px] overflow-hidden bg-pub-night-2">
         <div data-club-text className="absolute left-5 top-[14vh] z-10 max-w-[min(440px,88vw)] sm:left-[4.5vw] md:top-1/2 md:-translate-y-1/2">
           <h2 id="club-t" className={`${DISPLAY} text-[clamp(26px,2.4vw,38px)] font-semibold tracking-[.01em] text-pub-lime`}>
-            Nuestro club
+            {c("club.title")}
           </h2>
           <p className="mt-5 text-[17px] leading-[1.6] text-pub-on-night/90 md:text-lg">
-            El club que te abre la puerta al cannabis medicinal, con respaldo legal y médico real. Te sumás, te cuidamos y te acompañamos en cada paso.
+            {c("club.body")}
           </p>
-          <p className="mt-4 text-[17px] leading-[1.6] text-pub-on-night-dim">Club social de cultivo · ONG · Ley 27.350.</p>
+          <p className="mt-4 text-[17px] leading-[1.6] text-pub-on-night-dim">{c("club.note")}</p>
         </div>
         <div data-club-img className="absolute inset-0 z-[1] [clip-path:inset(54%_5%_10%_5%)] md:[clip-path:inset(15%_4.5%_15%_39%)] motion-reduce:[clip-path:none]">
           <div data-club-photo className="absolute inset-0">
@@ -353,15 +316,15 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
         {/* Mensaje que ocupa el centro-izquierda una vez que la foto llena la pantalla */}
         <div data-club-big className="absolute left-5 top-[17vh] z-10 max-w-[min(760px,90vw)] sm:left-[4.5vw] md:top-[19vh] motion-reduce:hidden" style={{ visibility: "hidden" }}>
           <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">
-            Club social de cultivo · ONG · Ley 27.350
+            {c("hero.badge")}
           </p>
           <p className={`${SANS} mt-5 text-[clamp(34px,4.8vw,78px)] font-bold leading-[.96] tracking-[-.04em] [text-shadow:0_2px_30px_rgba(0,0,0,.45)]`}>
-            Te sumás, <span className="text-pub-lime">te cuidamos</span> y te acompañamos en cada paso.
+            <Hl text={c("club.big")} />
           </p>
         </div>
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[55%] bg-gradient-to-t from-pub-night via-pub-night/70 to-transparent" />
         <ul className="absolute inset-x-0 bottom-[4vh] z-10 mx-auto grid max-w-[1400px] gap-0 px-5 sm:px-[4.5vw] md:grid-cols-3">
-          {TRUST.map((i, n) => (
+          {trust.map((i, n) => (
             <li key={i.t} data-trust className="border-t-2 border-pub-lime py-3 md:py-4 md:pr-8 md:[&:not(:first-child)]:pl-8 md:[&:not(:first-child)]:border-l md:[&:not(:first-child)]:border-l-white/20">
               <span aria-hidden className="font-mono text-[11px] uppercase tracking-[.16em] text-pub-lime">0{n + 1} · {i.k}</span>
               <h3 className={`${DISPLAY} mt-1.5 text-[clamp(22px,2.4vw,38px)] font-semibold leading-[.95]`}>{i.t}</h3>
@@ -379,15 +342,15 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
         <div className="absolute inset-0 bg-pub-night" style={{ opacity: steps.overlay }} />
         <div className="relative z-10 mx-auto flex h-full max-w-[1400px] flex-col justify-center px-5 sm:px-[4.5vw]">
           <div data-steps-head>
-            <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">Paso a paso</p>
+            <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">{c("steps.badge")}</p>
             <h2 id="como-funciona-t" className={`${SANS} mt-4 text-[clamp(38px,6vw,100px)] font-bold leading-[.95] tracking-[-.04em]`}>
-              Cómo funciona
+              {c("steps.title")}
             </h2>
           </div>
           <div className="relative mt-8 md:mt-14">
             <div data-steps-line aria-hidden className="absolute left-0 right-0 top-0 hidden h-[3px] origin-left bg-pub-lime md:block" />
             <ol className="grid grid-cols-2 gap-x-5 gap-y-8 md:grid-cols-4 md:gap-x-0 md:pt-6">
-              {STEPS.map((s, i) => (
+              {steps4.map((s, i) => (
                 <li key={s.t} data-step className="md:pr-8 md:[&:not(:first-child)]:border-l md:[&:not(:first-child)]:border-l-white/20 md:[&:not(:first-child)]:pl-8">
                   <span aria-hidden className={`${DISPLAY} block text-[clamp(56px,8vw,140px)] font-semibold leading-[.8] text-pub-lime`}>0{i + 1}</span>
                   <h3 className={`${DISPLAY} mt-4 text-[clamp(22px,2.2vw,36px)] font-semibold leading-none`}>{s.t}</h3>
@@ -404,12 +367,12 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
         <div className="mx-auto max-w-[1480px]">
           <div className="mb-8 flex items-end justify-between gap-6">
             <h2 id="caminos-t" className={`${SANS} text-[clamp(36px,5vw,84px)] font-bold leading-[.95] tracking-[-.04em]`}>
-              Elegí tu camino
+              {c("paths.title")}
             </h2>
-            <p className={`${SANS} hidden max-w-[18ch] text-xl font-medium leading-tight tracking-[-.02em] text-pub-on-night-dim md:block`}>Cuatro formas de empezar, una sola puerta.</p>
+            <p className={`${SANS} hidden max-w-[18ch] text-xl font-medium leading-tight tracking-[-.02em] text-pub-on-night-dim md:block`}>{c("paths.subtitle")}</p>
           </div>
           <div data-accordion className="flex h-[135dvh] flex-col md:h-[74dvh] md:min-h-[540px] md:flex-row">
-            {PATHS.map((p, i) => {
+            {paths.map((p, i) => {
               const on = active === i;
               const cfg = media[p.slot];
               return (

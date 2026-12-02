@@ -1,5 +1,5 @@
-import { LogOut } from "lucide-react";
-import { SidebarNav, type NavGroup, type NavItem } from "@/components/admin/sidebar-nav";
+import { AdminSidebar } from "@/components/admin/admin-sidebar";
+import type { NavGroup, NavItem } from "@/components/admin/sidebar-nav";
 import { getSessionProfile, hasRole, requireUser } from "@/lib/auth/roles";
 import { signOut } from "@/app/login/actions";
 
@@ -48,32 +48,14 @@ export default async function AdminLayout({
               { href: "/admin/finanzas/compras", label: "Compras", icon: "compras" },
             ] as NavItem[],
           },
-          { label: "Sistema", items: [{ href: "/admin/ajustes", label: "Ajustes", icon: "ajustes" } as NavItem] },
+          { label: "Sistema", items: [{ href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "documentos" } as NavItem] },
         ]
       : []),
   ];
 
   return (
     <div className="admin-theme flex min-h-dvh flex-col md:flex-row">
-      <aside
-        style={d(0)}
-        className="tgg-slide-x flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-pub-line-dark bg-pub-night p-4 text-pub-on-night md:sticky md:top-3 md:m-3 md:max-h-[calc(100dvh-1.5rem)] md:w-60 md:flex-col md:items-stretch md:justify-start md:self-start md:overflow-y-auto md:rounded-2xl md:border md:shadow-lg md:shadow-black/20"
-      >
-        <div style={d(0.2)} className="tgg-rise">
-          <p className="text-sm font-semibold">The Green God</p>
-          <p className="truncate text-xs text-pub-on-night-dim">{user.email}</p>
-        </div>
-        <SidebarNav groups={groups} />
-        <form action={signOut} style={d(0.7)} className="tgg-rise md:mt-3 md:border-t md:border-pub-line-dark md:pt-2">
-          <button
-            type="submit"
-            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-pub-on-night-dim hover:bg-pub-night-2 hover:text-pub-lime"
-          >
-            <LogOut className="size-4" />
-            Cerrar sesión
-          </button>
-        </form>
-      </aside>
+      <AdminSidebar email={user.email} groups={groups} signOut={signOut} />
       <main style={d(0.45)} className="tgg-rise min-w-0 flex-1 p-4 md:p-6">
         {children}
       </main>

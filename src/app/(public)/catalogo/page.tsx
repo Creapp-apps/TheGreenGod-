@@ -5,6 +5,8 @@ import { getPublishedStrains } from "@/lib/catalogo/public";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { CatalogView } from "@/components/publico/catalogo/catalog-view";
 import { PageHero } from "@/components/publico/landing/page-hero";
+import { getSiteCopy } from "@/lib/site-copy/public";
+import { tx } from "@/lib/site-copy/copy";
 
 export const metadata: Metadata = {
   title: "Catálogo de genéticas",
@@ -15,14 +17,14 @@ export const metadata: Metadata = {
 export const revalidate = 300;
 
 export default async function CatalogoPage() {
-  const [strains, media] = await Promise.all([getPublishedStrains(), getLandingMedia()]);
+  const [strains, media, { v: copy }] = await Promise.all([getPublishedStrains(), getLandingMedia(), getSiteCopy()]);
   return (
     <div className="flex-1 bg-pub-night text-pub-on-night">
       <PageHero
         cfg={media.catalogo}
-        eyebrow="Catálogo · genéticas del club"
-        title="Catálogo"
-        lead="Explorá cada genética: su perfil de cannabinoides, terpenos, efectos y sabores. Filtrá por tipo o por lo que estás buscando."
+        eyebrow={tx(copy, "catalogo.eyebrow")}
+        title={tx(copy, "catalogo.title")}
+        lead={tx(copy, "catalogo.lead")}
       />
       <div className="relative z-10 pt-6">
         {strains.length > 0 ? (

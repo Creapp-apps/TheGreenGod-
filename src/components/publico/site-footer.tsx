@@ -1,12 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { getPublicContact } from "@/lib/org/public-contact";
+import { getSiteCopy } from "@/lib/site-copy/public";
 
 const link =
   "rounded-sm underline-offset-4 hover:underline hover:text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
 export async function SiteFooter() {
-  const contact = await getPublicContact();
+  const [contact, { v: c }] = await Promise.all([getPublicContact(), getSiteCopy()]);
   const hasContact = Boolean(contact.email || contact.phone || contact.address);
 
   return (
@@ -21,8 +22,7 @@ export async function SiteFooter() {
             <Image src="/logo-letras.png" alt="The Green God" width={1223} height={388} className="mx-auto h-14 w-auto md:mx-0" />
           </Link>
           <p className="mx-auto max-w-sm text-sm leading-relaxed text-pub-on-night-dim md:mx-0">
-            Club social de cultivo y ONG de la salud. Te acompañamos en tu asociación y en el
-            trámite del REPROCANN, dentro del marco de la Ley 27.350.
+            {c["footer.about"]}
           </p>
         </div>
 
@@ -60,9 +60,7 @@ export async function SiteFooter() {
 
       <div className="border-t border-pub-line-dark">
         <p className="mx-auto max-w-6xl px-4 py-4 text-center text-xs leading-relaxed text-pub-on-night-dim sm:px-6 md:text-left">
-          Tus datos personales y de salud se tratan con confidencialidad, conforme a la Ley 25.326
-          de Protección de Datos Personales. La información de este sitio es orientativa y no
-          reemplaza la consulta médica.
+          {c["footer.legal"]}
         </p>
       </div>
     </footer>

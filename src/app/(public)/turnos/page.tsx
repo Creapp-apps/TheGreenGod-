@@ -5,6 +5,8 @@ import { getClubTz } from "@/lib/time/zone";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
+import { getSiteCopy } from "@/lib/site-copy/public";
+import { tx } from "@/lib/site-copy/copy";
 
 export const metadata: Metadata = {
   title: "Reservar consulta médica",
@@ -15,16 +17,16 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function TurnosPage() {
-  const [doctors, tz, media] = await Promise.all([getPublicDoctors(), getClubTz(), getLandingMedia()]);
+  const [doctors, tz, media, { v: copy }] = await Promise.all([getPublicDoctors(), getClubTz(), getLandingMedia(), getSiteCopy()]);
   return (
     <div className="flex-1 bg-pub-night text-pub-on-night">
       <PageHero
         cfg={media.turnos}
-        eyebrow="Club social de cultivo · ONG"
-        title="Turnos"
+        eyebrow={tx(copy, "turnos.eyebrow")}
+        title={tx(copy, "turnos.title")}
         lead={
           <>
-            <span className="font-bold text-pub-on-night">Reservá tu consulta médica.</span> Elegí profesional y horario, y dejanos tus datos. La reserva queda pendiente: una persona de nuestro equipo te contacta para confirmarla y coordinar el pago.
+            <span className="font-bold text-pub-on-night">{tx(copy, "turnos.lead_strong")}</span> {tx(copy, "turnos.lead")}
           </>
         }
       />

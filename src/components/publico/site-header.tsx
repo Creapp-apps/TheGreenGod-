@@ -2,18 +2,19 @@ import Link from "next/link";
 import { NavLink } from "./nav-link";
 import { MobileNav } from "./mobile-nav";
 import { CoreMark } from "./core-mark";
-import { NAV, HEADER_CTA } from "./nav-items";
+import { navFromCopy } from "./nav-items";
+import { getSiteCopy } from "@/lib/site-copy/public";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const navItem = `rounded-full px-3 py-2 text-sm font-medium text-pub-on-night-dim transition hover:bg-pub-night hover:text-pub-on-night ${focus}`;
 
-// Opciones repartidas a ambos lados del logo central.
-const mid = Math.ceil(NAV.length / 2);
-const LEFT = NAV.slice(0, mid);
-const RIGHT = NAV.slice(mid);
-
-export function SiteHeader() {
+export async function SiteHeader() {
+  const { nav: NAV, cta: HEADER_CTA } = navFromCopy((await getSiteCopy()).v);
+  // Opciones repartidas a ambos lados del logo central.
+  const mid = Math.ceil(NAV.length / 2);
+  const LEFT = NAV.slice(0, mid);
+  const RIGHT = NAV.slice(mid);
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center px-4 pt-3">
       {/* Móvil: barra compacta con menú desplegable. */}

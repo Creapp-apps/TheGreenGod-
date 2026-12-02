@@ -3,6 +3,8 @@ import { getPublicContact } from "@/lib/org/public-contact";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { ContactSection } from "@/components/publico/landing/contact-section";
+import { getSiteCopy } from "@/lib/site-copy/public";
+import { tx } from "@/lib/site-copy/copy";
 
 export const metadata: Metadata = {
   title: "Contacto",
@@ -10,16 +12,16 @@ export const metadata: Metadata = {
 };
 
 export default async function ContactoPage() {
-  const [media, contact] = await Promise.all([getLandingMedia(), getPublicContact()]);
+  const [media, contact, { v: copy }] = await Promise.all([getLandingMedia(), getPublicContact(), getSiteCopy()]);
   return (
     <div className="flex-1 bg-pub-night text-pub-on-night">
       <PageHero
         cfg={media.contacto}
-        eyebrow="Club social de cultivo · ONG"
-        title="Contacto"
-        lead="Escribinos y te orientamos en tu asociación y en el trámite del REPROCANN."
+        eyebrow={tx(copy, "contacto.eyebrow")}
+        title={tx(copy, "contacto.title")}
+        lead={tx(copy, "contacto.lead")}
       />
-      <ContactSection cfg={media.contacto} contact={contact} />
+      <ContactSection cfg={media.contacto} contact={contact} copy={copy} />
     </div>
   );
 }

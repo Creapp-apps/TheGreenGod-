@@ -192,6 +192,27 @@ html:has(.pub-root) body {
   .tgg-page > * > *, .tgg-page tbody > tr, .tgg-stagger > * { animation: none; }
 }
 
+/* Paneles con menú lateral (Ajustes): al cambiar de sección, el contenido entra deslizando
+   desde la derecha, pieza por pieza (cabecera, formulario y sus bloques). Lo remonta
+   ajustes/template.tsx en cada navegación. */
+@keyframes tgg-pane-in {
+  from { opacity: 0; transform: translate3d(28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tgg-pane > * > *,
+.tgg-pane form > * {
+  animation: tgg-pane-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--n, 0) * 70ms);
+}
+.tgg-pane > * > :nth-child(1), .tgg-pane form > :nth-child(1) { --n: 0; }
+.tgg-pane > * > :nth-child(2), .tgg-pane form > :nth-child(2) { --n: 1; }
+.tgg-pane > * > :nth-child(3), .tgg-pane form > :nth-child(3) { --n: 2; }
+.tgg-pane > * > :nth-child(4), .tgg-pane form > :nth-child(4) { --n: 3; }
+.tgg-pane > * > :nth-child(n+5), .tgg-pane form > :nth-child(n+5) { --n: 4; }
+@media (prefers-reduced-motion: reduce) {
+  .tgg-pane > * > *, .tgg-pane form > * { animation: none; }
+}
+
 /* Entrada secuencial tras el login: cada pieza usa --d como delay. Fill "backwards":
    sin transform al terminar, para no romper position:fixed de los hijos. */
 @keyframes tgg-rise {

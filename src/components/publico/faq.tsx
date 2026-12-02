@@ -5,31 +5,10 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
+import { parseHighlight, tx } from "@/lib/site-copy/copy";
+import { DEFAULT_COPY, DEFAULT_FAQ, type FaqItem } from "@/lib/site-copy/schema";
 
-const ITEMS = [
-  {
-    q: "¿Cuánto tarda el trámite?",
-    a: "El plazo de aprobación depende del Ministerio de Salud de la Nación y no podemos fijarlo ni garantizarlo. Nosotros nos ocupamos de que tu solicitud se cargue completa y correcta para evitar demoras evitables.",
-  },
-  {
-    q: "¿Cuánto cuesta?",
-    a: "El trámite ante el Estado es gratuito. El club cobra la consulta médica y la gestión del trámite; te informamos el valor antes de que confirmes tu turno.",
-  },
-  {
-    q: "¿Qué cubre el REPROCANN?",
-    a: "Es el registro previsto en el marco de la Ley 27.350 para personas que usan cannabis con fines medicinales bajo indicación médica. Según lo autorizado, permite el cultivo de hasta 9 plantas, la elaboración de aceites y el traslado. La autorización tiene una vigencia de 3 años.",
-  },
-  {
-    q: "¿Quién me atiende?",
-    a: "Profesionales médicos inscriptos en el REFEPS (Registro Federal de Profesionales de la Salud).",
-  },
-  {
-    q: "¿Mis datos están protegidos?",
-    a: "Tratamos tus datos con confidencialidad y solo con tu consentimiento, conforme a la Ley 25.326. Podés leer los detalles en la política de privacidad.",
-  },
-];
-
-export function Faq() {
+export function Faq({ items: ITEMS = DEFAULT_FAQ }: { items?: FaqItem[] }) {
   const [open, setOpen] = useState<number | null>(0);
   const reduced = prefersReducedMotion();
 
@@ -85,26 +64,26 @@ export function Faq() {
 }
 
 /** Sección completa de preguntas frecuentes: título gigante fijo a la izquierda y acordeón editorial a la derecha. */
-export function FaqSection({ id = "faq" }: { id?: string }) {
+export function FaqSection({ id = "faq", copy = DEFAULT_COPY, items }: { id?: string; copy?: Record<string, string>; items?: FaqItem[] }) {
   return (
     <section aria-labelledby={id} className="relative bg-pub-night px-5 py-[14vh] text-pub-on-night sm:px-[4.5vw]">
       <div className="mx-auto grid max-w-[1400px] gap-12 md:grid-cols-[.85fr_1.4fr] md:gap-16">
         <div className="md:sticky md:top-32 md:self-start max-md:text-center">
-          <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">Dudas</p>
+          <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">{tx(copy, "faq.badge")}</p>
           <h2 id={id} className="mt-5 font-pub-serif text-[clamp(42px,5.6vw,96px)] font-bold leading-[.93] tracking-[-.045em]">
-            Preguntas <span className="text-pub-lime">frecuentes</span>
+            {parseHighlight(tx(copy, "faq.title")).map((p, i) => (p.hl ? <span key={i} className="text-pub-lime">{p.text}</span> : <span key={i}>{p.text}</span>))}
           </h2>
           <p className="mt-6 max-w-[30ch] font-pub-serif text-[clamp(18px,1.5vw,24px)] font-medium leading-snug tracking-[-.02em] text-pub-on-night/75 max-md:mx-auto">
-            Lo que más nos preguntan antes de asociarse.
+            {tx(copy, "faq.subtitle")}
           </p>
           <Link
             href="/contacto"
             className="mt-8 inline-flex min-h-12 items-center rounded-xl border-2 border-pub-lime/70 px-6 text-base font-bold text-pub-lime transition hover:bg-pub-lime hover:text-pub-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
           >
-            ¿No está tu duda? Escribinos <span aria-hidden className="ml-2">→</span>
+            {tx(copy, "faq.link")} <span aria-hidden className="ml-2">→</span>
           </Link>
         </div>
-        <Faq />
+        <Faq items={items} />
       </div>
     </section>
   );

@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { AtSign, CalendarDays, FileCheck, Globe, Inbox, MessageCircle, MessageSquare, Users } from "lucide-react";
+import { AlertTriangle, AtSign, CalendarDays, FileCheck, Globe, Inbox, MessageCircle, MessageSquare, Users } from "lucide-react";
 import { createServerClient } from "@/lib/supabase/server";
-import { requireUser } from "@/lib/auth/roles";
+import { getSessionProfile, hasRole, requireUser } from "@/lib/auth/roles";
+import { countMissingOrgDocs, TOTAL_ORG_DOCS } from "@/lib/org/documents-status";
 import { getClubTz } from "@/lib/time/zone";
 import { getDashboard, type DashboardData } from "@/lib/admin/summary";
 
@@ -66,6 +67,8 @@ export default async function PanoramaPage() {
   const db = await createServerClient();
   const data: DashboardData = await getDashboard(db, tz);
   const { counts } = data;
+  const isAdmin = hasRole(await getSessionProfile(), "admin");
+  const missingDocs = await countMissingOrgDocs(db, isAdmin);
 
   const now = new Date();
   const dayFmt = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "long", day: "numeric", month: "long" });
@@ -93,6 +96,21 @@ export default async function PanoramaPage() {
           {allClear ? " · Todo al día." : ""}
         </p>
       </header>
+
+      {missingDocs > 0 ? (
+        <Link
+          href="/admin/ajustes/documentos"
+          role="alert"
+          className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 transition hover:border-red-300 hover:bg-red-100/60"
+        >
+          <AlertTriangle className="tgg-breathe size-5 shrink-0 text-red-600" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-red-800">Documentación de la ONG incompleta</span>
+            <span className="block text-sm text-red-700">Faltan {missingDocs} de {TOTAL_ORG_DOCS} documentos. Cargalos en Ajustes → Documentos.</span>
+          </span>
+          <span className="text-sm font-medium text-red-800">Cargar →</span>
+        </Link>
+      ) : null}
 
       <div className="tgg-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile href="/admin/leads" label="Formularios nuevos" value={counts.leadsNuevos} hint="Solicitudes web sin atender" Icon={Globe} alert />

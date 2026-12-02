@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Reveal } from "@/components/publico/motion/reveal";
+import type { FaqItem } from "@/lib/site-copy/schema";
 import { FaqSection } from "@/components/publico/faq";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
 import { CtaBand } from "@/components/publico/landing/cta-band";
@@ -197,8 +198,8 @@ export function Needs() {
   );
 }
 
-export function AsociarmeFaq() {
-  return <FaqSection id="dudas" />;
+export function AsociarmeFaq({ copy, items }: { copy?: Record<string, string>; items?: FaqItem[] }) {
+  return <FaqSection id="dudas" copy={copy} items={items} />;
 }
 
 export function FinalCta({ cfg }: { cfg: SlotConfig }) {
