@@ -1,95 +1,67 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  BadgeCheck,
-  BookOpen,
-  CalendarCheck,
-  ClipboardCheck,
-  FileSignature,
-  HeartHandshake,
-  Lock,
-  ShieldCheck,
-  Stethoscope,
-  UserRoundCheck,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Reveal } from "@/components/publico/motion/reveal";
-import { Faq } from "@/components/publico/faq";
+import { FaqSection } from "@/components/publico/faq";
+import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
+import { CtaBand } from "@/components/publico/landing/cta-band";
+import type { SlotConfig } from "@/lib/landing/media";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
-const h2 = "font-pub-serif text-3xl font-semibold leading-tight text-pub-on-night sm:text-4xl";
-const card =
-  "rounded-2xl border border-pub-line-dark bg-gradient-to-br from-pub-night-2 to-pub-night p-6 shadow-lg shadow-black/20";
+const DISPLAY = "font-[family-name:var(--font-oswald)] uppercase";
+const h2 = "font-pub-serif text-[clamp(34px,4.8vw,76px)] font-bold leading-[.97] tracking-[-.04em] text-pub-on-night";
 
 function SectionHead({ eyebrow, title, lead }: { eyebrow: string; title: string; lead?: string }) {
   return (
-    <div className="mx-auto max-w-2xl text-center">
-      <p className="text-sm font-semibold uppercase tracking-wide text-pub-lime">{eyebrow}</p>
-      <h2 className={`mt-2 ${h2}`}>{title}</h2>
-      {lead && <p className="mt-4 text-lg leading-relaxed text-pub-on-night-dim">{lead}</p>}
+    <div className="max-w-3xl max-md:text-center">
+      <p className="inline-flex h-[22px] items-center rounded-[3px] bg-pub-lime px-2.5 font-mono text-[10.5px] uppercase tracking-[.16em] text-pub-night">{eyebrow}</p>
+      <h2 className={`mt-4 ${h2}`}>{title}</h2>
+      {lead && <p className="mt-5 font-pub-serif text-[clamp(18px,1.5vw,24px)] font-medium leading-snug tracking-[-.02em] text-pub-on-night-dim">{lead}</p>}
     </div>
   );
 }
 
-// Sellos de confianza bajo el título del hero.
-const SEALS: { icon: LucideIcon; t: string }[] = [
-  { icon: BadgeCheck, t: "ONG constituida e inscripta en el REPROCANN" },
-  { icon: Stethoscope, t: "Médicos del REFEPS" },
-  { icon: Lock, t: "Datos protegidos (Ley 25.326)" },
-];
+// Sellos de confianza bajo el título del hero: líneas finas con numeral, sin íconos ni círculos.
+const SEALS = ["ONG constituida e inscripta en el REPROCANN", "Médicos del REFEPS", "Datos protegidos (Ley 25.326)"];
 
 export function TrustSeals() {
   return (
-    <ul className="mt-8 space-y-3 max-md:mx-auto max-md:w-fit">
-      {SEALS.map((s) => (
-        <li key={s.t} className="flex items-center gap-3 text-pub-on-night">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-pub-line-dark bg-pub-night-2 text-pub-lime">
-            <s.icon className="size-4" aria-hidden="true" />
-          </span>
-          <span className="text-left text-sm font-medium">{s.t}</span>
+    <ul className="mt-8 max-w-md divide-y divide-white/20 border-y border-white/20 max-md:mx-auto">
+      {SEALS.map((t, i) => (
+        <li key={t} className="flex items-center gap-4 py-3 text-left">
+          <span aria-hidden className="font-mono text-[11px] tracking-[.16em] text-pub-lime">0{i + 1}</span>
+          <span className={`${DISPLAY} text-[clamp(15px,1.3vw,20px)] font-medium tracking-[.04em]`}>{t}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-const BENEFITS: { icon: LucideIcon; t: string; d: string }[] = [
+// Columna editorial: filete lima arriba, número/etiqueta, título condensado y texto. Sin cajas.
+const col =
+  "border-t-2 border-pub-lime pt-5 sm:pr-8 lg:[&:not(:nth-child(3n+1))]:border-l lg:[&:not(:nth-child(3n+1))]:border-l-white/20 lg:[&:not(:nth-child(3n+1))]:pl-8";
+
+const BENEFITS: { t: string; d: string }[] = [
   {
-    icon: HeartHandshake,
     t: "Acompañamiento de punta a punta",
     d: "No te dejamos solo con el trámite: te guiamos desde que te asociás hasta que tu autorización queda cargada.",
   },
   {
-    icon: ShieldCheck,
     t: "Respaldo legal real",
     d: "Somos una ONG constituida, inscripta en el REPROCANN, y trabajamos dentro del marco de la Ley 27.350.",
   },
+  { t: "Médicos habilitados", d: "Tu consulta es con profesionales inscriptos en el REFEPS, con matrícula verificable." },
+  { t: "Gestionamos tu trámite", d: "Cargamos tus datos y tu solicitud ante el REPROCANN para evitar errores que demoran." },
   {
-    icon: Stethoscope,
-    t: "Médicos habilitados",
-    d: "Tu consulta es con profesionales inscriptos en el REFEPS, con matrícula verificable.",
-  },
-  {
-    icon: ClipboardCheck,
-    t: "Gestionamos tu trámite",
-    d: "Cargamos tus datos y tu solicitud ante el REPROCANN para evitar errores que demoran.",
-  },
-  {
-    icon: BookOpen,
     t: "Guías gratuitas y claras",
     d: "Tutoriales paso a paso sobre Mi Argentina, el alta en REPROCANN y la ley, siempre disponibles.",
   },
-  {
-    icon: Lock,
-    t: "Tus datos, con reserva",
-    d: "Tu información personal y de salud se trata con confidencialidad y solo con tu consentimiento.",
-  },
+  { t: "Tus datos, con reserva", d: "Tu información personal y de salud se trata con confidencialidad y solo con tu consentimiento." },
 ];
 
 export function Benefits() {
   return (
-    <section className="bg-pub-night-2 py-16 md:py-20" aria-labelledby="beneficios">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+    <section className="bg-pub-night-2 px-5 py-[14vh] sm:px-[4.5vw]" aria-labelledby="beneficios">
+      <div className="mx-auto max-w-[1400px]">
         <Reveal>
           <div id="beneficios">
             <SectionHead
@@ -98,18 +70,18 @@ export function Benefits() {
               lead="Un trámite que parece complicado se vuelve simple cuando alguien lo hace con vos."
             />
           </div>
-          <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {BENEFITS.map((b) => (
-              <li key={b.t} className={`${card} text-center transition duration-300 hover:-translate-y-1 hover:border-pub-lime/60`}>
-                <span className="mx-auto flex size-12 items-center justify-center rounded-xl border border-pub-line-dark bg-pub-night text-pub-lime">
-                  <b.icon className="size-6" aria-hidden="true" />
-                </span>
-                <h3 className="mt-4 text-lg font-semibold text-pub-on-night">{b.t}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-pub-on-night-dim">{b.d}</p>
+        </Reveal>
+        <ScrollReveal scrub>
+          <ul className="mt-14 grid gap-y-12 sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-16">
+            {BENEFITS.map((b, i) => (
+              <li key={b.t} data-rv className={col}>
+                <span aria-hidden className="font-mono text-[11px] uppercase tracking-[.16em] text-pub-lime">0{i + 1}</span>
+                <h3 className={`${DISPLAY} mt-2 max-w-[16ch] text-[clamp(26px,2.8vw,44px)] font-semibold leading-[.95]`}>{b.t}</h3>
+                <p className="mt-3 max-w-[38ch] leading-relaxed text-pub-on-night/80">{b.d}</p>
               </li>
             ))}
           </ul>
-        </Reveal>
+        </ScrollReveal>
       </div>
     </section>
   );
@@ -117,7 +89,6 @@ export function Benefits() {
 
 const PATHS = [
   {
-    icon: BadgeCheck,
     t: "Ya tengo REPROCANN activo",
     tag: "Alta directa",
     steps: [
@@ -128,7 +99,6 @@ const PATHS = [
     cta: { label: "Quiero asociarme", href: "#empezar" },
   },
   {
-    icon: CalendarCheck,
     t: "Todavía no tengo REPROCANN",
     tag: "Con turno médico",
     steps: [
@@ -142,60 +112,53 @@ const PATHS = [
 
 export function Paths() {
   return (
-    <section className="bg-pub-night py-16 md:py-20" aria-labelledby="caminos">
-      <div className="mx-auto max-w-5xl px-4 sm:px-6">
+    <section className="bg-pub-night px-5 py-[14vh] sm:px-[4.5vw]" aria-labelledby="caminos">
+      <div className="mx-auto max-w-[1400px]">
         <Reveal>
           <div id="caminos">
             <SectionHead eyebrow="Tu camino" title="Dos caminos, un mismo destino" lead="Elegí el que corresponde a tu situación." />
           </div>
-          <div className="mt-10 grid gap-6 md:grid-cols-2">
-            {PATHS.map((p) => (
-              <div key={p.t} className={`${card} flex flex-col`}>
-                <div className="flex flex-col items-center gap-3 text-center">
-                  <span className="flex size-12 items-center justify-center rounded-full border border-pub-line-dark bg-pub-night text-pub-lime">
-                    <p.icon className="size-6" aria-hidden="true" />
-                  </span>
-                  <span className="rounded-full border border-pub-lime/40 bg-pub-lime/10 px-3 py-0.5 text-xs font-semibold uppercase tracking-wide text-pub-lime">
-                    {p.tag}
-                  </span>
-                  <h3 className="text-xl font-semibold text-pub-on-night">{p.t}</h3>
-                </div>
-                <ol className="mt-5 flex-1 space-y-3">
+        </Reveal>
+        <ScrollReveal scrub>
+          <div className="mt-14 grid gap-16 md:grid-cols-2 md:gap-0">
+            {PATHS.map((p, n) => (
+              <div key={p.t} data-rv className={`flex flex-col border-t-2 border-pub-lime pt-6 md:pr-12 ${n > 0 ? "md:border-l md:border-l-white/20 md:pl-12" : ""}`}>
+                <span className="font-mono text-[11px] uppercase tracking-[.16em] text-pub-lime">0{n + 1} · {p.tag}</span>
+                <h3 className={`${DISPLAY} mt-3 text-[clamp(34px,4.4vw,72px)] font-semibold leading-[.92]`}>{p.t}</h3>
+                <ol className="mt-8 flex-1 space-y-5">
                   {p.steps.map((s, i) => (
-                    <li key={s} className="flex gap-3 text-sm leading-relaxed text-pub-on-night-dim">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-pub-lime text-xs font-bold text-pub-night">
-                        {i + 1}
-                      </span>
-                      <span className="pt-0.5">{s}</span>
+                    <li key={s} className="grid grid-cols-[56px_1fr] items-baseline gap-3 border-t border-white/15 pt-4">
+                      <span aria-hidden className={`${DISPLAY} text-[clamp(28px,3vw,44px)] font-semibold leading-none text-pub-lime`}>0{i + 1}</span>
+                      <span className="text-[17px] leading-relaxed text-pub-on-night/85">{s}</span>
                     </li>
                   ))}
                 </ol>
                 <Link
                   href={p.cta.href}
-                  className={`mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-pub-line-dark px-5 text-sm font-semibold text-pub-on-night transition hover:border-pub-lime hover:text-pub-lime ${focus}`}
+                  className={`mt-10 inline-flex min-h-14 items-center justify-center gap-3 self-start rounded-xl ${n === 0 ? "bg-pub-lime text-pub-night hover:brightness-95" : "border-2 border-pub-lime/70 text-pub-lime hover:bg-pub-lime hover:text-pub-night"} px-8 text-lg font-bold transition ${focus}`}
                 >
-                  {p.cta.label} <ArrowRight className="size-4" aria-hidden="true" />
+                  {p.cta.label} <ArrowRight className="size-5" aria-hidden="true" />
                 </Link>
               </div>
             ))}
           </div>
-        </Reveal>
+        </ScrollReveal>
       </div>
     </section>
   );
 }
 
-const NEEDS: { icon: LucideIcon; t: string; d: string }[] = [
-  { icon: UserRoundCheck, t: "Tus datos personales", d: "Nombre, DNI, fecha de nacimiento, teléfono y correo." },
-  { icon: BadgeCheck, t: "Datos de tu REPROCANN", d: "Código de vinculación y número de trámite." },
-  { icon: ClipboardCheck, t: "Tu domicilio y tratamiento", d: "Domicilio, médico tratante, matrícula y diagnóstico." },
-  { icon: FileSignature, t: "Tu firma", d: "Firmás con el dedo o el mouse, en la pantalla." },
+const NEEDS: { t: string; d: string }[] = [
+  { t: "Tus datos personales", d: "Nombre, DNI, fecha de nacimiento, teléfono y correo." },
+  { t: "Datos de tu REPROCANN", d: "Código de vinculación y número de trámite." },
+  { t: "Tu domicilio y tratamiento", d: "Domicilio, médico tratante, matrícula y diagnóstico." },
+  { t: "Tu firma", d: "Firmás con el dedo o el mouse, en la pantalla." },
 ];
 
 export function Needs() {
   return (
-    <section className="bg-pub-night-2 py-16 md:py-20" aria-labelledby="necesitas">
-      <div className="mx-auto max-w-5xl px-4 sm:px-6">
+    <section className="bg-pub-night-2 px-5 py-[14vh] sm:px-[4.5vw]" aria-labelledby="necesitas">
+      <div className="mx-auto max-w-[1400px]">
         <Reveal>
           <div id="necesitas">
             <SectionHead
@@ -204,18 +167,24 @@ export function Needs() {
               lead="Si ya tenés tu REPROCANN, tenés todo para asociarte en pocos minutos."
             />
           </div>
-          <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {NEEDS.map((n) => (
-              <li key={n.t} className={`${card} text-center`}>
-                <span className="mx-auto flex size-11 items-center justify-center rounded-xl border border-pub-line-dark bg-pub-night text-pub-lime">
-                  <n.icon className="size-5" aria-hidden="true" />
-                </span>
-                <h3 className="mt-4 font-semibold text-pub-on-night">{n.t}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-pub-on-night-dim">{n.d}</p>
+        </Reveal>
+        <ScrollReveal scrub>
+          <ul className="mt-14 grid gap-y-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-y-0">
+            {NEEDS.map((n, i) => (
+              <li
+                key={n.t}
+                data-rv
+                className="border-t-2 border-pub-lime pt-5 sm:pr-8 lg:[&:not(:first-child)]:border-l lg:[&:not(:first-child)]:border-l-white/20 lg:[&:not(:first-child)]:pl-8"
+              >
+                <span aria-hidden className={`${DISPLAY} block text-[clamp(56px,7vw,120px)] font-semibold leading-[.8] text-pub-lime`}>0{i + 1}</span>
+                <h3 className={`${DISPLAY} mt-4 text-[clamp(22px,2.2vw,36px)] font-semibold leading-none`}>{n.t}</h3>
+                <p className="mt-2 max-w-[28ch] leading-relaxed text-pub-on-night/80">{n.d}</p>
               </li>
             ))}
           </ul>
-          <p className="mt-8 text-center text-sm text-pub-on-night-dim">
+        </ScrollReveal>
+        <Reveal>
+          <p className="mt-12 text-pub-on-night-dim max-md:text-center">
             ¿Todavía no tenés tu cuenta de Mi Argentina o tu código de vinculación?{" "}
             <Link href="/guias" className={`font-semibold text-pub-lime underline underline-offset-4 ${focus}`}>
               Mirá nuestras guías paso a paso
@@ -229,41 +198,17 @@ export function Needs() {
 }
 
 export function AsociarmeFaq() {
-  return (
-    <section className="bg-pub-night py-16 md:py-20" aria-labelledby="dudas">
-      <div className="mx-auto max-w-3xl px-4 sm:px-6">
-        <Reveal>
-          <div id="dudas">
-            <SectionHead eyebrow="Dudas" title="Preguntas frecuentes" />
-          </div>
-          <div className="mt-8">
-            <Faq />
-          </div>
-        </Reveal>
-      </div>
-    </section>
-  );
+  return <FaqSection id="dudas" />;
 }
 
-export function FinalCta() {
+export function FinalCta({ cfg }: { cfg: SlotConfig }) {
   return (
-    <section className="bg-pub-night-2 py-16 md:py-20" aria-labelledby="cta-final">
-      <div className="mx-auto max-w-2xl px-4 text-center sm:px-6">
-        <Reveal>
-          <h2 id="cta-final" className={h2}>
-            Empezá hoy, te acompañamos
-          </h2>
-          <p className="mt-4 text-lg leading-relaxed text-pub-on-night-dim">
-            Son unos minutos. Si algo no te cierra, nuestro equipo y el chat están para ayudarte.
-          </p>
-          <Link
-            href="#empezar"
-            className={`mt-8 inline-flex min-h-12 items-center justify-center rounded-md bg-pub-lime px-8 text-base font-semibold text-pub-night hover:brightness-95 ${focus}`}
-          >
-            Quiero asociarme
-          </Link>
-        </Reveal>
-      </div>
-    </section>
+    <CtaBand
+      cfg={cfg}
+      title="Empezá hoy, te acompañamos"
+      text="Son unos minutos. Si algo no te cierra, nuestro equipo y el chat están para ayudarte."
+      href="#empezar"
+      label="Quiero asociarme"
+    />
   );
 }

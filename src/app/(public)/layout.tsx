@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
-import { Public_Sans, Source_Serif_4 } from "next/font/google";
+import { Bricolage_Grotesque, Oswald, Public_Sans } from "next/font/google";
 import { ChatWidget } from "@/components/publico/chat-widget";
+import { SmoothScroll } from "@/components/publico/landing/smooth-scroll";
 import { SiteFooter } from "@/components/publico/site-footer";
 import { SiteHeader } from "@/components/publico/site-header";
 import { SPLASH_BOOT_SCRIPT } from "@/components/publico/splash-boot";
 import { SplashScreen } from "@/components/publico/splash-screen";
 
-const serif = Source_Serif_4({
+const condensed = Oswald({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-oswald", display: "swap" });
+const display = Bricolage_Grotesque({
   subsets: ["latin"],
-  variable: "--font-source-serif",
+  variable: "--font-bricolage",
   display: "swap",
 });
 const sans = Public_Sans({
@@ -26,7 +28,7 @@ export const metadata: Metadata = {
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className={`${serif.variable} ${sans.variable} flex min-h-dvh flex-col bg-pub-paper font-pub-sans text-pub-ink antialiased [color-scheme:light]`}
+      className={`${display.variable} ${condensed.variable} ${sans.variable} flex min-h-dvh flex-col bg-pub-paper font-pub-sans text-pub-ink antialiased [color-scheme:light]`}
     >
       <a
         href="#contenido"
@@ -36,6 +38,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       </a>
       <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
       <SplashScreen />
+      <SmoothScroll />
       <SiteHeader />
       <main id="contenido" className="flex flex-1 flex-col">
         {children}

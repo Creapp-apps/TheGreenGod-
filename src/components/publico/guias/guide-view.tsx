@@ -3,6 +3,9 @@ import { AlertTriangle, ArrowRight, Check, Clock, Lightbulb, X } from "lucide-re
 import { GUIAS, getGuide, type Callout, type Guide } from "@/lib/publico/guias";
 import { GuideMock } from "./guide-mock";
 import { InteractiveChecklist, ProblemsAccordion } from "./guide-extras";
+import { PageHero } from "@/components/publico/landing/page-hero";
+import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
+import type { SlotConfig } from "@/lib/landing/media";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
@@ -29,27 +32,28 @@ const H2 = ({ children }: { children: React.ReactNode }) => (
   <h2 className="font-pub-serif text-2xl font-semibold leading-tight text-pub-on-night sm:text-3xl">{children}</h2>
 );
 
-export function GuideView({ guide }: { guide: Guide }) {
+export function GuideView({ guide, heroCfg }: { guide: Guide; heroCfg: SlotConfig }) {
   const next = guide.next ? getGuide(guide.next) : undefined;
   return (
     <article className="bg-pub-night">
-      <header className="bg-pub-night">
-        <div className="mx-auto max-w-3xl px-4 pb-10 pt-28 text-center sm:px-6 md:pt-32">
-          <Link href="/guias" className={`inline-flex items-center gap-1 text-sm text-pub-on-night-dim hover:text-pub-lime ${focus}`}>
+      <PageHero
+        cfg={heroCfg}
+        variant="statement"
+        eyebrow={`Guía ${guide.n} de ${GUIAS.length} · ${guide.kind}`}
+        title={guide.title}
+        lead={guide.intro}
+      >
+        <div className="flex flex-wrap items-center gap-3 max-md:justify-center">
+          <Link href="/guias" className={`inline-flex min-h-11 items-center rounded-lg border-2 border-white/40 bg-white/10 px-5 text-sm font-bold backdrop-blur-md transition hover:bg-white hover:text-pub-night ${focus}`}>
             ← Todas las guías
           </Link>
-          <p className="mt-5 text-sm font-semibold uppercase tracking-wide text-pub-lime">
-            Guía {guide.n} de {GUIAS.length} · {guide.kind}
-          </p>
-          <h1 className="mt-3 font-pub-serif text-4xl font-semibold leading-[1.1] text-pub-on-night sm:text-5xl">{guide.title}</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-pub-on-night-dim">{guide.intro}</p>
-          <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-pub-line-dark px-3 py-1 text-sm text-pub-on-night-dim">
+          <p className="inline-flex items-center gap-1.5 rounded-full border border-pub-line-dark bg-pub-night/60 px-4 py-2 text-sm text-pub-on-night backdrop-blur">
             <Clock className="size-4" aria-hidden="true" /> {guide.minutes} minutos
           </p>
         </div>
-      </header>
+      </PageHero>
 
-      <div className="mx-auto max-w-3xl space-y-14 px-4 py-12 sm:px-6">
+      <div className="relative z-10 mx-auto max-w-3xl space-y-14 px-4 py-12 sm:px-6">
         {guide.needs && (
           <section aria-labelledby="needs">
             <h2 id="needs" className="font-pub-serif text-2xl font-semibold text-pub-on-night sm:text-3xl">{guide.needs.title}</h2>

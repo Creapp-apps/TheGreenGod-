@@ -7,7 +7,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-pub-serif: var(--font-source-serif), Georgia, serif;
+  /* Nombre histórico: ahora es la sans de display (Bricolage Grotesque), ya no una serif. */
+  --font-pub-serif: var(--font-bricolage), system-ui, sans-serif;
   --font-pub-sans: var(--font-public-sans), system-ui, sans-serif;
 }
 
@@ -35,6 +36,35 @@
   --color-pub-lime: #b8f24a;
   --color-pub-on-night: #eaf4ec;
   --color-pub-on-night-dim: #9fc0ab;
+}
+
+/* Formularios diseñados sobre fondo claro (reserva de turnos, etc.) que ahora viven en superficies
+   verdes: este scope reasigna los tokens claros a la paleta oscura, sin tocar cada componente. */
+.pub-dark {
+  --color-white: #0f2a1e;
+  --color-pub-paper: #0f2a1e;
+  --color-pub-mist: #16382a;
+  --color-pub-line: #2c5a42;
+  --color-pub-ink: #eaf4ec;
+  --color-pub-muted: #9fc0ab;
+  --color-pub-green-100: #16382a;
+  --color-pub-green-600: #b8f24a;
+  --color-pub-green-700: #b8f24a;
+  --color-pub-green-800: #8fcf2a;
+  color: #eaf4ec;
+}
+
+/* Título de las páginas internas: sube desde una máscara al cargar. */
+@keyframes ph-rise {
+  from { transform: translateY(108%); }
+  to { transform: none; }
+}
+@keyframes ph-fade {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ph-anim { animation: none !important; }
 }
 
 /* Panel /admin: reasigna la escala neutral de Tailwind a la paleta verde del sitio.
@@ -97,8 +127,26 @@
 @keyframes tgg-dash {
   to { stroke-dashoffset: -140; }
 }
+/* CTAs del hero: animación constante para que sean lo primero que se ve. */
+@keyframes cta-spin { to { transform: rotate(360deg); } }
+@keyframes cta-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(184, 242, 74, 0.55), 0 12px 44px -12px rgba(184, 242, 74, 0.4); }
+  50% { box-shadow: 0 0 0 16px rgba(184, 242, 74, 0), 0 12px 64px -6px rgba(184, 242, 74, 0.6); }
+}
+@keyframes cta-shine {
+  0% { transform: translateX(-130%) skewX(-20deg); }
+  55%, 100% { transform: translateX(300%) skewX(-20deg); }
+}
+@keyframes cta-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+@keyframes cta-nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(7px); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .tgg-anim { animation: none !important; }
+  .tgg-anim, .cta-anim { animation: none !important; }
 }
 
 /* Transición de página: al navegar, template.tsx remonta .tgg-page y cada sección

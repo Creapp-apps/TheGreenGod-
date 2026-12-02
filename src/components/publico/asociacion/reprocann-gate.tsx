@@ -1,17 +1,36 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, BadgeCheck, Clock } from "lucide-react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { AsociacionForm } from "./asociacion-form";
 import { TurnosToast } from "./turnos-toast";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 
-const chip =
-  "group flex flex-col items-center gap-3 rounded-2xl border border-pub-line-dark bg-pub-night-2 p-6 text-center transition hover:-translate-y-0.5 hover:border-pub-lime hover:bg-pub-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
-const chipIcon =
-  "flex size-12 items-center justify-center rounded-full border border-pub-line-dark bg-pub-night text-pub-lime transition group-hover:border-pub-lime";
+// Opciones editoriales: filas a todo el ancho con numeral y título en Oswald; al pasar el mouse
+// se barre un fondo lima y el texto se oscurece (mismo gesto que la lista de guías).
+const row =
+  "group relative flex w-full items-center justify-between gap-4 overflow-hidden border-t border-white/25 px-2 py-5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pub-lime md:px-4 md:py-6";
+const DISPLAY = "font-[family-name:var(--font-oswald)] uppercase";
+
+function Option({ n, title, sub, onClick }: { n: string; title: string; sub: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className={row}>
+      <span aria-hidden className="absolute inset-0 origin-bottom scale-y-0 bg-pub-lime transition-transform duration-500 ease-[cubic-bezier(.7,0,.2,1)] group-hover:scale-y-100 group-focus-visible:scale-y-100" />
+      <span className="relative flex items-center gap-4 md:gap-6">
+        <span aria-hidden className={`${DISPLAY} text-[clamp(30px,3.4vw,48px)] font-semibold leading-none text-pub-lime transition-colors duration-500 group-hover:text-pub-night group-focus-visible:text-pub-night`}>{n}</span>
+        <span className="transition-colors duration-500 group-hover:text-pub-night group-focus-visible:text-pub-night">
+          <span className={`${DISPLAY} block text-[clamp(22px,2.2vw,32px)] font-semibold leading-none`}>{title}</span>
+          <span className="mt-1.5 block font-mono text-[11px] uppercase tracking-[.14em] opacity-70">{sub}</span>
+        </span>
+      </span>
+      <span className="relative flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-current text-pub-on-night transition duration-500 group-hover:rotate-45 group-hover:text-pub-night group-focus-visible:text-pub-night md:size-14">
+        <ArrowUpRight className="size-6" aria-hidden="true" />
+      </span>
+    </button>
+  );
+}
 
 export function ReprocannGate({
   initial = null,
@@ -49,30 +68,15 @@ export function ReprocannGate({
   }
 
   return (
-    <div className="text-center">
-      <h2 className="font-pub-serif text-2xl font-semibold text-pub-on-night">
-        ¿Tenés REPROCANN activo?
+    <div className="text-left">
+      <h2 className="font-pub-serif text-[clamp(28px,2.6vw,40px)] font-bold leading-[1] tracking-[-.035em] text-pub-on-night">
+        ¿Tenés REPROCANN <span className="text-pub-lime">activo?</span>
       </h2>
-      <p className="mx-auto mt-2 max-w-sm text-sm text-pub-on-night-dim">
-        Elegí tu situación y te llevamos al paso correcto.
-      </p>
+      <p className="mt-3 max-w-sm text-base text-pub-on-night/75">Elegí tu situación y te llevamos al paso correcto.</p>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4">
-        <button type="button" onClick={() => setChoice("si")} className={chip}>
-          <span className={chipIcon}>
-            <BadgeCheck className="size-6" aria-hidden="true" />
-          </span>
-          <span className="font-semibold text-pub-on-night">Sí, ya lo tengo</span>
-          <span className="text-xs text-pub-on-night-dim">Alta directa al club</span>
-        </button>
-
-        <button type="button" onClick={() => setTurnosOpen(true)} className={chip}>
-          <span className={chipIcon}>
-            <Clock className="size-6" aria-hidden="true" />
-          </span>
-          <span className="font-semibold text-pub-on-night">No, todavía no</span>
-          <span className="text-xs text-pub-on-night-dim">Turno con un médico</span>
-        </button>
+      <div className="mt-6 border-b border-white/25">
+        <Option n="01" title="Sí, ya lo tengo" sub="Alta directa al club" onClick={() => setChoice("si")} />
+        <Option n="02" title="No, todavía no" sub="Turno con un médico" onClick={() => setTurnosOpen(true)} />
       </div>
       <TurnosToast
         open={turnosOpen}

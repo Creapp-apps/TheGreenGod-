@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Clock, FileCheck2, Scale, UserCheck } from "lucide-react";
+import { ArrowUpRight, Clock, FileCheck2, Scale, UserCheck } from "lucide-react";
 import { GUIAS } from "@/lib/publico/guias";
+import { getLandingMedia } from "@/lib/landing/public-media";
+import { PageHero } from "@/components/publico/landing/page-hero";
+import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
+import { CtaBand } from "@/components/publico/landing/cta-band";
 
 export const metadata: Metadata = {
   title: "Guías",
@@ -11,50 +15,63 @@ export const metadata: Metadata = {
 
 const ICON = { "mi-argentina": UserCheck, reprocann: FileCheck2, "ley-27350": Scale } as const;
 
-export default function GuiasPage() {
+export default async function GuiasPage() {
+  const media = await getLandingMedia();
   return (
     <>
-      <section className="bg-pub-night">
-        <div className="mx-auto max-w-3xl px-4 pb-10 pt-28 text-center sm:px-6 md:pb-14 md:pt-32">
-          <p className="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-pub-lime">
-            <BookOpen className="size-4" aria-hidden="true" /> Guías
-          </p>
-          <h1 className="mt-3 font-pub-serif text-4xl font-semibold leading-[1.05] text-pub-on-night sm:text-5xl">
-            Todo lo que necesitás saber, paso a paso
-          </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-pub-on-night-dim">
+      <PageHero
+        cfg={media.guias}
+        eyebrow="Guías · paso a paso"
+        title="Guías"
+        lead={
+          <>
+            <span className="font-bold text-pub-on-night">Todo lo que necesitás saber, paso a paso.</span>{" "}
             Tres guías claras y directas para que hagas tu trámite sin dudas. Seguilas en orden o andá directo a la que necesites.
-          </p>
-        </div>
+          </>
+        }
+      />
+
+      <section className="relative z-10 bg-pub-night pb-[14vh] text-pub-on-night" aria-label="Listado de guías">
+        <ScrollReveal className="mx-auto max-w-[1400px] px-5 sm:px-[4.5vw]" scrub>
+          <ul className="border-b border-pub-line-dark">
+            {GUIAS.map((g) => {
+              const Icon = ICON[g.slug];
+              return (
+                <li key={g.slug} data-rv className="border-t border-pub-line-dark">
+                  <Link
+                    href={`/guias/${g.slug}`}
+                    className="group relative grid items-center gap-5 overflow-hidden px-1 py-9 transition-colors duration-500 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pub-lime md:grid-cols-[170px_1fr_auto] md:gap-10 md:px-6 md:py-12"
+                  >
+                    {/* Barrido lima al pasar el mouse */}
+                    <span aria-hidden className="absolute inset-0 origin-bottom scale-y-0 bg-pub-lime transition-transform duration-500 ease-[cubic-bezier(.7,0,.2,1)] group-hover:scale-y-100 group-focus-visible:scale-y-100" />
+                    <span className="relative font-[family-name:var(--font-oswald)] text-[clamp(64px,9vw,150px)] font-semibold leading-[.8] text-pub-lime transition-colors duration-500 group-hover:text-pub-night group-focus-visible:text-pub-night">
+                      0{g.n}
+                    </span>
+                    <div className="relative transition-colors duration-500 group-hover:text-pub-night group-focus-visible:text-pub-night">
+                      <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[.16em] opacity-80">
+                        <Icon className="size-4" aria-hidden="true" /> Guía {g.n} · {g.kind}
+                      </p>
+                      <h2 className="mt-3 max-w-[22ch] font-pub-serif text-[clamp(28px,3.6vw,58px)] font-bold leading-[.98] tracking-[-.04em]">{g.title}</h2>
+                      <p className="mt-3 max-w-[60ch] text-base leading-relaxed opacity-80 md:text-lg">{g.short}</p>
+                    </div>
+                    <div className="relative flex items-center gap-4 transition-colors duration-500 group-hover:text-pub-night group-focus-visible:text-pub-night md:flex-col md:items-end md:gap-5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-current px-3 py-1 text-sm opacity-80">
+                        <Clock className="size-4" aria-hidden="true" /> {g.minutes} min
+                      </span>
+                      <span className="flex size-14 items-center justify-center rounded-full border-2 border-current transition-transform duration-500 group-hover:rotate-45 md:size-16">
+                        <ArrowUpRight className="size-7" aria-hidden="true" />
+                        <span className="sr-only">Leer guía</span>
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </ScrollReveal>
       </section>
-      <section className="bg-pub-night pb-20" aria-label="Listado de guías">
-        <ul className="mx-auto grid max-w-5xl gap-5 px-4 sm:px-6 md:grid-cols-3">
-          {GUIAS.map((g) => {
-            const Icon = ICON[g.slug];
-            return (
-              <li key={g.slug}>
-                <Link
-                  href={`/guias/${g.slug}`}
-                  className="group flex h-full flex-col items-center rounded-2xl border border-pub-line-dark bg-gradient-to-br from-pub-night-2 to-pub-night p-6 text-center shadow-lg shadow-black/20 transition hover:-translate-y-1 hover:border-pub-lime focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
-                >
-                  <span className="flex size-14 items-center justify-center rounded-xl border border-pub-line-dark bg-pub-night text-pub-lime">
-                    <Icon className="size-7" aria-hidden="true" />
-                  </span>
-                  <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-pub-lime">
-                    Guía {g.n} · {g.kind}
-                  </p>
-                  <h2 className="mt-2 text-xl font-semibold leading-snug text-pub-on-night">{g.title}</h2>
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-pub-on-night-dim">{g.short}</p>
-                  <p className="mt-5 inline-flex items-center gap-1.5 text-sm text-pub-on-night-dim">
-                    <Clock className="size-4" aria-hidden="true" /> {g.minutes} min
-                  </p>
-                  <span className="mt-3 text-sm font-semibold text-pub-lime group-hover:underline">Leer guía →</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+
+      <CtaBand cfg={media.outro} title="Empezá hoy, te acompañamos" text="Si algo no te cierra, nuestro equipo y el chat están para ayudarte." href="/asociarme" label="Quiero asociarme" />
     </>
   );
 }

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { ReprocannGate } from "@/components/publico/asociacion/reprocann-gate";
 import { AsociarmeFaq, Benefits, FinalCta, Needs, Paths, TrustSeals } from "@/components/publico/asociarme/sections";
+import { PageHero } from "@/components/publico/landing/page-hero";
+import { getLandingMedia } from "@/lib/landing/public-media";
 
 export const metadata: Metadata = {
   title: "Asociarme",
@@ -13,36 +15,44 @@ export default async function AsociarmePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const sp = await searchParams;
+  const [sp, media] = await Promise.all([searchParams, getLandingMedia()]);
   const initial = sp.reprocann === "si" ? "si" : null;
 
   return (
-    <div className="flex-1 bg-pub-night">
-      <section id="empezar" className="scroll-mt-4">
-        <div className="mx-auto grid max-w-5xl items-center gap-10 px-4 pb-16 pt-28 sm:px-6 md:grid-cols-[1fr_1.1fr] md:pb-20 md:pt-32">
-          <div className="max-md:text-center">
-            <p className="text-sm font-semibold uppercase tracking-wide text-pub-lime">Club social de cultivo · ONG</p>
-            <h1 className="mt-3 font-pub-serif text-4xl font-semibold leading-[1.1] text-pub-on-night sm:text-5xl">
-              Sumate al club
-            </h1>
-            <p className="mt-5 max-w-md text-lg leading-relaxed text-pub-on-night-dim max-md:mx-auto">
-              Asociarte es el primer paso. Según tu situación con el REPROCANN te llevamos al camino correcto,
-              siempre dentro del marco de la Ley 27.350.
-            </p>
-            <TrustSeals />
+    <div className="flex-1 bg-pub-night text-pub-on-night">
+      <PageHero
+        cfg={media.asociarme}
+        eyebrow="Club social de cultivo · ONG"
+        title="Sumate al club"
+        compact
+        tall
+        lead="Asociarte es el primer paso. Según tu situación con el REPROCANN te llevamos al camino correcto, siempre dentro del marco de la Ley 27.350."
+        aside={
+          <div id="empezar" className="scroll-mt-24">
+            {/* Panel principal: borde de luz que gira, igual que el CTA de la portada */}
+            <div className="relative overflow-hidden rounded-3xl p-[3px]">
+              <div
+                aria-hidden
+                className="cta-anim absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2"
+                style={{ background: "conic-gradient(from 0deg, transparent 0 55%, #b8f24a 80%, #eaffb0 92%, transparent 100%)", animation: "cta-spin 3.6s linear infinite" }}
+              />
+              <div className="relative rounded-[1.35rem] bg-pub-night/90 p-6 backdrop-blur-xl sm:p-8">
+                <ReprocannGate initial={initial} />
+              </div>
+            </div>
           </div>
+        }
+      >
+        <TrustSeals />
+      </PageHero>
 
-          <div className="rounded-2xl border border-pub-line-dark bg-pub-night-2/40 p-6 sm:p-8">
-            <ReprocannGate initial={initial} />
-          </div>
-        </div>
-      </section>
-
-      <Benefits />
-      <Paths />
-      <Needs />
-      <AsociarmeFaq />
-      <FinalCta />
+      <div className="relative z-10">
+        <Benefits />
+        <Paths />
+        <Needs />
+        <AsociarmeFaq />
+        <FinalCta cfg={media.outro} />
+      </div>
     </div>
   );
 }
