@@ -144,7 +144,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
       // el texto se retira y los respaldos suben encima.
       const club = gsap.matchMedia();
       club.add(
-        { wide: "(min-width: 768px)" },
+        { wide: "(min-width: 768px)", narrow: "(max-width: 767px)" },
         (ctx) => {
           const wide = Boolean(ctx.conditions?.wide);
           gsap
@@ -153,7 +153,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
             })
             .fromTo(
               q("[data-club-img]"),
-              { clipPath: wide ? "inset(15% 4.5% 15% 39%)" : "inset(40% 5% 8% 5%)" },
+              { clipPath: wide ? "inset(15% 4.5% 15% 39%)" : "inset(54% 5% 10% 5%)" },
               { clipPath: "inset(0% 0% 0% 0%)", ease: "power2.inOut", duration: 0.55 },
               0,
             )
@@ -343,7 +343,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
           </p>
           <p className="mt-4 text-[17px] leading-[1.6] text-pub-on-night-dim">Club social de cultivo · ONG · Ley 27.350.</p>
         </div>
-        <div data-club-img className="absolute inset-0 z-[1]" style={{ clipPath: "inset(15% 4.5% 15% 39%)" }}>
+        <div data-club-img className="absolute inset-0 z-[1] [clip-path:inset(54%_5%_10%_5%)] md:[clip-path:inset(15%_4.5%_15%_39%)] motion-reduce:[clip-path:none]">
           <div data-club-photo className="absolute inset-0">
             <FocalImage src={intro.src} cfg={intro} alt="Planta de cannabis en el cuarto de cultivo del club" />
           </div>

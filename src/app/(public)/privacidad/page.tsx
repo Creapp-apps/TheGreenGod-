@@ -7,7 +7,8 @@ export const metadata: Metadata = { title: "Política de privacidad" };
 export default async function PrivacidadPage() {
   const email = await getPrivacyContactEmail();
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-12 pt-28 sm:px-6">
+    <div className="pub-dark flex-1 bg-pub-night">
+    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-32 sm:px-6">
       <h1 className="font-pub-serif text-3xl font-semibold text-pub-ink">
         Política de privacidad
       </h1>
@@ -61,6 +62,7 @@ export default async function PrivacidadPage() {
           propias políticas.
         </p>
       </section>
+    </div>
     </div>
   );
 }

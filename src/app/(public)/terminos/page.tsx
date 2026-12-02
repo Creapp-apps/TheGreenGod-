@@ -5,7 +5,8 @@ export const metadata: Metadata = { title: "Términos del servicio" };
 
 export default function TerminosPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-12 pt-28 sm:px-6">
+    <div className="pub-dark flex-1 bg-pub-night">
+    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-32 sm:px-6">
       <h1 className="font-pub-serif text-3xl font-semibold text-pub-ink">Términos del servicio</h1>
       <section className="space-y-2 leading-relaxed text-pub-muted">
         <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Quiénes somos</h2>
@@ -35,6 +36,7 @@ export default function TerminosPage() {
           Podemos actualizar estos términos. La versión vigente es la publicada en esta página.
         </p>
       </section>
+    </div>
     </div>
   );
 }

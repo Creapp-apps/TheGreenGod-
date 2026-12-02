@@ -92,6 +92,12 @@
   --foreground: #111111;
 }
 
+/* Sobre-scroll (rebote en iOS/Mac): el sitio público es verde, así que el fondo detrás también. */
+html:has(.pub-root),
+html:has(.pub-root) body {
+  background: #0f2a1e;
+}
+
 @layer base {
   body {
     overflow-x: clip;

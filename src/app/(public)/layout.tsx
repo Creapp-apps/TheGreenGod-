@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className={`${display.variable} ${condensed.variable} ${sans.variable} flex min-h-dvh flex-col bg-pub-paper font-pub-sans text-pub-ink antialiased [color-scheme:light]`}
+      className={`${display.variable} ${condensed.variable} ${sans.variable} pub-root flex min-h-dvh flex-col bg-pub-night font-pub-sans text-pub-ink antialiased [color-scheme:light]`}
     >
       <a
         href="#contenido"

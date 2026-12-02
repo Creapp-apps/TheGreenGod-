@@ -7,7 +7,8 @@ export const metadata: Metadata = { title: "Eliminación de datos" };
 export default async function EliminarDatosPage() {
   const email = await getPrivacyContactEmail();
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-12 pt-28 sm:px-6">
+    <div className="pub-dark flex-1 bg-pub-night">
+    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-32 sm:px-6">
       <h1 className="font-pub-serif text-3xl font-semibold text-pub-ink">Eliminación de datos</h1>
       <section className="space-y-2 leading-relaxed text-pub-muted">
         <p>
@@ -40,6 +41,7 @@ export default async function EliminarDatosPage() {
       <p className="text-sm text-pub-muted">
         Más información en la <Link className="underline" href="/privacidad">política de privacidad</Link>.
       </p>
+    </div>
     </div>
   );
 }
