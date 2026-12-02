@@ -15,6 +15,15 @@ App `1465700778391082` · Portfolio `4093311950972504` · Página `1437082586163
 Variables en Vercel/.env.local: `META_GRAPH_TOKEN`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `IG_USER_ID`, `PAGE_ID`, `SITE_URL`, `CRON_SECRET`.
 Token del usuario del sistema `bot-green-god` con: whatsapp_business_management/messaging, instagram_basic, instagram_manage_messages, pages_show_list, pages_read_engagement, business_management.
 
+## Estado de la verificación del negocio (2026-12-01)
+Meta ya muestra **"Cumple los requisitos para la verificación"** (caso de uso: "La app requiere acceso a los permisos en Meta for Developers",
+botón *Iniciar verificación*). **No se inició**: se deja para después, a la espera del dominio.
+Al iniciarla tener a mano:
+- Datos legales exactos de la ONG (razón social, domicilio, CUIT, teléfono), idénticos a los documentos.
+- Documento de existencia legal (estatuto, constancia de AFIP o personería jurídica) y un documento con nombre y dirección.
+- Sitio web y mail con el dominio propio; mostrar nombre, dirección y teléfono en el sitio (Meta los cruza).
+- Usar el nombre legal tal cual figura en los documentos. No enviar con `vercel.app`: esperar al dominio.
+
 ## Pasos pendientes (en orden)
 1. **Dominio oficial** `thegreengod.com.ar` aprobado → crear mail con ese dominio.
 2. Actualizar `SITE_URL` en Vercel (producción) y en `.env.local`, y las URLs de Meta (sitio web, privacidad, términos, eliminación de datos) en Configuración de la app.
