@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { addMonths, feeStatus, financeErrorMessage, formatQty, isPeriod, parseAmount, parseQuantity, periodLabel } from "./rules";
+
+describe("parseAmount", () => {
+  it.each([
+    ["15.000,50", 15000.5],
+    ["15000.5", 15000.5],
+    ["$ 15.000", 15000],
+    ["15,5", 15.5],
+    ["1,234.56", 1234.56],
+    ["12.5", 12.5],
+    [15000, 15000],
+  ])("%s -> %s", (i, o) => expect(parseAmount(i)).toBe(o));
+  it.each(["", "abc", "0", "-5", "0,00", null, undefined])("rechaza %s", (i) => expect(parseAmount(i as string)).toBeNull());
+});
+
+describe("períodos", () => {
+  it("valida", () => {
+    expect(isPeriod("2026-12")).toBe(true);
+    expect(isPeriod("2026-13")).toBe(false);
+  });
+  it("suma meses cruzando año", () => {
+    expect(addMonths("2026-12", 1)).toBe("2027-01");
+    expect(addMonths("2026-01", -1)).toBe("2025-12");
+  });
+  it("etiqueta", () => expect(periodLabel("2026-12")).toBe("diciembre 2026"));
+});
+
+describe("feeStatus", () => {
+  const base = { paid: false, feeAmount: 15000, today: "2026-12-10" };
+  it("pagado = al día", () => expect(feeStatus({ ...base, paid: true, nextDueDate: "2026-12-01" })).toBe("al_dia"));
+  it("sin monto", () => expect(feeStatus({ ...base, feeAmount: null, nextDueDate: "2026-12-01" })).toBe("sin_cuota"));
+  it("vencida = mora", () => expect(feeStatus({ ...base, nextDueDate: "2026-12-09" })).toBe("en_mora"));
+  it("vence en 3 días", () => expect(feeStatus({ ...base, nextDueDate: "2026-12-13" })).toBe("vence_pronto"));
+  it("vence lejos", () => expect(feeStatus({ ...base, nextDueDate: "2027-01-10" })).toBe("al_dia"));
+});
+
+describe("financeErrorMessage", () => {
+  it("duplicado", () => expect(financeErrorMessage({ code: "23505", message: "member_payments_member_id_period_key" })).toMatch(/ya está pagado/));
+  it("genérico", () => expect(financeErrorMessage({ message: "x" })).toMatch(/No se pudo/));
+});
+
+describe("parseQuantity", () => {
+  it("acepta 3 decimales", () => expect(parseQuantity("2,125")).toBe(2.125));
+  it("redondea a 3", () => expect(parseQuantity("1.00049")).toBe(1));
+  it("rechaza cero", () => expect(parseQuantity("0")).toBeNull());
+  it("formatQty", () => expect(formatQty(2.5, "kg")).toBe("2,5 kg"));
+});

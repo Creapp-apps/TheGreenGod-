@@ -36,8 +36,21 @@ export default async function AdminLayout({
         { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo" },
       ],
     },
-    // Solo admin: la página también lo exige con requireRole("admin").
-    ...(isAdmin ? [{ label: "Sistema", items: [{ href: "/admin/ajustes", label: "Ajustes", icon: "ajustes" } as NavItem] }] : []),
+    // Solo admin: las páginas también lo exigen con requireRole("admin").
+    ...(isAdmin
+      ? [
+          {
+            label: "Finanzas",
+            items: [
+              { href: "/admin/finanzas", label: "Caja", icon: "caja" },
+              { href: "/admin/finanzas/cuotas", label: "Cuotas", icon: "cuotas" },
+              { href: "/admin/finanzas/insumos", label: "Insumos", icon: "insumos" },
+              { href: "/admin/finanzas/compras", label: "Compras", icon: "compras" },
+            ] as NavItem[],
+          },
+          { label: "Sistema", items: [{ href: "/admin/ajustes", label: "Ajustes", icon: "ajustes" } as NavItem] },
+        ]
+      : []),
   ];
 
   return (

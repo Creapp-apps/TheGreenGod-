@@ -40,7 +40,12 @@ function Field({
   );
 }
 
-export function OrgForm({ defaultValues }: { defaultValues: OrgSettings }) {
+// Un solo documento de datos de la ONG, editado en dos pantallas: "legal" muestra los datos
+// legales y "contacto" el contacto y el pie. Los campos de la otra sección conservan su valor
+// y se guardan igual (saveOrgSettings escribe el documento completo).
+const LEGAL_FIELDS = ["legal_name", "display_name", "cuit", "reprocann_registration"] as const;
+
+export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings; section: "legal" | "contacto" }) {
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -82,11 +87,19 @@ export function OrgForm({ defaultValues }: { defaultValues: OrgSettings }) {
         setError(k as keyof OrgSettingsInput, { message });
       }
     }
-    setServerError(res.error === "error_guardar" ? "No pudimos guardar. Probá de nuevo." : null);
+    const hiddenInvalid = section === "contacto" && res.fieldErrors && LEGAL_FIELDS.some((k) => res.fieldErrors?.[k]);
+    setServerError(
+      res.error === "error_guardar"
+        ? "No pudimos guardar. Probá de nuevo."
+        : hiddenInvalid
+          ? "Faltan datos legales obligatorios (razón social o CUIT). Completalos en «Datos legales»."
+          : null,
+    );
   });
 
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
+      {section === "legal" ? (
       <section className="grid gap-4 sm:grid-cols-2">
         <Field label="Razón social" required error={errors.legal_name?.message}>
           <input className={input} {...register("legal_name")} />
@@ -118,6 +131,10 @@ export function OrgForm({ defaultValues }: { defaultValues: OrgSettings }) {
         >
           <input className={input} {...register("display_name")} />
         </Field>
+      </section>
+      ) : (
+      <>
+      <section className="grid gap-4 sm:grid-cols-2">
         <Field label="Domicilio legal" error={errors.legal_address?.message}>
           <input className={input} {...register("legal_address")} />
         </Field>
@@ -146,6 +163,8 @@ export function OrgForm({ defaultValues }: { defaultValues: OrgSettings }) {
         <Checkbox label="Mostrar email de contacto" {...register("show_email")} />
         <Checkbox label="Mostrar teléfono de contacto" {...register("show_phone")} />
       </section>
+      </>
+      )}
 
       {serverError && (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

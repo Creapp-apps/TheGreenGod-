@@ -82,7 +82,10 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
         .eq("status", "nuevo"),
     ]);
 
-  const convItems = ((convs ?? []) as unknown as ConvRow[]).map(conversationToItem);
+  // Messenger es un canal descontinuado: los chats viejos quedan guardados pero no se muestran.
+  const convItems = ((convs ?? []) as unknown as ConvRow[])
+    .filter((c) => c.channel !== "messenger")
+    .map(conversationToItem);
   type RawLead = Omit<LeadRowLike, "contact"> & { contacts: LeadRowLike["contact"] };
   const leadItems = ((leads ?? []) as unknown as RawLead[]).map((r) =>
     leadToItem({ ...r, contact: r.contacts ?? null }),

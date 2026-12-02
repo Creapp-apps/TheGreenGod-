@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const recordInbound = vi.hoisted(() => vi.fn());
 vi.mock("./inbox", () => ({ recordInbound }));
 vi.mock("@/lib/bot/runner", () => ({ maybeRunBot: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("./ig-profile", () => ({ fetchIgProfile: vi.fn(async () => null) }));
 
 import { handleEvent } from "./receive";
 

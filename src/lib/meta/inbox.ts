@@ -36,8 +36,9 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
       {
         channel: msg.channel,
         external_id: msg.externalId,
-        contact_name: msg.contactName ?? null,
-        contact_handle: msg.contactHandle ?? null,
+        // Solo si vienen: un mensaje sin nombre no debe borrar el que ya teníamos.
+        ...(msg.contactName ? { contact_name: msg.contactName } : null),
+        ...(msg.contactHandle ? { contact_handle: msg.contactHandle } : null),
       },
       { onConflict: "channel,external_id" },
     )

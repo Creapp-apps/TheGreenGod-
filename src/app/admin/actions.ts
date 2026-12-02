@@ -7,6 +7,7 @@ import { sendText } from "@/lib/meta/send";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { requireRole } from "@/lib/auth/roles";
 import { CHANNELS, type Channel } from "@/lib/meta/types";
+import { friendlySendError, withSignature } from "@/lib/inbox/signature";
 
 export type Message = {
   id: string;
@@ -56,9 +57,11 @@ export async function markConversationRead(
 export async function sendReply(
   conversationId: string,
   text: string,
+  signer?: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const body = text.trim();
-  if (!body) return { ok: false, error: "Escribí un mensaje." };
+  if (!text.trim()) return { ok: false, error: "Escribí un mensaje." };
+
+  const body = withSignature(signer, text.trim());
 
   const { user } = await getUser();
   if (!user) return { ok: false, error: "No autenticado." };
@@ -95,7 +98,7 @@ export async function sendReply(
   if (takeErr) return { ok: false, error: "No se pudo tomar la conversación." };
 
   const sent = await sendText(conv.channel as Channel, conv.external_id, body);
-  if (!sent.ok) return { ok: false, error: sent.error ?? "No se pudo enviar." };
+  if (!sent.ok) return { ok: false, error: friendlySendError(sent.error) };
 
   // El mensaje ya salió: un fallo al registrarlo no debe tirar la acción.
   try {

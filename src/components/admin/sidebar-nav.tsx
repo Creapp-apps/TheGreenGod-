@@ -13,6 +13,10 @@ import {
   Settings,
   Stethoscope,
   Users,
+  Boxes,
+  Receipt,
+  ShoppingCart,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -27,6 +31,10 @@ const ICONS: Record<string, LucideIcon> = {
   ajustes: Settings,
   dispensario: Package,
   catalogo: Leaf,
+  caja: Wallet,
+  cuotas: Receipt,
+  insumos: Boxes,
+  compras: ShoppingCart,
 };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" };
@@ -84,6 +92,13 @@ export function SidebarNav({ groups }: { groups: NavGroup[] }) {
 
   const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 
+  // Un ítem está activo si su ruta es la coincidencia más larga del pathname
+  // (así /admin/finanzas no queda activo estando en /admin/finanzas/cuotas).
+  const allHrefs = groups.flatMap((g) => g.items.map((i) => i.href));
+  const activeHref = allHrefs
+    .filter((h) => (h === "/admin" ? pathname === "/admin" : pathname === h || pathname.startsWith(`${h}/`)))
+    .sort((a, b) => b.length - a.length)[0];
+
   let idx = 0;
   return (
     <nav aria-label="Secciones del panel" className="order-last flex w-full gap-1 overflow-x-auto pb-1 md:order-none md:mt-3 md:w-auto md:flex-col md:gap-4 md:overflow-visible md:pb-0">
@@ -97,7 +112,7 @@ export function SidebarNav({ groups }: { groups: NavGroup[] }) {
           </p>
           {group.items.map(({ href, label, icon, badge }) => {
             const Icon = ICONS[icon];
-            const active = href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
+            const active = href === activeHref;
             const n = badge && counts ? counts[badge] : 0;
             const i = idx++;
             return (

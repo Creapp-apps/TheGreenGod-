@@ -1,5 +1,7 @@
 import { GRAPH_BASE, IG_USER_ID, META_GRAPH_TOKEN } from "./config";
 import { handleEvent } from "./receive";
+import { fetchIgProfile } from "./ig-profile";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // Respaldo del webhook de Instagram: si Meta no empuja los mensajes, los traemos
 // consultando la API de conversaciones. Cada mensaje se convierte al mismo payload
@@ -78,5 +80,26 @@ export async function pollInstagram(now = Date.now()): Promise<number> {
   for (const m of fresh) {
     await handleEvent(toWebhookPayload(IG_USER_ID, m));
   }
+  await backfillIgNames();
   return fresh.length;
+}
+
+/** Completa nombre/@usuario de conversaciones viejas (unas pocas por corrida). */
+async function backfillIgNames(limit = 8): Promise<void> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("conversations")
+    .select("id, external_id")
+    .eq("channel", "instagram")
+    .is("contact_handle", null)
+    .order("last_message_at", { ascending: false, nullsFirst: false })
+    .limit(limit);
+  for (const c of data ?? []) {
+    const p = await fetchIgProfile(c.external_id);
+    if (!p) continue;
+    await admin
+      .from("conversations")
+      .update({ contact_name: p.name, contact_handle: p.username })
+      .eq("id", c.id);
+  }
 }

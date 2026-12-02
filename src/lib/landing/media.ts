@@ -62,7 +62,7 @@ export const BUNDLED_IMAGES: { src: string; label: string }[] = [
 export const DEFAULT_SLOTS: LandingMedia = {
   hero: { src: "/landing/hero.webp", overlay: 0.62, blur: 3, fx: 50, fy: 50, zoom: 1.05 },
   intro: { src: "/landing/dark.webp", overlay: 0.5, blur: 0, fx: 60, fy: 50, zoom: 1 },
-  steps: { src: "/landing/room.webp", overlay: 0.78, blur: 3, fx: 50, fy: 40, zoom: 1.05 },
+  steps: { src: "/landing/dark.webp", overlay: 0.78, blur: 2, fx: 50, fy: 40, zoom: 1 },
   authz: { src: "/landing/macro.webp", overlay: 0.78, blur: 3, fx: 50, fy: 50, zoom: 1.05 },
   guias: { src: "/landing/macro.webp", overlay: 0.72, blur: 3, fx: 50, fy: 45, zoom: 1.05 },
   catalogo: { src: "/landing/purple.webp", overlay: 0.72, blur: 3, fx: 50, fy: 35, zoom: 1.05 },

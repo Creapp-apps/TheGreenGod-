@@ -1,4 +1,6 @@
 import { recordInbound } from "./inbox";
+import { fetchIgProfile } from "./ig-profile";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { parseWhatsAppMessage } from "./whatsapp-inbound";
 import { maybeRunBot } from "@/lib/bot/runner";
 import type { Channel } from "./types";
@@ -25,7 +27,7 @@ export async function handleEvent(payload: any): Promise<void> {
   const object = payload?.object;
   if (object === "whatsapp_business_account") return handleWhatsApp(payload);
   if (object === "instagram") return handleMessaging(payload, "instagram");
-  if (object === "page") return handleMessaging(payload, "messenger");
+  // Messenger ya no se usa: se ignora a propósito.
   // otros objects (p. ej. suscripciones de campos no-mensajería) se ignoran.
 }
 
@@ -41,9 +43,23 @@ async function handleMessaging(payload: any, channel: Channel): Promise<void> {
       const att = m.attachments?.[0];
       const at = ev.timestamp ? new Date(Number(ev.timestamp)) : new Date();
 
+      let profile: Awaited<ReturnType<typeof fetchIgProfile>> = null;
+      if (channel === "instagram") {
+        // Solo si todavía no tenemos el @usuario de este contacto (1 consulta a Meta por contacto).
+        const { data: known } = await createAdminClient()
+          .from("conversations")
+          .select("contact_handle")
+          .eq("channel", channel)
+          .eq("external_id", String(senderId))
+          .maybeSingle();
+        if (!known?.contact_handle) profile = await fetchIgProfile(String(senderId));
+      }
+
       await ingest({
         channel,
         externalId: String(senderId),
+        contactName: profile?.name ?? null,
+        contactHandle: profile?.username ?? null,
         messageExternalId: m.mid ?? null,
         text: m.text ?? null,
         mediaUrl: att?.payload?.url ?? null,

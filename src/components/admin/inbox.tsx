@@ -41,12 +41,14 @@ import {
   type Message,
 } from "@/app/admin/actions";
 import {
+  displayContactName,
   itemAssignedTo,
   matchesTab,
   type ConversationItem,
   type InboxItem,
   type InboxTab,
 } from "@/lib/inbox/items";
+import { withSignature } from "@/lib/inbox/signature";
 import type { LeadFilters } from "@/lib/leads/filters";
 import { buildLeadsQuery } from "@/lib/leads/query";
 import { channelLabel, statusLabel } from "@/lib/leads/labels";
@@ -121,14 +123,13 @@ function HandledBadge({ c }: { c: Conversation }) {
 }
 
 function nameOf(c: Conversation) {
-  return c.contact_name || c.contact_handle || c.external_id;
+  return displayContactName(c);
 }
 
-const TABS: InboxTab[] = ["todos", "instagram", "messenger", "whatsapp", "web"];
+const TABS: InboxTab[] = ["todos", "instagram", "whatsapp", "web"];
 const TAB_LABEL: Record<InboxTab, string> = {
   todos: "Todos",
   instagram: "Instagram",
-  messenger: "Messenger",
   whatsapp: "WhatsApp",
   web: "Web",
 };
@@ -442,6 +443,7 @@ export function Inbox({
                 key={selectedConv.id}
                 conversation={selectedConv}
                 staff={staff}
+                userId={userId}
                 onBack={() => setSelectedId(null)}
                 onDeleted={() => onConversationDeleted(selectedConv.id)}
                 isAdmin={isAdmin}
@@ -627,12 +629,14 @@ function LeadRow({
 function Thread({
   conversation,
   staff,
+  userId,
   onBack,
   onDeleted,
   isAdmin,
 }: {
   conversation: Conversation;
   staff: Staff[];
+  userId: string;
   onBack: () => void;
   onDeleted: () => void;
   isAdmin: boolean;
@@ -647,6 +651,17 @@ function Thread({
   // Cuántos mensajes trajo la carga inicial: fija qué escalona y qué entra después.
   const [initialCount, setInitialCount] = useState(0);
   const [text, setText] = useState("");
+  // Nombre con el que firma esta persona (Instagram/WhatsApp no muestran quién responde).
+  // Se recuerda en este navegador; por defecto, el nombre del perfil.
+  const [signer, setSigner] = useState(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem("tgg-signer"); } catch {}
+    return saved ?? staff.find((s) => s.id === userId)?.full_name ?? "";
+  });
+  function changeSigner(v: string) {
+    setSigner(v);
+    try { localStorage.setItem("tgg-signer", v); } catch {}
+  }
   const [error, setError] = useState<string | null>(null);
   const [assignedTo, setAssignedTo] = useState(conversation.assigned_to ?? "");
   const [convertOpen, setConvertOpen] = useState(false);
@@ -689,7 +704,7 @@ function Thread({
     if (!body) return;
     setError(null);
     startSend(async () => {
-      const res = await sendReply(conversation.id, body);
+      const res = await sendReply(conversation.id, body, signer);
       if (!res.ok) {
         setError(
           res.error === "ventana_24h"
@@ -703,7 +718,7 @@ function Thread({
         {
           id: `tmp-${Date.now()}`,
           direction: "out",
-          text: body,
+          text: withSignature(signer, body),
           media_url: null,
           media_type: null,
           status: "sent",
@@ -950,7 +965,18 @@ function Thread({
         </div>
       ) : null}
 
-      <div className="flex items-end gap-2 border-t border-neutral-200 p-3">
+      <div className="flex items-center gap-2 border-t border-neutral-200 px-3 pt-2 text-xs text-neutral-500">
+        <label htmlFor="signer">Firmar como</label>
+        <input
+          id="signer"
+          value={signer}
+          onChange={(e) => changeSigner(e.target.value.slice(0, 40))}
+          placeholder="Sin firma"
+          className="h-7 w-44 rounded-md border border-neutral-200 px-2 text-xs text-neutral-800"
+        />
+        <span className="hidden sm:inline">Se antepone a tus mensajes: «{signer.trim() || "…"}: hola».</span>
+      </div>
+      <div className="flex items-end gap-2 p-3">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}

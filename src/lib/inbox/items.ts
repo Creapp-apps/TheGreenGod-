@@ -82,7 +82,19 @@ export type LeadItem = {
 
 export type InboxItem = ConversationItem | LeadItem;
 
-export type InboxTab = "todos" | "instagram" | "messenger" | "whatsapp" | "web";
+export type InboxTab = "todos" | "instagram" | "whatsapp" | "web";
+
+/** Nombre visible: nombre de perfil, o @usuario (Instagram), o el ID como último recurso. */
+export function displayContactName(c: {
+  channel: string;
+  contact_name: string | null;
+  contact_handle: string | null;
+  external_id: string;
+}): string {
+  if (c.contact_name) return c.contact_name;
+  if (c.contact_handle) return c.channel === "instagram" ? `@${c.contact_handle.replace(/^@/, "")}` : c.contact_handle;
+  return c.external_id;
+}
 
 export function conversationToItem(raw: ConvRow): ConversationItem {
   const l = Array.isArray(raw.lead) ? raw.lead[0] : raw.lead;
@@ -104,7 +116,7 @@ export function conversationToItem(raw: ConvRow): ConversationItem {
     lead_status: l?.status ?? null,
     lead_channel_source: l?.channel_source ?? null,
     converted_member_id: l?.converted_member_id ?? null,
-    name: raw.contact_name || raw.contact_handle || raw.external_id,
+    name: displayContactName(raw),
     handle: raw.contact_handle,
     preview: raw.last_message_preview,
     at: raw.last_message_at ?? raw.last_inbound_at ?? "",

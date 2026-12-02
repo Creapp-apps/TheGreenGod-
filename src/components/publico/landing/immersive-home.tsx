@@ -110,7 +110,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
         .timeline({
           scrollTrigger: { trigger: q("[data-hero]")[0], start: "top top", end: "+=105%", pin: true, scrub: 0.6 },
         })
-        .to(q("[data-hero-photo]"), { scale: 1.2, ease: "none" }, 0)
+        .to(q("[data-hero-photo]"), { scale: 1.07, ease: "none" }, 0)
         .to(q("[data-hero-meta]"), { autoAlpha: 0, y: -30, ease: "power1.in", duration: 0.22 }, 0)
         // Relleno de color guiado por el scroll: el título nace contorneado y se llena de lima de izquierda a derecha.
         .fromTo(q("[data-title-fill]"), { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", ease: "none", duration: 0.5 }, 0)
@@ -157,7 +157,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
               { clipPath: "inset(0% 0% 0% 0%)", ease: "power2.inOut", duration: 0.55 },
               0,
             )
-            .fromTo(q("[data-club-photo]"), { scale: 1.25 }, { scale: 1, ease: "none", duration: 1 }, 0)
+            .fromTo(q("[data-club-photo]"), { scale: 1.08 }, { scale: 1, ease: "none", duration: 1 }, 0)
             .to(q("[data-club-text]"), { opacity: 0, x: wide ? -80 : 0, y: wide ? 0 : -40, ease: "power1.in", duration: 0.3 }, 0.1)
             .fromTo(q("[data-club-big]"), { autoAlpha: 0, y: 50 }, { autoAlpha: 1, y: 0, ease: "power3.out", duration: 0.25 }, 0.4)
             .fromTo(
@@ -174,7 +174,7 @@ export function ImmersiveHome({ media }: { media: LandingMedia }) {
         .timeline({
           scrollTrigger: { trigger: q("[data-steps]")[0], start: "top top", end: "+=100%", pin: true, scrub: 0.6 },
         })
-        .fromTo(q("[data-steps-photo]"), { scale: 1.2 }, { scale: 1, ease: "none", duration: 1 }, 0)
+        .fromTo(q("[data-steps-photo]"), { scale: 1.07 }, { scale: 1, ease: "none", duration: 1 }, 0)
         .from(q("[data-steps-head]"), { y: 50, opacity: 0, ease: "power3.out", duration: 0.2 }, 0)
         .from(q("[data-step]"), { y: 100, opacity: 0, scale: 0.94, stagger: 0.18, ease: "power3.out", duration: 0.3 }, 0.12)
         .fromTo(q("[data-steps-line]"), { scaleX: 0 }, { scaleX: 1, ease: "none", duration: 0.7, transformOrigin: "left center" }, 0.12);

@@ -1,0 +1,229 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireRole } from "@/lib/auth/roles";
+import { createServerClient } from "@/lib/supabase/server";
+import {
+  feeStatus,
+  financeErrorMessage,
+  isIsoDate,
+  isPeriod,
+  parseAmount,
+  periodOf,
+  type FeeStatus,
+} from "@/lib/finanzas/rules";
+
+// Las tablas de finanzas todavía no están en database.types.ts (se genera desde la base):
+// se usa un cliente sin tipos. Todo el módulo es solo admin (y RLS lo exige igual).
+async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
+  const me = await requireRole("admin");
+  return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
+}
+
+type Result = { ok: boolean; error?: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type Account = { id: string; name: string; kind: string; balance: number };
+export type Category = { id: string; name: string; kind: "ingreso" | "egreso"; system: boolean; active: boolean };
+export type Movement = {
+  id: string;
+  kind: "ingreso" | "egreso";
+  amount: number;
+  occurred_on: string;
+  description: string | null;
+  transfer_group_id: string | null;
+  account: string;
+  category: string | null;
+  member: string | null;
+};
+export type CajaFilters = { account?: string; category?: string; kind?: string; from?: string; to?: string };
+
+export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[]; categories: Category[]; movements: Movement[]; truncated: boolean }> {
+  const { supabase } = await db();
+  const LIMIT = 200;
+
+  let q = supabase
+    .from("finance_movements")
+    .select("id,kind,amount,occurred_on,description,transfer_group_id,account:finance_accounts(name),category:finance_categories(name),member:members(first_name,last_name)")
+    .order("occurred_on", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(LIMIT + 1);
+  if (f.account && UUID.test(f.account)) q = q.eq("account_id", f.account);
+  if (f.category && UUID.test(f.category)) q = q.eq("category_id", f.category);
+  if (f.kind === "ingreso" || f.kind === "egreso") q = q.eq("kind", f.kind);
+  if (f.from && isIsoDate(f.from)) q = q.gte("occurred_on", f.from);
+  if (f.to && isIsoDate(f.to)) q = q.lte("occurred_on", f.to);
+
+  const [bal, cats, mov] = await Promise.all([
+    supabase.from("finance_account_balances").select("id,name,kind,balance").order("name"),
+    supabase.from("finance_categories").select("id,name,kind,system,active").order("name"),
+    q,
+  ]);
+  if (bal.error || cats.error || mov.error) console.error("[finanzas] getCaja falló");
+
+  type Row = {
+    id: string; kind: "ingreso" | "egreso"; amount: number | string; occurred_on: string; description: string | null;
+    transfer_group_id: string | null; account: { name: string } | { name: string }[] | null;
+    category: { name: string } | { name: string }[] | null;
+    member: { first_name: string; last_name: string } | { first_name: string; last_name: string }[] | null;
+  };
+  const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
+  const rows = (mov.data ?? []) as Row[];
+
+  return {
+    accounts: ((bal.data ?? []) as { id: string; name: string; kind: string; balance: number | string }[]).map((a) => ({ ...a, balance: Number(a.balance) })),
+    categories: (cats.data ?? []) as Category[],
+    movements: rows.slice(0, LIMIT).map((r) => {
+      const m = one(r.member);
+      return {
+        id: r.id,
+        kind: r.kind,
+        amount: Number(r.amount),
+        occurred_on: r.occurred_on,
+        description: r.description,
+        transfer_group_id: r.transfer_group_id,
+        account: one(r.account)?.name ?? "—",
+        category: one(r.category)?.name ?? null,
+        member: m ? `${m.first_name} ${m.last_name}` : null,
+      };
+    }),
+    truncated: rows.length > LIMIT,
+  };
+}
+
+export type MovementInput = {
+  account_id: string;
+  kind: "ingreso" | "egreso";
+  amount: string;
+  category_id: string;
+  occurred_on: string;
+  description?: string;
+};
+
+export async function createMovement(input: MovementInput): Promise<Result> {
+  const { supabase, userId } = await db();
+  const amount = parseAmount(input.amount);
+  if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
+  if (!UUID.test(input.account_id)) return { ok: false, error: "Elegí una caja." };
+  if (!UUID.test(input.category_id)) return { ok: false, error: "Elegí una categoría." };
+  if (input.kind !== "ingreso" && input.kind !== "egreso") return { ok: false, error: "Tipo inválido." };
+  if (!isIsoDate(input.occurred_on)) return { ok: false, error: "Elegí una fecha." };
+
+  // La categoría tiene que ser del mismo tipo que el movimiento.
+  const { data: cat } = await supabase.from("finance_categories").select("kind,active").eq("id", input.category_id).maybeSingle();
+  if (!cat || cat.kind !== input.kind || !cat.active) return { ok: false, error: "La categoría no corresponde." };
+
+  const { error } = await supabase.from("finance_movements").insert({
+    account_id: input.account_id,
+    kind: input.kind,
+    amount,
+    category_id: input.category_id,
+    occurred_on: input.occurred_on,
+    description: input.description?.trim().slice(0, 300) || null,
+    created_by: userId,
+  });
+  if (error) {
+    console.error("[finanzas] createMovement falló", error.code);
+    return { ok: false, error: financeErrorMessage(error) };
+  }
+  revalidatePath("/admin/finanzas");
+  return { ok: true };
+}
+
+export type TransferInput = { from: string; to: string; amount: string; occurred_on: string; description?: string };
+
+export async function createTransfer(input: TransferInput): Promise<Result> {
+  const { supabase } = await db();
+  const amount = parseAmount(input.amount);
+  if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
+  if (!UUID.test(input.from) || !UUID.test(input.to)) return { ok: false, error: "Elegí las dos cajas." };
+  if (!isIsoDate(input.occurred_on)) return { ok: false, error: "Elegí una fecha." };
+
+  const { error } = await supabase.rpc("finance_transfer", {
+    p_from: input.from,
+    p_to: input.to,
+    p_amount: amount,
+    p_occurred_on: input.occurred_on,
+    p_description: input.description?.trim().slice(0, 300) || "Transferencia entre cajas",
+  });
+  if (error) {
+    console.error("[finanzas] createTransfer falló", error.code);
+    return { ok: false, error: financeErrorMessage(error) };
+  }
+  revalidatePath("/admin/finanzas");
+  return { ok: true };
+}
+
+export async function listAccounts(): Promise<{ id: string; name: string }[]> {
+  const { supabase } = await db();
+  const { data } = await supabase.from("finance_accounts").select("id,name").order("name");
+  return (data ?? []) as { id: string; name: string }[];
+}
+
+export type FeeRow = {
+  member_id: string;
+  name: string;
+  fee_amount: number | null;
+  next_due_date: string | null;
+  paid: boolean;
+  paid_amount: number | null;
+  status: FeeStatus;
+};
+
+export async function listCuotas(period?: string): Promise<{ period: string; rows: FeeRow[]; accounts: { id: string; name: string }[] }> {
+  const { supabase } = await db();
+  const p = period && isPeriod(period) ? period : periodOf();
+
+  const [members, payments, accounts] = await Promise.all([
+    supabase.from("members").select("id,first_name,last_name,fee_amount,next_due_date").eq("status", "activo").order("last_name"),
+    supabase.from("member_payments").select("member_id,amount").eq("period", p),
+    supabase.from("finance_accounts").select("id,name").order("name"),
+  ]);
+  if (members.error || payments.error) console.error("[finanzas] listCuotas falló");
+
+  const paid = new Map(((payments.data ?? []) as { member_id: string; amount: number | string }[]).map((x) => [x.member_id, Number(x.amount)]));
+  const rows = ((members.data ?? []) as { id: string; first_name: string; last_name: string; fee_amount: number | string | null; next_due_date: string | null }[]).map((m) => {
+    const fee = m.fee_amount === null ? null : Number(m.fee_amount);
+    const isPaid = paid.has(m.id);
+    return {
+      member_id: m.id,
+      name: `${m.last_name}, ${m.first_name}`,
+      fee_amount: fee,
+      next_due_date: m.next_due_date,
+      paid: isPaid,
+      paid_amount: paid.get(m.id) ?? null,
+      status: feeStatus({ paid: isPaid, feeAmount: fee, nextDueDate: m.next_due_date }),
+    };
+  });
+  return { period: p, rows, accounts: (accounts.data ?? []) as { id: string; name: string }[] };
+}
+
+export type PaymentInput = { member_id: string; period: string; account_id: string; amount: string; paid_on: string; note?: string };
+
+export async function registerPayment(input: PaymentInput): Promise<Result> {
+  const { supabase } = await db();
+  const amount = parseAmount(input.amount);
+  if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
+  if (!UUID.test(input.member_id)) return { ok: false, error: "Socio inválido." };
+  if (!UUID.test(input.account_id)) return { ok: false, error: "Elegí una caja." };
+  if (!isPeriod(input.period)) return { ok: false, error: "El período no es válido." };
+  if (!isIsoDate(input.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
+
+  const { error } = await supabase.rpc("finance_register_member_payment", {
+    p_member_id: input.member_id,
+    p_period: input.period,
+    p_account: input.account_id,
+    p_amount: amount,
+    p_paid_on: input.paid_on,
+    p_note: input.note?.trim().slice(0, 300) ?? "",
+  });
+  if (error) {
+    console.error("[finanzas] registerPayment falló", error.code);
+    return { ok: false, error: financeErrorMessage(error) };
+  }
+  revalidatePath("/admin/finanzas");
+  revalidatePath("/admin/finanzas/cuotas");
+  revalidatePath(`/admin/socios/${input.member_id}`);
+  return { ok: true };
+}
