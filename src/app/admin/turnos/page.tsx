@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getSessionProfile, hasRole } from "@/lib/auth/roles";
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
-import { getContactNames, getDoctorAgenda } from "./actions";
+import { getContactNames, getDoctorAgenda, getLinkCodes } from "./actions";
 import { CalendarToolbar } from "@/components/admin/turnos/calendar-toolbar";
 import { CalendarShell } from "@/components/admin/turnos/calendar-shell";
 import { isValidDate, parseView, visibleRange } from "@/components/admin/turnos/calendar-math";
@@ -50,7 +50,8 @@ export default async function TurnosPage({
       agendaFailed = true;
     }
   }
-  const names = agenda ? await getContactNames([...new Set(agenda.appointments.map((a) => a.contact_id))]) : {};
+  const contactIds = agenda ? [...new Set(agenda.appointments.map((a) => a.contact_id))] : [];
+  const [names, codes] = await Promise.all([getContactNames(contactIds), getLinkCodes(contactIds)]);
 
   return (
     <div className="space-y-4">
@@ -71,6 +72,7 @@ export default async function TurnosPage({
           slots={agenda.slots}
           appointments={agenda.appointments}
           names={names}
+          codes={codes}
           isAdmin={hasRole(profile, "admin")}
         />
       )}

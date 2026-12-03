@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Copy, X } from "lucide-react";
 import type { AppointmentRow } from "@/app/admin/turnos/actions";
 import { AppointmentActions } from "./appointment-actions";
 import { formatDay, formatTime, originBadge, STATUS_LABEL } from "./helpers";
@@ -10,6 +10,7 @@ export function AppointmentPopover({
   appointment,
   tz,
   patient,
+  code,
   isAdmin,
   onClose,
   onRemoved,
@@ -17,6 +18,8 @@ export function AppointmentPopover({
   appointment: AppointmentRow;
   tz: string;
   patient: string;
+  /** Código de vinculación REPROCANN del paciente, si lo informó. */
+  code?: string;
   isAdmin: boolean;
   onClose: () => void;
   onRemoved: (id: string) => void;
@@ -26,6 +29,17 @@ export function AppointmentPopover({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* sin permiso de portapapeles: el código queda visible para copiarlo a mano */
+    }
+  }
   const origin = originBadge(appointment.origin);
   return (
     <div
@@ -50,6 +64,24 @@ export function AppointmentPopover({
           <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
             <X className="size-4" />
           </button>
+        </div>
+        <div className="flex items-center gap-2 rounded-md bg-neutral-50 px-3 py-2 text-sm">
+          <span className="text-neutral-600">Código de vinculación:</span>
+          {code ? (
+            <>
+              <strong className="select-all tracking-wide">{code}</strong>
+              <button
+                type="button"
+                onClick={() => void copy()}
+                className="ml-auto inline-flex items-center gap-1 rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
+              >
+                {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+                {copied ? "Copiado" : "Copiar"}
+              </button>
+            </>
+          ) : (
+            <span className="text-neutral-500">No informado</span>
+          )}
         </div>
         <AppointmentActions
           appointment={appointment}

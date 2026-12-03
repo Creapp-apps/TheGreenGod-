@@ -23,11 +23,12 @@ export type ShellProps = {
   slots: Slot[];
   appointments: AppointmentRow[];
   names: Record<string, string>;
+  codes: Record<string, string>;
   isAdmin: boolean;
 };
 
 export function CalendarShell(props: ShellProps) {
-  const { doctor, tz, view, today, range, slots, appointments, names, isAdmin } = props;
+  const { doctor, tz, view, today, range, slots, appointments, names, codes, isAdmin } = props;
   const router = useRouter();
   const [booking, setBooking] = useState<Slot | null>(null);
   const [open, setOpen] = useState<AppointmentRow | null>(null);
@@ -114,6 +115,7 @@ export function CalendarShell(props: ShellProps) {
           appointment={open}
           tz={tz}
           patient={names[open.contact_id] ?? "Paciente"}
+          code={codes[open.contact_id]}
           isAdmin={isAdmin}
           onClose={() => setOpen(null)}
           onRemoved={() => {

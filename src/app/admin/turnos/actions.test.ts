@@ -75,7 +75,7 @@ vi.mock("@/lib/time/zone", async (orig) => ({
   getClubTz: async () => "America/Argentina/Buenos_Aires",
 }));
 
-import { bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
+import { getLinkCodes, bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
 
 // Lunes 2026-11-30, 09:00-10:00 ART (UTC-3), slots de 20 min.
 const AV = [{ weekday: 1, start_time: "09:00", end_time: "10:00", slot_minutes: 20 }];
@@ -298,5 +298,24 @@ describe("rescheduleAppointment", () => {
       data: { doctor_id: "d1", starts_at: OK_START, ends_at: "2026-11-30T12:20:00.000Z", status: "atendido" },
     };
     expect(await rescheduleAppointment("a1", OK_START)).toEqual({ ok: false, error: "transicion_invalida" });
+  });
+});
+
+describe("getLinkCodes", () => {
+  test("lista vacía -> {}", async () => {
+    expect(await getLinkCodes([])).toEqual({});
+  });
+  test("solo contactos con código", async () => {
+    state.tables.reprocann_cases = {
+      data: [
+        { contact_id: "c1", codigo_vinculacion: "AB12-CD" },
+        { contact_id: "c2", codigo_vinculacion: null },
+      ],
+    };
+    expect(await getLinkCodes(["c1", "c2"])).toEqual({ c1: "AB12-CD" });
+  });
+  test("sin sesión -> {}", async () => {
+    state.user = false;
+    expect(await getLinkCodes(["c1"])).toEqual({});
   });
 });

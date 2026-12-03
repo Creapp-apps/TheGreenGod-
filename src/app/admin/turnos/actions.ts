@@ -295,6 +295,22 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
   return out;
 }
 
+/** contact_id -> código de vinculación del expediente activo (solo contactos que lo tienen). */
+export async function getLinkCodes(contactIds: string[]): Promise<Record<string, string>> {
+  const { supabase, user } = await getUser();
+  if (!user || contactIds.length === 0) return {};
+  const { data } = await supabase
+    .from("reprocann_cases")
+    .select("contact_id,codigo_vinculacion")
+    .in("contact_id", contactIds)
+    .not("status", "in", "(vencido,rechazado)");
+  const out: Record<string, string> = {};
+  for (const r of (data ?? []) as { contact_id: string; codigo_vinculacion: string | null }[]) {
+    if (r.codigo_vinculacion) out[r.contact_id] = r.codigo_vinculacion;
+  }
+  return out;
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Horarios libres del médico de un turno en una fecha; el horario del propio turno cuenta como libre. */
