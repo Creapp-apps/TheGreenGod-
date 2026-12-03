@@ -6,6 +6,8 @@ import type { AppointmentRow } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
 import { daysBetween, type View } from "./calendar-math";
 import { TimeGrid } from "./time-grid";
+import { MonthGrid } from "./month-grid";
+import { turnosHref } from "./calendar-toolbar";
 import { BookDialog } from "./book-dialog";
 import { AppointmentPopover } from "./appointment-popover";
 
@@ -48,6 +50,18 @@ export function CalendarShell(props: ShellProps) {
           doctorActive={doctor.active}
           onBook={setBooking}
           onOpen={setOpen}
+        />
+      )}
+      {view === "mes" && (
+        <MonthGrid
+          from={range.from}
+          to={range.to}
+          anchor={props.anchor}
+          today={today}
+          tz={tz}
+          appointments={appointments}
+          names={names}
+          hrefForDay={(d) => turnosHref({ medico: doctor.id, vista: "dia", fecha: d })}
         />
       )}
       {booking && (
