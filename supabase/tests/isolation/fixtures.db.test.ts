@@ -49,6 +49,8 @@ describe("catálogo de siembra", () => {
     try {
       // unique(kind) global en finance_accounts hasta la Task 4: se vacía dentro de la transacción
       await db.query("delete from public.finance_accounts");
+      // tenant_id tiene FK a tenants: la ONG A existe solo dentro de esta transacción
+      await db.query("insert into public.tenants (id, slug, name, status) values ($1, 'ong-a-tx', 'A', 'active')", [TENANTS.A.id]);
       const u = { presidente: "", administracion: "", tesoreria: "", medico: "", paciente: "" };
       const { rows } = await db.query<{ id: string }>(
         "insert into auth.users (id, email) values (gen_random_uuid(), 'zz-catalogo@isolation.invalid') returning id",

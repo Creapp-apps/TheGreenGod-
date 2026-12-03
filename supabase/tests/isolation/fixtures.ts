@@ -36,26 +36,32 @@ async function tableColumns(db: Client, table: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.column_name));
 }
 
+/**
+ * Tablas que `seedTenants` siembra por ahora. El resto del catálogo se activa en la Task 4
+ * (finance_accounts tiene UNIQUE(kind) global hasta entonces y arrastra a las tablas que dependen de ella).
+ */
+export const ACTIVE_SEED_TABLES: ReadonlySet<string> = new Set(["profiles", "contacts", "strains", "suppliers"]);
+
 /** Inserta las filas del catálogo de una ONG. `tenant_id` solo si la columna existe; con `onlyTenanted` se salta las tablas que aún no la tienen. */
 export async function insertCatalog(
   db: Client,
   tenantId: string,
   users: Record<RoleKey, string>,
-  opts: { onlyTenanted: boolean } = { onlyTenanted: true },
+  opts: { onlyTenanted: boolean; only?: ReadonlySet<string> } = { onlyTenanted: true, only: ACTIVE_SEED_TABLES },
 ): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
   for (const e of SEED_ORDER) ids[e.key ?? e.table] = randomUUID();
   const ctx: SeedCtx = { tenantId, ids, users };
   const rowIds: Record<string, string> = {};
   for (const e of SEED_ORDER) {
+    if (opts.only && !opts.only.has(e.table)) continue;
     const cols = await tableColumns(db, e.table);
     const row = e.build(ctx);
     if (cols.has("tenant_id")) row.tenant_id = tenantId;
     // hasta la Task 3 las tablas no tienen tenant_id: sembrarlas mezclaría ONG en filas sin dueño
     else if (opts.onlyTenanted && e.table !== "profiles") continue;
     if (e.table === "profiles") {
-      // la fila la creó el trigger handle_new_user; solo se completa
-      if (cols.has("tenant_id")) await db.query("update public.profiles set tenant_id=$1 where id=$2", [tenantId, row.id]);
+      // la fila la creó el trigger handle_new_user con el tenant de app_metadata (tenant_id es inmutable)
       rowIds.profiles = String(row.id);
       continue;
     }
