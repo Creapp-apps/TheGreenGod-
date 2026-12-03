@@ -31,8 +31,8 @@ function query(rows: Row[]) {
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
-  requireRole: vi.fn(async (needed: "admin" | "agente") => {
-    if (needed === "admin" && h.role !== "admin") throw new Error("REDIRECT:/acceso-denegado");
+  requirePermission: vi.fn(async (needed: string) => {
+    if (needed === "eliminar" && h.role !== "admin") throw new Error("REDIRECT:/acceso-denegado");
     return { id: "staff1", role: h.role, full_name: null };
   }),
 }));
@@ -44,7 +44,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   },
 }));
 
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { getDeleteChatInfo } from "./conversation-actions";
 
 const CID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -65,7 +65,7 @@ beforeEach(() => {
   h.rows = [];
   h.error = null;
   h.adminCreated = 0;
-  vi.mocked(requireRole).mockClear();
+  vi.mocked(requirePermission).mockClear();
 });
 
 describe("getDeleteChatInfo", () => {
@@ -78,7 +78,7 @@ describe("getDeleteChatInfo", () => {
   test("id que no es uuid: error genérico sin consultar", async () => {
     expect(await getDeleteChatInfo("c1")).toEqual({ ok: false, error: "No se pudo cargar la información." });
     expect(h.adminCreated).toBe(0);
-    expect(requireRole).toHaveBeenCalledWith("admin");
+    expect(requirePermission).toHaveBeenCalledWith("eliminar");
   });
 
   test("link vigente → true", async () => {

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { getClubTz, zonedTimeToUtc } from "@/lib/time/zone";
 import {
@@ -25,7 +25,7 @@ export async function monthStartUtc(at: Date, tz: string): Promise<Date> {
 }
 
 export async function searchMembers(q: string): Promise<MemberHit[]> {
-  await requireRole("agente");
+  await requirePermission("dispensario");
   const term = q.replace(/[,()%*"\\_]/g, " ").trim();
   if (term.length < 2) return [];
   const { data } = await (await createServerClient())
@@ -44,7 +44,7 @@ export async function searchMembers(q: string): Promise<MemberHit[]> {
 
 /** Lo dispensado al socio: este mes y en total (sin anuladas). */
 export async function getMemberSummary(memberId: string): Promise<MemberSummary> {
-  await requireRole("agente");
+  await requirePermission("dispensario");
   const tz = await getClubTz();
   const { data } = await (await createServerClient())
     .from("dispensations")
@@ -64,13 +64,13 @@ export async function getMemberSummary(memberId: string): Promise<MemberSummary>
 }
 
 export async function listStrainOptions(): Promise<{ id: string; name: string }[]> {
-  await requireRole("agente");
+  await requirePermission("dispensario");
   const { data } = await (await createServerClient()).from("strains").select("id,name").order("name");
   return (data ?? []) as { id: string; name: string }[];
 }
 
 export async function listDispensations(opts: { memberId?: string; limit?: number } = {}): Promise<Dispensation[]> {
-  await requireRole("agente");
+  await requirePermission("dispensario");
   let q = (await createServerClient()).from("dispensations").select(COLS);
   if (opts.memberId) q = q.eq("member_id", opts.memberId);
   const { data, error } = await q.order("dispensed_at", { ascending: false }).limit(opts.limit ?? 100);
@@ -81,7 +81,7 @@ export async function listDispensations(opts: { memberId?: string; limit?: numbe
 export async function createDispensation(
   input: DispensationInput,
 ): Promise<{ ok: boolean; id?: string; ticket?: number; error?: string; fieldErrors?: Record<string, string> }> {
-  const { id: userId } = await requireRole("agente");
+  const { id: userId } = await requirePermission("dispensario");
   const parsed = dispensationSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -133,7 +133,7 @@ export async function createDispensation(
 
 /** Una dispensa no se borra: se anula, con motivo, y el comprobante queda marcado. */
 export async function voidDispensation(id: string, reason: string): Promise<{ ok: boolean; error?: string }> {
-  await requireRole("agente");
+  await requirePermission("dispensario");
   const why = reason.trim();
   if (why.length < 3) return { ok: false, error: "motivo_requerido" };
   const { data, error } = await (await createServerClient())

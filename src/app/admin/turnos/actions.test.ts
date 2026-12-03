@@ -67,7 +67,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     }),
   }),
 }));
-vi.mock("@/lib/auth/roles", () => ({ requireRole: vi.fn(async () => ({})) }));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({})), requireAnyPermission: vi.fn(async () => ({})) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => makeClient() }));
 vi.mock("@/lib/time/zone", async (orig) => ({
@@ -332,7 +332,7 @@ describe("getLinkCodes", () => {
   });
   test("exige rol de staff: sin permiso no consulta nada", async () => {
     const roles = await import("@/lib/auth/roles");
-    vi.mocked(roles.requireRole).mockRejectedValueOnce(new Error("acceso-denegado"));
+    vi.mocked(roles.requireAnyPermission).mockRejectedValueOnce(new Error("acceso-denegado"));
     await expect(getLinkCodes(["c1"])).rejects.toThrow("acceso-denegado");
     expect(calls.filter((c) => c.table === "reprocann_cases")).toHaveLength(0);
   });

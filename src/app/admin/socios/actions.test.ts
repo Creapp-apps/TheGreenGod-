@@ -5,7 +5,7 @@ const calls = vi.hoisted(() => [] as Call[]);
 const results = vi.hoisted(() => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/auth/roles", () => ({ requireRole: async () => ({}) }));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission: async () => ({}) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({

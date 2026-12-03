@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireRole, requireUser } from "@/lib/auth/roles";
+import { requirePermission, requireUser } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canSetLeadStatus } from "@/lib/leads/status";
@@ -75,7 +75,7 @@ export async function getLeads(filters: LeadFilters): Promise<{
   page: number;
   pageSize: 25;
 }> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const supabase = await createServerClient();
 
   const q = filters.q?.replace(/[,()%*"\\_]/g, " ").trim();
@@ -203,14 +203,14 @@ async function fetchLeadDetail(
 }
 
 export async function getAssignableUsers(): Promise<AssignableUsers> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   return fetchAssignableUsers(await createServerClient());
 }
 
 export async function getLeadDetail(
   leadId: string,
 ): Promise<LeadDetail | null> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   return fetchLeadDetail(await createServerClient(), leadId);
 }
 
@@ -228,7 +228,7 @@ export async function getLeadDrawerData(
     throw new Error("lead_drawer_failed");
   }
   const res = (data ?? null) as { detail: LeadDetail | null; users: AssignableUsers } | null;
-  // null = sin perfil de staff: mismo comportamiento que requireRole (acceso denegado).
+  // null = sin perfil de staff: mismo comportamiento que requirePermission (acceso denegado).
   if (!res) redirect("/acceso-denegado");
   return { detail: res.detail ?? null, users: res.users ?? [] };
 }
@@ -269,7 +269,7 @@ export async function assignLead(
   leadId: string,
   userId: string | null,
 ): Promise<MutationResult> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const supabase = await createServerClient();
   const actorId = await sessionActorId(supabase);
   if (!actorId) return { ok: false, error: "sin_sesion" };
@@ -299,7 +299,7 @@ export async function setLeadStatus(
   leadId: string,
   status: string,
 ): Promise<MutationResult> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const supabase = await createServerClient();
   const actorId = await sessionActorId(supabase);
   if (!actorId) return { ok: false, error: "sin_sesion" };
@@ -341,7 +341,7 @@ export async function addLeadNote(
   leadId: string,
   text: string,
 ): Promise<MutationResult> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: "texto_vacio" };
   const supabase = await createServerClient();
@@ -364,7 +364,7 @@ export async function updateLead(
   leadId: string,
   input: LeadEditInput,
 ): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const parsed = leadEditSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -405,7 +405,7 @@ export async function updateLead(
 
 /** Elimina un lead (y su historial, por cascada). Solo admin. Los leads ya convertidos a socio no se borran. */
 export async function deleteLead(leadId: string): Promise<MutationResult> {
-  await requireRole("admin");
+  await requirePermission("eliminar");
   const supabase = await createServerClient();
   const { data: lead, error: readError } = await supabase
     .from("leads")

@@ -30,8 +30,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => h.revalidate.push(p) }));
 vi.mock("@/lib/auth/roles", () => ({
   // Jerárquico como el real: admin cumple "agente"; sin permiso redirige (tira).
-  requireRole: vi.fn(async (needed: "admin" | "agente") => {
-    if (needed === "admin" && h.role !== "admin") throw new Error("REDIRECT:/acceso-denegado");
+  requirePermission: vi.fn(async (needed: string) => {
+    if (needed === "eliminar" && h.role !== "admin") throw new Error("REDIRECT:/acceso-denegado");
     return { id: "staff1", role: h.role, full_name: null };
   }),
 }));
@@ -47,7 +47,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { closeConversation, deleteConversation } from "./conversation-actions";
 
 /** Conversación tomada por una persona (lectura con la guardia) y su update. */
@@ -65,14 +65,14 @@ beforeEach(() => {
   h.results = {};
   h.adminResult = { data: [{ id: "c1" }], error: null };
   h.role = "admin";
-  vi.mocked(requireRole).mockClear();
+  vi.mocked(requirePermission).mockClear();
 });
 
 describe("closeConversation", () => {
   test("exige rol de staff", async () => {
     setConv(null);
     await closeConversation("c1");
-    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
   });
 
   test("devuelve la conversación al bot con sesión nueva y sin asignar", async () => {
@@ -191,7 +191,7 @@ describe("closeConversation", () => {
 describe("deleteConversation", () => {
   test("exige rol admin y borra la conversación por service_role", async () => {
     const res = await deleteConversation("c1");
-    expect(requireRole).toHaveBeenCalledWith("admin");
+    expect(requirePermission).toHaveBeenCalledWith("eliminar");
     expect(res).toEqual({ ok: true });
     expect(callsOf(h.adminCalls, "conversations.delete")).toHaveLength(1);
     expect(callsOf(h.adminCalls, "conversations.eq")).toContainEqual(["id", "c1"]);

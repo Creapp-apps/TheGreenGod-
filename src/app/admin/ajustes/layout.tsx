@@ -1,11 +1,11 @@
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { AjustesNav } from "@/components/admin/ajustes/ajustes-nav";
 import { createServerClient } from "@/lib/supabase/server";
 import { countMissingOrgDocs } from "@/lib/org/documents-status";
 
 // Ajustes es solo admin. Menú lateral con las secciones agrupadas.
 export default async function AjustesLayout({ children }: { children: React.ReactNode }) {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const missing = await countMissingOrgDocs(await createServerClient(), true);
   return (
     <div className="space-y-4">

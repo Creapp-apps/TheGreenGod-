@@ -1,4 +1,4 @@
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { buildDeclaracionPdf } from "@/lib/asociacion/declaracion-pdf";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const { id } = await params;
   if (!UUID.test(id)) return new Response("Not found", { status: 404 });
 

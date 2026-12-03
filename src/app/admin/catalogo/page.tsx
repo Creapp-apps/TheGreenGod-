@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Leaf, Plus } from "lucide-react";
-import { getSessionProfile, hasRole } from "@/lib/auth/roles";
+import { getSessionProfile, canProfile } from "@/lib/auth/roles";
 import { TYPE_LABEL } from "@/lib/catalogo/strain";
 import { StrainRowActions } from "@/components/admin/catalogo/strain-row-actions";
 import { listStrains } from "./actions";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CatalogoAdminPage() {
   const [strains, profile] = await Promise.all([listStrains(), getSessionProfile()]);
-  const isAdmin = hasRole(profile, "admin");
+  const isAdmin = canProfile(profile, "eliminar");
   const published = strains.filter((s) => s.published).length;
 
   return (

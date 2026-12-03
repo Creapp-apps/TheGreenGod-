@@ -1,0 +1,50 @@
+import { describe, expect, test } from "vitest";
+import { navHrefs, visibleCounts } from "./nav-config";
+
+describe("navHrefs", () => {
+  test("presidente ve todo", () => {
+    const h = navHrefs("presidente");
+    for (const href of ["/admin", "/admin/leads", "/admin/turnos", "/admin/medicos", "/admin/socios", "/admin/expedientes", "/admin/dispensario", "/admin/catalogo", "/admin/finanzas", "/admin/ajustes"]) {
+      expect(h).toContain(href);
+    }
+  });
+  test("administración: sin Finanzas ni Ajustes", () => {
+    const h = navHrefs("administracion");
+    expect(h).toContain("/admin/leads");
+    expect(h.some((x) => x.startsWith("/admin/finanzas"))).toBe(false);
+    expect(h).not.toContain("/admin/ajustes");
+  });
+  test("tesorería: solo Socios y Finanzas", () => {
+    const h = navHrefs("tesoreria");
+    expect(h).toContain("/admin/socios");
+    expect(h).toContain("/admin/finanzas/cuotas");
+    expect(h).not.toContain("/admin");
+    for (const no of ["/admin/leads", "/admin/turnos", "/admin/expedientes", "/admin/dispensario", "/admin/catalogo", "/admin/medicos", "/admin/ajustes"]) {
+      expect(h).not.toContain(no);
+    }
+  });
+  test("médico: Turnos, Mis horarios, Socios y Expedientes", () => {
+    const h = navHrefs("medico");
+    expect(h).toEqual(expect.arrayContaining(["/admin/turnos", "/admin/mis-horarios", "/admin/socios", "/admin/expedientes"]));
+    for (const no of ["/admin", "/admin/leads", "/admin/medicos", "/admin/dispensario", "/admin/catalogo", "/admin/ajustes"]) {
+      expect(h).not.toContain(no);
+    }
+    expect(h.some((x) => x.startsWith("/admin/finanzas"))).toBe(false);
+  });
+  test("paciente: nada", () => {
+    expect(navHrefs("paciente")).toEqual([]);
+  });
+});
+
+describe("visibleCounts", () => {
+  const all = { bandeja: 3, turnos: 2, expedientes: 4, documentos: 1 };
+  test("médico no ve contadores de gestión", () => {
+    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 0, expedientes: 0, documentos: 0 });
+  });
+  test("administración ve bandeja, turnos y expedientes, no documentos", () => {
+    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, documentos: 0 });
+  });
+  test("presidente ve todo", () => {
+    expect(visibleCounts("presidente", all)).toEqual(all);
+  });
+});

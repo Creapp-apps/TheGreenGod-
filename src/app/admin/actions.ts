@@ -5,7 +5,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText } from "@/lib/meta/send";
 import { recordOutbound } from "@/lib/meta/inbox";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { CHANNELS, type Channel } from "@/lib/meta/types";
 import { friendlySendError, withSignature } from "@/lib/inbox/signature";
 
@@ -119,7 +119,7 @@ export async function assignConversation(
   conversationId: string,
   userId: string,
 ): Promise<void> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const { supabase } = await getUser();
   await supabase
     .from("conversations")

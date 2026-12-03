@@ -20,7 +20,7 @@ function builder(table: string) {
   return b;
 }
 
-vi.mock("@/lib/auth/roles", () => ({ requireRole: vi.fn(async () => ({})) }));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({})) }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
     auth: { getUser: async () => ({ data: { user: h.userId ? { id: h.userId } : null } }) },
@@ -28,7 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { getInbox } from "./inbox-data";
 
 const find = (name: string) => h.calls.filter((c) => c[0] === name);
@@ -73,7 +73,7 @@ describe("getInbox", () => {
 
   test("requiere rol agente y devuelve ítems de ambos tipos, ordenados", async () => {
     const { items } = await getInbox({ page: 1 });
-    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
     expect(items.map((i) => i.kind).sort()).toEqual(["conversation", "lead"]);
     // lead (03) va antes que conversación (02)
     expect(items[0].id).toBe("lw1");

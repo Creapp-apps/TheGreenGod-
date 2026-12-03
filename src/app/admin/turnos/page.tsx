@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getSessionProfile, hasRole } from "@/lib/auth/roles";
+import { getSessionProfile, canProfile } from "@/lib/auth/roles";
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
 import { getContactNames, getDoctorAgenda, getLinkCodes } from "./actions";
@@ -73,7 +73,7 @@ export default async function TurnosPage({
           appointments={agenda.appointments}
           names={names}
           codes={codes}
-          isAdmin={hasRole(profile, "admin")}
+          isAdmin={canProfile(profile, "eliminar")}
         />
       )}
     </div>

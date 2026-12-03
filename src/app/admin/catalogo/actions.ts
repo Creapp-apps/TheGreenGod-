@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
@@ -19,7 +19,7 @@ function refresh() {
 }
 
 export async function listStrains(): Promise<Strain[]> {
-  await requireRole("agente");
+  await requirePermission("catalogo");
   const { data, error } = await (await createServerClient())
     .from("strains")
     .select(COLS)
@@ -30,14 +30,14 @@ export async function listStrains(): Promise<Strain[]> {
 }
 
 export async function getStrain(id: string): Promise<Strain | null> {
-  await requireRole("agente");
+  await requirePermission("catalogo");
   const { data } = await (await createServerClient()).from("strains").select(COLS).eq("id", id).maybeSingle();
   return (data as Strain | null) ?? null;
 }
 
 /** Crea (id null) o actualiza una genética. El slug se genera del nombre y no cambia al editar. */
 export async function saveStrain(id: string | null, input: StrainInput): Promise<Result & { id?: string }> {
-  await requireRole("agente");
+  await requirePermission("catalogo");
   const parsed = strainSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -72,7 +72,7 @@ export async function saveStrain(id: string | null, input: StrainInput): Promise
 }
 
 export async function setStrainPublished(id: string, published: boolean): Promise<Result> {
-  await requireRole("agente");
+  await requirePermission("catalogo");
   const { data, error } = await (await createServerClient()).from("strains").update({ published }).eq("id", id).select("id");
   if (error || !data?.length) return { ok: false, error: "error_guardar" };
   refresh();
@@ -81,7 +81,7 @@ export async function setStrainPublished(id: string, published: boolean): Promis
 
 /** Solo admin. Sin policy de DELETE para authenticated: va por service_role. */
 export async function deleteStrain(id: string): Promise<Result> {
-  await requireRole("admin");
+  await requirePermission("eliminar");
   const admin = createAdminClient();
   await admin.storage.from(BUCKET).remove([`${id}.webp`]);
   const { data, error } = await admin.from("strains").delete().eq("id", id).select("id");
@@ -95,7 +95,7 @@ export async function deleteStrain(id: string): Promise<Result> {
 
 /** Sube la foto (WebP ya redimensionada en el navegador) y guarda su URL pública. */
 export async function uploadStrainImage(id: string, formData: FormData): Promise<Result & { url?: string }> {
-  await requireRole("agente");
+  await requirePermission("catalogo");
   const file = formData.get("image");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "imagen_invalida" };
   if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: "imagen_muy_grande" };
@@ -115,7 +115,7 @@ export async function uploadStrainImage(id: string, formData: FormData): Promise
 }
 
 export async function removeStrainImage(id: string): Promise<Result> {
-  await requireRole("agente");
+  await requirePermission("catalogo");
   const admin = createAdminClient();
   await admin.storage.from(BUCKET).remove([`${id}.webp`]);
   const { error } = await admin.from("strains").update({ image_url: null }).eq("id", id);

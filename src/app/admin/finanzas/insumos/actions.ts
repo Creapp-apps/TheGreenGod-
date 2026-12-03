@@ -2,14 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { financeErrorMessage, isIsoDate, isUnit, parseAmount, parseQuantity } from "@/lib/finanzas/rules";
 
 // Tablas de finanzas sin tipos generados todavía: cliente sin tipos. Solo admin (y RLS).
 async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
-  const me = await requireRole("admin");
+  const me = await requirePermission("finanzas");
   return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
 }
 

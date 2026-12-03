@@ -1,11 +1,11 @@
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { LandingMediaManager } from "@/components/admin/ajustes/landing-media-manager";
 import { getLandingMediaAdmin, listLandingImages, resetLandingSlot, saveLandingSlot, uploadLandingImage } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function ImagenesPage() {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const [media, library] = await Promise.all([getLandingMediaAdmin(), listLandingImages()]);
 
   return (

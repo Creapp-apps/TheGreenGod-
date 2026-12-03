@@ -1,7 +1,7 @@
 "use server";
 
 import { createServerClient } from "@/lib/supabase/server";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import {
   conversationToItem,
   leadToItem,
@@ -31,7 +31,7 @@ export type InboxResult = {
 // para no perder alcance respecto de la tabla Leads. Las conversaciones se cargan
 // completas y el cliente las filtra/paginaciona junto con los leads.
 export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
-  await requireRole("agente");
+  await requirePermission("bandeja");
   const supabase = await createServerClient();
 
   const q = filters.q?.replace(/[,()%*"\\_]/g, " ").trim();

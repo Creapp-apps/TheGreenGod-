@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { closedConversationPatch } from "@/lib/inbox/close-chat";
@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * No inserta mensajes. No se registran textos ni teléfonos.
  */
 export async function closeConversation(conversationId: string): Promise<Result> {
-  const me = await requireRole("agente");
+  const me = await requirePermission("bandeja");
   const supabase = await createServerClient();
   const failed = { ok: false, error: "No se pudo cerrar el chat." };
 
@@ -80,7 +80,7 @@ export async function closeConversation(conversationId: string): Promise<Result>
  */
 export async function deleteConversation(conversationId: string): Promise<Result> {
   // Solo admin, igual que deleteLead.
-  await requireRole("admin");
+  await requirePermission("eliminar");
   if (!conversationId) return { ok: false, error: "No se pudo eliminar el chat." };
   const { data, error } = await createAdminClient()
     .from("conversations")
@@ -104,7 +104,7 @@ export type DeleteChatInfo =
  * solo un booleano: nunca el token ni datos del borrador.
  */
 export async function getDeleteChatInfo(conversationId: string): Promise<DeleteChatInfo> {
-  await requireRole("admin");
+  await requirePermission("eliminar");
   const failed = { ok: false as const, error: "No se pudo cargar la información." };
   if (!UUID.test(conversationId)) return failed;
   // asociacion_borradores no tiene policies: solo service_role, tras validar el rol.

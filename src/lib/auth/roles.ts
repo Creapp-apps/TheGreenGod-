@@ -80,19 +80,3 @@ export async function requireAnyPermission(...ps: Permission[]): Promise<Profile
   if (!profile || !profile.active || !canAny(profile.role, ps)) redirect(DENIED);
   return profile;
 }
-
-// ── Envoltorios temporales (se eliminan al terminar el refactor a permisos) ──────────────
-type LegacyRole = "admin" | "agente";
-const legacyOk = (p: Profile | null | undefined, role: LegacyRole) =>
-  !!p && p.active && (role === "admin" ? p.role === "presidente" : p.role !== "paciente");
-
-export function hasRole(profile: Profile | null | undefined, role: LegacyRole): boolean {
-  return legacyOk(profile, role);
-}
-
-export async function requireRole(role: LegacyRole): Promise<Profile> {
-  const user = await requireUser();
-  const profile = await getProfile(user.id);
-  if (!legacyOk(profile, role)) redirect(DENIED);
-  return profile as Profile;
-}

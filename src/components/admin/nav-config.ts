@@ -1,0 +1,76 @@
+import { can, canAny, ROLE_HOME, type Permission, type Role } from "@/lib/auth/permissions";
+import type { NavGroup, NavItem } from "@/components/admin/sidebar-nav";
+
+type Rule = Permission | Permission[] | ((role: Role) => boolean);
+
+function allowed(role: Role, rule: Rule): boolean {
+  if (typeof rule === "function") return rule(role);
+  return Array.isArray(rule) ? canAny(role, rule) : can(role, rule);
+}
+
+type Entry = { rule: Rule; item: NavItem };
+type Section = { label: string; entries: Entry[] };
+
+const SECTIONS: Section[] = [
+  {
+    label: "General",
+    // El Panorama completo es de Presidente y Administración; el resto aterriza en su pantalla (ROLE_HOME).
+    entries: [{ rule: (r) => ROLE_HOME[r] === "/admin", item: { href: "/admin", label: "Panorama", icon: "panorama" } }],
+  },
+  {
+    label: "Atención",
+    entries: [
+      { rule: "bandeja", item: { href: "/admin/leads", label: "Bandeja", icon: "bandeja", badge: "bandeja" } },
+      { rule: ["turnos.todos", "turnos.propios"], item: { href: "/admin/turnos", label: "Turnos", icon: "turnos", badge: "turnos" } },
+      { rule: "horarios.propios", item: { href: "/admin/mis-horarios", label: "Mis horarios", icon: "medicos" } },
+      { rule: "medicos.ver", item: { href: "/admin/medicos", label: "Médicos", icon: "medicos" } },
+    ],
+  },
+  {
+    label: "Club",
+    entries: [
+      { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/socios", label: "Socios", icon: "socios" } },
+      {
+        rule: ["expedientes.todos", "expedientes.propios"],
+        item: { href: "/admin/expedientes", label: "Expedientes", icon: "expedientes", badge: "expedientes" },
+      },
+      { rule: "dispensario", item: { href: "/admin/dispensario", label: "Dispensario", icon: "dispensario" } },
+      { rule: "catalogo", item: { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo" } },
+    ],
+  },
+  {
+    label: "Finanzas",
+    entries: [
+      { rule: "finanzas", item: { href: "/admin/finanzas", label: "Caja", icon: "caja" } },
+      { rule: "finanzas", item: { href: "/admin/finanzas/cuotas", label: "Cuotas", icon: "cuotas" } },
+      { rule: "finanzas", item: { href: "/admin/finanzas/insumos", label: "Insumos", icon: "insumos" } },
+      { rule: "finanzas", item: { href: "/admin/finanzas/compras", label: "Compras", icon: "compras" } },
+    ],
+  },
+  {
+    label: "Sistema",
+    entries: [{ rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "documentos" } }],
+  },
+];
+
+/** Menú lateral del rol: solo las secciones e ítems que puede usar. */
+export function navFor(role: Role): NavGroup[] {
+  return SECTIONS.map((s) => ({
+    label: s.label,
+    items: s.entries.filter((e) => allowed(role, e.rule)).map((e) => e.item),
+  })).filter((g) => g.items.length > 0);
+}
+
+export const navHrefs = (role: Role): string[] => navFor(role).flatMap((g) => g.items.map((i) => i.href));
+
+type Counts = { bandeja: number; turnos: number; expedientes: number; documentos: number };
+
+/** Contadores del menú que el rol puede ver (los demás van en 0). */
+export function visibleCounts(role: Role, c: Counts): Counts {
+  return {
+    bandeja: can(role, "bandeja") ? c.bandeja : 0,
+    turnos: can(role, "turnos.todos") ? c.turnos : 0,
+    expedientes: can(role, "expedientes.todos") ? c.expedientes : 0,
+    documentos: can(role, "ajustes") ? c.documentos : 0,
+  };
+}

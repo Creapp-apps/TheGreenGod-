@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@/lib/org/settings";
 
 export async function getOrgSettings(): Promise<OrgSettings> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const supabase = await createServerClient();
   const { data, error } = await supabase
     .from("business_settings")
@@ -28,7 +28,7 @@ export async function getOrgSettings(): Promise<OrgSettings> {
 export async function saveOrgSettings(
   input: OrgSettingsInput,
 ): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
 
   const parsed = orgSchema.safeParse(input);
   if (!parsed.success) {

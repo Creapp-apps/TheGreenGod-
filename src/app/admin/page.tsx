@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { AlertTriangle, AtSign, CalendarDays, FileCheck, Globe, Inbox, MessageCircle, MessageSquare, Users } from "lucide-react";
 import { createServerClient } from "@/lib/supabase/server";
-import { getSessionProfile, hasRole, requireUser } from "@/lib/auth/roles";
+import { redirect } from "next/navigation";
+import { getSessionProfile, requireUser } from "@/lib/auth/roles";
+import { ROLE_HOME } from "@/lib/auth/permissions";
 import { countMissingOrgDocs, TOTAL_ORG_DOCS } from "@/lib/org/documents-status";
 import { getClubTz } from "@/lib/time/zone";
 import { getDashboard, type DashboardData } from "@/lib/admin/summary";
@@ -63,12 +65,14 @@ const Empty = ({ text }: { text: string }) => <p className="px-4 py-6 text-cente
 
 export default async function PanoramaPage() {
   const user = await requireUser();
+  const profile = await getSessionProfile();
+  // El Panorama completo es de Presidente y Administración; Tesorería y Médico aterrizan en lo suyo.
+  if (profile && ROLE_HOME[profile.role] !== "/admin") redirect(ROLE_HOME[profile.role]);
   const tz = await getClubTz();
   const db = await createServerClient();
   const data: DashboardData = await getDashboard(db, tz);
   const { counts } = data;
-  const isAdmin = hasRole(await getSessionProfile(), "admin");
-  const missingDocs = await countMissingOrgDocs(db, isAdmin);
+  const missingDocs = await countMissingOrgDocs(db, profile?.role === "presidente");
 
   const now = new Date();
   const dayFmt = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "long", day: "numeric", month: "long" });

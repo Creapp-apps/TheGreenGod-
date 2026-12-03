@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import {
   feeStatus,
@@ -17,7 +17,7 @@ import {
 // Las tablas de finanzas todavía no están en database.types.ts (se genera desde la base):
 // se usa un cliente sin tipos. Todo el módulo es solo admin (y RLS lo exige igual).
 async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
-  const me = await requireRole("admin");
+  const me = await requirePermission("finanzas");
   return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
 }
 

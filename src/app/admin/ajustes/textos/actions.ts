@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { SITE_COPY_KEY, parseOverrides, type CopyOverrides } from "@/lib/site-copy/copy";
@@ -11,7 +11,7 @@ type Result = { ok: boolean; error?: string; fieldErrors?: Record<string, string
 
 /** Lo guardado hoy (solo cambios respecto de los textos originales). Solo admin. */
 export async function getCopyOverrides(): Promise<CopyOverrides> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const { data, error } = await (await createServerClient()).from("business_settings").select("value").eq("key", SITE_COPY_KEY).maybeSingle();
   if (error) console.error("[textos] getCopyOverrides falló", error);
   return parseOverrides((data as { value?: unknown } | null)?.value);
@@ -23,7 +23,7 @@ export async function getCopyOverrides(): Promise<CopyOverrides> {
  * escribe con service_role, después de validar el rol.
  */
 export async function saveSiteCopy(input: { fields: Record<string, string>; faq: FaqItem[] | null }): Promise<Result> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
 
   const fieldErrors: Record<string, string> = {};
   for (const [key, raw] of Object.entries(input.fields ?? {})) {

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { DOC_LIMITS, ORG_DOC_KEYS, safeFileName } from "@/lib/org/documents";
@@ -13,7 +13,7 @@ type Result = { ok: boolean; error?: string };
 
 // Tabla sin tipos generados todavía: cliente sin tipos. Solo admin (y RLS lo exige igual).
 async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
-  const me = await requireRole("admin");
+  const me = await requirePermission("ajustes");
   return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
 }
 

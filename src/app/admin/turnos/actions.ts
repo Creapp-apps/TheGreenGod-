@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireRole } from "@/lib/auth/roles";
+import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
@@ -302,7 +302,7 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
 
 /** contact_id -> código de vinculación del expediente activo (solo contactos que lo tienen). */
 export async function getLinkCodes(contactIds: string[]): Promise<Record<string, string>> {
-  await requireRole("agente"); // dato sensible: solo staff (un usuario logueado sin rol no lo puede pedir)
+  await requireAnyPermission("turnos.todos", "turnos.propios"); // dato sensible: solo quien opera turnos
   const { supabase, user } = await getUser();
   if (!user || contactIds.length === 0) return {};
   const { data } = await supabase
@@ -407,7 +407,7 @@ export async function rescheduleAppointment(
 
 /** Elimina un turno. Solo admin; sin policy de DELETE para authenticated, el borrado va por service_role. */
 export async function deleteAppointment(id: string): Promise<{ ok: boolean; error?: string }> {
-  await requireRole("admin");
+  await requirePermission("eliminar");
   const { data, error } = await createAdminClient().from("appointments").delete().eq("id", id).select("id,doctor_id");
   if (error || !data || data.length === 0) {
     console.error("[turnos] deleteAppointment falló", { id, error });

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { assignConversation } from "@/app/admin/actions";
 
@@ -12,7 +12,7 @@ export async function assignTo(conversationId: string, userId: string): Promise<
 
 /** "Tomar": asignarse a uno mismo y pasar la conversación a humano (apaga el bot). */
 export async function claimConversation(conversationId: string): Promise<{ ok: boolean; error?: string }> {
-  const me = await requireRole("agente");
+  const me = await requirePermission("bandeja");
   const supabase = await createServerClient();
   const { data, error } = await supabase
     .from("conversations")

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { normalizeDni } from "@/lib/socios/rules";
 import {
   memberErrorCode,
@@ -237,7 +237,7 @@ export async function getMember(
 export async function deleteMember(
   memberId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requireRole("admin");
+  await requirePermission("eliminar");
   const admin = createAdminClient();
   const count = async (table: string) => {
     const { count: n } = await admin

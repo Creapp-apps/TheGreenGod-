@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import {
@@ -39,7 +39,7 @@ async function readRaw(): Promise<unknown> {
 }
 
 export async function getLandingMediaAdmin(): Promise<LandingMedia> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const { data, error } = await (await createServerClient())
     .from("business_settings")
     .select("value")
@@ -51,7 +51,7 @@ export async function getLandingMediaAdmin(): Promise<LandingMedia> {
 
 /** Guarda la configuración de un slot. business_settings solo se escribe con service_role. */
 export async function saveLandingSlot(id: string, input: SlotConfig): Promise<Result> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   if (!isSlotId(id)) return { ok: false, error: "slot_invalido" };
   const parsed = slotSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
@@ -74,7 +74,7 @@ export async function saveLandingSlot(id: string, input: SlotConfig): Promise<Re
 
 /** Vuelve el slot a su foto y ajustes originales. */
 export async function resetLandingSlot(id: string): Promise<Result> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   if (!isSlotId(id)) return { ok: false, error: "slot_invalido" };
   try {
     const value = withoutSlot(await readRaw(), id);
@@ -92,7 +92,7 @@ export async function resetLandingSlot(id: string): Promise<Result> {
 
 /** Sube una foto (WebP ya redimensionada en el navegador) a la biblioteca. */
 export async function uploadLandingImage(formData: FormData): Promise<Result & { url?: string }> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const file = formData.get("image");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "imagen_invalida" };
   if (file.type !== "image/webp") return { ok: false, error: "imagen_invalida" };
@@ -113,7 +113,7 @@ export type LibraryImage = { src: string; label: string };
 
 /** Fotos incluidas + las que subió el admin (las más nuevas primero). */
 export async function listLandingImages(): Promise<LibraryImage[]> {
-  await requireRole("admin");
+  await requirePermission("ajustes");
   const out: LibraryImage[] = [...BUNDLED_IMAGES];
   try {
     const admin = createAdminClient();

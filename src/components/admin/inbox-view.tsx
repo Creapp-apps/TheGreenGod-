@@ -1,4 +1,4 @@
-import { getSessionProfile, hasRole, requireUser } from "@/lib/auth/roles";
+import { getSessionProfile, canProfile, requireUser } from "@/lib/auth/roles";
 import { Inbox } from "@/components/admin/inbox";
 import { getInbox } from "@/app/admin/inbox-data";
 import { parseLeadFilters } from "@/lib/leads/filters";
@@ -21,7 +21,7 @@ export async function InboxView({
       filters={filters}
       userId={user.id}
       userEmail={user.email ?? "staff"}
-      isAdmin={hasRole(profile, "admin")}
+      isAdmin={canProfile(profile, "eliminar")}
     />
   );
 }

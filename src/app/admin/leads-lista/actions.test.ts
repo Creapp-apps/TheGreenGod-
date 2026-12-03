@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
-  requireRole: vi.fn(async () => ({})),
+  requirePermission: vi.fn(async () => ({})),
   requireUser: vi.fn(async () => ({ id: "u1", email: null })),
 }));
 const redirectMock = vi.hoisted(() => vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }));
@@ -58,7 +58,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { requireRole } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { revalidatePath } from "next/cache";
 import { addLeadNote, assignLead, getAssignableUsers, getLeadDetail, deleteLead, getLeadDrawerData, getLeads, setLeadStatus, updateLead } from "./actions";
 
@@ -74,7 +74,7 @@ describe("getLeads", () => {
 
   test("requiere rol agente, count exact, sin notes, orden estable", async () => {
     await getLeads({ page: 1 });
-    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
     const [sel] = find("leads.select");
     expect(sel[1][0]).not.toMatch(/notes/);
     expect(sel[1][0]).toMatch(/assignee:profiles!leads_assigned_to_fkey\(id,full_name\)/);
@@ -193,7 +193,7 @@ describe("getLeadDetail", () => {
   });
   test("trae lead + consents + lead_events", async () => {
     const d = await getLeadDetail("l1");
-    expect(requireRole).toHaveBeenCalledWith("agente");
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
     expect(h.tables).toEqual(expect.arrayContaining(["leads", "consents", "lead_events"]));
     expect(find("consents.eq")[0][1]).toEqual(["contact_id", "c1"]);
     expect(find("lead_events.eq")[0][1]).toEqual(["lead_id", "l1"]);
@@ -229,7 +229,7 @@ describe("mutaciones", () => {
     test("ok: update + evento con actor de sesion", async () => {
       h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
       const res = await assignLead("l1", "p9");
-      expect(requireRole).toHaveBeenCalledWith("agente");
+      expect(requirePermission).toHaveBeenCalledWith("bandeja");
       expect(res).toEqual({ ok: true });
       expect(updates()[0][1]).toEqual([{ assigned_to: "p9" }]);
       expect(inserts()[0][1]).toEqual([
@@ -396,7 +396,7 @@ describe("deleteLead", () => {
   test("exige rol admin", async () => {
     h.results = { leads: { data: { id: "l1", converted_member_id: null }, error: null } };
     await deleteLead("l1");
-    expect(requireRole).toHaveBeenCalledWith("admin");
+    expect(requirePermission).toHaveBeenCalledWith("eliminar");
   });
   test("no borra leads ya convertidos a socio", async () => {
     h.results = { leads: { data: { id: "l1", converted_member_id: "m1" }, error: null } };
