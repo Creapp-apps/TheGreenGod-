@@ -26,12 +26,15 @@ export type ShellProps = {
   names: Record<string, string>;
   codes: Record<string, string>;
   isAdmin: boolean;
+  /** Gestión completa (reservar, editar, reprogramar, cancelar). El Médico solo marca atendido/ausente. */
+  canManage?: boolean;
 };
 
 const ZOOMS = [80, 100, 120, 150, 200];
 
 export function CalendarShell(props: ShellProps) {
   const { doctor, tz, view, today, range, slots, appointments, names, codes, isAdmin } = props;
+  const canManage = props.canManage ?? true;
   const router = useRouter();
   const [booking, setBooking] = useState<Slot | null>(null);
   const [open, setOpen] = useState<AppointmentRow | null>(null);
@@ -140,10 +143,10 @@ export function CalendarShell(props: ShellProps) {
               slots={slots}
               appointments={shown}
               names={names}
-              doctorActive={doctor.active}
+              doctorActive={doctor.active && canManage}
               onBook={setBooking}
               onOpen={setOpen}
-              onMove={onMove}
+              onMove={canManage ? onMove : undefined}
               pxPerHour={Math.round((BASE_PX_PER_HOUR * zoom) / 100)}
             />
           </div>
@@ -155,7 +158,7 @@ export function CalendarShell(props: ShellProps) {
               slots={slots}
               appointments={shown}
               names={names}
-              doctorActive={doctor.active}
+              doctorActive={doctor.active && canManage}
               onBook={setBooking}
               onOpen={setOpen}
             />
@@ -190,6 +193,7 @@ export function CalendarShell(props: ShellProps) {
           patient={names[open.contact_id] ?? "Paciente"}
           code={codes[open.contact_id]}
           isAdmin={isAdmin}
+          canManage={canManage}
           onClose={() => setOpen(null)}
           onRemoved={() => {
             setOpen(null);

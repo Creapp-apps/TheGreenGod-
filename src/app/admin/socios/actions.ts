@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requirePermission } from "@/lib/auth/roles";
+import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
+import { scopeDoctorId } from "@/lib/auth/scope";
+import { patientContactIds } from "@/lib/auth/patients";
 import { normalizeDni } from "@/lib/socios/rules";
 import {
   memberErrorCode,
@@ -86,6 +88,7 @@ async function getUser() {
 export async function createMember(
   input: MemberInput,
 ): Promise<{ ok: boolean; memberId?: string; error?: string }> {
+  await requirePermission("socios.editar");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
 
@@ -131,6 +134,7 @@ export async function updateMember(
   memberId: string,
   input: Partial<MemberInput>,
 ): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("socios.editar");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
 
@@ -170,6 +174,7 @@ export async function setMemberStatus(
   memberId: string,
   status: MemberStatus,
 ): Promise<void> {
+  await requirePermission("socios.editar");
   const { supabase, user } = await getUser();
   if (!user) return;
   await supabase.from("members").update({ status }).eq("id", memberId);
@@ -185,8 +190,16 @@ export async function listMembers(filter?: {
   status?: MemberStatus;
   q?: string;
 }): Promise<MemberRow[]> {
+  // Médico: solo sus pacientes. Tesorería: lectura de todos.
+  const scope = scopeDoctorId(await requireAnyPermission("socios.todos", "socios.propios"), "socios");
+  if (scope === null) return [];
   const { supabase, user } = await getUser();
   if (!user) return [];
+  let ownContacts: string[] | null = null;
+  if (scope !== "all") {
+    ownContacts = [...(await patientContactIds(supabase as never, scope))];
+    if (ownContacts.length === 0) return [];
+  }
   let query = supabase
     .from("members")
     .select(
@@ -194,6 +207,7 @@ export async function listMembers(filter?: {
     )
     .order("last_name", { ascending: true });
   if (filter?.status) query = query.eq("status", filter.status);
+  if (ownContacts) query = query.in("contact_id", ownContacts);
   const { data } = await query;
 
   const rows = ((data ?? []) as unknown as RawRow[]).map(
@@ -218,6 +232,8 @@ export async function listMembers(filter?: {
 export async function getMember(
   memberId: string,
 ): Promise<MemberDetail | null> {
+  const scope = scopeDoctorId(await requireAnyPermission("socios.todos", "socios.propios"), "socios");
+  if (scope === null) return null;
   const { supabase, user } = await getUser();
   if (!user) return null;
   const { data } = await supabase
@@ -227,6 +243,9 @@ export async function getMember(
     .maybeSingle();
   if (!data) return null;
   const m = data as unknown as Omit<MemberDetail, "lead">;
+  if (scope !== "all" && !(await patientContactIds(supabase as never, scope)).has((data as { contact_id: string }).contact_id)) {
+    return null;
+  }
   return { ...m, lead: m.source_lead_id ? { id: m.source_lead_id } : null };
 }
 

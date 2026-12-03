@@ -5,12 +5,14 @@ import {
   type CaseCreateValues,
 } from "@/components/admin/expedientes/case-form";
 import { createCase } from "../actions";
+import { requirePermission } from "@/lib/auth/roles";
 import { listDoctors } from "../../medicos/actions";
 import { listMembers } from "../../socios/actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function NuevoExpedientePage() {
+  await requirePermission("expedientes.todos");
   const [doctors, members] = await Promise.all([
     listDoctors({ active: true }),
     listMembers(),

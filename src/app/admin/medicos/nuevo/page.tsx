@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { DoctorForm } from "@/components/admin/medicos/doctor-form";
 import { createDoctor, type DoctorInput } from "../actions";
+import { requirePermission } from "@/lib/auth/roles";
 
-export default function NuevoMedicoPage() {
+export default async function NuevoMedicoPage() {
+  await requirePermission("medicos.gestionar");
   async function onSubmit(values: DoctorInput) {
     "use server";
     return createDoctor(values);

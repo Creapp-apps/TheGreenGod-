@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
@@ -67,7 +67,8 @@ vi.mock("@/lib/supabase/admin", () => ({
     }),
   }),
 }));
-vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({})), requireAnyPermission: vi.fn(async () => ({})) }));
+const roleState = vi.hoisted(() => ({ profile: { role: "presidente", doctor_id: null as string | null, active: true } }));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({})), requireAnyPermission: vi.fn(async () => roleState.profile) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => makeClient() }));
 vi.mock("@/lib/time/zone", async (orig) => ({
@@ -75,7 +76,7 @@ vi.mock("@/lib/time/zone", async (orig) => ({
   getClubTz: async () => "America/Argentina/Buenos_Aires",
 }));
 
-import { getLinkCodes, bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
+import { getLinkCodes, getAppointment, getContactNames, listAppointments, bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
 
 // Lunes 2026-11-30, 09:00-10:00 ART (UTC-3), slots de 20 min.
 const AV = [{ weekday: 1, start_time: "09:00", end_time: "10:00", slot_minutes: 20 }];
@@ -339,5 +340,54 @@ describe("getLinkCodes", () => {
   test("sin sesión -> {}", async () => {
     state.user = false;
     expect(await getLinkCodes(["c1"])).toEqual({});
+  });
+});
+
+describe("Médico: solo lo suyo", () => {
+  const medico = (doctor_id: string | null) => {
+    roleState.profile = { role: "medico", doctor_id, active: true };
+  };
+  beforeEach(() => {
+    calls.length = 0;
+    state.user = true;
+    state.tables = {};
+  });
+  afterEach(() => {
+    roleState.profile = { role: "presidente", doctor_id: null, active: true };
+  });
+
+  test("agenda de otro médico -> vacía, sin consultar", async () => {
+    medico("d1");
+    expect(await getDoctorAgenda("d2", { from: "2026-11-30", to: "2026-11-30" })).toEqual({ slots: [], appointments: [] });
+    expect(calls).toHaveLength(0);
+  });
+  test("médico sin ficha vinculada -> nada", async () => {
+    medico(null);
+    expect(await getDoctorAgenda("d1", { from: "2026-11-30", to: "2026-11-30" })).toEqual({ slots: [], appointments: [] });
+    expect(await listAppointments()).toEqual([]);
+    expect(await getContactNames(["c1"])).toEqual({});
+  });
+  test("no cambia el estado del turno de otro médico", async () => {
+    medico("d1");
+    state.tables.appointments = { data: { status: "confirmado", doctor_id: "d2" } };
+    expect(await setAppointmentStatus("a1", "ausente")).toEqual({ ok: false, error: "no_autorizado" });
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+  test("sí marca ausente su propio turno", async () => {
+    medico("d1");
+    state.tables.appointments = { data: { status: "confirmado", doctor_id: "d1" } };
+    expect(await setAppointmentStatus("a1", "ausente")).toEqual({ ok: true });
+  });
+  test("getAppointment de otro médico -> null", async () => {
+    medico("d1");
+    state.tables.appointments = { data: { id: "a1", doctor_id: "d2" } };
+    expect(await getAppointment("a1")).toBeNull();
+  });
+  test("listAppointments fuerza su propio médico aunque pida otro", async () => {
+    medico("d1");
+    state.tables.appointments = { data: [] };
+    await listAppointments({ doctorId: "d2" });
+    const q = calls.find((c) => c.table === "appointments");
+    expect(q?.filters).toContainEqual(["eq", "doctor_id", "d1"]);
   });
 });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { listCases } from "./actions";
+import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { listDoctors } from "../medicos/actions";
 import { CasesTable } from "@/components/admin/expedientes/cases-table";
 import { CASE_STATUS_LABEL } from "@/components/admin/expedientes/labels";
@@ -19,6 +20,8 @@ export default async function ExpedientesPage({
 }: {
   searchParams: Promise<{ estado?: string; q?: string; porvencer?: string }>;
 }) {
+  const profile = await requireAnyPermission("expedientes.todos", "expedientes.propios");
+  const canCreate = canProfile(profile, "expedientes.todos");
   const { estado, q, porvencer } = await searchParams;
   const status = CASE_STATUSES.find((s) => s === estado) as CaseStatus | undefined;
   const expiring = porvencer === "1";
@@ -44,13 +47,15 @@ export default async function ExpedientesPage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Expedientes REPROCANN</h1>
+        {canCreate && (
         <Link
-          href="/admin/expedientes/nuevo"
-          className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
-        >
-          <Plus className="size-4" />
-          Nuevo expediente
-        </Link>
+            href="/admin/expedientes/nuevo"
+            className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
+          >
+            <Plus className="size-4" />
+            Nuevo expediente
+          </Link>
+        )}
       </div>
 
       <form action="/admin/expedientes" className="flex flex-wrap items-center gap-2">

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { UrlSegmented } from "@/components/admin/ui/segmented";
 import { Plus } from "lucide-react";
 import { listDoctors } from "./actions";
+import { canProfile, requirePermission } from "@/lib/auth/roles";
 import { DoctorsTable } from "@/components/admin/medicos/doctors-table";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,8 @@ export default async function MedicosPage({
 }: {
   searchParams: Promise<{ estado?: string; q?: string }>;
 }) {
+  const profile = await requirePermission("medicos.ver");
+  const canManage = canProfile(profile, "medicos.gestionar");
   const { estado, q } = await searchParams;
   const status = estado === "activo" || estado === "inactivo" ? estado : undefined;
   const doctors = await listDoctors({
@@ -28,13 +31,15 @@ export default async function MedicosPage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Médicos</h1>
+        {canManage && (
         <Link
-          href="/admin/medicos/nuevo"
-          className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
-        >
-          <Plus className="size-4" />
-          Nuevo médico
-        </Link>
+            href="/admin/medicos/nuevo"
+            className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
+          >
+            <Plus className="size-4" />
+            Nuevo médico
+          </Link>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

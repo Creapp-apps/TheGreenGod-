@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { canProfile, requireAnyPermission, requirePermission } from "@/lib/auth/roles";
+import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
 
 export type DoctorInput = {
   full_name: string;
@@ -75,6 +77,7 @@ function revalidate(doctorId?: string) {
 export async function createDoctor(
   input: DoctorInput,
 ): Promise<{ ok: boolean; doctorId?: string; error?: string }> {
+  await requirePermission("medicos.gestionar");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   if (!input.full_name?.trim()) return { ok: false, error: "nombre_requerido" };
@@ -93,6 +96,7 @@ export async function updateDoctor(
   id: string,
   input: Partial<DoctorInput>,
 ): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("medicos.gestionar");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const { error } = await supabase.from("doctors").update(input).eq("id", id);
@@ -102,6 +106,7 @@ export async function updateDoctor(
 }
 
 export async function setDoctorActive(id: string, active: boolean): Promise<void> {
+  await requirePermission("medicos.gestionar");
   const { supabase, user } = await getUser();
   if (!user) return;
   await supabase.from("doctors").update({ active }).eq("id", id);
@@ -112,6 +117,8 @@ export async function listDoctors(filter?: {
   active?: boolean;
   q?: string;
 }): Promise<DoctorRow[]> {
+  // Fichas de médicos: quien gestiona, opera turnos/expedientes o edita horarios (el médico las usa para su propia agenda).
+  await requireAnyPermission("medicos.ver", "turnos.propios", "horarios.propios", "expedientes.propios");
   const { supabase, user } = await getUser();
   if (!user) return [];
   let query = supabase
@@ -131,6 +138,9 @@ export async function listDoctors(filter?: {
 }
 
 export async function getDoctor(id: string): Promise<DoctorDetail | null> {
+  const profile = await requireAnyPermission("medicos.ver", "horarios.propios");
+  // Un médico solo abre su propia ficha.
+  if (!canProfile(profile, "medicos.ver") && !allowsDoctor(scopeDoctorId(profile, "horarios"), id)) return null;
   const { supabase, user } = await getUser();
   if (!user) return null;
   const { data: doc } = await supabase
@@ -171,6 +181,8 @@ export async function setDoctorAvailability(
   doctorId: string,
   blocks: AvailabilityBlock[],
 ): Promise<{ ok: boolean; error?: string }> {
+  const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
+  if (!allowsDoctor(scopeDoctorId(profile, "horarios"), doctorId)) return { ok: false, error: "no_autorizado" };
   const { user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
 
@@ -210,6 +222,8 @@ export async function addTimeOff(
   doctorId: string,
   t: TimeOffInput,
 ): Promise<{ ok: boolean; error?: string }> {
+  const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
+  if (!allowsDoctor(scopeDoctorId(profile, "horarios"), doctorId)) return { ok: false, error: "no_autorizado" };
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const { error } = await supabase.from("doctor_time_off").insert({
@@ -228,8 +242,15 @@ export async function addTimeOff(
 export async function removeTimeOff(
   timeOffId: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
+  const scope = scopeDoctorId(profile, "horarios");
   const { user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
+  if (scope !== "all") {
+    // El médico solo borra licencias de su ficha: se verifica de quién es la licencia.
+    const { data: row } = await createAdminClient().from("doctor_time_off").select("doctor_id").eq("id", timeOffId).maybeSingle();
+    if (!row || !allowsDoctor(scope, (row as { doctor_id: string }).doctor_id)) return { ok: false, error: "no_autorizado" };
+  }
   const { error } = await createAdminClient()
     .from("doctor_time_off")
     .delete()
@@ -248,6 +269,7 @@ export async function uploadDoctorPhoto(
   doctorId: string,
   formData: FormData,
 ): Promise<{ ok: boolean; url?: string; error?: string }> {
+  await requirePermission("medicos.gestionar");
   const { user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const file = formData.get("photo");
@@ -275,6 +297,7 @@ export async function uploadDoctorPhoto(
 }
 
 export async function removeDoctorPhoto(doctorId: string): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("medicos.gestionar");
   const { user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const admin = createAdminClient();
@@ -295,6 +318,7 @@ export type DoctorDeleteImpact = {
 
 /** Cuenta lo que se pierde (o desvincula) al eliminar, para mostrarlo en el modal. */
 export async function getDoctorDeleteImpact(id: string): Promise<DoctorDeleteImpact | null> {
+  await requirePermission("medicos.gestionar");
   const { supabase, user } = await getUser();
   if (!user) return null;
   const { data: doc } = await supabase
@@ -343,6 +367,7 @@ export async function deleteDoctor(
   id: string,
   confirmName: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("medicos.gestionar");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const { data: doc } = await supabase

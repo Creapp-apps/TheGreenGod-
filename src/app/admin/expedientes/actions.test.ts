@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
@@ -7,6 +7,11 @@ const results = vi.hoisted(
   () => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>),
 );
 
+const roleState = vi.hoisted(() => ({ profile: { role: "presidente", doctor_id: null as string | null, active: true } }));
+vi.mock("@/lib/auth/roles", () => ({
+  requirePermission: vi.fn(async () => ({})),
+  requireAnyPermission: vi.fn(async () => roleState.profile),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/time/zone", () => ({ getClubTz: async () => "America/Argentina/Buenos_Aires" }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -49,7 +54,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { advanceCaseStatus, createCase, updateCaseDetails } from "./actions";
+import { advanceCaseStatus, createCase, getCase, listCases, updateCaseDetails } from "./actions";
 
 const ops = (table: string, op: string) => calls.filter((c) => c.table === table && c.op === op);
 
@@ -166,5 +171,48 @@ describe("updateCaseDetails", () => {
     results["reprocann_cases.select"] = { data: { status: "nuevo", approved_at: null, expires_at: null } };
     await updateCaseDetails("k1", { notes: "x" });
     expect(rpcCalls).toHaveLength(0);
+  });
+});
+
+describe("Médico: solo sus expedientes", () => {
+  const medico = (doctor_id: string | null) => {
+    roleState.profile = { role: "medico", doctor_id, active: true };
+  };
+  afterEach(() => {
+    roleState.profile = { role: "presidente", doctor_id: null, active: true };
+  });
+
+  test("listCases filtra por su ficha", async () => {
+    medico("d1");
+    results["reprocann_cases.select"] = { data: [] };
+    await listCases();
+    expect(calls[0].filters).toContainEqual(["eq", "doctor_id", "d1"]);
+  });
+  test("sin ficha vinculada: lista vacía y no consulta", async () => {
+    medico(null);
+    expect(await listCases()).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+  test("getCase de otro médico -> null", async () => {
+    medico("d1");
+    results["reprocann_cases.select"] = { data: { id: "k1", doctor_id: "d2" } };
+    expect(await getCase("k1")).toBeNull();
+  });
+  test("no avanza el expediente de otro médico", async () => {
+    medico("d1");
+    results["reprocann_cases.select"] = { data: { status: "en_evaluacion", approved_at: null, doctor_id: "d2" } };
+    expect(await advanceCaseStatus("k1", "avanzar")).toEqual({ ok: false, error: "no_autorizado" });
+    expect(rpcCalls).toHaveLength(0);
+  });
+  test("no edita el expediente de otro médico", async () => {
+    medico("d1");
+    results["reprocann_cases.select"] = { data: { doctor_id: "d2" } };
+    expect(await updateCaseDetails("k1", { notes: "x" })).toEqual({ ok: false, error: "no_autorizado" });
+    expect(ops("reprocann_cases", "update")).toHaveLength(0);
+  });
+  test("sí avanza el suyo", async () => {
+    medico("d1");
+    results["reprocann_cases.select"] = { data: { status: "en_evaluacion", approved_at: "2026-01-10", doctor_id: "d1" } };
+    expect((await advanceCaseStatus("k1", "avanzar")).ok).toBe(true);
   });
 });

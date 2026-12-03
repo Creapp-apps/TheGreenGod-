@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
+import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
+import { patientContactIds } from "@/lib/auth/patients";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
@@ -40,6 +42,12 @@ export type BookInput = {
 
 const PG_EXCLUSION_VIOLATION = "23P01";
 const DAY_MS = 86_400_000;
+
+/** Alcance del usuario sobre Turnos: "all" (gestión), su ficha (médico) o null (sin acceso). */
+async function turnosScope() {
+  const profile = await requireAnyPermission("turnos.todos", "turnos.propios");
+  return scopeDoctorId(profile, "turnos");
+}
 
 async function getUser() {
   const supabase = await createServerClient();
@@ -104,6 +112,8 @@ export async function getDoctorAgenda(
   doctorId: string,
   range: { from: string; to: string },
 ): Promise<{ slots: Slot[]; appointments: AppointmentRow[] }> {
+  const scope = await turnosScope();
+  if (!allowsDoctor(scope, doctorId)) return { slots: [], appointments: [] };
   const { supabase, user } = await getUser();
   if (!user) return { slots: [], appointments: [] };
   const tz = await getClubTz();
@@ -125,6 +135,7 @@ export async function getDoctorAgenda(
 export async function bookAppointment(
   input: BookInput,
 ): Promise<{ ok: boolean; appointmentId?: string; error?: string }> {
+  await requirePermission("turnos.todos");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   if (input.meeting_url?.trim() && !isSafeHttpUrl(input.meeting_url)) {
@@ -206,11 +217,13 @@ export async function setAppointmentStatus(
   id: string,
   event: ApptEvent,
 ): Promise<{ ok: boolean; error?: string }> {
+  const scope = await turnosScope();
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
 
   const { data: cur } = await supabase.from("appointments").select("status,doctor_id").eq("id", id).single();
   if (!cur) return { ok: false, error: "no_encontrado" };
+  if (!allowsDoctor(scope, (cur as { doctor_id: string }).doctor_id)) return { ok: false, error: "no_autorizado" };
   let next: ApptStatus;
   try {
     next = nextApptStatus((cur as { status: ApptStatus }).status, event);
@@ -225,10 +238,12 @@ export async function setAppointmentStatus(
 }
 
 export async function getAppointment(id: string): Promise<AppointmentRow | null> {
+  const scope = await turnosScope();
   const { supabase, user } = await getUser();
   if (!user) return null;
   const { data } = await supabase.from("appointments").select("*").eq("id", id).maybeSingle();
-  return (data as AppointmentRow | null) ?? null;
+  const row = (data as AppointmentRow | null) ?? null;
+  return row && allowsDoctor(scope, row.doctor_id) ? row : null;
 }
 
 export async function listAppointments(filter?: {
@@ -237,10 +252,14 @@ export async function listAppointments(filter?: {
   from?: string;
   to?: string;
 }): Promise<AppointmentRow[]> {
+  const scope = await turnosScope();
+  if (scope === null) return [];
   const { supabase, user } = await getUser();
   if (!user) return [];
   let q = supabase.from("appointments").select("*");
-  if (filter?.doctorId) q = q.eq("doctor_id", filter.doctorId);
+  // Un médico solo ve su agenda, aunque pida otra.
+  const doctorId = scope === "all" ? filter?.doctorId : scope;
+  if (doctorId) q = q.eq("doctor_id", doctorId);
   if (filter?.status) q = q.eq("status", filter.status);
   if (filter?.from) q = q.gte("starts_at", filter.from);
   if (filter?.to) q = q.lt("starts_at", filter.to);
@@ -252,6 +271,7 @@ export async function updateAppointmentDetails(
   id: string,
   patch: { meeting_url?: string | null; notes?: string | null },
 ): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("turnos.todos");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const clean = (v?: string | null) => (v && v.trim() !== "" ? v.trim() : null);
@@ -277,6 +297,7 @@ export type ContactHit = {
 };
 
 export async function searchContacts(q: string): Promise<ContactHit[]> {
+  await requirePermission("turnos.todos");
   const { supabase, user } = await getUser();
   if (!user) return [];
   const term = q.trim().replace(/[,()%*]/g, " ").trim();
@@ -290,8 +311,15 @@ export async function searchContacts(q: string): Promise<ContactHit[]> {
 }
 
 export async function getContactNames(ids: string[]): Promise<Record<string, string>> {
+  const scope = await turnosScope();
+  if (scope === null) return {};
   const { supabase, user } = await getUser();
   if (!user || ids.length === 0) return {};
+  if (scope !== "all") {
+    const own = await patientContactIds(supabase as never, scope);
+    ids = ids.filter((id) => own.has(id));
+    if (ids.length === 0) return {};
+  }
   const { data } = await supabase.from("contacts").select("id,display_name,email,phone").in("id", ids);
   const out: Record<string, string> = {};
   for (const c of (data ?? []) as ContactHit[]) {
@@ -302,9 +330,15 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
 
 /** contact_id -> código de vinculación del expediente activo (solo contactos que lo tienen). */
 export async function getLinkCodes(contactIds: string[]): Promise<Record<string, string>> {
-  await requireAnyPermission("turnos.todos", "turnos.propios"); // dato sensible: solo quien opera turnos
+  const scope = await turnosScope(); // dato sensible: solo quien opera turnos
+  if (scope === null) return {};
   const { supabase, user } = await getUser();
   if (!user || contactIds.length === 0) return {};
+  if (scope !== "all") {
+    const own = await patientContactIds(supabase as never, scope);
+    contactIds = contactIds.filter((id) => own.has(id));
+    if (contactIds.length === 0) return {};
+  }
   const { data } = await supabase
     .from("reprocann_cases")
     .select("contact_id,codigo_vinculacion")
@@ -324,6 +358,7 @@ export async function getRescheduleSlots(
   id: string,
   date: string,
 ): Promise<{ ok: boolean; slots?: Slot[]; error?: string }> {
+  await requirePermission("turnos.todos");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   if (!DATE_RE.test(date)) return { ok: false, error: "slot_invalido" };
@@ -352,6 +387,7 @@ export async function rescheduleAppointment(
   id: string,
   startsAt: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  await requirePermission("turnos.todos");
   const { supabase, user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const { data: cur } = await supabase

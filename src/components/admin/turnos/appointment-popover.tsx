@@ -12,6 +12,7 @@ export function AppointmentPopover({
   patient,
   code,
   isAdmin,
+  canManage = true,
   onClose,
   onRemoved,
 }: {
@@ -21,6 +22,7 @@ export function AppointmentPopover({
   /** Código de vinculación REPROCANN del paciente, si lo informó. */
   code?: string;
   isAdmin: boolean;
+  canManage?: boolean;
   onClose: () => void;
   onRemoved: (id: string) => void;
 }) {
@@ -88,6 +90,7 @@ export function AppointmentPopover({
           tz={tz}
           patient={patient}
           isAdmin={isAdmin}
+          canManage={canManage}
           onRemoved={onRemoved}
         />
       </div>

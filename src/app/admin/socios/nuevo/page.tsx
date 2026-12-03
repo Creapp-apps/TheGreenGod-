@@ -2,8 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MemberForm } from "@/components/admin/socios/member-form";
 import { createMember, type MemberInput } from "../actions";
+import { requirePermission } from "@/lib/auth/roles";
 
-export default function NuevoSocioPage() {
+export default async function NuevoSocioPage() {
+  await requirePermission("socios.editar");
   async function onSubmit(values: MemberInput) {
     "use server";
     const res = await createMember(values);

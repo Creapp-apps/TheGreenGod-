@@ -2,6 +2,7 @@ import Link from "next/link";
 import { UrlSegmented } from "@/components/admin/ui/segmented";
 import { Plus } from "lucide-react";
 import { listMembers } from "./actions";
+import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { MembersTable } from "@/components/admin/socios/members-table";
 import type { MemberStatus } from "@/lib/socios/types";
 
@@ -18,6 +19,9 @@ export default async function SociosPage({
 }: {
   searchParams: Promise<{ estado?: string; q?: string }>;
 }) {
+  const profile = await requireAnyPermission("socios.todos", "socios.propios");
+  const canEdit = canProfile(profile, "socios.editar");
+  const canDelete = canProfile(profile, "eliminar");
   const { estado, q } = await searchParams;
   const status: MemberStatus | undefined =
     estado === "activo" || estado === "inactivo" ? estado : undefined;
@@ -27,13 +31,15 @@ export default async function SociosPage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Socios</h1>
+        {canEdit && (
         <Link
-          href="/admin/socios/nuevo"
-          className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
-        >
-          <Plus className="size-4" />
-          Nuevo socio
-        </Link>
+            href="/admin/socios/nuevo"
+            className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
+          >
+            <Plus className="size-4" />
+            Nuevo socio
+          </Link>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -59,7 +65,7 @@ export default async function SociosPage({
         </form>
       </div>
 
-      <MembersTable members={members} />
+      <MembersTable members={members} canEdit={canEdit} canDelete={canDelete} />
     </div>
   );
 }

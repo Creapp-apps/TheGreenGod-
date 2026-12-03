@@ -1,11 +1,15 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
 const results = vi.hoisted(() => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>));
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/auth/roles", () => ({ requirePermission: async () => ({}) }));
+const roleState = vi.hoisted(() => ({ profile: { role: "presidente", doctor_id: null as string | null, active: true } }));
+vi.mock("@/lib/auth/roles", () => ({
+  requirePermission: async () => ({}),
+  requireAnyPermission: async () => roleState.profile,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
@@ -27,7 +31,7 @@ vi.mock("@/lib/supabase/server", () => ({
           return b;
         };
       }
-      for (const m of ["eq", "or", "limit", "order"]) {
+      for (const m of ["eq", "or", "limit", "order", "in"]) {
         b[m] = (...args: unknown[]) => {
           call.filters.push([m, ...args]);
           return b;
@@ -42,7 +46,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { createMember, updateMember, setMemberStatus } from "./actions";
+import { createMember, updateMember, setMemberStatus, listMembers, getMember } from "./actions";
 
 const base = { first_name: "Ana", last_name: "Paz", dni: "30.111.222" };
 const dup = {
@@ -192,5 +196,53 @@ describe("setMemberStatus", () => {
     await setMemberStatus("m1", "inactivo");
     expect(ops("members", "update")[0].payload).toEqual({ status: "inactivo" });
     expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+});
+
+describe("Médico: solo sus pacientes", () => {
+  const medico = (doctor_id: string | null) => {
+    roleState.profile = { role: "medico", doctor_id, active: true };
+  };
+  beforeEach(() => {
+    calls.length = 0;
+    for (const k of Object.keys(results)) delete results[k];
+  });
+  afterEach(() => {
+    roleState.profile = { role: "presidente", doctor_id: null, active: true };
+  });
+
+  test("listMembers filtra por contactos con turno o expediente suyo", async () => {
+    medico("d1");
+    results["appointments.select"] = { data: [{ contact_id: "c1" }] };
+    results["reprocann_cases.select"] = { data: [{ contact_id: "c2" }] };
+    results["members.select"] = { data: [] };
+    await listMembers();
+    const q = calls.find((c) => c.table === "members");
+    expect(q?.filters).toContainEqual(["in", "contact_id", ["c1", "c2"]]);
+  });
+  test("sin ficha o sin pacientes -> lista vacía y no consulta socios", async () => {
+    medico(null);
+    expect(await listMembers()).toEqual([]);
+    medico("d1");
+    results["appointments.select"] = { data: [] };
+    results["reprocann_cases.select"] = { data: [] };
+    expect(await listMembers()).toEqual([]);
+    expect(calls.some((c) => c.table === "members")).toBe(false);
+  });
+  test("getMember de un socio que no es su paciente -> null", async () => {
+    medico("d1");
+    results["appointments.select"] = { data: [{ contact_id: "c1" }] };
+    results["reprocann_cases.select"] = { data: [] };
+    results["members.select"] = { data: { id: "m9", contact_id: "c9", source_lead_id: null } };
+    expect(await getMember("m9")).toBeNull();
+    results["members.select"] = { data: { id: "m1", contact_id: "c1", source_lead_id: null } };
+    expect((await getMember("m1"))?.id).toBe("m1");
+  });
+  test("tesorería lee todos los socios pero no crea", async () => {
+    roleState.profile = { role: "tesoreria", doctor_id: null, active: true };
+    results["members.select"] = { data: [] };
+    await listMembers();
+    const q = calls.find((c) => c.table === "members");
+    expect(q?.filters.some((f) => f[0] === "in")).toBe(false);
   });
 });

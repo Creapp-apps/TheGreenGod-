@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
+import { requirePermission } from "@/lib/auth/roles";
 import { canConvertLead } from "@/lib/socios/rules";
 import {
   memberErrorCode,
@@ -21,6 +22,7 @@ export async function convertLeadToMember(
   leadId: string,
   input: MemberInput,
 ): Promise<ConvertResult> {
+  await requirePermission("socios.editar");
   const supabase = await createServerClient();
   const {
     data: { user },
@@ -134,6 +136,7 @@ export async function getConvertPrefill(leadId: string): Promise<{
   contact_id: string | null;
   dni: string | null;
 }> {
+  await requirePermission("socios.editar");
   const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null };
   const supabase = await createServerClient();
   const {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 type Call = { client: string; table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
@@ -40,6 +40,12 @@ function makeClient(client: string) {
   };
 }
 
+const roleState = vi.hoisted(() => ({ profile: { role: "presidente", doctor_id: null as string | null, active: true } }));
+vi.mock("@/lib/auth/roles", () => ({
+  requirePermission: vi.fn(async () => ({})),
+  requireAnyPermission: vi.fn(async () => roleState.profile),
+  canProfile: (p: { role: string }, perm: string) => p.role === "presidente" && perm === "medicos.ver",
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => makeClient("server"),
@@ -54,6 +60,8 @@ import {
   removeTimeOff,
   setDoctorActive,
   setDoctorAvailability,
+  addTimeOff,
+  getDoctor,
 } from "./actions";
 
 beforeEach(() => {
@@ -138,5 +146,33 @@ describe("deleteDoctor", () => {
   test("sin sesión → no_autorizado", async () => {
     auth.user = false;
     expect(await deleteDoctor("d1", "Dra. Paz")).toEqual({ ok: false, error: "no_autorizado" });
+  });
+});
+
+describe("Médico: solo sus horarios", () => {
+  const medico = (doctor_id: string | null) => {
+    roleState.profile = { role: "medico", doctor_id, active: true };
+  };
+  afterEach(() => {
+    roleState.profile = { role: "presidente", doctor_id: null, active: true };
+  });
+
+  test("edita la disponibilidad de su propia ficha", async () => {
+    medico("d1");
+    const r = await setDoctorAvailability("d1", [{ weekday: 1, start_time: "09:00", end_time: "12:00", slot_minutes: 20 }]);
+    expect(r.ok).toBe(true);
+  });
+  test("no toca la disponibilidad de otro médico", async () => {
+    medico("d1");
+    expect(await setDoctorAvailability("d2", [])).toEqual({ ok: false, error: "no_autorizado" });
+    expect(calls.some((c) => c.client === "admin")).toBe(false);
+  });
+  test("sin ficha vinculada no edita nada", async () => {
+    medico(null);
+    expect(await addTimeOff("d1", { date: "2026-12-10" })).toEqual({ ok: false, error: "no_autorizado" });
+  });
+  test("no abre la ficha de otro médico", async () => {
+    medico("d1");
+    expect(await getDoctor("d2")).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ import { ActiveBadge } from "@/components/admin/medicos/doctors-table";
 import { DoctorAvatar } from "@/components/admin/medicos/doctor-avatar";
 import { DoctorTabs } from "@/components/admin/medicos/doctor-tabs";
 import { DeleteDoctorButton } from "@/components/admin/medicos/delete-doctor-button";
+import { canProfile, requirePermission } from "@/lib/auth/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,8 @@ export default async function MedicoDetallePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const profile = await requirePermission("medicos.ver");
+  const canManage = canProfile(profile, "medicos.gestionar");
   const { id } = await params;
   const d = await getDoctor(id);
   if (!d) notFound();
@@ -63,6 +66,7 @@ export default async function MedicoDetallePage({
           <h1 className="text-lg font-semibold">{d.full_name}</h1>
           <ActiveBadge active={d.active} />
         </div>
+        {canManage && (
         <div className="flex items-center gap-2">
           <form action={toggleActive}>
             <button
@@ -74,10 +78,18 @@ export default async function MedicoDetallePage({
           </form>
           <DeleteDoctorButton id={d.id} name={d.full_name} />
         </div>
+        )}
       </div>
 
       <DoctorTabs
         datos={
+          !canManage ? (
+            <dl className="grid gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs text-neutral-500">Matrícula</dt><dd>{d.matricula ?? "—"}</dd></div>
+              <div><dt className="text-xs text-neutral-500">REFEPS</dt><dd>{d.refeps ?? "—"}</dd></div>
+              <div><dt className="text-xs text-neutral-500">Especialidad</dt><dd>{d.especialidad ?? "—"}</dd></div>
+            </dl>
+          ) : (
           <DoctorForm
             mode="edicion"
             doctorId={d.id}
@@ -92,6 +104,7 @@ export default async function MedicoDetallePage({
               notes: d.notes,
             }}
           />
+          )
         }
         horarios={
           <AvailabilityEditor

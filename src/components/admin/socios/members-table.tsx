@@ -37,7 +37,16 @@ export function formatFee(amount: number | null, period: "mensual" | "anual" | n
   return period ? `${money} / ${period === "mensual" ? "mes" : "año"}` : money;
 }
 
-export function MembersTable({ members }: { members: MemberRow[] }) {
+export function MembersTable({
+  members,
+  canEdit = true,
+  canDelete = true,
+}: {
+  members: MemberRow[];
+  canEdit?: boolean;
+  canDelete?: boolean;
+}) {
+  const showActions = canEdit || canDelete;
   if (members.length === 0) {
     return (
       <p className="rounded-md border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
@@ -56,7 +65,7 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
             <th className="px-3 py-2 font-medium">Cuota</th>
             <th className="px-3 py-2 font-medium">Próxima cuota</th>
             <th className="px-3 py-2 font-medium">Cultivo activo</th>
-            <th className="px-3 py-2 font-medium">Acciones</th>
+            {showActions && <th className="px-3 py-2 font-medium">Acciones</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-neutral-100">
@@ -74,9 +83,16 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
               <td className="px-3 py-2">{formatFee(m.fee_amount, m.fee_period)}</td>
               <td className="px-3 py-2">{formatDate(m.next_due_date)}</td>
               <td className="px-3 py-2">{m.cultivation_active ? "Sí" : "No"}</td>
-              <td className="px-3 py-2">
-                <MemberActions memberId={m.id} name={`${m.first_name} ${m.last_name}`} />
-              </td>
+              {showActions && (
+                <td className="px-3 py-2">
+                  <MemberActions
+                    memberId={m.id}
+                    name={`${m.first_name} ${m.last_name}`}
+                    showEdit={canEdit}
+                    canDelete={canDelete}
+                  />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -20,18 +20,22 @@ export function CalendarToolbar({
   view,
   anchor,
   today,
+  hideChips = false,
 }: {
   doctors: { id: string; full_name: string; active: boolean }[];
   doctorId: string;
   view: View;
   anchor: string;
   today: string;
+  /** El Médico solo tiene su agenda: no hay a quién elegir. */
+  hideChips?: boolean;
 }) {
   const href = (over: Partial<{ medico: string; vista: View; fecha: string }>) =>
     turnosHref({ medico: doctorId, vista: view, fecha: anchor, ...over });
   const nav = "inline-flex items-center rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm hover:bg-neutral-100";
   return (
     <div className="space-y-3">
+      {!hideChips && (
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Médico">
         {doctors.map((d) => (
           <Link
@@ -52,6 +56,7 @@ export function CalendarToolbar({
           </Link>
         ))}
       </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Link href={href({ fecha: today })} className={nav}>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMember, setMemberStatus, updateMember, type MemberInput } from "../actions";
 import { MemberActions } from "@/components/admin/socios/member-actions";
+import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { MemberForm } from "@/components/admin/socios/member-form";
 import {
   StatusBadge,
@@ -16,6 +17,9 @@ export default async function SocioDetallePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const profile = await requireAnyPermission("socios.todos", "socios.propios");
+  const canEdit = canProfile(profile, "socios.editar");
+  const canDelete = canProfile(profile, "eliminar");
   const { id } = await params;
   const m = await getMember(id);
   if (!m) notFound();
@@ -44,13 +48,16 @@ export default async function SocioDetallePage({
           </h1>
           <StatusBadge status={m.status} />
         </div>
+        {(canEdit || canDelete) && (
         <div className="flex items-center gap-2">
         <MemberActions
+          canDelete={canDelete}
           memberId={id}
           name={`${m.first_name} ${m.last_name}`}
           redirectTo="/admin/socios"
           showEdit={false}
         />
+        {canEdit && (
         <form action={toggleStatus}>
           <button
             type="submit"
@@ -59,7 +66,9 @@ export default async function SocioDetallePage({
             {active ? "Marcar como inactivo" : "Marcar como activo"}
           </button>
         </form>
+        )}
         </div>
+        )}
       </div>
 
       <dl className="grid gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:grid-cols-2">
@@ -102,6 +111,7 @@ export default async function SocioDetallePage({
         )}
       </dl>
 
+      {canEdit && (
       <MemberForm
         mode="edicion"
         onSubmit={onSubmit}
@@ -122,6 +132,7 @@ export default async function SocioDetallePage({
           notes: m.notes,
         }}
       />
+      )}
     </div>
   );
 }

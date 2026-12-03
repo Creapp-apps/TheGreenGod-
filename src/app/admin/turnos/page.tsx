@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getSessionProfile, canProfile } from "@/lib/auth/roles";
+import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
+import { scopeDoctorId } from "@/lib/auth/scope";
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
 import { getContactNames, getDoctorAgenda, getLinkCodes } from "./actions";
@@ -16,7 +17,24 @@ export default async function TurnosPage({
 }) {
   const sp = await searchParams;
   const tz = await getClubTz();
-  const [doctors, profile] = await Promise.all([listDoctors(), getSessionProfile()]);
+  const [allDoctors, profile] = await Promise.all([
+    listDoctors(),
+    requireAnyPermission("turnos.todos", "turnos.propios"),
+  ]);
+  const scope = scopeDoctorId(profile, "turnos");
+  // El Médico solo ve su agenda; Presidente y Administración, la de todos.
+  const doctors = scope === "all" ? allDoctors : allDoctors.filter((d) => d.id === scope);
+
+  if (scope === null) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-lg font-semibold">Turnos</h1>
+        <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
+          Tu cuenta todavía no está vinculada a una ficha de médico. Pedile al Presidente que la vincule en Ajustes → Roles de la ONG.
+        </p>
+      </div>
+    );
+  }
 
   if (doctors.length === 0) {
     return (
@@ -56,7 +74,7 @@ export default async function TurnosPage({
   return (
     <div id="agenda-root" className="space-y-4 [&:fullscreen]:overflow-auto [&:fullscreen]:bg-white [&:fullscreen]:p-6">
       <h1 className="text-lg font-semibold">Turnos</h1>
-      <CalendarToolbar doctors={chips} doctorId={doctor?.id ?? ""} view={view} anchor={anchor} today={today} />
+      <CalendarToolbar doctors={chips} doctorId={doctor?.id ?? ""} view={view} anchor={anchor} today={today} hideChips={scope !== "all"} />
       {!doctor || agendaFailed || !agenda ? (
         <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {doctor ? "No pudimos cargar la agenda. Probá de nuevo." : "No encontramos al médico elegido."}
@@ -74,6 +92,7 @@ export default async function TurnosPage({
           names={names}
           codes={codes}
           isAdmin={canProfile(profile, "eliminar")}
+          canManage={canProfile(profile, "turnos.todos")}
         />
       )}
     </div>

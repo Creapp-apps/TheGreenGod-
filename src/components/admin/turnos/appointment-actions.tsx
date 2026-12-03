@@ -15,12 +15,15 @@ export function AppointmentActions({
   tz,
   patient,
   isAdmin = false,
+  canManage = true,
   onRemoved,
 }: {
   appointment: AppointmentRow;
   tz: string;
   patient: string;
   isAdmin?: boolean;
+  /** Sin esto (Médico): solo "Atendido" y "Ausente"; sin Editar, Cancelar ni Eliminar. */
+  canManage?: boolean;
   /** El padre anima la salida de la fila y refresca. */
   onRemoved: (id: string) => void;
 }) {
@@ -39,7 +42,7 @@ export function AppointmentActions({
     });
   }
 
-  const events = allowedEvents(appointment.status);
+  const events = allowedEvents(appointment.status).filter((e) => canManage || e === "atender" || e === "ausente");
   const btn = "rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50";
 
   return (
@@ -50,9 +53,11 @@ export function AppointmentActions({
             {EVENT_LABEL[e]}
           </button>
         ))}
-        <button type="button" onClick={() => setEditing(true)} className={`${btn} inline-flex items-center gap-1`}>
-          <Pencil className="size-3" aria-hidden="true" /> Editar
-        </button>
+        {canManage && (
+          <button type="button" onClick={() => setEditing(true)} className={`${btn} inline-flex items-center gap-1`}>
+            <Pencil className="size-3" aria-hidden="true" /> Editar
+          </button>
+        )}
         {isAdmin && (
           <button
             type="button"

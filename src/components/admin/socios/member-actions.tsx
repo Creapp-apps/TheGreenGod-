@@ -12,11 +12,13 @@ export function MemberActions({
   name,
   redirectTo,
   showEdit = true,
+  canDelete = true,
 }: {
   memberId: string;
   name: string;
   redirectTo?: string;
   showEdit?: boolean;
+  canDelete?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -52,16 +54,18 @@ export function MemberActions({
             <Pencil className="size-3" /> Editar
           </Link>
         )}
+        {canDelete && (
         <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            setOpen(true);
-          }}
-          className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
-        >
-          <Trash2 className="size-3" /> Eliminar
-        </button>
+            type="button"
+            onClick={() => {
+              setError(null);
+              setOpen(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+          >
+            <Trash2 className="size-3" /> Eliminar
+          </button>
+        )}
       </div>
       {open && (
         <div
