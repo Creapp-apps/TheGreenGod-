@@ -3,6 +3,7 @@ export const BOOKING_SUCCESS =
 
 const BOOKING_ERRORS: Record<string, string> = {
   datos_invalidos: "Revisá los datos ingresados e intentá de nuevo.",
+  codigo_invalido: "Revisá tu código de vinculación.",
   demasiados_intentos: "Hiciste muchos intentos seguidos. Probá de nuevo más tarde.",
   limite_turnos:
     "Ya tenés reservas pendientes con estos datos. Esperá a que te contactemos para reservar otra.",

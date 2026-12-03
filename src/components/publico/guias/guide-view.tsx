@@ -1,32 +1,14 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Check, Clock, Lightbulb, X } from "lucide-react";
-import { GUIAS, getGuide, type Callout, type Guide } from "@/lib/publico/guias";
+import { ArrowRight, Check, Clock, X } from "lucide-react";
+import { GUIAS, getGuide, type Guide } from "@/lib/publico/guias";
 import { GuideMock } from "./guide-mock";
+import { CalloutBox } from "./callout-box";
 import { InteractiveChecklist, ProblemsAccordion } from "./guide-extras";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
 import type { SlotConfig } from "@/lib/landing/media";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
-
-function CalloutBox({ c }: { c: Callout }) {
-  const tip = c.kind === "tip";
-  const Icon = tip ? Lightbulb : AlertTriangle;
-  return (
-    <div
-      className={
-        "mt-4 flex gap-3 rounded-xl border p-4 text-sm leading-relaxed " +
-        (tip ? "border-pub-lime/40 bg-pub-lime/10 text-pub-on-night" : "border-amber-400/50 bg-amber-400/10 text-pub-on-night")
-      }
-    >
-      <Icon className={"mt-0.5 size-5 shrink-0 " + (tip ? "text-pub-lime" : "text-amber-300")} aria-hidden="true" />
-      <p>
-        <strong className={tip ? "text-pub-lime" : "text-amber-300"}>{tip ? "Tip: " : "Importante: "}</strong>
-        {c.text}
-      </p>
-    </div>
-  );
-}
 
 const H2 = ({ children }: { children: React.ReactNode }) => (
   <h2 className="font-pub-serif text-2xl font-semibold leading-tight text-pub-on-night sm:text-3xl">{children}</h2>

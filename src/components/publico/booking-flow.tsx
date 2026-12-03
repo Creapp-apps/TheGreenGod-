@@ -10,6 +10,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { getPublicAvailability, publicBookAppointment } from "@/app/(public)/actions";
 import { publicBookingSchema } from "@/lib/publico/schemas";
+import { LINK_CODE_MAX, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { BOOKING_SUCCESS, bookingErrorMessage } from "@/lib/publico/booking-messages";
 import { bookingRange, groupSlotsByDay, slotDurationMin } from "@/lib/publico/booking-slots";
 import { DoctorPicker, type PickerDoctor } from "@/components/publico/doctor-picker";
@@ -38,11 +39,14 @@ export function BookingFlow({
   doctors,
   tz = DEFAULT_TZ,
   compact = false,
+  initialCode = "",
   onDone,
 }: {
   doctors: BookingDoctor[];
   tz?: string;
   compact?: boolean;
+  /** Código de vinculación ya ingresado en el asistente previo. */
+  initialCode?: string;
   /** Se llama ~5s después de reservar. Sin esto, redirige a la home. */
   onDone?: () => void;
 }) {
@@ -69,6 +73,7 @@ export function BookingFlow({
     defaultValues: {
       nombre: "",
       dni: "",
+      codigoVinculacion: initialCode,
       telefono: "",
       email: "",
       website: "",
@@ -288,6 +293,39 @@ export function BookingFlow({
               {errors.nombre && (
                 <p id="bk-nombre-err" className={errCls}>
                   {errors.nombre.message}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="bk-codigo" className={labelCls}>
+                Código de vinculación REPROCANN
+              </label>
+              <input
+                id="bk-codigo"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={LINK_CODE_MAX}
+                className={field}
+                aria-invalid={errors.codigoVinculacion ? true : undefined}
+                aria-describedby={errors.codigoVinculacion ? "bk-codigo-err" : "bk-codigo-help"}
+                {...register("codigoVinculacion", {
+                  onChange: (e) => {
+                    e.target.value = normalizeLinkCode(e.target.value);
+                  },
+                })}
+              />
+              {errors.codigoVinculacion ? (
+                <p id="bk-codigo-err" className={errCls}>
+                  {errors.codigoVinculacion.message}
+                </p>
+              ) : (
+                <p id="bk-codigo-help" className="mt-1 max-md:text-center text-sm text-pub-ink/70">
+                  Lo necesitamos para tu consulta.{" "}
+                  <a href="/guias/reprocann" target="_blank" rel="noreferrer" className="font-medium underline">
+                    ¿No lo tenés? Te guiamos paso a paso
+                  </a>
                 </p>
               )}
             </div>
