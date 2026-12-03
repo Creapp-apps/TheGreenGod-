@@ -1,7 +1,1 @@
-[
-  "bucket_no_prefix_policy:storage.doctor-photos",
-  "bucket_no_prefix_policy:storage.finance-receipts",
-  "bucket_no_prefix_policy:storage.landing-media",
-  "bucket_no_prefix_policy:storage.org-documents",
-  "bucket_no_prefix_policy:storage.strain-images"
-]
+[]

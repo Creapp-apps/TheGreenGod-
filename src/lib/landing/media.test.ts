@@ -53,20 +53,28 @@ describe("withSlot / withoutSlot", () => {
 });
 
 describe("isAllowedSrc", () => {
-  it("acepta fotos incluidas y del bucket propio", () => {
-    expect(isAllowedSrc("/landing/hero.webp", SUPA)).toBe(true);
-    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/landing-media/a.webp`, SUPA)).toBe(true);
+  const TGG = "00000000-0000-4000-8000-000000000001";
+  const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const own = `${SUPA}/storage/v1/object/public/landing-media/${TGG}/a.webp`;
+  it("acepta fotos incluidas y las de la carpeta de la ONG en el bucket propio", () => {
+    expect(isAllowedSrc("/landing/hero.webp", SUPA, TGG)).toBe(true);
+    expect(isAllowedSrc(own, SUPA, TGG)).toBe(true);
+  });
+  it("rechaza fotos del bucket sin prefijo de ONG o de otra ONG", () => {
+    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/landing-media/a.webp`, SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/landing-media/${B}/a.webp`, SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/landing-media/${TGG}/../${B}/a.webp`, SUPA, TGG)).toBe(false);
   });
   it("rechaza hosts ajenos, otros buckets, http y rutas fuera de /landing", () => {
-    expect(isAllowedSrc("https://evil.com/storage/v1/object/public/landing-media/a.webp", SUPA)).toBe(false);
-    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/strain-images/a.webp`, SUPA)).toBe(false);
-    expect(isAllowedSrc(`http://abc.supabase.co/storage/v1/object/public/landing-media/a.webp`, SUPA)).toBe(false);
-    expect(isAllowedSrc("/admin/secreto.webp", SUPA)).toBe(false);
-    expect(isAllowedSrc("/landing/../x.webp", SUPA)).toBe(false);
-    expect(isAllowedSrc("javascript:alert(1)", SUPA)).toBe(false);
+    expect(isAllowedSrc(`https://evil.com/storage/v1/object/public/landing-media/${TGG}/a.webp`, SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/strain-images/${TGG}/a.webp`, SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc(`http://abc.supabase.co/storage/v1/object/public/landing-media/${TGG}/a.webp`, SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc("/admin/secreto.webp", SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc("/landing/../x.webp", SUPA, TGG)).toBe(false);
+    expect(isAllowedSrc("javascript:alert(1)", SUPA, TGG)).toBe(false);
   });
   it("sin URL de Supabase solo acepta las incluidas", () => {
-    expect(isAllowedSrc(`${SUPA}/storage/v1/object/public/landing-media/a.webp`, null)).toBe(false);
+    expect(isAllowedSrc(own, null, TGG)).toBe(false);
   });
 });
 

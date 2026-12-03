@@ -84,8 +84,11 @@ export const LIMITS = {
 
 export const BUCKET = "landing-media";
 
-/** La URL es una foto incluida (/landing/…) o una subida a nuestro bucket público. */
-export function isAllowedSrc(src: string, supabaseUrl?: string | null): boolean {
+/**
+ * La URL es una foto incluida (/landing/…) o una subida a nuestro bucket público, dentro de la carpeta
+ * de la ONG (`landing-media/<tenantId>/…`, migración 0031).
+ */
+export function isAllowedSrc(src: string, supabaseUrl: string | null | undefined, tenantId: string): boolean {
   if (/^\/landing\/[\w.-]+\.(webp|jpe?g|png)$/i.test(src)) return true;
   if (!supabaseUrl) return false;
   try {
@@ -94,7 +97,7 @@ export function isAllowedSrc(src: string, supabaseUrl?: string | null): boolean 
     return (
       u.protocol === "https:" &&
       u.hostname === base.hostname &&
-      u.pathname.startsWith(`/storage/v1/object/public/${BUCKET}/`)
+      u.pathname.startsWith(`/storage/v1/object/public/${BUCKET}/${tenantId}/`)
     );
   } catch {
     return false;

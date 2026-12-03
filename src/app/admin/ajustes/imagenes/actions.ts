@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
+import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
 import {
   BUCKET,
   BUNDLED_IMAGES,
@@ -55,7 +56,7 @@ export async function saveLandingSlot(id: string, input: SlotConfig): Promise<Re
   if (!isSlotId(id)) return { ok: false, error: "slot_invalido" };
   const parsed = slotSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
-  if (!isAllowedSrc(parsed.data.src, process.env.NEXT_PUBLIC_SUPABASE_URL)) {
+  if (!isAllowedSrc(parsed.data.src, process.env.NEXT_PUBLIC_SUPABASE_URL, DEFAULT_TENANT_ID)) {
     return { ok: false, error: "imagen_no_permitida" };
   }
   try {
@@ -98,7 +99,7 @@ export async function uploadLandingImage(formData: FormData): Promise<Result & {
   if (file.type !== "image/webp") return { ok: false, error: "imagen_invalida" };
   if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: "imagen_muy_grande" };
   const admin = createAdminClient();
-  const path = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.webp`;
+  const path = tenantPath(DEFAULT_TENANT_ID, `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.webp`);
   const { error } = await admin.storage
     .from(BUCKET)
     .upload(path, file, { contentType: "image/webp", cacheControl: "31536000" });
@@ -111,7 +112,7 @@ export async function uploadLandingImage(formData: FormData): Promise<Result & {
 
 export type LibraryImage = { src: string; label: string };
 
-/** Fotos incluidas + las que subió el admin (las más nuevas primero). */
+/** Fotos incluidas + las que subió el admin (las más nuevas primero), solo de la carpeta de la ONG. */
 export async function listLandingImages(): Promise<LibraryImage[]> {
   await requirePermission("ajustes");
   const out: LibraryImage[] = [...BUNDLED_IMAGES];
@@ -119,11 +120,11 @@ export async function listLandingImages(): Promise<LibraryImage[]> {
     const admin = createAdminClient();
     const { data } = await admin.storage
       .from(BUCKET)
-      .list("", { limit: 100, sortBy: { column: "created_at", order: "desc" } });
+      .list(DEFAULT_TENANT_ID, { limit: 100, sortBy: { column: "created_at", order: "desc" } });
     const uploaded = (data ?? [])
       .filter((f) => f.name.endsWith(".webp"))
       .map((f) => ({
-        src: admin.storage.from(BUCKET).getPublicUrl(f.name).data.publicUrl,
+        src: admin.storage.from(BUCKET).getPublicUrl(tenantPath(DEFAULT_TENANT_ID, f.name)).data.publicUrl,
         label: "Subida por el equipo",
       }));
     out.unshift(...uploaded);

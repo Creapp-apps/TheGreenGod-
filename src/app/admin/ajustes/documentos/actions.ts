@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { DOC_LIMITS, ORG_DOC_KEYS, safeFileName } from "@/lib/org/documents";
+import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
 
 const BUCKET = "org-documents";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +44,8 @@ export async function uploadOrgDocument(form: FormData): Promise<Result> {
   const { count } = await supabase.from("org_documents").select("id", { count: "exact", head: true }).eq("doc_key", key);
   if ((count ?? 0) >= DOC_LIMITS.maxFilesPerDoc) return { ok: false, error: `Ya hay ${DOC_LIMITS.maxFilesPerDoc} archivos en este documento. Eliminá alguno para subir otro.` };
 
-  const path = `${key}/${crypto.randomUUID()}.${ext}`;
+  // Carpeta de la ONG (migración 0031); file_path guarda la ruta completa.
+  const path = tenantPath(DEFAULT_TENANT_ID, `${key}/${crypto.randomUUID()}.${ext}`);
   const admin = createAdminClient();
   const up = await admin.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
   if (up.error) {

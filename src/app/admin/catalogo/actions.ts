@@ -5,8 +5,11 @@ import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
+import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
 
 const BUCKET = "strain-images";
+// Carpeta de la ONG en el bucket (migración 0031). Fase 1: la ONG del servidor es The Green God.
+const imagePath = (id: string) => tenantPath(DEFAULT_TENANT_ID, `${id}.webp`);
 const MAX_IMAGE_BYTES = 1_500_000;
 const COLS =
   "id,slug,name,type,description,lineage,thc_pct,cbd_pct,terpenes,effects,uses,flavors,image_url,published,sort_order";
@@ -83,7 +86,7 @@ export async function setStrainPublished(id: string, published: boolean): Promis
 export async function deleteStrain(id: string): Promise<Result> {
   await requirePermission("eliminar");
   const admin = createAdminClient();
-  await admin.storage.from(BUCKET).remove([`${id}.webp`]);
+  await admin.storage.from(BUCKET).remove([imagePath(id)]);
   const { data, error } = await admin.from("strains").delete().eq("id", id).select("id");
   if (error || !data?.length) {
     console.error("[catalogo] deleteStrain falló", { id, error });
@@ -102,7 +105,7 @@ export async function uploadStrainImage(id: string, formData: FormData): Promise
   const admin = createAdminClient();
   const { data: row } = await admin.from("strains").select("id").eq("id", id).maybeSingle();
   if (!row) return { ok: false, error: "no_encontrada" };
-  const path = `${id}.webp`;
+  const path = imagePath(id);
   const { error: upError } = await admin.storage
     .from(BUCKET)
     .upload(path, file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
@@ -117,7 +120,7 @@ export async function uploadStrainImage(id: string, formData: FormData): Promise
 export async function removeStrainImage(id: string): Promise<Result> {
   await requirePermission("catalogo");
   const admin = createAdminClient();
-  await admin.storage.from(BUCKET).remove([`${id}.webp`]);
+  await admin.storage.from(BUCKET).remove([imagePath(id)]);
   const { error } = await admin.from("strains").update({ image_url: null }).eq("id", id);
   if (error) return { ok: false, error: "error_imagen" };
   refresh();

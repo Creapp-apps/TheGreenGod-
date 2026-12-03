@@ -5,6 +5,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canProfile, requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
+import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
 
 export type DoctorInput = {
   full_name: string;
@@ -245,6 +246,8 @@ export async function removeTimeOff(
 
 const PHOTO_BUCKET = "doctor-photos";
 const MAX_PHOTO_BYTES = 1_000_000;
+// Carpeta de la ONG en el bucket (migración 0031). Fase 1: la ONG del servidor es The Green God.
+const photoPath = (doctorId: string) => tenantPath(DEFAULT_TENANT_ID, `${doctorId}.webp`);
 
 /** Sube la foto recortada (WebP) y guarda su URL pública. Service_role: el bucket no tiene policies de escritura. */
 export async function uploadDoctorPhoto(
@@ -262,7 +265,7 @@ export async function uploadDoctorPhoto(
   const { data: doc } = await admin.from("doctors").select("id").eq("id", doctorId).maybeSingle();
   if (!doc) return { ok: false, error: "medico_inexistente" };
 
-  const path = `${doctorId}.webp`;
+  const path = photoPath(doctorId);
   const { error: upError } = await admin.storage
     .from(PHOTO_BUCKET)
     .upload(path, file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
@@ -283,7 +286,7 @@ export async function removeDoctorPhoto(doctorId: string): Promise<{ ok: boolean
   const { user } = await getUser();
   if (!user) return { ok: false, error: "no_autorizado" };
   const admin = createAdminClient();
-  await admin.storage.from(PHOTO_BUCKET).remove([`${doctorId}.webp`]);
+  await admin.storage.from(PHOTO_BUCKET).remove([photoPath(doctorId)]);
   const { error } = await admin.from("doctors").update({ avatar_url: null }).eq("id", doctorId);
   if (error) return { ok: false, error: "error_foto" };
   revalidate(doctorId);
@@ -364,7 +367,7 @@ export async function deleteDoctor(
   const admin = createAdminClient();
   const { error } = await admin.from("doctors").delete().eq("id", id);
   if (error) return { ok: false, error: "error_eliminar" };
-  await admin.storage.from(PHOTO_BUCKET).remove([`${id}.webp`]);
+  await admin.storage.from(PHOTO_BUCKET).remove([photoPath(id)]);
   revalidate(id);
   revalidatePath("/admin/turnos");
   revalidatePath("/turnos");

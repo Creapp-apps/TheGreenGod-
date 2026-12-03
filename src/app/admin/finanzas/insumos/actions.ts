@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { financeErrorMessage, isIsoDate, isUnit, parseAmount, parseQuantity } from "@/lib/finanzas/rules";
+import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
 
 // Tablas de finanzas sin tipos generados todavía: cliente sin tipos. Solo admin (y RLS).
 async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
@@ -204,7 +205,8 @@ export async function createPurchase(form: FormData): Promise<Result> {
     const ext = RECEIPT_TYPES[file.type];
     if (!ext) return { ok: false, error: "El comprobante debe ser PDF, JPG, PNG o WebP." };
     if (file.size > MAX_RECEIPT_BYTES) return { ok: false, error: "El comprobante pesa más de 8 MB." };
-    receiptPath = `${date.slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+    // Carpeta de la ONG (migración 0031); receipt_path guarda la ruta completa.
+    receiptPath = tenantPath(DEFAULT_TENANT_ID, `${date.slice(0, 7)}/${crypto.randomUUID()}.${ext}`);
     const up = await createAdminClient().storage.from(RECEIPT_BUCKET).upload(receiptPath, file, { contentType: file.type, upsert: false });
     if (up.error) {
       console.error("[finanzas] subida de comprobante falló");
