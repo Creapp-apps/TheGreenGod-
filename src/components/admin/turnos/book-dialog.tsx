@@ -1,29 +1,40 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { bookAppointment, searchContacts, type ContactHit } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
+import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { errorMessage, formatDay, slotLabel } from "./helpers";
 
 const input = "w-full rounded-md border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-neutral-900";
 
-export function BookDialog({
+/** Cuerpo del formulario de reserva (compartido por "Reservar turno" y "Nuevo turno"). */
+export function BookForm({
   doctorId,
   doctorName,
   slot,
   tz,
   onClose,
+  onBack,
+  onBusy,
 }: {
   doctorId: string;
   doctorName: string;
   slot: Slot;
   tz: string;
+  /** Cierra con animación el modal que lo contiene. */
   onClose: () => void;
+  /** Si se pasa, aparece "Cambiar horario" (volver a elegir fecha y hora). */
+  onBack?: () => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  useEffect(() => {
+    onBusy?.(pending);
+  }, [pending, onBusy]);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<ContactHit[]>([]);
@@ -74,13 +85,7 @@ export function BookDialog({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Reservar turno"
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-    >
-      <form onSubmit={submit} className="w-full max-w-lg space-y-4 rounded-lg bg-white p-6 shadow-xl">
+      <form onSubmit={submit} className="space-y-4 p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Reservar turno</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
@@ -90,6 +95,11 @@ export function BookDialog({
         <p className="text-sm text-neutral-600">
           {doctorName} · <span className="capitalize">{formatDay(slot.starts_at, tz)}</span> ·{" "}
           {slotLabel(slot.starts_at, slot.ends_at, tz)}
+          {onBack && (
+            <button type="button" onClick={onBack} className="ml-2 text-xs underline hover:text-neutral-900">
+              Cambiar horario
+            </button>
+          )}
         </p>
 
         {chosen ? (
@@ -140,6 +150,28 @@ export function BookDialog({
           </button>
         </div>
       </form>
-    </div>
+  );
+}
+
+export function BookDialog({
+  doctorId,
+  doctorName,
+  slot,
+  tz,
+  onClose,
+}: {
+  doctorId: string;
+  doctorName: string;
+  slot: Slot;
+  tz: string;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <AnimatedModal onClose={onClose} label="Reservar turno" busy={busy}>
+      {(requestClose) => (
+        <BookForm doctorId={doctorId} doctorName={doctorName} slot={slot} tz={tz} onClose={requestClose} onBusy={setBusy} />
+      )}
+    </AnimatedModal>
   );
 }

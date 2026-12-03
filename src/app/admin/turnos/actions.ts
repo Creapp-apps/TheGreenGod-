@@ -353,6 +353,22 @@ export async function getLinkCodes(contactIds: string[]): Promise<Record<string,
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Horarios libres (futuros) del médico en una fecha, para elegir uno al agendar un turno nuevo. */
+export async function getFreeSlots(
+  doctorId: string,
+  date: string,
+): Promise<{ ok: boolean; slots?: Slot[]; error?: string }> {
+  await requirePermission("turnos.todos");
+  if (!DATE_RE.test(date)) return { ok: false, error: "slot_invalido" };
+  try {
+    const { slots } = await getDoctorAgenda(doctorId, { from: date, to: date });
+    const now = Date.now();
+    return { ok: true, slots: slots.filter((s) => Date.parse(s.starts_at) > now) };
+  } catch {
+    return { ok: false, error: "agenda_error" };
+  }
+}
+
 /** Horarios libres del médico de un turno en una fecha; el horario del propio turno cuenta como libre. */
 export async function getRescheduleSlots(
   id: string,

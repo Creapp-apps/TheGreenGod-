@@ -76,7 +76,7 @@ vi.mock("@/lib/time/zone", async (orig) => ({
   getClubTz: async () => "America/Argentina/Buenos_Aires",
 }));
 
-import { getLinkCodes, getAppointment, getContactNames, listAppointments, bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
+import { getFreeSlots, getLinkCodes, getAppointment, getContactNames, listAppointments, bookAppointment, deleteAppointment, rescheduleAppointment, getDoctorAgenda, setAppointmentStatus, updateAppointmentDetails } from "./actions";
 
 // Lunes 2026-11-30, 09:00-10:00 ART (UTC-3), slots de 20 min.
 const AV = [{ weekday: 1, start_time: "09:00", end_time: "10:00", slot_minutes: 20 }];
@@ -389,5 +389,28 @@ describe("Médico: solo lo suyo", () => {
     await listAppointments({ doctorId: "d2" });
     const q = calls.find((c) => c.table === "appointments");
     expect(q?.filters).toContainEqual(["eq", "doctor_id", "d1"]);
+  });
+});
+
+describe("getFreeSlots", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    state.user = true;
+  });
+  test("fecha inválida", async () => {
+    expect(await getFreeSlots("d1", "mañana")).toEqual({ ok: false, error: "slot_invalido" });
+  });
+  test("devuelve solo horarios futuros de esa fecha", async () => {
+    state.tables.appointments = { data: [] };
+    // "ahora" del test es 2026-11-29 12:00Z: el lunes 30 hay horarios libres
+    const r = await getFreeSlots("d1", "2026-11-30");
+    expect(r.ok).toBe(true);
+    expect((r.slots ?? []).length).toBeGreaterThan(0);
+    expect((r.slots ?? []).every((s) => Date.parse(s.starts_at) > Date.now())).toBe(true);
+  });
+  test("un horario pasado no se ofrece", async () => {
+    state.tables.appointments = { data: [] };
+    const r = await getFreeSlots("d1", "2026-11-28");
+    expect(r.slots ?? []).toEqual([]);
   });
 });

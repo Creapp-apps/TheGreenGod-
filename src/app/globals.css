@@ -415,3 +415,18 @@ html[data-splash="out"] .tgg-splash {
   .tgg-cascade, .tgg-bubble-in, .tgg-bubble-in-out, .tgg-thread-in { animation: none; }
   .tgg-shimmer::after { animation: none; display: none; }
 }
+
+/* Agenda: barra de carga indeterminada bajo la barra de herramientas. */
+@keyframes tgg-indeterminate {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(380%); }
+}
+.tgg-indeterminate { animation: tgg-indeterminate 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .tgg-indeterminate { animation: none; width: 100%; } }
+
+/* Agenda: la pantalla completa se mezcla con un fundido en vez de parpadear (solo durante esa transición). */
+.agenda-vt::view-transition-old(root),
+.agenda-vt::view-transition-new(root) {
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
