@@ -154,6 +154,7 @@ describe("getConvertPrefill", () => {
     results["leads.select"] = {
       data: {
         contact_id: "C1",
+        notes: "DNI: 30111222",
         contact: { display_name: "Ana", phone: "1", email: "a@b.c" },
       },
     };
@@ -162,6 +163,7 @@ describe("getConvertPrefill", () => {
       phone: "1",
       email: "a@b.c",
       contact_id: "C1",
+      dni: "30111222",
     });
   });
 });

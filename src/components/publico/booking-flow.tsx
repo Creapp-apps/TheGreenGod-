@@ -300,11 +300,17 @@ export function BookingFlow({
                 <input
                   id="bk-dni"
                   inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={8}
                   autoComplete="off"
                   className={field}
                   aria-invalid={errors.dni ? true : undefined}
                   aria-describedby={errors.dni ? "bk-dni-err" : undefined}
-                  {...register("dni")}
+                  {...register("dni", {
+                    onChange: (e) => {
+                      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 8);
+                    },
+                  })}
                 />
                 {errors.dni && (
                   <p id="bk-dni-err" className={errCls}>

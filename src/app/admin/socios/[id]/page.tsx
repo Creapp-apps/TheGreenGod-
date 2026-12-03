@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMember, setMemberStatus, updateMember, type MemberInput } from "../actions";
+import { MemberActions } from "@/components/admin/socios/member-actions";
 import { MemberForm } from "@/components/admin/socios/member-form";
 import {
   StatusBadge,
@@ -43,6 +44,13 @@ export default async function SocioDetallePage({
           </h1>
           <StatusBadge status={m.status} />
         </div>
+        <div className="flex items-center gap-2">
+        <MemberActions
+          memberId={id}
+          name={`${m.first_name} ${m.last_name}`}
+          redirectTo="/admin/socios"
+          showEdit={false}
+        />
         <form action={toggleStatus}>
           <button
             type="submit"
@@ -51,6 +59,7 @@ export default async function SocioDetallePage({
             {active ? "Marcar como inactivo" : "Marcar como activo"}
           </button>
         </form>
+        </div>
       </div>
 
       <dl className="grid gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:grid-cols-2">

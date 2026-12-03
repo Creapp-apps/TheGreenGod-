@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { requireRole } from "@/lib/auth/roles";
 import { normalizeDni } from "@/lib/socios/rules";
 import {
   memberErrorCode,
@@ -226,4 +228,36 @@ export async function getMember(
   if (!data) return null;
   const m = data as unknown as Omit<MemberDetail, "lead">;
   return { ...m, lead: m.source_lead_id ? { id: m.source_lead_id } : null };
+}
+
+/**
+ * Elimina un socio. Solo admin. Si tiene dispensas, pagos de cuota o movimientos,
+ * no se borra (hay que marcarlo inactivo para conservar el historial).
+ */
+export async function deleteMember(
+  memberId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  await requireRole("admin");
+  const admin = createAdminClient();
+  const count = async (table: string) => {
+    const { count: n } = await admin
+      .from(table)
+      .select("id", { count: "exact", head: true })
+      .eq("member_id", memberId);
+    return n ?? 0;
+  };
+  const [disp, pays, movs] = await Promise.all([
+    count("dispensations"),
+    count("member_payments"),
+    count("finance_movements"),
+  ]);
+  if (disp + pays + movs > 0) return { ok: false, error: "con_historial" };
+  const { data, error } = await admin
+    .from("members")
+    .delete()
+    .eq("id", memberId)
+    .select("id");
+  if (error || !data?.length) return { ok: false, error: "error" };
+  revalidatePath("/admin/socios");
+  return { ok: true };
 }

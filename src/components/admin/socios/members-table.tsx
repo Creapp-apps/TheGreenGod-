@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { MemberRow } from "@/app/admin/socios/actions";
 import { cn } from "@/lib/utils";
+import { MemberActions } from "@/components/admin/socios/member-actions";
 
 export function StatusBadge({ status }: { status: "activo" | "inactivo" }) {
   const active = status === "activo";
@@ -55,6 +56,7 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
             <th className="px-3 py-2 font-medium">Cuota</th>
             <th className="px-3 py-2 font-medium">Próxima cuota</th>
             <th className="px-3 py-2 font-medium">Cultivo activo</th>
+            <th className="px-3 py-2 font-medium">Acciones</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-neutral-100">
@@ -72,6 +74,9 @@ export function MembersTable({ members }: { members: MemberRow[] }) {
               <td className="px-3 py-2">{formatFee(m.fee_amount, m.fee_period)}</td>
               <td className="px-3 py-2">{formatDate(m.next_due_date)}</td>
               <td className="px-3 py-2">{m.cultivation_active ? "Sí" : "No"}</td>
+              <td className="px-3 py-2">
+                <MemberActions memberId={m.id} name={`${m.first_name} ${m.last_name}`} />
+              </td>
             </tr>
           ))}
         </tbody>

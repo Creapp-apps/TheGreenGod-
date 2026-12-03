@@ -32,7 +32,10 @@ export const leadFormSchema = z
 
 export const publicBookingSchema = z.object({
   nombre,
-  dni: z.string().trim().min(1, "Ingresá tu DNI."),
+  dni: z
+    .string()
+    .trim()
+    .regex(/^\d{7,8}$/, "Ingresá tu DNI: 7 u 8 números, sin puntos."),
   telefono: z.string().trim().min(1, "Ingresá tu teléfono."),
   email: z.string().trim().email("Ingresá un email válido."),
   consentimiento,

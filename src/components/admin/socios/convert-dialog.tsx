@@ -32,6 +32,7 @@ export function ConvertDialog({
         display_name: p.display_name ?? "",
         phone: p.phone ?? "",
         email: p.email ?? "",
+        dni: p.dni ?? "",
       });
     });
     return () => {

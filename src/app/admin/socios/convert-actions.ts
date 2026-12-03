@@ -132,8 +132,9 @@ export async function getConvertPrefill(leadId: string): Promise<{
   phone: string | null;
   email: string | null;
   contact_id: string | null;
+  dni: string | null;
 }> {
-  const empty = { display_name: null, phone: null, email: null, contact_id: null };
+  const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null };
   const supabase = await createServerClient();
   const {
     data: { user },
@@ -141,11 +142,12 @@ export async function getConvertPrefill(leadId: string): Promise<{
   if (!user) return empty;
   const { data } = await supabase
     .from("leads")
-    .select("contact_id,contact:contacts(display_name,phone,email)")
+    .select("contact_id,notes,contact:contacts(display_name,phone,email)")
     .eq("id", leadId)
     .maybeSingle();
   const row = data as unknown as {
     contact_id: string | null;
+    notes: string | null;
     contact: { display_name: string | null; phone: string | null; email: string | null } | null;
   } | null;
   if (!row) return empty;
@@ -154,5 +156,6 @@ export async function getConvertPrefill(leadId: string): Promise<{
     phone: row.contact?.phone ?? null,
     email: row.contact?.email ?? null,
     contact_id: row.contact_id,
+    dni: /DNI:\s*([\w.\-]+)/i.exec(row.notes ?? "")?.[1]?.replace(/\D/g, "") || null,
   };
 }
