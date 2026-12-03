@@ -64,18 +64,19 @@ begin
 end
 $$;
 
--- Alta de perfil. El tenant sale de app_metadata (solo escribible por service_role), NUNCA de user_metadata
--- (editable por el propio usuario). GoTrue (admin createUser) inserta el usuario SIN app_metadata.tenant_id y lo
--- escribe con un UPDATE posterior, así que en el INSERT el tenant todavía no se conoce:
---   * handle_new_user (AFTER INSERT): si el tenant se conoce lo usa; si no, deja tenant_id null y aplica el
---     default/fallback (hoy: la única ONG activa). Con 2+ ONG activas el fallback falla ('tenant_id requerido'):
---     en ese caso NO se crea el perfil todavía (no se rompe el alta del usuario en auth).
---   * handle_user_tenant_set (AFTER UPDATE OF raw_app_meta_data): cuando aparece un tenant válido en app_metadata
---     y el usuario aún no tiene perfil, lo crea con ese tenant. Si el perfil ya existe no se toca (tenant inmutable).
--- La Task 8 vuelve esto estricto. El resto de la lógica (rol 'paciente', on conflict) es idéntica a 0024.
+-- Alta de perfil. El tenant sale SOLO de app_metadata (escribible solo por service_role), NUNCA de user_metadata
+-- (editable por el propio usuario) y NUNCA del fallback de ONG única (un perfil en el tenant equivocado rompería
+-- el aislamiento). GoTrue (admin createUser) inserta el usuario SIN app_metadata.tenant_id y lo escribe con un
+-- UPDATE posterior, así que:
+--   * handle_new_user (AFTER INSERT): crea el perfil solo si app_metadata ya trae un tenant válido (la ONG existe,
+--     en cualquier estado, p. ej. 'provisioning'); si no, no hace nada.
+--   * handle_user_tenant_set (AFTER UPDATE OF raw_app_meta_data): cuando aparece un tenant válido crea el perfil;
+--     si el perfil ya existe en OTRO tenant, falla (fail closed) en vez de dejarlo desalineado con el JWT.
+-- Quien cree perfiles sin app_metadata (p. ej. el upsert de ajustes/roles) cae en el default/fallback de profiles.
+-- La Task 8 agrega app_metadata a createUser y vuelve esto estricto. Resto de la lógica (rol 'paciente') como 0024.
 create or replace function public.valid_app_tenant(p_meta jsonb)
 returns uuid
-language plpgsql stable security definer set search_path = public, pg_temp
+language plpgsql stable security invoker set search_path = public, pg_temp
 as $$
 declare
   raw text := p_meta ->> 'tenant_id';
@@ -92,17 +93,14 @@ create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer set search_path = public, pg_temp
 as $$
+declare
+  tid uuid := public.valid_app_tenant(new.raw_app_meta_data);
 begin
-  begin
+  if tid is not null then
     insert into public.profiles (id, full_name, role, tenant_id)
-    values (new.id, new.raw_user_meta_data ->> 'full_name', 'paciente', public.valid_app_tenant(new.raw_app_meta_data))
+    values (new.id, new.raw_user_meta_data ->> 'full_name', 'paciente', tid)
     on conflict (id) do nothing;
-  exception when raise_exception then
-    -- solo se tolera la falta de tenant (lo completa handle_user_tenant_set); cualquier otro error se propaga
-    if sqlerrm <> 'tenant_id requerido' then
-      raise;
-    end if;
-  end;
+  end if;
   return new;
 end;
 $$;
@@ -113,8 +111,16 @@ language plpgsql security definer set search_path = public, pg_temp
 as $$
 declare
   tid uuid := public.valid_app_tenant(new.raw_app_meta_data);
+  existing uuid;
 begin
-  if tid is not null then
+  if tid is null then
+    return new;
+  end if;
+  select p.tenant_id into existing from public.profiles p where p.id = new.id;
+  if existing is not null and existing <> tid then
+    raise exception 'el perfil del usuario ya pertenece a otro tenant (app_metadata.tenant_id no coincide)';
+  end if;
+  if existing is null then
     insert into public.profiles (id, full_name, role, tenant_id)
     values (new.id, new.raw_user_meta_data ->> 'full_name', 'paciente', tid)
     on conflict (id) do nothing;

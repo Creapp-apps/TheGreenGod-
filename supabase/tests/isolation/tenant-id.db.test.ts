@@ -204,6 +204,86 @@ describe("handle_new_user", () => {
   });
 });
 
+describe("handle_new_user: perfil en el tenant correcto (fail closed)", () => {
+  const E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  /** Solo TGG activa + ONG E en provisioning, dentro de una transacción que el caller revierte. */
+  async function onlyTggPlusProvisioningE() {
+    await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+    await db.query("insert into public.tenants (id, slug, name, status) values ($1, 'ong-e', 'E', 'provisioning')", [E]);
+  }
+  const newUser = async (email: string, appMeta?: object) =>
+    (
+      await db.query("insert into auth.users (id, email, raw_app_meta_data) values (gen_random_uuid(), $1, $2) returning id", [
+        email,
+        appMeta ? JSON.stringify(appMeta) : "{}",
+      ])
+    ).rows[0].id as string;
+
+  test("ONG provisioning: INSERT sin app_metadata y UPDATE posterior -> perfil en E, no en TGG", async () => {
+    await db.query("begin");
+    try {
+      await onlyTggPlusProvisioningE();
+      const id = await newUser("zz-e1@isolation.invalid");
+      expect((await db.query("select 1 from public.profiles where id = $1", [id])).rows).toHaveLength(0);
+      await db.query("update auth.users set raw_app_meta_data = $2 where id = $1", [id, JSON.stringify({ tenant_id: E })]);
+      expect((await db.query("select tenant_id from public.profiles where id = $1", [id])).rows).toEqual([{ tenant_id: E }]);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  test("INSERT con app_metadata.tenant_id de una ONG provisioning crea el perfil en esa ONG", async () => {
+    await db.query("begin");
+    try {
+      await onlyTggPlusProvisioningE();
+      const id = await newUser("zz-e2@isolation.invalid", { tenant_id: E });
+      expect((await db.query("select tenant_id from public.profiles where id = $1", [id])).rows).toEqual([{ tenant_id: E }]);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  test("perfil preexistente en otro tenant: el UPDATE de app_metadata falla", async () => {
+    await db.query("begin");
+    try {
+      await onlyTggPlusProvisioningE();
+      const id = await newUser("zz-e3@isolation.invalid");
+      await db.query("insert into public.profiles (id, role) values ($1, 'paciente')", [id]); // cae en TGG
+      await expect(
+        db.query("update auth.users set raw_app_meta_data = $2 where id = $1", [id, JSON.stringify({ tenant_id: E })]),
+      ).rejects.toThrow(/otro tenant/i);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  test("usuario sin app_metadata y sin updates: el trigger de auth no crea perfil", async () => {
+    await db.query("begin");
+    try {
+      await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+      const id = await newUser("zz-none@isolation.invalid");
+      expect((await db.query("select 1 from public.profiles where id = $1", [id])).rows).toHaveLength(0);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  test("upsert de profiles con una sola ONG activa sigue cayendo en TGG", async () => {
+    await db.query("begin");
+    try {
+      await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+      const id = await newUser("zz-ups@isolation.invalid");
+      await db.query(
+        "insert into public.profiles (id, full_name, role) values ($1, 'U', 'paciente') on conflict (id) do update set full_name = excluded.full_name, role = excluded.role",
+        [id],
+      );
+      expect((await db.query("select tenant_id from public.profiles where id = $1", [id])).rows).toEqual([{ tenant_id: TGG }]);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+});
+
 describe("guardia", () => {
   test("(f) ya no reporta no_tenant_id y la línea base no los contiene", async () => {
     const keys = (await collectIsolationGaps(db)).map(gapKey);
