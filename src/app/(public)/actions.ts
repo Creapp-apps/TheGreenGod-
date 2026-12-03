@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
-import { asociacionDatosSchema, asociacionSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
+import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
@@ -73,7 +73,7 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
 export async function previewDeclaracion(
   input: unknown,
 ): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: string }> {
-  const parsed = asociacionDatosSchema.safeParse(input);
+  const parsed = asociacionWebDatosSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(createAdminClient()), new Date());
   if (!built.ok) {
@@ -89,7 +89,7 @@ export async function previewDeclaracion(
 export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; error?: string }> {
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
-  const parsed = asociacionSchema.safeParse(input);
+  const parsed = asociacionWebSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
 

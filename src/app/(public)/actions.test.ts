@@ -92,7 +92,7 @@ const writes = (table?: string) =>
 
 const lead = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
-  telefono: "1155550000",
+  telefono: "+5491155550000",
   email: "ana@x.com",
   consentimiento: true,
   ...over,
@@ -164,7 +164,7 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
   apellido: "García",
   edad: "34",
-  telefono: "1155550000",
+  telefono: "+5491155550000",
   email: "ana@x.com",
   dni: "30111222",
   codigo_vinculacion: "geQaSJR596596",
@@ -309,6 +309,13 @@ describe("publicBookAppointment", () => {
     const r = await publicBookAppointment(booking({ startsAt: "2026-11-30T20:00:00.000Z" }));
     expect(r).toEqual({ ok: false, error: "slot_invalido" });
     expect(writes("appointments")).toHaveLength(0);
+  });
+});
+
+describe("teléfono estricto en formularios web", () => {
+  test("lead con teléfono mal formado -> datos_invalidos; sin teléfono (solo email) sigue válido", async () => {
+    expect(await submitLead(lead({ telefono: "1155550000" }))).toEqual({ ok: false, error: "datos_invalidos" });
+    expect((await submitLead(lead({ telefono: undefined }))).ok).toBe(true);
   });
 });
 

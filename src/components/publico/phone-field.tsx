@@ -3,8 +3,14 @@
 import { useState } from "react";
 import { AR_MOBILE_PREFIX, buildArPhone, digitsOnly } from "@/lib/phone/ar-phone";
 
-const box =
-  "rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700";
+const BOX = {
+  // Formularios claros que viven dentro de `.pub-dark` (reserva de turnos).
+  scope:
+    "rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700",
+  // Formularios sobre fondo noche (contacto, asociación).
+  night:
+    "rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500",
+} as const;
 
 /**
  * Teléfono celular argentino en tres partes: prefijo fijo (+54 9), código de área y número.
@@ -15,20 +21,24 @@ export function PhoneField({
   onValue,
   invalid,
   describedBy,
+  tone = "scope",
 }: {
   id: string;
   /** Valor combinado ("" mientras falte área o número). */
   onValue: (value: string) => void;
   invalid?: boolean;
   describedBy?: string;
+  tone?: keyof typeof BOX;
 }) {
+  const box = BOX[tone];
   const [area, setArea] = useState("");
   const [num, setNum] = useState("");
 
   const update = (a: string, n: string) => {
     setArea(a);
     setNum(n);
-    onValue(buildArPhone(a, n));
+    // Incompleto (solo área o solo número) se emite igual, para que la validación lo marque en vez de perderlo.
+    onValue(buildArPhone(a, n) || (a || n ? `${AR_MOBILE_PREFIX}${digitsOnly(a)}${n}` : ""));
   };
 
   return (

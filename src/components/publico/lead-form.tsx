@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { submitLead } from "@/app/(public)/actions";
 import { leadFormSchema } from "@/lib/publico/schemas";
+import { PhoneField } from "@/components/publico/phone-field";
 import { LEAD_SUCCESS, leadErrorMessage } from "@/lib/publico/lead-messages";
 
 type FormIn = z.input<typeof leadFormSchema>;
@@ -23,6 +24,7 @@ export function LeadForm() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormIn, unknown, FormOut>({
     resolver: zodResolver(leadFormSchema),
@@ -96,17 +98,14 @@ export function LeadForm() {
           <label htmlFor="lead-telefono" className={labelCls}>
             Teléfono
           </label>
-          <input
+          <PhoneField
             id="lead-telefono"
-            type="tel"
-            autoComplete="tel"
-            className={field}
-            aria-invalid={errors.telefono ? true : undefined}
-            aria-describedby={
-              errors.telefono ? "lead-telefono-err" : "lead-contacto-hint"
-            }
-            {...register("telefono")}
+            tone="night"
+            invalid={!!errors.telefono}
+            describedBy={errors.telefono ? "lead-telefono-err" : "lead-contacto-hint"}
+            onValue={(v) => setValue("telefono", v, { shouldValidate: !!errors.telefono })}
           />
+          <input type="hidden" {...register("telefono")} />
           {errors.telefono && (
             <p id="lead-telefono-err" className={errCls}>
               {errors.telefono.message}

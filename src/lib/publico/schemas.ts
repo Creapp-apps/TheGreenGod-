@@ -13,10 +13,12 @@ const optStr = z
   .optional()
   .transform((v) => (v ? v : undefined));
 
+const strictPhoneMsg = "Revisá tu teléfono: código de área y número, sin 0 ni 15.";
+
 export const leadFormSchema = z
   .object({
     nombre,
-    telefono: optStr,
+    telefono: optStr.refine((v) => v === undefined || isValidArPhone(v), strictPhoneMsg),
     email: z
       .string()
       .trim()
@@ -46,7 +48,7 @@ export const publicBookingSchema = z.object({
     .string()
     .trim()
     .min(1, "Ingresá tu teléfono.")
-    .refine(isValidArPhone, "Revisá tu teléfono: código de área y número, sin 0 ni 15."),
+    .refine(isValidArPhone, strictPhoneMsg),
   email: z.string().trim().email("Ingresá un email válido."),
   consentimiento,
   website: honeypot,
@@ -94,6 +96,12 @@ export const asociacionSchema = asociacionDatosSchema.extend({
     .max(FIRMA_MAX_CHARS, "La firma es demasiado grande.")
     .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/, "Firmá el documento para continuar."),
 });
+
+/** Formulario web de asociación: teléfono estricto (+549…). El schema base queda permisivo porque lo comparten los borradores del bot. */
+export const asociacionWebDatosSchema = asociacionDatosSchema.extend({
+  telefono: z.string().trim().min(1, "Ingresá tu teléfono.").refine(isValidArPhone, strictPhoneMsg),
+});
+export const asociacionWebSchema = asociacionWebDatosSchema.extend({ firma: asociacionSchema.shape.firma });
 
 export type LeadFormInput = z.infer<typeof leadFormSchema>;
 export type PublicBookingInput = z.infer<typeof publicBookingSchema>;

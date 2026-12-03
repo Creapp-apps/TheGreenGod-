@@ -7,7 +7,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, type Variants } from "motion/react";
 import type { z } from "zod";
 import { previewDeclaracion, submitAsociacion } from "@/app/(public)/actions";
-import { asociacionDatosSchema } from "@/lib/publico/schemas";
+import { asociacionWebDatosSchema as asociacionDatosSchema } from "@/lib/publico/schemas";
+import { PhoneField } from "@/components/publico/phone-field";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { prefersReducedMotion } from "@/lib/publico/motion";
@@ -179,9 +180,18 @@ export function AsociacionForm() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="as-telefono" className={labelCls}>Teléfono</label>
-              <input id="as-telefono" type="tel" autoComplete="tel" className={field}
-                aria-invalid={errors.telefono ? true : undefined} {...register("telefono")} />
-              {errors.telefono && <p className={errCls}>{errors.telefono.message}</p>}
+              <PhoneField
+                id="as-telefono"
+                tone="night"
+                invalid={!!errors.telefono}
+                onValue={(v) => setValue("telefono", v, { shouldValidate: !!errors.telefono })}
+              />
+              <input type="hidden" {...register("telefono")} />
+              {errors.telefono ? (
+                <p className={errCls}>{errors.telefono.message}</p>
+              ) : (
+                <p className="mt-1 max-md:text-center text-sm text-pub-on-night-dim">Sin 0 ni 15. Ej: 11 5555 0000</p>
+              )}
             </div>
             <div>
               <label htmlFor="as-email" className={labelCls}>Email</label>
