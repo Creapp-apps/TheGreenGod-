@@ -2,6 +2,7 @@ import type { ApptEvent, ApptStatus } from "@/lib/turnos/types";
 
 const ERRORS: Record<string, string> = {
   slot_ocupado: "Ese horario ya fue reservado. Elegí otro.",
+  slot_pasado: "Ese horario ya pasó. Elegí uno futuro.",
   slot_invalido: "El horario elegido no está disponible en la agenda del médico.",
   medico_inactivo: "El médico está inactivo y no admite turnos nuevos.",
   medico_no_encontrado: "No encontramos al médico.",

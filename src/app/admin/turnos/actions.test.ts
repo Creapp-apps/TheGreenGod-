@@ -33,7 +33,7 @@ function makeClient() {
           return b;
         };
       }
-      for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit"]) {
+      for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit", "range"]) {
         b[m] = (...args: unknown[]) => {
           call.filters.push([m, ...args]);
           return b;
@@ -89,6 +89,8 @@ const input = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-29T12:00:00Z"));
   calls.length = 0;
   state.user = true;
   state.insertError = null;
@@ -258,6 +260,13 @@ describe("deleteAppointment", () => {
   });
 });
 
+describe("bookAppointment pasado", () => {
+  test("horario pasado -> slot_pasado", async () => {
+    const r = await bookAppointment(input({ startsAt: "2026-11-28T12:00:00.000Z" }));
+    expect(r).toEqual({ ok: false, error: "slot_pasado" });
+  });
+});
+
 describe("rescheduleAppointment", () => {
   beforeEach(() => {
     calls.length = 0;
@@ -270,6 +279,19 @@ describe("rescheduleAppointment", () => {
   });
   test("turno inexistente -> no_encontrado", async () => {
     expect(await rescheduleAppointment("a1", OK_START)).toEqual({ ok: false, error: "no_encontrado" });
+  });
+  test("horario pasado -> slot_pasado", async () => {
+    state.tables.appointments = {
+      data: { doctor_id: "d1", starts_at: OK_START, ends_at: "2026-11-30T12:20:00.000Z", status: "confirmado" },
+    };
+    expect(await rescheduleAppointment("a1", "2026-11-28T12:00:00.000Z")).toEqual({ ok: false, error: "slot_pasado" });
+  });
+  test("médico inactivo -> medico_inactivo", async () => {
+    state.tables.appointments = {
+      data: { doctor_id: "d1", starts_at: OK_START, ends_at: "2026-11-30T12:20:00.000Z", status: "confirmado" },
+    };
+    state.tables.doctors = { data: { active: false } };
+    expect(await rescheduleAppointment("a1", OK_START)).toEqual({ ok: false, error: "medico_inactivo" });
   });
   test("turno atendido no se reprograma", async () => {
     state.tables.appointments = {

@@ -49,6 +49,9 @@ export function TimeGrid({
   // Solo se suelta en franjas futuras de la misma duración que el turno (lo que acepta el servidor).
   const canDrop = (s: Slot) =>
     !!drag && now !== null && Date.parse(s.starts_at) > Date.parse(now) && Date.parse(s.ends_at) - Date.parse(s.starts_at) === drag.ms;
+  // El "hoy" se recalcula en el cliente para que la línea de ahora cambie de día sin recargar.
+  const todayNow = now ? dayKey(now, tz) : today;
+  const isPast = (s: Slot) => now !== null && Date.parse(s.starts_at) <= Date.parse(now);
   const inRange = (iso: string) => days.includes(dayKey(iso, tz));
   const grid = gridHours([...appointments.filter((a) => inRange(a.starts_at)), ...slots.filter((s) => inRange(s.starts_at))], tz);
   const hours = Array.from({ length: grid.endHour - grid.startHour }, (_, i) => grid.startHour + i);
@@ -66,9 +69,9 @@ export function TimeGrid({
           {days.map((d) => (
             <div
               key={d}
-              className={`flex-1 border-l border-neutral-200 px-2 py-2 text-center font-medium capitalize ${d === today ? "text-emerald-800" : "text-neutral-600"}`}
+              className={`flex-1 border-l border-neutral-200 px-2 py-2 text-center font-medium capitalize ${d === todayNow ? "text-emerald-800" : "text-neutral-600"}`}
             >
-              <span className={d === today ? "rounded-full bg-emerald-600 px-2 py-0.5 text-white" : ""}>{dayHead(d)}</span>
+              <span className={d === todayNow ? "rounded-full bg-emerald-600 px-2 py-0.5 text-white" : ""}>{dayHead(d)}</span>
             </div>
           ))}
         </div>
@@ -103,7 +106,7 @@ export function TimeGrid({
                     <button
                       key={s.starts_at}
                       type="button"
-                      disabled={!doctorActive}
+                      disabled={!doctorActive || isPast(s)}
                       onClick={() => onBook(s)}
                       onDragOver={(e) => canDrop(s) && e.preventDefault()}
                       onDrop={(e) => {
@@ -145,7 +148,7 @@ export function TimeGrid({
                     />
                   );
                 })}
-                {d === today && nowInGrid && (
+                {d === todayNow && nowInGrid && (
                   <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowTop! }}>
                     <span className="-ml-1 size-2 rounded-full bg-red-500" />
                     <span className="h-px flex-1 bg-red-500" />

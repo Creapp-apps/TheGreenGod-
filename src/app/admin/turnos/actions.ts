@@ -53,6 +53,24 @@ type Supa = Awaited<ReturnType<typeof createServerClient>>;
 
 /** Carga disponibilidad, time_off y turnos activos del médico en una ventana UTC. */
 async function loadSchedule(supabase: Supa, doctorId: string, fromIso: string, toIso: string) {
+  const PAGE = 1000; // tope de filas por consulta en PostgREST
+  const loadAppts = async () => {
+    const rows: unknown[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const r = await supabase
+        .from("appointments")
+        .select("*")
+        .eq("doctor_id", doctorId)
+        .not("status", "in", "(cancelado,ausente)")
+        .gte("starts_at", fromIso)
+        .lt("starts_at", toIso)
+        .order("starts_at")
+        .range(from, from + PAGE - 1);
+      if (r.error) return { data: null, error: r.error };
+      rows.push(...(r.data ?? []));
+      if ((r.data ?? []).length < PAGE) return { data: rows, error: null };
+    }
+  };
   const [av, off, appts] = await Promise.all([
     supabase
       .from("doctor_availability")
@@ -60,14 +78,7 @@ async function loadSchedule(supabase: Supa, doctorId: string, fromIso: string, t
       .eq("doctor_id", doctorId)
       .eq("active", true),
     supabase.from("doctor_time_off").select("date,start_time,end_time").eq("doctor_id", doctorId),
-    supabase
-      .from("appointments")
-      .select("*")
-      .eq("doctor_id", doctorId)
-      .not("status", "in", "(cancelado,ausente)")
-      .gte("starts_at", fromIso)
-      .lt("starts_at", toIso)
-      .order("starts_at"),
+    loadAppts(),
   ]);
   const failed = !!(av.error || off.error || appts.error);
   const norm = (t: string) => t.slice(0, 5); // time pg "09:00:00" -> "09:00"
@@ -119,6 +130,7 @@ export async function bookAppointment(
   if (Number.isNaN(startMs) || !Number.isFinite(input.durationMin) || input.durationMin <= 0) {
     return { ok: false, error: "slot_invalido" };
   }
+  if (startMs <= Date.now()) return { ok: false, error: "slot_pasado" };
 
   const { data: doctor } = await supabase
     .from("doctors")
@@ -330,6 +342,9 @@ export async function rescheduleAppointment(
   if (c.status !== "pendiente_pago" && c.status !== "confirmado") return { ok: false, error: "transicion_invalida" };
   const startMs = Date.parse(startsAt);
   if (Number.isNaN(startMs)) return { ok: false, error: "slot_invalido" };
+  if (startMs <= Date.now()) return { ok: false, error: "slot_pasado" };
+  const { data: doc } = await supabase.from("doctors").select("active").eq("id", c.doctor_id).maybeSingle();
+  if (!(doc as { active?: boolean } | null)?.active) return { ok: false, error: "medico_inactivo" };
   const durationMin = Math.round((Date.parse(c.ends_at) - Date.parse(c.starts_at)) / 60_000);
 
   const tz = await getClubTz();

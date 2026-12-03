@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { AppointmentRow } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,13 @@ export function MobileList({
   onBook: (s: Slot) => void;
   onOpen: (a: AppointmentRow) => void;
 }) {
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    tick();
+    const t = setInterval(tick, 60_000);
+    return () => clearInterval(t);
+  }, []);
   return (
     <div className="space-y-5">
       {days.map((d) => {
@@ -62,7 +70,7 @@ export function MobileList({
                   <button
                     key={s.starts_at}
                     type="button"
-                    disabled={!doctorActive}
+                    disabled={!doctorActive || (nowMs !== null && Date.parse(s.starts_at) <= nowMs)}
                     onClick={() => onBook(s)}
                     className="rounded-md border border-dashed border-emerald-300 px-2.5 py-1 text-xs text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
                   >
