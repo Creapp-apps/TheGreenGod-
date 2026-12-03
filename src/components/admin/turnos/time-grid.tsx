@@ -48,7 +48,7 @@ export function TimeGrid({
 
   // Solo se suelta en franjas futuras de la misma duración que el turno (lo que acepta el servidor).
   const canDrop = (s: Slot) =>
-    !!drag && Date.parse(s.starts_at) > Date.now() && Date.parse(s.ends_at) - Date.parse(s.starts_at) === drag.ms;
+    !!drag && now !== null && Date.parse(s.starts_at) > Date.parse(now) && Date.parse(s.ends_at) - Date.parse(s.starts_at) === drag.ms;
   const inRange = (iso: string) => days.includes(dayKey(iso, tz));
   const grid = gridHours([...appointments.filter((a) => inRange(a.starts_at)), ...slots.filter((s) => inRange(s.starts_at))], tz);
   const hours = Array.from({ length: grid.endHour - grid.startHour }, (_, i) => grid.startHour + i);
