@@ -297,6 +297,7 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
 
 /** contact_id -> código de vinculación del expediente activo (solo contactos que lo tienen). */
 export async function getLinkCodes(contactIds: string[]): Promise<Record<string, string>> {
+  await requireRole("agente"); // dato sensible: solo staff (un usuario logueado sin rol no lo puede pedir)
   const { supabase, user } = await getUser();
   if (!user || contactIds.length === 0) return {};
   const { data } = await supabase

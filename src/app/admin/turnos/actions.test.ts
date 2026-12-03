@@ -314,6 +314,12 @@ describe("getLinkCodes", () => {
     };
     expect(await getLinkCodes(["c1", "c2"])).toEqual({ c1: "AB12-CD" });
   });
+  test("exige rol de staff: sin permiso no consulta nada", async () => {
+    const roles = await import("@/lib/auth/roles");
+    vi.mocked(roles.requireRole).mockRejectedValueOnce(new Error("acceso-denegado"));
+    await expect(getLinkCodes(["c1"])).rejects.toThrow("acceso-denegado");
+    expect(calls.filter((c) => c.table === "reprocann_cases")).toHaveLength(0);
+  });
   test("sin sesión -> {}", async () => {
     state.user = false;
     expect(await getLinkCodes(["c1"])).toEqual({});
