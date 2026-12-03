@@ -1,3 +1,4 @@
+import { isValidArPhone } from "@/lib/phone/ar-phone";
 import { isValidLinkCode, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { z } from "zod";
 
@@ -41,7 +42,11 @@ export const publicBookingSchema = z.object({
     .string("Ingresá tu código de vinculación.")
     .transform(normalizeLinkCode)
     .refine(isValidLinkCode, "Revisá tu código de vinculación."),
-  telefono: z.string().trim().min(1, "Ingresá tu teléfono."),
+  telefono: z
+    .string()
+    .trim()
+    .min(1, "Ingresá tu teléfono.")
+    .refine(isValidArPhone, "Revisá tu teléfono: código de área y número, sin 0 ni 15."),
   email: z.string().trim().email("Ingresá un email válido."),
   consentimiento,
   website: honeypot,

@@ -13,6 +13,7 @@ import { publicBookingSchema } from "@/lib/publico/schemas";
 import { LINK_CODE_MAX, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { BOOKING_SUCCESS, bookingErrorMessage } from "@/lib/publico/booking-messages";
 import { bookingRange, groupSlotsByDay, slotDurationMin } from "@/lib/publico/booking-slots";
+import { PhoneField } from "@/components/publico/phone-field";
 import { DoctorPicker, type PickerDoctor } from "@/components/publico/doctor-picker";
 import type { Slot } from "@/lib/turnos/slots";
 
@@ -360,18 +361,20 @@ export function BookingFlow({
                 <label htmlFor="bk-telefono" className={labelCls}>
                   Teléfono
                 </label>
-                <input
+                <PhoneField
                   id="bk-telefono"
-                  type="tel"
-                  autoComplete="tel"
-                  className={field}
-                  aria-invalid={errors.telefono ? true : undefined}
-                  aria-describedby={errors.telefono ? "bk-telefono-err" : undefined}
-                  {...register("telefono")}
+                  invalid={!!errors.telefono}
+                  describedBy={errors.telefono ? "bk-telefono-err" : "bk-telefono-help"}
+                  onValue={(v) => setValue("telefono", v, { shouldValidate: !!errors.telefono })}
                 />
-                {errors.telefono && (
+                <input type="hidden" {...register("telefono")} />
+                {errors.telefono ? (
                   <p id="bk-telefono-err" className={errCls}>
                     {errors.telefono.message}
+                  </p>
+                ) : (
+                  <p id="bk-telefono-help" className="mt-1 max-md:text-center text-sm text-pub-muted">
+                    Sin 0 ni 15. Ej: 11 5555 0000
                   </p>
                 )}
               </div>

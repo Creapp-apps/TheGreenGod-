@@ -101,7 +101,7 @@ const booking = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
   dni: "30111222",
   codigoVinculacion: "ab12 cd34 ef567",
-  telefono: "1155550000",
+  telefono: "+5491155550000",
   email: "ana@x.com",
   consentimiento: true,
   doctorId: "7b0f6c7e-5a52-4a52-9a3c-1f1d3c1f2a11",
@@ -325,6 +325,13 @@ describe("código de vinculación", () => {
     expect(writes("appointments")).toHaveLength(0);
   });
 
+  test("teléfono mal formado -> datos_invalidos, sin turno", async () => {
+    for (const telefono of ["1155550000", "+54911555", "+549115555abcd"]) {
+      expect(await publicBookAppointment(booking({ telefono }))).toEqual({ ok: false, error: "datos_invalidos" });
+    }
+    expect(writes("appointments")).toHaveLength(0);
+  });
+
   test("otro campo inválido sigue siendo datos_invalidos", async () => {
     expect(await publicBookAppointment(booking({ dni: "12" }))).toEqual({ ok: false, error: "datos_invalidos" });
   });
@@ -418,7 +425,7 @@ describe("fix round 1", () => {
 
   test("cap por contact_id aunque cambie el telefono", async () => {
     state.tables.appointments = { data: [], count: 2 };
-    const r = await publicBookAppointment(booking({ telefono: "1199990000" }));
+    const r = await publicBookAppointment(booking({ telefono: "+5491199990000" }));
     expect(r).toEqual({ ok: false, error: "limite_turnos" });
     const q = calls.find((c) => c.table === "appointments" && c.filters.some((f) => f[1] === "contact_id"));
     expect(q?.filters).toContainEqual(["eq", "contact_id", "c1"]);
