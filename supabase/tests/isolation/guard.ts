@@ -26,8 +26,11 @@ export type Gap = { kind: GapKind; object: string };
 
 export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
 
-/** Tablas de plataforma que no llevan tenant_id (spec §5.1). Vacía hasta que existan. */
-export const PLATFORM_TABLES: readonly string[] = [];
+/** Tablas de plataforma que no llevan tenant_id (spec §5.1). Deben tener RLS forzada y ningún grant a anon/authenticated (lo verifica tenancy-core.db.test.ts). */
+export const PLATFORM_TABLES: readonly string[] = ["tenants", "tenant_domains", "tenant_counters"];
+
+/** Funciones definer con parámetro de tenant aceptadas: solo devuelven un booleano de estado de la ONG (no leen datos de negocio). */
+export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = ["tenant_is_active"];
 
 type PolicyRow = { tablename: string; policyname: string; permissive: string; cmd: string; roles: string[]; qual: string | null; with_check: string | null };
 
@@ -104,7 +107,7 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     if (!f.definer) continue;
     const obj = `public.${f.name}`;
     if (!(f.config ?? []).some((c) => c.startsWith("search_path="))) add("definer_no_search_path", obj);
-    if ((f.args ?? []).some((a) => /tenant/i.test(a))) add("definer_takes_tenant_param", obj);
+    if (!DEFINER_TENANT_PARAM_ALLOWED.includes(f.name) && (f.args ?? []).some((a) => /tenant/i.test(a))) add("definer_takes_tenant_param", obj);
   }
 
   // Buckets de storage: deben tener una política por prefijo de ONG (foldername).

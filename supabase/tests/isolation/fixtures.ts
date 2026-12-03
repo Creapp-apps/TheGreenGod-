@@ -95,7 +95,11 @@ export async function cleanupTenants(): Promise<void> {
     );
     await db.query("delete from auth.users where email like 'iso-%@isolation.invalid'");
     const { rows } = await db.query("select to_regclass('public.tenants') as t");
-    if (rows[0].t) await db.query("delete from public.tenants where id = any($1::uuid[])", [TENANT_IDS]);
+    if (rows[0].t) {
+      await db.query("delete from public.tenant_counters where tenant_id = any($1::uuid[])", [TENANT_IDS]);
+      await db.query("delete from public.tenant_domains where tenant_id = any($1::uuid[])", [TENANT_IDS]);
+      await db.query("delete from public.tenants where id = any($1::uuid[])", [TENANT_IDS]); // nunca la fila de TGG
+    }
     await db.query("commit");
   } catch (e) {
     await db.query("rollback").catch(() => {});
