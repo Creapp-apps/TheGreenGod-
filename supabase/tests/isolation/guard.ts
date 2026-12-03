@@ -8,7 +8,7 @@ import type { Client } from "pg";
 //   valida que el prefijo sea la ONG ni mira buckets.public (los públicos se leen sin RLS).
 // - Privilegios: no se controlan grants de columna, secuencias ni los de `authenticated`.
 // - Funciones definer: no se verifica que "verifiquen la ONG" en su cuerpo (spec §12.2), solo parámetros
-//   de tenant y search_path. Las funciones de extensiones (btree_gist) en public generan ruido en anon_privilege.
+//   de tenant y search_path. (btree_gist vive en `extensions` desde 0029: sus funciones ya no cuentan en anon_privilege.)
 
 export type GapKind =
   | "no_tenant_id"

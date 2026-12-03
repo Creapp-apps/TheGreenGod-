@@ -83,13 +83,18 @@ export function serviceRest(): Rest {
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
-/** JWT HS256 de vida corta con role=tenant_service y claim de primer nivel tenant_id. */
-export function signTenantServiceJwt(tenantId: string | null, ttlSec = 60): string {
+/** JWT HS256 firmado con el secreto JWT legado del stack local (PostgREST lo acepta). Agrega iat/exp. */
+export function signJwt(claims: Record<string, unknown>, ttlSec = 60): string {
   const iat = Math.floor(Date.now() / 1000);
   const head = b64({ alg: "HS256", typ: "JWT" });
-  const claims: Record<string, unknown> = { role: "tenant_service", iat, exp: iat + ttlSec };
-  if (tenantId !== null) claims.tenant_id = tenantId;
-  const body = b64(claims);
+  const body = b64({ iat, exp: iat + ttlSec, ...claims });
   const sig = createHmac("sha256", localEnv().JWT_SECRET).update(`${head}.${body}`).digest("base64url");
   return `${head}.${body}.${sig}`;
+}
+
+/** JWT HS256 de vida corta con role=tenant_service y claim de primer nivel tenant_id. */
+export function signTenantServiceJwt(tenantId: string | null, ttlSec = 60): string {
+  const claims: Record<string, unknown> = { role: "tenant_service" };
+  if (tenantId !== null) claims.tenant_id = tenantId;
+  return signJwt(claims, ttlSec);
 }
