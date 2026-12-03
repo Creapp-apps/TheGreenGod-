@@ -17,8 +17,20 @@ export default async function PrivacidadPage() {
         <p>
           Cuando completás el formulario de contacto, el trámite de REPROCANN o la reserva de un
           turno, te pedimos los datos necesarios para ese fin: nombre, teléfono, email y, en el
-          trámite y los turnos, tu DNI y la información que cargues. El trámite puede incluir datos
+          trámite y los turnos, tu DNI y la información que cargues; en los turnos, también tu código de
+          vinculación del REPROCANN. El trámite puede incluir datos
           de salud, que son datos sensibles.
+        </p>
+      </section>
+      <section className="space-y-2 leading-relaxed text-pub-muted">
+        <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Tu código de vinculación REPROCANN</h2>
+        <p>
+          Al reservar una consulta médica te pedimos tu código de vinculación del REPROCANN. Lo
+          guardamos en tu expediente y lo ven únicamente el equipo autorizado del club y el
+          profesional que te atiende. Lo usamos solo para vincular tu trámite y coordinar tu
+          consulta; no lo compartimos con terceros ni lo usamos para otros fines. Es un dato
+          vinculado a tu salud, por lo que lo tratamos como dato sensible. Podés pedir que lo
+          corrijamos o lo eliminemos cuando quieras.
         </p>
       </section>
       <section className="space-y-2 leading-relaxed text-pub-muted">
