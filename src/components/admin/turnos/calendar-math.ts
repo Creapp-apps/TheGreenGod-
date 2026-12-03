@@ -6,6 +6,12 @@ export type View = "dia" | "3dias" | "semana" | "mes";
 const DAY_MS = 86_400_000;
 const VIEWS: View[] = ["dia", "3dias", "semana", "mes"];
 
+export function isValidDate(s?: string): s is string {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
+}
+
 export function parseView(v?: string): View {
   return VIEWS.includes(v as View) ? (v as View) : "semana";
 }

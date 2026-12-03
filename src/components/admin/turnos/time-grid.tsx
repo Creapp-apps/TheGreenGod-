@@ -38,7 +38,7 @@ export function TimeGrid({
   onMove?: (id: string, startsAt: string) => void;
 }) {
   const [now, setNow] = useState<string | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; ms: number } | null>(null);
   useEffect(() => {
     const tick = () => setNow(new Date().toISOString());
     tick();
@@ -46,6 +46,9 @@ export function TimeGrid({
     return () => clearInterval(t);
   }, []);
 
+  // Solo se suelta en franjas futuras de la misma duración que el turno (lo que acepta el servidor).
+  const canDrop = (s: Slot) =>
+    !!drag && Date.parse(s.starts_at) > Date.now() && Date.parse(s.ends_at) - Date.parse(s.starts_at) === drag.ms;
   const inRange = (iso: string) => days.includes(dayKey(iso, tz));
   const grid = gridHours([...appointments.filter((a) => inRange(a.starts_at)), ...slots.filter((s) => inRange(s.starts_at))], tz);
   const hours = Array.from({ length: grid.endHour - grid.startHour }, (_, i) => grid.startHour + i);
@@ -102,11 +105,11 @@ export function TimeGrid({
                       type="button"
                       disabled={!doctorActive}
                       onClick={() => onBook(s)}
-                      onDragOver={(e) => dragId && e.preventDefault()}
+                      onDragOver={(e) => canDrop(s) && e.preventDefault()}
                       onDrop={(e) => {
                         e.preventDefault();
-                        if (dragId && onMove) onMove(dragId, s.starts_at);
-                        setDragId(null);
+                        if (drag && onMove && canDrop(s)) onMove(drag.id, s.starts_at);
+                        setDrag(null);
                       }}
                       title={slotLabel(s.starts_at, s.ends_at, tz)}
                       style={{ top: pos.top, height: pos.height - 1 }}
@@ -130,9 +133,9 @@ export function TimeGrid({
                       draggable={movable}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/plain", a.id);
-                        setDragId(a.id);
+                        setDrag({ id: a.id, ms: Date.parse(a.ends_at) - Date.parse(a.starts_at) });
                       }}
-                      onDragEnd={() => setDragId(null)}
+                      onDragEnd={() => setDrag(null)}
                       style={{
                         top: pos.top,
                         height: pos.height - 1,

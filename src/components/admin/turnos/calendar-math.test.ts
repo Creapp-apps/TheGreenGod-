@@ -3,6 +3,7 @@ import {
   blockPosition,
   daysBetween,
   gridHours,
+  isValidDate,
   layoutOverlaps,
   minutesOfDay,
   parseView,
@@ -97,5 +98,14 @@ describe("layoutOverlaps", () => {
     const a = appt("2026-12-03T15:00:00Z", "2026-12-03T15:30:00Z");
     const b = appt("2026-12-03T15:30:00Z", "2026-12-03T16:00:00Z");
     expect(layoutOverlaps([a, b]).map((o) => o.cols)).toEqual([1, 1]);
+  });
+});
+
+describe("isValidDate", () => {
+  test("rechaza fechas imposibles", () => {
+    expect(isValidDate("2026-12-03")).toBe(true);
+    expect(isValidDate("2026-13-01")).toBe(false);
+    expect(isValidDate("2026-02-30")).toBe(false);
+    expect(isValidDate(undefined)).toBe(false);
   });
 });

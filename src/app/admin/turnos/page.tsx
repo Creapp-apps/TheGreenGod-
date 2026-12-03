@@ -5,11 +5,9 @@ import { getClubTz } from "@/lib/time/zone";
 import { getContactNames, getDoctorAgenda } from "./actions";
 import { CalendarToolbar } from "@/components/admin/turnos/calendar-toolbar";
 import { CalendarShell } from "@/components/admin/turnos/calendar-shell";
-import { parseView, visibleRange } from "@/components/admin/turnos/calendar-math";
+import { isValidDate, parseView, visibleRange } from "@/components/admin/turnos/calendar-math";
 
 export const dynamic = "force-dynamic";
-
-const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 export default async function TurnosPage({
   searchParams,
@@ -37,7 +35,7 @@ export default async function TurnosPage({
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
   const view = parseView(sp.vista);
-  const anchor = isDate(sp.fecha) ? sp.fecha! : today;
+  const anchor = isValidDate(sp.fecha) ? sp.fecha : today;
   const range = visibleRange(view, anchor);
   const requested = sp.medico ? doctors.find((d) => d.id === sp.medico) : undefined;
   const doctor = requested ?? (sp.medico ? undefined : (doctors.find((d) => d.active) ?? doctors[0]));

@@ -94,7 +94,8 @@ export async function getDoctorAgenda(
   // Ventana UTC con margen de 1 día a cada lado (el día local difiere del UTC).
   const fromIso = new Date(Date.parse(`${range.from}T00:00:00Z`) - DAY_MS).toISOString();
   const toIso = new Date(Date.parse(`${range.to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
-  const { availability, timeOff, appointments } = await loadSchedule(supabase, doctorId, fromIso, toIso);
+  const { failed, availability, timeOff, appointments } = await loadSchedule(supabase, doctorId, fromIso, toIso);
+  if (failed) throw new Error("agenda_error");
   const slots = generateSlots({
     availability,
     timeOff,
