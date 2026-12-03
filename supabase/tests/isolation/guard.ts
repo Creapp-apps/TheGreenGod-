@@ -2,6 +2,13 @@ import type { Client } from "pg";
 
 // Guardia de completitud de aislamiento multi-tenant (spec §12.2). Consulta el catálogo de la base
 // y lista todo lo que todavía no cumple el contrato de aislamiento.
+//
+// Limitaciones conocidas (declaradas, no ocultas):
+// - Storage: la cobertura de un bucket es por coincidencia de texto (id del bucket + foldername); no
+//   valida que el prefijo sea la ONG ni mira buckets.public (los públicos se leen sin RLS).
+// - Privilegios: no se controlan grants de columna, secuencias ni los de `authenticated`.
+// - Funciones definer: no se verifica que "verifiquen la ONG" en su cuerpo (spec §12.2), solo parámetros
+//   de tenant y search_path. Las funciones de extensiones (btree_gist) en public generan ruido en anon_privilege.
 
 export type GapKind =
   | "no_tenant_id"
@@ -12,7 +19,8 @@ export type GapKind =
   | "definer_no_search_path"
   | "definer_takes_tenant_param"
   | "bucket_no_prefix_policy"
-  | "anon_privilege";
+  | "anon_privilege"
+  | "view_bypasses_rls";
 
 export type Gap = { kind: GapKind; object: string };
 
@@ -20,6 +28,32 @@ export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
 
 /** Tablas de plataforma que no llevan tenant_id (spec §5.1). Vacía hasta que existan. */
 export const PLATFORM_TABLES: readonly string[] = [];
+
+type PolicyRow = { tablename: string; policyname: string; permissive: string; cmd: string; roles: string[]; qual: string | null; with_check: string | null };
+
+const norm = (e: string | null) => (e ?? "").replace(/[\s()]/g, "").toLowerCase();
+const isTrivial = (e: string | null) => e === null || /^(true|1=1|(select)?auth\.uid(asuid)?isnotnull)$/.test(norm(e));
+
+/** tenant_isolation válida: restrictiva, FOR ALL, aplica a authenticated, y ambas condiciones usan tenant_id. */
+function isValidIsolationPolicy(p: PolicyRow): boolean {
+  return (
+    p.policyname === "tenant_isolation" &&
+    p.permissive === "RESTRICTIVE" &&
+    p.cmd === "ALL" &&
+    (p.roles.includes("authenticated") || p.roles.includes("public")) &&
+    /tenant_id/.test(p.qual ?? "") &&
+    /tenant_id/.test(p.with_check ?? "") &&
+    !isTrivial(p.qual) &&
+    !isTrivial(p.with_check)
+  );
+}
+
+/** Permisiva sin condición real (null, true, 1=1, auth.uid() is not null) en su condición efectiva. */
+function isOpenPolicy(p: PolicyRow): boolean {
+  if (p.cmd === "INSERT") return isTrivial(p.with_check);
+  if (isTrivial(p.qual)) return true;
+  return p.with_check !== null && isTrivial(p.with_check);
+}
 
 export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
   const gaps = new Map<string, Gap>();
@@ -33,8 +67,8 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'p')`);
 
-  const policies = await db.query<{ tablename: string; policyname: string; permissive: string; cmd: string; qual: string | null; with_check: string | null }>(
-    "select tablename, policyname, permissive, cmd, qual, with_check from pg_policies where schemaname = 'public'",
+  const policies = await db.query<PolicyRow>(
+    "select tablename, policyname, permissive, cmd, roles, qual, with_check from pg_policies where schemaname = 'public'",
   );
 
   for (const t of tables.rows) {
@@ -44,12 +78,21 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     if (!t.rls) add("rls_not_enabled", obj);
     else if (!t.forced) add("rls_not_forced", obj);
     const mine = policies.rows.filter((p) => p.tablename === t.name);
-    if (!mine.some((p) => p.policyname === "tenant_isolation" && p.permissive === "RESTRICTIVE")) add("no_isolation_policy", obj);
+    if (!mine.some(isValidIsolationPolicy)) add("no_isolation_policy", obj);
     for (const p of mine) {
-      if (p.permissive !== "PERMISSIVE") continue;
-      const effective = p.cmd === "INSERT" ? p.with_check : p.qual;
-      if (effective === null || effective.trim() === "true") add("permissive_open_policy", obj);
+      if (p.permissive === "PERMISSIVE" && isOpenPolicy(p)) add("permissive_open_policy", obj);
     }
+  }
+
+  // Vistas: sin security_invoker leen con los permisos del dueño y saltean la RLS; las
+  // materializadas no admiten RLS.
+  const views = await db.query<{ name: string; kind: string; opts: string[] | null }>(`
+    select c.relname as name, c.relkind as kind, c.reloptions as opts
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('v', 'm')`);
+  for (const v of views.rows) {
+    const invoker = (v.opts ?? []).some((o) => /^security_invoker=(true|on)$/i.test(o));
+    if (v.kind === "m" || !invoker) add("view_bypasses_rls", `public.${v.name}`);
   }
 
   // Funciones security definer: search_path fijo y sin parámetro de tenant.
@@ -61,7 +104,7 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     if (!f.definer) continue;
     const obj = `public.${f.name}`;
     if (!(f.config ?? []).some((c) => c.startsWith("search_path="))) add("definer_no_search_path", obj);
-    if ((f.args ?? []).some((a) => /tenant_id/.test(a))) add("definer_takes_tenant_param", obj);
+    if ((f.args ?? []).some((a) => /tenant/i.test(a))) add("definer_takes_tenant_param", obj);
   }
 
   // Buckets de storage: deben tener una política por prefijo de ONG (foldername).

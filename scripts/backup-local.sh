@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Respaldo interino de la base (mientras Supabase esté en plan Free, sin backups automáticos).
-# Uso: scripts/backup-local.sh <DATABASE_URL> <DEST_DIR>
+# Uso: BACKUP_DATABASE_URL='<url>' scripts/backup-local.sh <DEST_DIR>   (la URL por entorno, no por argumento: no queda en `ps` ni en el historial)
+#      o scripts/backup-local.sh <DATABASE_URL> <DEST_DIR> (solo bases locales de prueba)
 # Genera <DEST_DIR>/db-AAAAmmdd-HHMMSS.dump (formato custom) y su .sha256. No imprime la contraseña.
 set -euo pipefail
 
-URL="${1:-}"; DEST="${2:-}"
-[ -n "$URL" ] && [ -n "$DEST" ] || { echo "Uso: $0 <DATABASE_URL> <DEST_DIR>" >&2; exit 2; }
+if [ -n "${BACKUP_DATABASE_URL:-}" ]; then URL="$BACKUP_DATABASE_URL"; DEST="${1:-}"; else URL="${1:-}"; DEST="${2:-}"; fi
+[ -n "$URL" ] && [ -n "$DEST" ] || { echo "Uso: BACKUP_DATABASE_URL=<url> $0 <DEST_DIR>" >&2; exit 2; }
+umask 077
 
 PG_DUMP="${PG_DUMP:-}"
 if [ -z "$PG_DUMP" ]; then

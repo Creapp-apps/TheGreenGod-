@@ -34,8 +34,8 @@ await db.query(`
   notify pgrst, 'reload schema';`);
 await new Promise((r) => setTimeout(r, 2500));
 
-const call = async (label, token, method = "GET", body) => {
-  const res = await fetch(`${env.REST_URL}/spike_t?select=v,tenant_id`, {
+const call = async (label, token, method = "GET", body, query = "select=v,tenant_id") => {
+  const res = await fetch(`${env.REST_URL}/spike_t?${query}`, {
     method, headers: { apikey: env.ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: "return=representation" },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -46,6 +46,10 @@ try {
   await call("B lee", sign({ role: "tenant_service", tenant_id: B }, env.JWT_SECRET));
   await call("sin tenant_id en el token", sign({ role: "tenant_service" }, env.JWT_SECRET));
   await call("A intenta insertar fila de B", sign({ role: "tenant_service", tenant_id: A }, env.JWT_SECRET), "POST", { tenant_id: B, v: "intruso" });
+  const tA = sign({ role: "tenant_service", tenant_id: A }, env.JWT_SECRET);
+  await call("A intenta ACTUALIZAR la fila de B", tA, "PATCH", { v: "hackeada" }, "v=eq.de-B&select=v");
+  await call("A intenta BORRAR la fila de B", tA, "DELETE", undefined, "v=eq.de-B&select=v");
+  await call("B sigue viendo su fila intacta", sign({ role: "tenant_service", tenant_id: B }, env.JWT_SECRET));
   await call("token firmado con otro secreto", sign({ role: "tenant_service", tenant_id: A }, "otro-secreto-cualquiera-de-32-caracteres!!"));
 } finally {
   await db.query("drop table if exists public.spike_t; revoke usage on schema public from tenant_service; revoke tenant_service from authenticator; drop role if exists tenant_service;");

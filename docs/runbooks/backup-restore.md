@@ -4,7 +4,7 @@
 
 ## Respaldar
 ```bash
-scripts/backup-local.sh "<DATABASE_URL>" "<DIRECTORIO_DESTINO>"
+BACKUP_DATABASE_URL="<DATABASE_URL>" scripts/backup-local.sh "<DIRECTORIO_DESTINO>"
 ```
 - Requiere `pg_dump` **17 o superior** (en macOS: `brew install postgresql@17`; el script lo busca solo). Con una versión menor que la del servidor falla.
 - Genera `db-AAAAmmdd-HHMMSS.dump` (formato custom: esquemas `public`, `auth`, `storage`) y su `.sha256`.

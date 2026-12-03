@@ -60,6 +60,60 @@ describe("guardia de completitud de aislamiento", () => {
     expect(gaps).toEqual([]);
   });
 
+  const TABLE = `create table public.zz_guard_probe (id uuid, tenant_id uuid);
+      alter table public.zz_guard_probe enable row level security;
+      alter table public.zz_guard_probe force row level security;`;
+  const ISO_OK = "as restrictive for all to authenticated using (tenant_id is not null) with check (tenant_id is not null)";
+
+  test("una tenant_isolation restrictiva con using(true) no cuenta como aislamiento", async () => {
+    const gaps = await withProbe(`${TABLE} create policy tenant_isolation on public.zz_guard_probe as restrictive for all to authenticated using (true) with check (true);`);
+    expect(gaps.map(gapKey)).toContain(`no_isolation_policy:${PROBE}`);
+  });
+
+  test("una tenant_isolation solo para SELECT no cuenta (escrituras libres)", async () => {
+    const gaps = await withProbe(`${TABLE} create policy tenant_isolation on public.zz_guard_probe as restrictive for select to authenticated using (tenant_id is not null);`);
+    expect(gaps.map(gapKey)).toContain(`no_isolation_policy:${PROBE}`);
+  });
+
+  test("una tenant_isolation que no aplica a authenticated no cuenta", async () => {
+    const gaps = await withProbe(`${TABLE} create policy tenant_isolation on public.zz_guard_probe as restrictive for all to service_role using (tenant_id is not null) with check (tenant_id is not null);`);
+    expect(gaps.map(gapKey)).toContain(`no_isolation_policy:${PROBE}`);
+  });
+
+  test("una tenant_isolation correcta sí cuenta", async () => {
+    const gaps = await withProbe(`${TABLE} revoke all on public.zz_guard_probe from anon, public; create policy tenant_isolation on public.zz_guard_probe ${ISO_OK};`);
+    expect(gaps).toEqual([]);
+  });
+
+  test.each([
+    ["using (1=1)", "for select to authenticated using (1=1)"],
+    ["using (auth.uid() is not null)", "for select to authenticated using (auth.uid() is not null)"],
+    ["update con with check (true)", "for update to authenticated using (tenant_id is not null) with check (true)"],
+  ])("detecta política permisiva abierta: %s", async (_n, clause) => {
+    const gaps = await withProbe(`${TABLE} create policy abierta on public.zz_guard_probe ${clause};`);
+    expect(gaps.map(gapKey)).toContain(`permissive_open_policy:${PROBE}`);
+  });
+
+  test("detecta una vista sin security_invoker (saltea la RLS)", async () => {
+    const gaps = await withProbe("create view public.zz_guard_probe as select 1 as id");
+    expect(gaps.map(gapKey)).toContain(`view_bypasses_rls:${PROBE}`);
+  });
+
+  test("acepta una vista con security_invoker", async () => {
+    const gaps = await withProbe("create view public.zz_guard_probe with (security_invoker = true) as select 1 as id");
+    expect(gaps.map(gapKey)).not.toContain(`view_bypasses_rls:${PROBE}`);
+  });
+
+  test("detecta una función definer con parámetro de tenant (p_tenant)", async () => {
+    await db.query("begin");
+    try {
+      await db.query("create function public.zz_guard_fn(p_tenant uuid) returns int language sql security definer set search_path = public as $$ select 1 $$");
+      expect((await collectIsolationGaps(db)).map(gapKey)).toContain("definer_takes_tenant_param:public.zz_guard_fn");
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
   test("detecta una función security definer sin search_path", async () => {
     await db.query("begin");
     try {
