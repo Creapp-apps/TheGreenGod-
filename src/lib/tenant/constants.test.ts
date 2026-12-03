@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG, tenantPath } from "./constants";
+import { assertTenantPath, DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG, isTenantPath, tenantPath } from "./constants";
 
 const TGG = "00000000-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -30,6 +30,9 @@ describe("tenantPath", () => {
     [".. en el medio", "a/../b.png"],
     [".", "./a.png"],
     ["barra invertida", "a\\b.png"],
+    ["%2e%2e codificado", "%2e%2e/x.png"],
+    ["% en el nombre", "a%2fb.png"],
+    ["espacio", "a b.png"],
   ])("rechaza ruta inválida: %s", (_n, path) => {
     expect(() => tenantPath(TGG, path)).toThrow();
   });
@@ -40,4 +43,28 @@ describe("tenantPath", () => {
       expect(() => tenantPath(tenant, "a.png")).toThrow();
     },
   );
+});
+
+describe("isTenantPath / assertTenantPath (rutas guardadas antes de firmar o borrar con service_role)", () => {
+  test("acepta una ruta dentro de la carpeta de la ONG", () => {
+    expect(isTenantPath(TGG, `${TGG}/estatuto/a.pdf`)).toBe(true);
+    expect(assertTenantPath(TGG, `${TGG}/2026-11/c.pdf`)).toBe(`${TGG}/2026-11/c.pdf`);
+  });
+
+  test.each([
+    ["de otra ONG", `${B}/estatuto/a.pdf`],
+    ["sin prefijo", "estatuto/a.pdf"],
+    ["solo la carpeta", TGG],
+    ["solo la carpeta con barra", `${TGG}/`],
+    ["con ..", `${TGG}/../${B}/a.pdf`],
+    ["con %2e%2e", `${TGG}/%2e%2e/${B}/a.pdf`],
+    ["vacía", ""],
+  ])("rechaza: %s", (_n, path) => {
+    expect(isTenantPath(TGG, path)).toBe(false);
+    expect(() => assertTenantPath(TGG, path)).toThrow();
+  });
+
+  test("rechaza si el tenant no es un uuid", () => {
+    expect(isTenantPath("the-green-god", "the-green-god/a.pdf")).toBe(false);
+  });
 });

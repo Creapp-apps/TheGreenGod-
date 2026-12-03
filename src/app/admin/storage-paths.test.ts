@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 // Rutas de storage de las acciones de subida: todas bajo la carpeta de la ONG (`<TGG>/…`, migración 0031).
 const TGG = "00000000-0000-4000-8000-000000000001";
 const ID = "11111111-1111-4111-8111-111111111111";
+const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 type StorageOp = { client: string; bucket: string; op: string; arg: unknown };
 const ops = vi.hoisted(() => [] as StorageOp[]);
@@ -59,8 +60,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient("ad
 import { deleteDoctor, removeDoctorPhoto, uploadDoctorPhoto } from "./medicos/actions";
 import { deleteStrain, removeStrainImage, uploadStrainImage } from "./catalogo/actions";
 import { listLandingImages, uploadLandingImage } from "./ajustes/imagenes/actions";
-import { uploadOrgDocument } from "./ajustes/documentos/actions";
-import { createPurchase } from "./finanzas/insumos/actions";
+import { deleteOrgDocument, getOrgDocumentUrl, uploadOrgDocument } from "./ajustes/documentos/actions";
+import { createPurchase, getReceiptUrl } from "./finanzas/insumos/actions";
 
 const webp = () => new File([new Uint8Array([1, 2, 3])], "x.webp", { type: "image/webp" });
 const form = (entries: Record<string, string | Blob>) => {
@@ -124,5 +125,34 @@ describe("rutas de storage con prefijo de ONG", () => {
     );
     expect(r.ok).toBe(true);
     expect(paths("upload")[0]).toMatch(new RegExp(`^${TGG}/2026-11/[0-9a-f-]{36}\\.pdf$`));
+  });
+});
+
+describe("firmar o borrar con service_role solo rutas de la propia ONG", () => {
+  test("documento: firma la ruta propia", async () => {
+    rows.file_path = `${TGG}/estatuto/a.pdf`;
+    const r = await getOrgDocumentUrl(ID);
+    expect(r.ok).toBe(true);
+    expect(paths("sign")).toEqual([`${TGG}/estatuto/a.pdf`]);
+  });
+
+  test.each([["de otra ONG", `${B}/estatuto/a.pdf`], ["sin prefijo", "estatuto/a.pdf"], ["con ..", `${TGG}/../${B}/a.pdf`]])(
+    "documento con ruta %s: no firma ni borra",
+    async (_n, path) => {
+      rows.file_path = path;
+      expect((await getOrgDocumentUrl(ID)).ok).toBe(false);
+      expect((await deleteOrgDocument(ID)).ok).toBe(false);
+      expect(ops).toEqual([]);
+    },
+  );
+
+  test("comprobante: firma la ruta propia y rechaza la de otra ONG", async () => {
+    rows.receipt_path = `${TGG}/2026-11/c.pdf`;
+    expect((await getReceiptUrl(ID)).ok).toBe(true);
+    expect(paths("sign")).toEqual([`${TGG}/2026-11/c.pdf`]);
+    ops.length = 0;
+    rows.receipt_path = `${B}/2026-11/c.pdf`;
+    expect((await getReceiptUrl(ID)).ok).toBe(false);
+    expect(ops).toEqual([]);
   });
 });

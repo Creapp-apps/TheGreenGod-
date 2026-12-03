@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
-import { cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
 import { localEnv, signTenantServiceJwt } from "./rest";
 
@@ -185,6 +185,111 @@ describe("storage por prefijo de ONG", () => {
       expect(ok(await upload(svc, b.id, `${A}/${RUN}/svc-sube-${b.id}.txt`)), `${b.id}: tenant_service sube`).toBe(false);
       expect(ok(await download(svc, b.id, name)), `${b.id}: tenant_service lee (public=${b.public})`).toBe(b.public);
       expect(ok(await upload(signTenantServiceJwt(B), b.id, `${A}/${RUN}/svc-b-${b.id}.txt`)), `${b.id}: tenant_service de B sube bajo A`).toBe(false);
+    }
+  });
+});
+
+describe("nombres raros y move, por la política (no por la API)", () => {
+  /** Inserta en storage.objects como `authenticated` con los claims del presidente de A, en una transacción que se descarta. */
+  async function insertAsAPresident(bucket: string, name: string): Promise<boolean> {
+    const user = seeded.users["A:presidente"];
+    const claims = { sub: user.id, role: "authenticated", app_metadata: { tenant_id: A } };
+    await db.query("begin");
+    try {
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+      await db.query("set local role authenticated");
+      await db.query("insert into storage.objects (bucket_id, name, owner_id) values ($1, $2, $3)", [bucket, name, user.id]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await db.query("rollback");
+    }
+  }
+
+  test("la política acepta un nombre normal de A (control)", async () => {
+    for (const b of buckets) expect(await insertAsAPresident(b.id, `${A}/${RUN}/ok.txt`), b.id).toBe(true);
+  });
+
+  test("la política rechaza ../, ./, segmentos vacíos y barra final aunque empiecen con A", async () => {
+    const bad = [`${A}/../${B}/x.txt`, `${A}/${RUN}/../../${B}/x.txt`, `${A}/./x.txt`, `${A}//x.txt`, `${A}/x/`, `${A}/..`];
+    for (const b of buckets) {
+      for (const name of bad) expect(await insertAsAPresident(b.id, name), `${b.id}: ${name}`).toBe(false);
+    }
+  });
+
+  test("move: A no mueve su objeto a la carpeta de B y B no mueve el de A", async () => {
+    for (const b of buckets) {
+      const name = await seedObject(b.id, A, `mover-${b.id}.txt`);
+      const toB = `${B}/${RUN}/movido-${b.id}.txt`;
+      const r1 = await call(tok("A:presidente"), "POST", "object/move", { bucketId: b.id, sourceKey: name, destinationKey: toB });
+      expect(ok(r1), `${b.id}: A mueve a B ${JSON.stringify(r1.body)}`).toBe(false);
+      const r2 = await call(tok("B:presidente"), "POST", "object/move", { bucketId: b.id, sourceKey: name, destinationKey: toB });
+      expect(ok(r2), `${b.id}: B mueve el de A`).toBe(false);
+      expect(await objectExists(b.id, name), `${b.id}: el original sigue`).toBe(true);
+      expect(await objectExists(b.id, toB), `${b.id}: no apareció en B`).toBe(false);
+    }
+  });
+});
+
+describe("rutas guardadas en la base: siempre en la carpeta de la ONG de la fila", () => {
+  test("org_documents: A no guarda una ruta de B ni una sin prefijo", async () => {
+    const a = asUser(seeded, "A", "presidente");
+    const row = (file_path: string) => ({ doc_key: "estatuto", file_path, file_name: "x.pdf", mime: "application/pdf", size_bytes: 1, uploaded_by: seeded.users["A:presidente"].id });
+    expect((await a.insert("org_documents", row(`${B}/estatuto/${randomUUID()}.pdf`))).status, "ruta de B").toBeGreaterThanOrEqual(400);
+    expect((await a.insert("org_documents", row(`estatuto/${randomUUID()}.pdf`))).status, "sin prefijo").toBeGreaterThanOrEqual(400);
+    const own = await a.insert("org_documents", row(`${A}/estatuto/${randomUUID()}.pdf`));
+    expect(own.error, "ruta propia").toBeUndefined();
+  });
+
+  test("finance_register_purchase: rechaza un comprobante en la carpeta de B o sin prefijo", async () => {
+    // la RPC carga el egreso en la categoría de sistema "Insumos" (la crea el alta de la ONG; acá la sembramos)
+    await db.query(
+      "insert into public.finance_categories (tenant_id, name, kind, system) values ($1, 'Insumos', 'egreso', true) on conflict do nothing",
+      [A],
+    );
+    const t = asUser(seeded, "A", "tesoreria");
+    const args = (p_receipt_path: string | null) => ({
+      p_supplier: seeded.rowIds.A.suppliers,
+      p_account: seeded.rowIds.A.finance_accounts,
+      p_purchased_on: "2031-02-03",
+      p_notes: "",
+      p_items: [{ supply_id: seeded.rowIds.A.supplies, quantity: 1, unit_price: 5 }],
+      p_receipt_path,
+    });
+    const foreign = await t.rpc("finance_register_purchase", args(`${B}/2031-02/${randomUUID()}.pdf`));
+    expect(foreign.error, "ruta de B").toMatch(/receipt_path_invalid/);
+    const bare = await t.rpc("finance_register_purchase", args(`2031-02/${randomUUID()}.pdf`));
+    expect(bare.error, "sin prefijo").toMatch(/receipt_path_invalid/);
+    const own = await t.rpc("finance_register_purchase", args(`${A}/2031-02/${randomUUID()}.pdf`));
+    expect(own.error, "ruta propia").toBeUndefined();
+  });
+
+  test("CHECK en la base (aunque escriba service_role): rutas y URL de storage deben ser de la ONG de la fila", async () => {
+    const pub = (bucket: string, tenant: string) => `http://127.0.0.1:54321/storage/v1/object/public/${bucket}/${tenant}/x.webp`;
+    const cases: [string, unknown[]][] = [
+      ["update public.org_documents set file_path = $1 where id = $2", [`${B}/estatuto/x.pdf`, seeded.rowIds.A.org_documents]],
+      ["update public.doctors set avatar_url = $1 where tenant_id = $2", [pub("doctor-photos", B), A]],
+      ["update public.strains set image_url = $1 where tenant_id = $2", [pub("strain-images", B), A]],
+      [
+        "insert into public.business_settings (key, value, tenant_id) values ('landing_media', $1::jsonb, $2) on conflict (tenant_id, key) do update set value = excluded.value",
+        [JSON.stringify({ hero: { src: pub("landing-media", B) } }), A],
+      ],
+    ];
+    for (const [sql, params] of cases) {
+      await db.query("begin");
+      try {
+        await expect(db.query(sql, params), sql).rejects.toThrow(/check constraint/);
+      } finally {
+        await db.query("rollback");
+      }
+    }
+    // control: la URL de la propia ONG pasa
+    await db.query("begin");
+    try {
+      await db.query("update public.doctors set avatar_url = $1 where tenant_id = $2", [pub("doctor-photos", A), A]);
+    } finally {
+      await db.query("rollback");
     }
   });
 });

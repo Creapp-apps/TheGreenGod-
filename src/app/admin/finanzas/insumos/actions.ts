@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { financeErrorMessage, isIsoDate, isUnit, parseAmount, parseQuantity } from "@/lib/finanzas/rules";
-import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
+import { DEFAULT_TENANT_ID, isTenantPath, tenantPath } from "@/lib/tenant/constants";
 
 // Tablas de finanzas sin tipos generados todavía: cliente sin tipos. Solo admin (y RLS).
 async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
@@ -167,6 +167,8 @@ export async function getReceiptUrl(purchaseId: string): Promise<{ ok: boolean; 
   const { data } = await supabase.from("purchases").select("receipt_path").eq("id", purchaseId).maybeSingle();
   const path = (data as { receipt_path: string | null } | null)?.receipt_path;
   if (!path) return { ok: false, error: "Esta compra no tiene comprobante." };
+  // service_role saltea las políticas de storage: solo se firma una ruta de la carpeta de la ONG.
+  if (!isTenantPath(DEFAULT_TENANT_ID, path)) return { ok: false, error: "No se pudo abrir el comprobante." };
   const { data: signed, error } = await createAdminClient().storage.from(RECEIPT_BUCKET).createSignedUrl(path, 300);
   if (error || !signed) return { ok: false, error: "No se pudo abrir el comprobante." };
   return { ok: true, url: signed.signedUrl };

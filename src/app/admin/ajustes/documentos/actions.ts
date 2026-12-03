@@ -6,7 +6,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { DOC_LIMITS, ORG_DOC_KEYS, safeFileName } from "@/lib/org/documents";
-import { DEFAULT_TENANT_ID, tenantPath } from "@/lib/tenant/constants";
+import { DEFAULT_TENANT_ID, isTenantPath, tenantPath } from "@/lib/tenant/constants";
 
 const BUCKET = "org-documents";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,6 +77,8 @@ export async function deleteOrgDocument(id: string): Promise<Result> {
   const { data: row } = await supabase.from("org_documents").select("file_path").eq("id", id).maybeSingle();
   const path = (row as { file_path: string } | null)?.file_path;
   if (!path) return { ok: false, error: "No se encontró el archivo." };
+  // service_role saltea las políticas de storage: solo se borra una ruta de la carpeta de la ONG.
+  if (!isTenantPath(DEFAULT_TENANT_ID, path)) return { ok: false, error: "No se encontró el archivo." };
 
   const { error } = await supabase.from("org_documents").delete().eq("id", id);
   if (error) {
@@ -97,6 +99,8 @@ export async function getOrgDocumentUrl(id: string): Promise<{ ok: boolean; url?
   const { data: row } = await supabase.from("org_documents").select("file_path").eq("id", id).maybeSingle();
   const path = (row as { file_path: string } | null)?.file_path;
   if (!path) return { ok: false, error: "No se encontró el archivo." };
+  // service_role saltea las políticas de storage: solo se firma una ruta de la carpeta de la ONG.
+  if (!isTenantPath(DEFAULT_TENANT_ID, path)) return { ok: false, error: "No se encontró el archivo." };
   const { data, error } = await createAdminClient().storage.from(BUCKET).createSignedUrl(path, 300);
   if (error || !data) return { ok: false, error: "No se pudo abrir el archivo." };
   return { ok: true, url: data.signedUrl };

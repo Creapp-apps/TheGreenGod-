@@ -27,6 +27,10 @@
 --        doctors.avatar_url, strains.image_url (URL pública), org_documents.file_path, purchases.receipt_path
 --        y las URL del JSON business_settings['landing_media'].
 --
+--   4. CHECK en cada columna que guarda una ruta o URL de storage: la carpeta tiene que ser la ONG de la fila
+--      (el servidor firma/borra con service_role la ruta guardada; una ruta ajena abriría un archivo de otra ONG).
+--      finance_register_purchase (invoker) rechaza un p_receipt_path fuera de la carpeta de la ONG del token.
+--
 -- Datos en storage (archivos físicos): renombrar la fila de storage.objects con SQL NO mueve el archivo
 -- (en Supabase la clave física sale del nombre al momento de subir): el objeto quedaría roto. Por eso esta
 -- migración NO renombra filas de storage.objects: si encuentra objetos de los 5 buckets cuya primera carpeta no
@@ -140,5 +144,130 @@ where tenant_id = '00000000-0000-4000-8000-000000000001'
   and receipt_path is not null
   and receipt_path not like '00000000-0000-4000-8000-000000000001/%';
 alter table public.purchases enable trigger purchases_no_update;
+
+-- ---------- 4. las rutas guardadas son siempre de la ONG de la fila ----------
+-- NOT VALID + VALIDATE: no bloquea escrituras mientras revisa las filas existentes (ya corregidas en el paso 3).
+alter table public.org_documents
+  add constraint org_documents_path_tenant
+  check (split_part(file_path, '/', 1) = tenant_id::text) not valid;
+alter table public.org_documents validate constraint org_documents_path_tenant;
+
+alter table public.purchases
+  add constraint purchases_receipt_path_tenant
+  check (receipt_path is null or split_part(receipt_path, '/', 1) = tenant_id::text) not valid;
+alter table public.purchases validate constraint purchases_receipt_path_tenant;
+
+-- URL públicas: si apuntan a nuestro bucket, la carpeta tiene que ser la ONG de la fila y sin `..`.
+alter table public.doctors
+  add constraint doctors_avatar_url_tenant
+  check (
+    avatar_url is null
+    or position('/object/public/doctor-photos/' in avatar_url) = 0
+    or (avatar_url like '%/object/public/doctor-photos/' || tenant_id::text || '/%' and avatar_url not like '%/../%')
+  ) not valid;
+alter table public.doctors validate constraint doctors_avatar_url_tenant;
+
+alter table public.strains
+  add constraint strains_image_url_tenant
+  check (
+    image_url is null
+    or position('/object/public/strain-images/' in image_url) = 0
+    or (image_url like '%/object/public/strain-images/' || tenant_id::text || '/%' and image_url not like '%/../%')
+  ) not valid;
+alter table public.strains validate constraint strains_image_url_tenant;
+
+-- JSON de la portada: ninguna URL de landing-media fuera de la carpeta de la ONG de la fila.
+alter table public.business_settings
+  add constraint business_settings_landing_media_tenant
+  check (
+    key <> 'landing_media'
+    or (
+      value::text !~ ('/object/public/landing-media/(?!' || tenant_id::text || '/)')
+      and value::text !~ '/object/public/landing-media/[^"]*/\.\./'
+    )
+  ) not valid;
+alter table public.business_settings validate constraint business_settings_landing_media_tenant;
+
+-- Comprobantes: misma regla en la RPC (invoker; resto idéntico a 0030, misma firma y search_path).
+create or replace function public.finance_register_purchase(
+  p_supplier uuid,
+  p_account uuid,
+  p_purchased_on date,
+  p_notes text,
+  p_items jsonb,
+  p_receipt_path text
+)
+returns uuid
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_tenant   uuid := public.current_tenant_id();
+  v_total    numeric(14,2);
+  v_cat      uuid;
+  v_mov      uuid;
+  v_purchase uuid := gen_random_uuid();
+  v_date     date := coalesce(p_purchased_on, current_date);
+  v_item     jsonb;
+begin
+  if v_tenant is null then
+    raise exception 'tenant_requerido' using errcode = '42501';
+  end if;
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  -- el comprobante tiene que estar en la carpeta de la ONG (si no, el servidor firmaría un archivo ajeno)
+  if p_receipt_path is not null and split_part(p_receipt_path, '/', 1) <> v_tenant::text then
+    raise exception 'receipt_path_invalid' using errcode = '42501';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'no_items' using errcode = 'P0001';
+  end if;
+
+  select round(sum((i->>'quantity')::numeric * (i->>'unit_price')::numeric), 2)
+    into v_total
+    from jsonb_array_elements(p_items) i;
+  if v_total is null or v_total <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+
+  -- cada id recibido tiene que ser de la ONG actual; mismo error si no existe o es de otra ONG
+  if p_supplier is not null and not exists (select 1 from public.suppliers where id = p_supplier and tenant_id = v_tenant) then
+    raise exception 'supplier_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.finance_accounts where id = p_account and tenant_id = v_tenant) then
+    raise exception 'account_not_found' using errcode = 'P0002';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_items) i
+    where not exists (
+      select 1 from public.supplies s
+      where s.id = nullif(i->>'supply_id', '')::uuid and s.tenant_id = v_tenant
+    )
+  ) then
+    raise exception 'supply_not_found' using errcode = 'P0002';
+  end if;
+
+  select id into v_cat from public.finance_categories
+   where tenant_id = v_tenant and kind = 'egreso' and name = 'Insumos';
+
+  insert into public.finance_movements (tenant_id, account_id, kind, amount, category_id, occurred_on, description, created_by)
+  values (v_tenant, p_account, 'egreso', v_total, v_cat, v_date, coalesce(nullif(p_notes, ''), 'Compra de insumos'), auth.uid())
+  returning id into v_mov;
+
+  insert into public.purchases (tenant_id, id, supplier_id, account_id, purchased_on, total, notes, receipt_path, movement_id, created_by)
+  values (v_tenant, v_purchase, p_supplier, p_account, v_date, v_total, nullif(p_notes, ''), p_receipt_path, v_mov, auth.uid());
+
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    insert into public.purchase_items (tenant_id, purchase_id, supply_id, quantity, unit_price)
+    values (v_tenant, v_purchase, (v_item->>'supply_id')::uuid, (v_item->>'quantity')::numeric, (v_item->>'unit_price')::numeric);
+
+    insert into public.stock_movements (tenant_id, supply_id, quantity, reason, note, occurred_on, purchase_id, created_by)
+    values (v_tenant, (v_item->>'supply_id')::uuid, (v_item->>'quantity')::numeric, 'compra', null, v_date, v_purchase, auth.uid());
+  end loop;
+
+  return v_purchase;
+end;
+$$;
 
 commit;
