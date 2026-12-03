@@ -54,7 +54,7 @@ export default async function TurnosPage({
   const [names, codes] = await Promise.all([getContactNames(contactIds), getLinkCodes(contactIds)]);
 
   return (
-    <div className="space-y-4">
+    <div id="agenda-root" className="space-y-4 [&:fullscreen]:overflow-auto [&:fullscreen]:bg-white [&:fullscreen]:p-6">
       <h1 className="text-lg font-semibold">Turnos</h1>
       <CalendarToolbar doctors={chips} doctorId={doctor?.id ?? ""} view={view} anchor={anchor} today={today} />
       {!doctor || agendaFailed || !agenda ? (

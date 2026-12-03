@@ -209,6 +209,22 @@ describe("getDoctorAgenda", () => {
   });
 });
 
+describe("getDoctorAgenda con cancelados/ausentes", () => {
+  test("los devuelve para mostrarlos, pero no bloquean el hueco", async () => {
+    state.tables.appointments = {
+      data: [
+        { id: "a1", starts_at: OK_START, ends_at: "2026-11-30T12:20:00.000Z", status: "cancelado" },
+        { id: "a2", starts_at: "2026-11-30T12:20:00.000Z", ends_at: "2026-11-30T12:40:00.000Z", status: "ausente" },
+      ],
+    };
+    const r = await getDoctorAgenda("d1", { from: "2026-11-30", to: "2026-11-30" });
+    expect(r.appointments.map((a) => a.status)).toEqual(["cancelado", "ausente"]);
+    expect(r.slots.map((s) => s.starts_at)).toContain(OK_START);
+    const q = calls.find((c) => c.table === "appointments");
+    expect(q?.filters.some((f) => f[0] === "not" && f[1] === "status")).toBe(false);
+  });
+});
+
 describe("updateAppointmentDetails", () => {
   beforeEach(() => {
     calls.length = 0;

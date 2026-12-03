@@ -13,6 +13,7 @@ export function AppointmentBlock({
   style,
   onClick,
   draggable = false,
+  tag,
   onDragStart,
   onDragEnd,
 }: {
@@ -22,6 +23,8 @@ export function AppointmentBlock({
   style: CSSProperties;
   onClick: () => void;
   draggable?: boolean;
+  /** Etiqueta corta (p. ej. "Cancelado") para turnos inactivos. */
+  tag?: string;
   onDragStart?: (e: React.DragEvent) => void;
   onDragEnd?: () => void;
 }) {
@@ -42,6 +45,7 @@ export function AppointmentBlock({
       )}
     >
       <span className="font-medium">{formatTime(appointment.starts_at, tz)}</span> <span>{name}</span>
+      {tag && <span className="ml-1 rounded bg-white/70 px-1 text-[10px] font-semibold uppercase">{tag}</span>}
       {origin && <span className="ml-1 rounded bg-white/60 px-1 text-[10px] font-medium">{origin.label}</span>}
     </button>
   );

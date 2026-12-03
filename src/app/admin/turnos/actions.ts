@@ -52,16 +52,21 @@ async function getUser() {
 type Supa = Awaited<ReturnType<typeof createServerClient>>;
 
 /** Carga disponibilidad, time_off y turnos activos del médico en una ventana UTC. */
-async function loadSchedule(supabase: Supa, doctorId: string, fromIso: string, toIso: string) {
+/** `includeInactive`: trae también cancelados/ausentes (solo para mostrarlos en la agenda; no bloquean horarios). */
+async function loadSchedule(
+  supabase: Supa,
+  doctorId: string,
+  fromIso: string,
+  toIso: string,
+  includeInactive = false,
+) {
   const PAGE = 1000; // tope de filas por consulta en PostgREST
   const loadAppts = async () => {
     const rows: unknown[] = [];
     for (let from = 0; ; from += PAGE) {
-      const r = await supabase
-        .from("appointments")
-        .select("*")
-        .eq("doctor_id", doctorId)
-        .not("status", "in", "(cancelado,ausente)")
+      let q = supabase.from("appointments").select("*").eq("doctor_id", doctorId);
+      if (!includeInactive) q = q.not("status", "in", "(cancelado,ausente)");
+      const r = await q
         .gte("starts_at", fromIso)
         .lt("starts_at", toIso)
         .order("starts_at")
@@ -105,7 +110,7 @@ export async function getDoctorAgenda(
   // Ventana UTC con margen de 1 día a cada lado (el día local difiere del UTC).
   const fromIso = new Date(Date.parse(`${range.from}T00:00:00Z`) - DAY_MS).toISOString();
   const toIso = new Date(Date.parse(`${range.to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
-  const { failed, availability, timeOff, appointments } = await loadSchedule(supabase, doctorId, fromIso, toIso);
+  const { failed, availability, timeOff, appointments } = await loadSchedule(supabase, doctorId, fromIso, toIso, true);
   if (failed) throw new Error("agenda_error");
   const slots = generateSlots({
     availability,

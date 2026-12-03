@@ -5,9 +5,11 @@ import type { AppointmentRow } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
 import { blockPosition, gridHours, layoutOverlaps, minutesOfDay } from "./calendar-math";
 import { AppointmentBlock } from "./appointment-block";
-import { dayKey, slotLabel } from "./helpers";
+import { dayKey, slotLabel, STATUS_LABEL } from "./helpers";
 
-const PX_PER_HOUR = 64;
+const isInactive = (s: string) => s === "cancelado" || s === "ausente";
+
+export const BASE_PX_PER_HOUR = 64;
 
 const dayHead = (day: string) =>
   new Intl.DateTimeFormat("es-AR", { timeZone: "UTC", weekday: "short", day: "numeric" }).format(
@@ -25,6 +27,7 @@ export function TimeGrid({
   onBook,
   onOpen,
   onMove,
+  pxPerHour = BASE_PX_PER_HOUR,
 }: {
   days: string[];
   tz: string;
@@ -36,7 +39,9 @@ export function TimeGrid({
   onBook: (s: Slot) => void;
   onOpen: (a: AppointmentRow) => void;
   onMove?: (id: string, startsAt: string) => void;
+  pxPerHour?: number;
 }) {
+  const PX_PER_HOUR = pxPerHour;
   const [now, setNow] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; ms: number } | null>(null);
   useEffect(() => {
@@ -129,32 +134,65 @@ export function TimeGrid({
                     </button>
                   );
                 })}
-                {layoutOverlaps(dayAppts).map(({ item: a, col, cols }) => {
-                  const pos = blockPosition(a, d, tz, grid, PX_PER_HOUR);
-                  if (!pos) return null;
-                  const movable = !!onMove && (a.status === "pendiente_pago" || a.status === "confirmado");
+                {(() => {
+                  const active = dayAppts.filter((x) => !isInactive(x.status));
+                  const inactive = dayAppts.filter((x) => isInactive(x.status));
+                  // Con turnos cancelados/ausentes en el día, se reserva una franja a la derecha para ellos.
+                  const split = inactive.length > 0;
+                  const activeW = split ? 68 : 100;
                   return (
-                    <AppointmentBlock
-                      key={a.id}
-                      appointment={a}
-                      name={names[a.contact_id] ?? "Paciente"}
-                      tz={tz}
-                      onClick={() => onOpen(a)}
-                      draggable={movable}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("text/plain", a.id);
-                        setDrag({ id: a.id, ms: Date.parse(a.ends_at) - Date.parse(a.starts_at) });
-                      }}
-                      onDragEnd={() => setDrag(null)}
-                      style={{
-                        top: pos.top,
-                        height: pos.height - 1,
-                        left: `calc(${(col / cols) * 100}% + 2px)`,
-                        width: `calc(${100 / cols}% - 4px)`,
-                      }}
-                    />
+                    <>
+                      {layoutOverlaps(active).map(({ item: a, col, cols }) => {
+                        const pos = blockPosition(a, d, tz, grid, PX_PER_HOUR);
+                        if (!pos) return null;
+                        const movable = !!onMove && (a.status === "pendiente_pago" || a.status === "confirmado");
+                        return (
+                          <AppointmentBlock
+                            key={a.id}
+                            appointment={a}
+                            name={names[a.contact_id] ?? "Paciente"}
+                            tz={tz}
+                            onClick={() => onOpen(a)}
+                            draggable={movable}
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData("text/plain", a.id);
+                              setDrag({ id: a.id, ms: Date.parse(a.ends_at) - Date.parse(a.starts_at) });
+                            }}
+                            onDragEnd={() => setDrag(null)}
+                            style={{
+                              top: pos.top,
+                              height: pos.height - 1,
+                              left: `calc(${(col / cols) * activeW}% + 2px)`,
+                              width: `calc(${activeW / cols}% - 4px)`,
+                            }}
+                          />
+                        );
+                      })}
+                      {layoutOverlaps(inactive).map(({ item: a, col, cols }) => {
+                        const pos = blockPosition(a, d, tz, grid, PX_PER_HOUR);
+                        if (!pos) return null;
+                        const w = 100 - activeW;
+                        return (
+                          <AppointmentBlock
+                            key={a.id}
+                            appointment={a}
+                            name={names[a.contact_id] ?? "Paciente"}
+                            tz={tz}
+                            tag={STATUS_LABEL[a.status]}
+                            onClick={() => onOpen(a)}
+                            style={{
+                              top: pos.top,
+                              height: pos.height - 1,
+                              left: `calc(${activeW + (col / cols) * w}% + 2px)`,
+                              width: `calc(${w / cols}% - 4px)`,
+                              opacity: 0.85,
+                            }}
+                          />
+                        );
+                      })}
+                    </>
                   );
-                })}
+                })()}
               </div>
             );
           })}
