@@ -4,7 +4,7 @@ import { navHrefs, visibleCounts } from "./nav-config";
 describe("navHrefs", () => {
   test("presidente ve todo", () => {
     const h = navHrefs("presidente");
-    for (const href of ["/admin", "/admin/leads", "/admin/turnos", "/admin/medicos", "/admin/socios", "/admin/expedientes", "/admin/dispensario", "/admin/catalogo", "/admin/finanzas", "/admin/ajustes"]) {
+    for (const href of ["/admin", "/admin/leads", "/admin/turnos", "/admin/socios", "/admin/expedientes", "/admin/dispensario", "/admin/catalogo", "/admin/finanzas", "/admin/ajustes"]) {
       expect(h).toContain(href);
     }
   });
@@ -33,6 +33,14 @@ describe("navHrefs", () => {
   });
   test("paciente: nada", () => {
     expect(navHrefs("paciente")).toEqual([]);
+  });
+});
+
+describe("Médicos sin ítem propio", () => {
+  test("ningún rol ve /admin/medicos en el menú (se gestionan desde Roles de la ONG)", () => {
+    for (const r of ["presidente", "administracion", "tesoreria", "medico", "paciente"] as const) {
+      expect(navHrefs(r)).not.toContain("/admin/medicos");
+    }
   });
 });
 
