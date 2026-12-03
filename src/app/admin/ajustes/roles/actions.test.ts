@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-type Profile = { id: string; role: string; active: boolean; doctor_id: string | null; full_name: string | null };
+type Profile = { id: string; role: string; active: boolean; doctor_id: string | null; full_name: string | null; tenant_id: string };
+
+const TGG = "00000000-0000-4000-8000-000000000001";
+const OTRA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 type Op = { table: string; op: string; payload?: unknown; filters: [string, unknown][] };
 
 const h = vi.hoisted(() => ({
@@ -79,7 +82,9 @@ vi.mock("@/lib/supabase/admin", () => ({
           return Promise.resolve({ error: null }).then(res);
         }
         if (table === "doctors") return Promise.resolve({ data: h.doctorRows, error: null }).then(res);
-        return Promise.resolve({ data: h.profiles, error: null }).then(res);
+        // como la base con service_role: devuelve todas las ONG salvo que la consulta filtre
+        const rows = (h.profiles as Record<string, unknown>[]).filter((r) => o.filters.every(([c, v]) => r[c] === v));
+        return Promise.resolve({ data: rows, error: null }).then(res);
       };
       return b;
     },
@@ -93,9 +98,12 @@ const ops = (table: string, op: string) => (h.ops as Op[]).filter((x) => x.table
 beforeEach(() => {
   h.actor = "p1";
   h.profiles = [
-    { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres" },
-    { id: "m1", role: "medico", active: true, doctor_id: "d1", full_name: "Med Uno" },
-    { id: "a1", role: "administracion", active: true, doctor_id: null, full_name: "Adm" },
+    { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: TGG },
+    { id: "m1", role: "medico", active: true, doctor_id: "d1", full_name: "Med Uno", tenant_id: TGG },
+    { id: "a1", role: "administracion", active: true, doctor_id: null, full_name: "Adm", tenant_id: TGG },
+    // usuario de otra ONG: service_role lo ve, pero las acciones de esta ONG no deben tocarlo
+    { id: "x1", role: "tesoreria", active: true, doctor_id: "dx", full_name: "Otra", tenant_id: OTRA },
+    { id: "xp", role: "presidente", active: true, doctor_id: null, full_name: "Pres Otra", tenant_id: OTRA },
   ] satisfies Profile[];
   h.doctorRows = [];
   h.authCreate = { error: null, id: "new1" };
@@ -152,6 +160,19 @@ describe("createUser", () => {
     });
     expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "medico", doctor_id: "newdoc" });
   });
+  test("la cuenta nace con app_metadata.tenant_id de la ONG (nunca en user_metadata)", async () => {
+    expect(await createUser({ ...base, role: "tesoreria" })).toEqual({ ok: true });
+    expect(h.created[0]).toMatchObject({ app_metadata: { tenant_id: TGG } });
+    expect((h.created[0] as { user_metadata: Record<string, unknown> }).user_metadata).not.toHaveProperty("tenant_id");
+  });
+  test("el upsert del rol va a la misma ONG (converge con el perfil que crea el trigger)", async () => {
+    await createUser({ ...base, role: "tesoreria" });
+    expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "tesoreria", tenant_id: TGG });
+  });
+  test("la ficha del Médico nace en la ONG", async () => {
+    await createUser({ ...base, role: "medico" });
+    expect(ops("doctors", "insert")[0].payload).toMatchObject({ tenant_id: TGG });
+  });
   test("si no se puede crear la ficha, se deshace la cuenta", async () => {
     h.insertDoctorError = { code: "XX", message: "boom" };
     expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "error" });
@@ -195,8 +216,8 @@ describe("setUserRole", () => {
   });
   test("pasar a Médico sin nombre en la cuenta se rechaza", async () => {
     h.profiles = [
-      { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres" },
-      { id: "a2", role: "administracion", active: true, doctor_id: null, full_name: null },
+      { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: TGG },
+      { id: "a2", role: "administracion", active: true, doctor_id: null, full_name: null, tenant_id: TGG },
     ];
     expect(await setUserRole("a2", "medico")).toEqual({ ok: false, error: "medico_requiere_nombre" });
   });
@@ -259,5 +280,35 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
     h.authDeleteError = { message: "Database error deleting user" };
     expect(await deleteUser("a1")).toEqual({ ok: false, error: "tiene_historial" });
     expect(ops("doctors", "update")).toHaveLength(0);
+  });
+});
+
+describe("usuarios de otra ONG", () => {
+  test("la lista solo trae perfiles de la ONG", async () => {
+    const { listOrgUsers } = await import("./actions");
+    const ids = (await listOrgUsers()).map((u) => u.id);
+    expect(ids.sort()).toEqual(["a1", "m1", "p1"]);
+  });
+  test("no se pueden editar, ni cambiar la contraseña, ni borrar, ni bloquear", async () => {
+    expect(await updateUserDetails("x1", { full_name: "N", email: "n@x.com" })).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await setUserPassword("x1", PW)).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await deleteUser("x1")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await setUserActive("x1", false)).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await setUserRole("x1", "administracion")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(h.authUpdates).toHaveLength(0);
+    expect(h.authDeleted).toHaveLength(0);
+    expect(ops("profiles", "update")).toHaveLength(0);
+    expect(ops("doctors", "update")).toHaveLength(0);
+  });
+  test("el último Presidente se cuenta solo dentro de la ONG", async () => {
+    h.actor = "a1";
+    // xp es Presidente de otra ONG: no salva a p1 de ser el último de esta
+    expect(await setUserActive("p1", false)).toEqual({ ok: false, error: "ultimo_presidente" });
+  });
+  test("las escrituras sobre profiles filtran también por la ONG", async () => {
+    await setUserActive("a1", false);
+    await setUserRole("a1", "tesoreria");
+    await updateUserDetails("a1", { full_name: "N", email: "n@x.com" });
+    for (const op of ops("profiles", "update")) expect(op.filters).toContainEqual(["tenant_id", TGG]);
   });
 });

@@ -118,7 +118,9 @@ async function insertTenantRows(db: Client): Promise<void> {
   const cols = await tableColumns(db, "tenants");
   for (const k of TENANT_KEYS) {
     const t = TENANTS[k];
-    const row: Record<string, unknown> = { id: t.id, slug: t.slug, name: `ONG ${k}`, status: t.status };
+    // desde 0032 una ONG suspendida no recibe perfiles nuevos: se siembra en 'provisioning' y se suspende al final
+    const status = t.status === "suspended" ? "provisioning" : t.status;
+    const row: Record<string, unknown> = { id: t.id, slug: t.slug, name: `ONG ${k}`, status };
     const keys = Object.keys(row).filter((c) => cols.has(c));
     await db.query(
       `insert into public.tenants (${keys.join(",")}) values (${keys.map((_, i) => `$${i + 1}`).join(",")})`,
@@ -157,6 +159,9 @@ export async function seedTenants(): Promise<Seeded> {
         seeded.users[`${t}:${r}`] = { id: data.user.id, email, token: s.session.access_token };
       }
       seeded.rowIds[t] = await insertCatalog(db, TENANTS[t].id, byRole);
+    }
+    if ((await tableColumns(db, "tenants")).has("status")) {
+      for (const k of TENANT_KEYS) await db.query("update public.tenants set status = $2 where id = $1", [TENANTS[k].id, TENANTS[k].status]);
     }
   } catch (e) {
     await db.end();

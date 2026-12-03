@@ -6,6 +6,7 @@ import { ROLES, type Role } from "@/lib/auth/permissions";
 import { validateRoleChange } from "@/lib/auth/role-rules";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { validatePassword } from "@/lib/auth/password-rules";
+import { DEFAULT_TENANT_ID } from "@/lib/tenant/constants";
 
 export type OrgUser = {
   id: string;
@@ -23,10 +24,14 @@ export type RoleActionResult = { ok: boolean; error?: string };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const BAN_FOREVER = "876000h"; // ~100 años: equivale a "bloqueado" para el inicio de sesión
 
+// ONG de las cuentas que se administran acá. El cliente admin (service_role) ve todas las ONG, así que cada
+// consulta y escritura filtra por esta. Fase 1: la ONG por defecto; la Fase 3 la toma del request.
+const TENANT_ID = DEFAULT_TENANT_ID;
+
 type ProfileRow = { id: string; role: Role; active: boolean; doctor_id: string | null; full_name: string | null };
 
 async function loadProfiles(db: Db): Promise<ProfileRow[]> {
-  const { data } = await db.from("profiles").select("id, role, active, doctor_id, full_name");
+  const { data } = await db.from("profiles").select("id, role, active, doctor_id, full_name").eq("tenant_id", TENANT_ID);
   return (data ?? []) as ProfileRow[];
 }
 
@@ -45,11 +50,16 @@ async function ensureDoctorFor(
   db: Db,
   p: { fullName: string; extras?: DoctorExtras; users: ProfileRow[] },
 ): Promise<string | null> {
-  const { data: candidates } = await db.from("doctors").select("id").eq("full_name", p.fullName).eq("active", false);
+  const { data: candidates } = await db
+    .from("doctors")
+    .select("id")
+    .eq("tenant_id", TENANT_ID)
+    .eq("full_name", p.fullName)
+    .eq("active", false);
   const linked = new Set(p.users.map((u) => u.doctor_id).filter(Boolean));
   const reusable = ((candidates ?? []) as { id: string }[]).find((d) => !linked.has(d.id));
   if (reusable) {
-    const { error } = await db.from("doctors").update({ active: true }).eq("id", reusable.id);
+    const { error } = await db.from("doctors").update({ active: true }).eq("id", reusable.id).eq("tenant_id", TENANT_ID);
     return error ? null : reusable.id;
   }
   const { data, error } = await db
@@ -60,6 +70,7 @@ async function ensureDoctorFor(
       refeps: clean(p.extras?.refeps),
       especialidad: clean(p.extras?.especialidad),
       active: true,
+      tenant_id: TENANT_ID,
     })
     .select("id")
     .single();
@@ -70,7 +81,7 @@ async function ensureDoctorFor(
 /** Activa o desactiva la ficha (un médico sin acceso no puede recibir turnos nuevos). */
 async function setDoctorActiveFlag(db: Db, doctorId: string | null, active: boolean) {
   if (!doctorId) return;
-  const { error } = await db.from("doctors").update({ active }).eq("id", doctorId);
+  const { error } = await db.from("doctors").update({ active }).eq("id", doctorId).eq("tenant_id", TENANT_ID);
   if (error) console.error("[roles] no se pudo actualizar la ficha del médico", { code: error.code });
 }
 
@@ -80,7 +91,7 @@ export async function listOrgUsers(): Promise<OrgUser[]> {
   const [profiles, authRes, doctors] = await Promise.all([
     loadProfiles(db),
     db.auth.admin.listUsers({ page: 1, perPage: 200 }),
-    db.from("doctors").select("id, full_name"),
+    db.from("doctors").select("id, full_name").eq("tenant_id", TENANT_ID),
   ]);
   const byId = new Map((authRes.data?.users ?? []).map((u) => [u.id, u]));
   const docName = new Map(((doctors.data ?? []) as { id: string; full_name: string }[]).map((d) => [d.id, d.full_name]));
@@ -124,6 +135,9 @@ export async function createUser(input: {
     password: input.password,
     email_confirm: true, // la cuenta queda lista para ingresar: no hay correo de confirmación
     user_metadata: { full_name: full_name || null },
+    // La ONG va en app_metadata (solo la escribe service_role), nunca en user_metadata (la edita el usuario).
+    // Al escribirse, el trigger de auth.users crea el perfil en esa ONG (migraciones 0027 y 0032).
+    app_metadata: { tenant_id: TENANT_ID },
   });
   if (error || !data?.user) {
     return { ok: false, error: looksDuplicate(error?.message) ? "ya_existe" : "error" };
@@ -140,9 +154,11 @@ export async function createUser(input: {
     }
   }
 
-  // El trigger de auth.users crea el perfil como 'paciente'; acá se fija el rol real.
+  // El trigger de auth.users crea el perfil como 'paciente'; acá se fija el rol real. Se manda la misma ONG: si el
+  // perfil ya existe se actualiza esa fila (tenant_id no cambia); si no, se crea en la ONG.
   const { error: pe } = await db.from("profiles").upsert({
     id: userId,
+    tenant_id: TENANT_ID,
     role: input.role,
     full_name: full_name || null,
     doctor_id: doctorId,
@@ -151,7 +167,7 @@ export async function createUser(input: {
   if (pe) {
     console.error("[roles] no se pudo fijar el rol del usuario nuevo", { code: pe.code });
     // Sin rol asignado quedaría como Paciente: se deshace todo lo creado.
-    if (doctorId) await db.from("doctors").delete().eq("id", doctorId);
+    if (doctorId) await db.from("doctors").delete().eq("id", doctorId).eq("tenant_id", TENANT_ID);
     await db.auth.admin.deleteUser(userId);
     return { ok: false, error: "error" };
   }
@@ -180,13 +196,15 @@ export async function updateUserDetails(
     user_metadata: { full_name },
   });
   if (error) return { ok: false, error: looksDuplicate(error.message) ? "ya_existe" : "error" };
-  const { error: pe } = await db.from("profiles").update({ full_name }).eq("id", userId);
+  const { error: pe } = await db.from("profiles").update({ full_name }).eq("id", userId).eq("tenant_id", TENANT_ID);
   if (pe) {
     console.error("[roles] no se pudo guardar el nombre", { code: pe.code });
     return { ok: false, error: "error" };
   }
   // El nombre del médico en la agenda y en los turnos es el de su cuenta.
-  if (target.doctor_id && full_name) await db.from("doctors").update({ full_name }).eq("id", target.doctor_id);
+  if (target.doctor_id && full_name) {
+    await db.from("doctors").update({ full_name }).eq("id", target.doctor_id).eq("tenant_id", TENANT_ID);
+  }
   revalidatePath("/admin/ajustes/roles");
   revalidatePath("/admin/medicos");
   return { ok: true };
@@ -245,7 +263,11 @@ export async function setUserRole(userId: string, role: Role): Promise<RoleActio
     }
   }
 
-  const { error } = await db.from("profiles").update({ role, doctor_id: doctorId }).eq("id", userId);
+  const { error } = await db
+    .from("profiles")
+    .update({ role, doctor_id: doctorId })
+    .eq("id", userId)
+    .eq("tenant_id", TENANT_ID);
   if (error) {
     console.error("[roles] cambio de rol falló", { code: error.code });
     return { ok: false, error: error.message?.includes("ultimo_presidente") ? "ultimo_presidente" : "error" };
@@ -267,7 +289,7 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   if (!rule.ok) return rule;
 
   const doctorId = users.find((u) => u.id === userId)?.doctor_id ?? null;
-  const { error } = await db.from("profiles").update({ active }).eq("id", userId);
+  const { error } = await db.from("profiles").update({ active }).eq("id", userId).eq("tenant_id", TENANT_ID);
   if (error) {
     console.error("[roles] activar/desactivar falló", { code: error.code });
     return { ok: false, error: error.message?.includes("ultimo_presidente") ? "ultimo_presidente" : "error" };
