@@ -20,7 +20,17 @@ function readStored(): WizardState {
   }
 }
 
-export function LinkCodeGate({ doctors, tz }: { doctors: BookingDoctor[]; tz?: string }) {
+export function LinkCodeGate({
+  doctors,
+  tz,
+  compact,
+  onDone,
+}: {
+  doctors: BookingDoctor[];
+  tz?: string;
+  compact?: boolean;
+  onDone?: () => void;
+}) {
   const [state, setState] = useState<WizardState | null>(null);
 
   // Se lee tras montar para no desincronizar la hidratación; si falla, arranca en la pregunta.
@@ -41,7 +51,7 @@ export function LinkCodeGate({ doctors, tz }: { doctors: BookingDoctor[]; tz?: s
   if (!state) return <div className="min-h-64" aria-busy="true" />;
 
   if (state.phase === "reservar") {
-    return <BookingFlow doctors={doctors} tz={tz} initialCode={state.code} />;
+    return <BookingFlow doctors={doctors} tz={tz} compact={compact} onDone={onDone} initialCode={state.code} />;
   }
 
   if (state.phase === "pasos") {

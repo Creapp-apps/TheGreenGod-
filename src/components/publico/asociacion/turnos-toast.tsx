@@ -6,7 +6,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 import { GreenLoader } from "@/components/publico/green-loader";
 import { getPublicBookingSetup } from "@/app/(public)/actions";
-import { BookingFlow, type BookingDoctor } from "@/components/publico/booking-flow";
+import type { BookingDoctor } from "@/components/publico/booking-flow";
+import { LinkCodeGate } from "@/components/publico/turnos/link-code-gate";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 
 type Setup = { doctors: BookingDoctor[]; tz: string };
@@ -93,7 +94,7 @@ export function TurnosToast({
           </header>
           <div className="flex-1 overflow-y-auto px-5 py-5">
             {setup ? (
-              <BookingFlow doctors={setup.doctors} tz={setup.tz} compact onDone={onDone} />
+              <LinkCodeGate doctors={setup.doctors} tz={setup.tz} compact onDone={onDone} />
             ) : failed ? (
               <p role="alert" className="text-sm text-red-900">
                 No pudimos cargar los profesionales.{" "}

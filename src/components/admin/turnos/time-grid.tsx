@@ -87,6 +87,13 @@ export function TimeGrid({
               </span>
             ))}
           </div>
+          <div className="relative flex flex-1">
+          {nowInGrid && (
+            <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowTop! }}>
+              <span className="-ml-1 size-2 shrink-0 rounded-full bg-red-500" />
+              <span className="h-px flex-1 bg-red-500" />
+            </div>
+          )}
           {days.map((d) => {
             const dayAppts = appointments.filter((a) => dayKey(a.starts_at, tz) === d);
             const daySlots = slots.filter((s) => dayKey(s.starts_at, tz) === d);
@@ -148,15 +155,10 @@ export function TimeGrid({
                     />
                   );
                 })}
-                {d === todayNow && nowInGrid && (
-                  <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowTop! }}>
-                    <span className="-ml-1 size-2 rounded-full bg-red-500" />
-                    <span className="h-px flex-1 bg-red-500" />
-                  </div>
-                )}
               </div>
             );
           })}
+          </div>
         </div>
       </div>
     </div>
