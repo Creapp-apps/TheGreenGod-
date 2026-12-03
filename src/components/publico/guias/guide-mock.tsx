@@ -65,6 +65,18 @@ export function GuideMock({ id }: { id: MockId }) {
           </div>
         </Frame>
       );
+    case "ma-login":
+      return (
+        <Frame url="https://mi.argentina.gob.ar">
+          <div className="mx-auto max-w-xs space-y-3">
+            <p className="text-center text-sm font-semibold text-[#1f6fb5]">Mi Argentina</p>
+            <Field label="CUIL" value="20-XXXXXXXX-X" />
+            <Field label="Contraseña" value="••••••••" />
+            <Btn n={1}>Ingresar</Btn>
+            <p className="text-center text-[11px] text-[#46594f]">Esperá a ver tu perfil activo</p>
+          </div>
+        </Frame>
+      );
     case "ma-datos":
       return (
         <Frame url="https://mi.argentina.gob.ar/registro">
@@ -107,6 +119,26 @@ export function GuideMock({ id }: { id: MockId }) {
           </div>
         </Frame>
       );
+    case "rp-registro":
+      return (
+        <Frame url="https://reprocann.msal.gob.ar/paciente/registro">
+          <div className="mx-auto max-w-sm space-y-3">
+            <p className="text-sm font-semibold">Registro de paciente</p>
+            <div className="rounded border border-[#c9d6ce] bg-white p-2 text-xs">
+              <p className="flex items-center font-semibold">Identificación<Num n={1} /></p>
+              <p className="mt-1 text-[11px] text-[#46594f]">Verificá que tus datos personales sean correctos.</p>
+            </div>
+            <div className="rounded border border-[#c9d6ce] bg-white p-2 text-xs">
+              <p className="flex items-center font-semibold">Domicilio<Num n={2} /></p>
+              <p className="mt-1 text-[11px] text-[#46594f]">Provincia, localidad, calle y número.</p>
+            </div>
+            <div className="rounded border border-[#c9d6ce] bg-white p-2 text-xs">
+              <p className="flex items-center font-semibold">Datos de contacto<Num n={3} /></p>
+              <p className="mt-1 text-[11px] text-[#46594f]">Correo y celular: obligatorios (*).</p>
+            </div>
+          </div>
+        </Frame>
+      );
     case "rp-cultivo":
       return (
         <Frame url="https://reprocann.msal.gob.ar/paciente/registro">
@@ -122,6 +154,16 @@ export function GuideMock({ id }: { id: MockId }) {
             </div>
             <Field label="Capacidad de cultivo *" value="9 (plantas en floración)" n={2} />
             <Btn n={3} tone="green">Registrar</Btn>
+          </div>
+        </Frame>
+      );
+    case "rp-confirmar":
+      return (
+        <Frame url="https://reprocann.msal.gob.ar/paciente/registro">
+          <div className="mx-auto max-w-sm space-y-3">
+            <Field label="Tipo de cultivo *" value="Autocultivo" />
+            <Field label="Capacidad de cultivo *" value="9 (plantas en floración)" />
+            <Btn n={1} tone="green">Registrar</Btn>
           </div>
         </Frame>
       );

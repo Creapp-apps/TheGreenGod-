@@ -2,7 +2,15 @@
 // del instructivo interno de REPROCANN y de información pública sobre Mi Argentina y la Ley 27.350.
 // Las pantallas son representaciones ilustrativas (ver guide-mock.tsx), no capturas de terceros.
 
-export type MockId = "ma-inicio" | "ma-datos" | "rp-perfiles" | "rp-cultivo" | "rp-codigo";
+export type MockId =
+  | "ma-inicio"
+  | "ma-datos"
+  | "ma-login"
+  | "rp-perfiles"
+  | "rp-registro"
+  | "rp-cultivo"
+  | "rp-confirmar"
+  | "rp-codigo";
 export type Callout = { kind: "tip" | "importante"; text: string };
 export type Step = {
   title: string;
@@ -137,6 +145,7 @@ export const GUIAS: Guide[] = [
           "Entrá a mi.argentina.gob.ar e ingresá con tu usuario y contraseña.",
           "Esperá a ver tu perfil activo. Recién ahí pasá al paso 2.",
         ],
+        mock: "ma-login",
         callout: { kind: "tip", text: "Si no te acordás la contraseña, recuperala desde Mi Argentina antes de continuar." },
         link: { label: "Ir a Mi Argentina", href: "https://mi.argentina.gob.ar" },
       },
@@ -162,6 +171,7 @@ export const GUIAS: Guide[] = [
           "Cobertura: tu obra social, si corresponde.",
           "Datos de contacto: correo electrónico y celular (obligatorios). El teléfono fijo es opcional.",
         ],
+        mock: "rp-registro",
         callout: {
           kind: "importante",
           text: "Los datos de este formulario tienen carácter de Declaración Jurada: tienen que ser correctos y completos. Los campos con asterisco rojo (*) son obligatorios.",
@@ -186,6 +196,7 @@ export const GUIAS: Guide[] = [
           "Con “Autocultivo” elegido, el lugar de cultivo completo y la capacidad cargada, presioná “Registrar”.",
           "Así finalizás la carga inicial. Si el sistema te pide aceptar términos, aceptalos.",
         ],
+        mock: "rp-confirmar",
       },
       {
         title: "Obtené y enviános tu código de vinculación",

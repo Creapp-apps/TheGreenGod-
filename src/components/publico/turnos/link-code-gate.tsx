@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { getGuide } from "@/lib/publico/guias";
 import { isValidLinkCode, LINK_CODE_MAX, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { BookingFlow, type BookingDoctor } from "@/components/publico/booking-flow";
@@ -10,7 +12,7 @@ import { completeStep, parseWizard, serializeWizard, WIZARD_STORAGE_KEY, type Wi
 
 const STEPS = getGuide("reprocann")?.steps ?? [];
 const btn =
-  "inline-flex min-h-11 items-center justify-center rounded-lg px-5 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
+  "group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
 function readStored(): WizardState {
   try {
@@ -48,14 +50,14 @@ export function LinkCodeGate({
     }
   }
 
-  if (!state) return <div className="min-h-64" aria-busy="true" />;
+  const reduce = useReducedMotion();
+  if (!state) return <GateSkeleton />;
 
+  let view: React.ReactNode;
   if (state.phase === "reservar") {
-    return <BookingFlow doctors={doctors} tz={tz} compact={compact} onDone={onDone} initialCode={state.code} />;
-  }
-
-  if (state.phase === "pasos") {
-    return (
+    view = <BookingFlow doctors={doctors} tz={tz} compact={compact} onDone={onDone} initialCode={state.code} />;
+  } else if (state.phase === "pasos") {
+    view = (
       <LinkCodeWizard
         steps={STEPS}
         step={state.step}
@@ -64,32 +66,68 @@ export function LinkCodeGate({
         onComplete={(n) => go(completeStep(state, n, STEPS.length))}
       />
     );
+  } else if (state.phase === "codigo") {
+    view = <CodeStep onBack={() => go({ phase: "pasos", step: 0, done: [] })} onOk={(code) => go({ phase: "reservar", code })} />;
+  } else {
+    view = (
+      <section aria-labelledby="gate-q" className="space-y-5 text-center">
+        <h2 id="gate-q" className="font-pub-serif text-2xl font-semibold text-pub-on-night sm:text-3xl">
+          ¿Ya tenés tu código de vinculación?
+        </h2>
+        <p className="mx-auto max-w-xl leading-relaxed text-pub-on-night-dim">
+          Es el código que te da el REPROCANN al registrarte como paciente. Lo necesitamos para tu consulta médica. Si
+          todavía no lo tenés, te guiamos paso a paso.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => go({ phase: "codigo" })}
+            className={`${btn} bg-pub-lime text-pub-night hover:brightness-110`}
+          >
+            Sí, ya lo tengo
+            <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1 motion-reduce:transform-none" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => go({ phase: "pasos", step: 0, done: [] })}
+            className={`${btn} border-2 border-white/40 text-pub-on-night hover:border-pub-lime hover:bg-pub-lime/15 hover:text-pub-lime`}
+          >
+            No, guiame
+            <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1 motion-reduce:transform-none" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+    );
   }
 
-  if (state.phase === "codigo") return <CodeStep onBack={() => go({ phase: "pasos", step: 0, done: [] })} onOk={(code) => go({ phase: "reservar", code })} />;
-
+  const shift = reduce ? 0 : 16;
   return (
-    <section aria-labelledby="gate-q" className="space-y-5 text-center">
-      <h2 id="gate-q" className="font-pub-serif text-2xl font-semibold text-pub-on-night sm:text-3xl">
-        ¿Ya tenés tu código de vinculación?
-      </h2>
-      <p className="mx-auto max-w-xl leading-relaxed text-pub-on-night-dim">
-        Es el código que te da el REPROCANN al registrarte como paciente. Lo necesitamos para tu consulta médica. Si
-        todavía no lo tenés, te guiamos paso a paso.
-      </p>
-      <div className="flex flex-wrap justify-center gap-3">
-        <button type="button" onClick={() => go({ phase: "codigo" })} className={`${btn} bg-pub-lime text-pub-night hover:brightness-110`}>
-          Sí, ya lo tengo
-        </button>
-        <button
-          type="button"
-          onClick={() => go({ phase: "pasos", step: 0, done: [] })}
-          className={`${btn} border-2 border-white/40 text-pub-on-night hover:bg-white/10`}
-        >
-          No, guiame
-        </button>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={state.phase}
+        initial={{ opacity: 0, y: shift }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -shift }}
+        transition={{ duration: reduce ? 0.12 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {view}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+/** Esqueleto mientras se lee el estado guardado: evita que el contenido aparezca de golpe. */
+function GateSkeleton() {
+  return (
+    <div className="space-y-5 text-center" aria-busy="true" aria-label="Cargando">
+      <div className="mx-auto h-8 w-3/4 animate-pulse rounded-lg bg-white/10" />
+      <div className="mx-auto h-4 w-full max-w-xl animate-pulse rounded bg-white/10" />
+      <div className="mx-auto h-4 w-2/3 animate-pulse rounded bg-white/10" />
+      <div className="flex justify-center gap-3">
+        <div className="h-11 w-40 animate-pulse rounded-lg bg-white/10" />
+        <div className="h-11 w-36 animate-pulse rounded-lg bg-white/10" />
       </div>
-    </section>
+    </div>
   );
 }
 

@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink } from "lucide-react";
 import type { Step } from "@/lib/publico/guias";
 import { GuideMock } from "@/components/publico/guias/guide-mock";
 import { CalloutBox } from "@/components/publico/guias/callout-box";
 
 const btn =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
+  "group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
 export function LinkCodeWizard({
   steps,
@@ -23,16 +24,16 @@ export function LinkCodeWizard({
   /** "Hecho, seguir": marca el paso como hecho y avanza (o termina, si es el último). */
   onComplete: (n: number) => void;
 }) {
+  const reduce = useReducedMotion();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
-  // Al cambiar de paso el foco va al título, para que lectores de pantalla lo anuncien.
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    titleRef.current?.focus();
-  }, [step]);
+  // Dirección de la transición (1 = adelante): se fija al navegar, no al renderizar.
+  const [dir, setDir] = useState<1 | -1>(1);
+  const goTo = (n: number) => {
+    setDir(n >= step ? 1 : -1);
+    onStep(n);
+  };
+  const shift = reduce ? 0 : 28;
   const s = steps[step];
   const last = step === steps.length - 1;
   return (
@@ -66,7 +67,7 @@ export function LinkCodeWizard({
                   disabled={!reachable}
                   aria-current={i === step ? "step" : undefined}
                   aria-label={`Paso ${i + 1}: ${st.title}${isDone ? " (hecho)" : ""}`}
-                  onClick={() => onStep(i)}
+                  onClick={() => goTo(i)}
                   className={
                     "flex size-8 items-center justify-center rounded-full text-xs font-bold transition " +
                     (i === step
@@ -85,7 +86,21 @@ export function LinkCodeWizard({
         </ol>
       </div>
 
-      <div key={step} className="space-y-4">
+      <AnimatePresence mode="wait" initial={false} custom={dir}>
+        <motion.div
+          key={step}
+          custom={dir}
+          className="space-y-4"
+          initial={{ opacity: 0, x: dir * shift }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -dir * shift }}
+          transition={{ duration: reduce ? 0.12 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+          onAnimationComplete={() => {
+            // Al cambiar de paso el foco va al título, para que lectores de pantalla lo anuncien.
+            if (first.current) first.current = false;
+            else titleRef.current?.focus({ preventScroll: true });
+          }}
+        >
         <h2 id="wiz-title" ref={titleRef} tabIndex={-1} className="font-pub-serif text-2xl font-semibold leading-snug text-pub-on-night">
           {s.title}
         </h2>
@@ -105,23 +120,27 @@ export function LinkCodeWizard({
             {s.link.label} <ExternalLink className="size-4" aria-hidden="true" />
           </a>
         )}
-      </div>
+        </motion.div>
+      </AnimatePresence>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           disabled={step === 0}
-          onClick={() => onStep(step - 1)}
+          onClick={() => goTo(step - 1)}
           className={`${btn} border-2 border-white/30 text-pub-on-night hover:bg-white/10 disabled:opacity-40`}
         >
-          <ArrowLeft className="size-4" aria-hidden="true" /> Atrás
+          <ArrowLeft className="size-4 transition-transform duration-300 group-hover:-translate-x-1 motion-reduce:transform-none" aria-hidden="true" /> Atrás
         </button>
         <button
           type="button"
-          onClick={() => onComplete(step)}
+          onClick={() => {
+            setDir(1);
+            onComplete(step);
+          }}
           className={`${btn} bg-pub-lime text-pub-night hover:brightness-110`}
         >
-          {last ? "Ya tengo mi código" : "Hecho, seguir"} <ArrowRight className="size-4" aria-hidden="true" />
+          {last ? "Ya tengo mi código" : "Hecho, seguir"} <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1 motion-reduce:transform-none" aria-hidden="true" />
         </button>
       </div>
     </section>
