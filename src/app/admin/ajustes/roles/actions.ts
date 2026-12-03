@@ -25,16 +25,53 @@ const BAN_FOREVER = "876000h"; // ~100 años: equivale a "bloqueado" para el ini
 
 type ProfileRow = { id: string; role: Role; active: boolean; doctor_id: string | null; full_name: string | null };
 
-async function loadProfiles(db: ReturnType<typeof createAdminClient>): Promise<ProfileRow[]> {
+async function loadProfiles(db: Db): Promise<ProfileRow[]> {
   const { data } = await db.from("profiles").select("id, role, active, doctor_id, full_name");
   return (data ?? []) as ProfileRow[];
 }
 
-/** Ficha de médico libre: no vinculada a otra cuenta distinta de `exceptUserId`. */
-async function doctorIsFree(db: ReturnType<typeof createAdminClient>, doctorId: string, exceptUserId?: string) {
-  const { data } = await db.from("profiles").select("id").eq("doctor_id", doctorId).maybeSingle();
-  const row = data as { id: string } | null;
-  return !row || row.id === exceptUserId;
+type Db = ReturnType<typeof createAdminClient>;
+
+export type DoctorExtras = { matricula?: string; refeps?: string; especialidad?: string };
+
+const clean = (v?: string) => (v && v.trim() !== "" ? v.trim() : null);
+
+/**
+ * Ficha profesional del usuario con rol Médico: el médico existe en el sistema porque tiene una cuenta con ese rol.
+ * Si la persona fue Médico antes (ficha desactivada con su mismo nombre y sin cuenta vinculada) se reutiliza y se
+ * reactiva, para no duplicar fichas; si no, se crea una.
+ */
+async function ensureDoctorFor(
+  db: Db,
+  p: { fullName: string; extras?: DoctorExtras; users: ProfileRow[] },
+): Promise<string | null> {
+  const { data: candidates } = await db.from("doctors").select("id").eq("full_name", p.fullName).eq("active", false);
+  const linked = new Set(p.users.map((u) => u.doctor_id).filter(Boolean));
+  const reusable = ((candidates ?? []) as { id: string }[]).find((d) => !linked.has(d.id));
+  if (reusable) {
+    const { error } = await db.from("doctors").update({ active: true }).eq("id", reusable.id);
+    return error ? null : reusable.id;
+  }
+  const { data, error } = await db
+    .from("doctors")
+    .insert({
+      full_name: p.fullName,
+      matricula: clean(p.extras?.matricula),
+      refeps: clean(p.extras?.refeps),
+      especialidad: clean(p.extras?.especialidad),
+      active: true,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return null;
+  return (data as { id: string }).id;
+}
+
+/** Activa o desactiva la ficha (un médico sin acceso no puede recibir turnos nuevos). */
+async function setDoctorActiveFlag(db: Db, doctorId: string | null, active: boolean) {
+  if (!doctorId) return;
+  const { error } = await db.from("doctors").update({ active }).eq("id", doctorId);
+  if (error) console.error("[roles] no se pudo actualizar la ficha del médico", { code: error.code });
 }
 
 export async function listOrgUsers(): Promise<OrgUser[]> {
@@ -69,7 +106,8 @@ export async function createUser(input: {
   full_name: string;
   password: string;
   role: Role;
-  doctor_id?: string;
+  /** Datos profesionales opcionales (solo rol Médico). */
+  doctor?: DoctorExtras;
 }): Promise<RoleActionResult> {
   await requirePermission("roles");
   const email = input.email.trim().toLowerCase();
@@ -77,39 +115,48 @@ export async function createUser(input: {
   if (input.role === "paciente" || !ROLES.includes(input.role)) return { ok: false, error: "rol_invalido" };
   const pw = validatePassword(input.password);
   if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
+  const full_name = input.full_name.trim();
+  if (input.role === "medico" && !full_name) return { ok: false, error: "medico_requiere_nombre" };
 
   const db = createAdminClient();
-  if (input.role === "medico") {
-    if (!input.doctor_id) return { ok: false, error: "medico_requiere_ficha" };
-    if (!(await doctorIsFree(db, input.doctor_id))) return { ok: false, error: "ficha_ocupada" };
-  }
-
-  const full_name = input.full_name.trim() || null;
   const { data, error } = await db.auth.admin.createUser({
     email,
     password: input.password,
     email_confirm: true, // la cuenta queda lista para ingresar: no hay correo de confirmación
-    user_metadata: { full_name },
+    user_metadata: { full_name: full_name || null },
   });
   if (error || !data?.user) {
     return { ok: false, error: looksDuplicate(error?.message) ? "ya_existe" : "error" };
   }
+  const userId = data.user.id;
+
+  // Rol Médico: se crea su ficha profesional junto con la cuenta.
+  let doctorId: string | null = null;
+  if (input.role === "medico") {
+    doctorId = await ensureDoctorFor(db, { fullName: full_name, extras: input.doctor, users: [] });
+    if (!doctorId) {
+      await db.auth.admin.deleteUser(userId);
+      return { ok: false, error: "error" };
+    }
+  }
 
   // El trigger de auth.users crea el perfil como 'paciente'; acá se fija el rol real.
   const { error: pe } = await db.from("profiles").upsert({
-    id: data.user.id,
+    id: userId,
     role: input.role,
-    full_name,
-    doctor_id: input.role === "medico" ? (input.doctor_id ?? null) : null,
+    full_name: full_name || null,
+    doctor_id: doctorId,
     active: true,
   });
   if (pe) {
     console.error("[roles] no se pudo fijar el rol del usuario nuevo", { code: pe.code });
-    // Sin rol asignado quedaría como Paciente: se deshace la creación.
-    await db.auth.admin.deleteUser(data.user.id);
-    return { ok: false, error: pe.code === "23505" ? "ficha_ocupada" : "error" };
+    // Sin rol asignado quedaría como Paciente: se deshace todo lo creado.
+    if (doctorId) await db.from("doctors").delete().eq("id", doctorId);
+    await db.auth.admin.deleteUser(userId);
+    return { ok: false, error: "error" };
   }
   revalidatePath("/admin/ajustes/roles");
+  revalidatePath("/admin/medicos");
   return { ok: true };
 }
 
@@ -124,7 +171,8 @@ export async function updateUserDetails(
   const full_name = input.full_name.trim() || null;
   const db = createAdminClient();
   const users = await loadProfiles(db);
-  if (!users.some((u) => u.id === userId)) return { ok: false, error: "no_encontrado" };
+  const target = users.find((u) => u.id === userId);
+  if (!target) return { ok: false, error: "no_encontrado" };
 
   const { error } = await db.auth.admin.updateUserById(userId, {
     email,
@@ -137,7 +185,10 @@ export async function updateUserDetails(
     console.error("[roles] no se pudo guardar el nombre", { code: pe.code });
     return { ok: false, error: "error" };
   }
+  // El nombre del médico en la agenda y en los turnos es el de su cuenta.
+  if (target.doctor_id && full_name) await db.from("doctors").update({ full_name }).eq("id", target.doctor_id);
   revalidatePath("/admin/ajustes/roles");
+  revalidatePath("/admin/medicos");
   return { ok: true };
 }
 
@@ -162,16 +213,19 @@ export async function deleteUser(userId: string): Promise<RoleActionResult> {
   // Mismas protecciones que desactivar: no la propia y nunca el último Presidente.
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newActive: false, users });
   if (!rule.ok) return rule;
+  const doctorId = users.find((u) => u.id === userId)?.doctor_id ?? null;
   const { error } = await db.auth.admin.deleteUser(userId);
   if (error) {
     console.error("[roles] eliminar usuario falló", { message: error.message });
     return { ok: false, error: "tiene_historial" };
   }
+  await setDoctorActiveFlag(db, doctorId, false); // su historial de turnos queda, pero ya no recibe nuevos
   revalidatePath("/admin/ajustes/roles");
+  revalidatePath("/admin/medicos");
   return { ok: true };
 }
 
-export async function setUserRole(userId: string, role: Role, doctorId?: string | null): Promise<RoleActionResult> {
+export async function setUserRole(userId: string, role: Role): Promise<RoleActionResult> {
   const me = await requirePermission("roles");
   if (!ROLES.includes(role)) return { ok: false, error: "rol_invalido" };
   const db = createAdminClient();
@@ -179,21 +233,28 @@ export async function setUserRole(userId: string, role: Role, doctorId?: string 
 
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newRole: role, users });
   if (!rule.ok) return rule;
+  const target = users.find((u) => u.id === userId)!;
 
+  let doctorId: string | null = null;
   if (role === "medico") {
-    if (!doctorId) return { ok: false, error: "medico_requiere_ficha" };
-    if (!(await doctorIsFree(db, doctorId, userId))) return { ok: false, error: "ficha_ocupada" };
+    if (target.doctor_id) doctorId = target.doctor_id;
+    else {
+      if (!target.full_name?.trim()) return { ok: false, error: "medico_requiere_nombre" };
+      doctorId = await ensureDoctorFor(db, { fullName: target.full_name.trim(), users });
+      if (!doctorId) return { ok: false, error: "error" };
+    }
   }
 
-  const { error } = await db
-    .from("profiles")
-    .update({ role, doctor_id: role === "medico" ? (doctorId ?? null) : null })
-    .eq("id", userId);
+  const { error } = await db.from("profiles").update({ role, doctor_id: doctorId }).eq("id", userId);
   if (error) {
     console.error("[roles] cambio de rol falló", { code: error.code });
     return { ok: false, error: error.message?.includes("ultimo_presidente") ? "ultimo_presidente" : "error" };
   }
+  // Deja de ser Médico: su ficha se desactiva (el historial queda, pero no recibe turnos nuevos).
+  if (role !== "medico" && target.doctor_id) await setDoctorActiveFlag(db, target.doctor_id, false);
+  if (role === "medico") await setDoctorActiveFlag(db, doctorId, target.active);
   revalidatePath("/admin/ajustes/roles");
+  revalidatePath("/admin/medicos");
   return { ok: true };
 }
 
@@ -205,6 +266,7 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newActive: active, users });
   if (!rule.ok) return rule;
 
+  const doctorId = users.find((u) => u.id === userId)?.doctor_id ?? null;
   const { error } = await db.from("profiles").update({ active }).eq("id", userId);
   if (error) {
     console.error("[roles] activar/desactivar falló", { code: error.code });
@@ -212,6 +274,7 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   }
   // Desactivar también bloquea el inicio de sesión; reactivar lo habilita.
   const { error: banError } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
+  await setDoctorActiveFlag(db, doctorId, active);
   if (banError) console.error("[roles] no se pudo (des)bloquear el inicio de sesión", { message: banError.message });
   revalidatePath("/admin/ajustes/roles");
   return { ok: true };

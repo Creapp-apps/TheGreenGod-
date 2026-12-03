@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+type Profile = { id: string; role: string; active: boolean; doctor_id: string | null; full_name: string | null };
+type Op = { table: string; op: string; payload?: unknown; filters: [string, unknown][] };
+
 const h = vi.hoisted(() => ({
   actor: "p1",
-  profiles: [] as { id: string; role: string; active: boolean; doctor_id: string | null; full_name: string | null }[],
-  invite: { error: null as null | { message: string }, id: "new1" },
-  invited: [] as unknown[],
-  upserts: [] as unknown[],
-  updateError: null as null | { message: string },
-  deleteError: null as null | { message: string },
+  profiles: [] as unknown[],
+  doctorRows: [] as { id: string }[], // fichas inactivas con el mismo nombre (candidatas a reutilizar)
+  authCreate: { error: null as null | { message: string }, id: "new1" },
+  created: [] as unknown[],
+  authUpdates: [] as { id: string; attrs: unknown }[],
+  authDeleted: [] as string[],
+  authDeleteError: null as null | { message: string },
+  authUpdateError: null as null | { message: string },
+  ops: [] as unknown[],
   upsertError: null as null | { code: string; message: string },
-  deleted: [] as string[],
-  updates: [] as { table: string; payload: unknown; id: unknown }[],
-  banned: [] as unknown[],
+  insertDoctorError: null as null | { code: string; message: string },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -24,47 +28,57 @@ vi.mock("@/lib/supabase/admin", () => ({
     auth: {
       admin: {
         createUser: async (attrs: unknown) => {
-          h.invited.push(attrs);
-          return h.invite.error ? { data: null, error: h.invite.error } : { data: { user: { id: h.invite.id } }, error: null };
+          h.created.push(attrs);
+          return h.authCreate.error ? { data: null, error: h.authCreate.error } : { data: { user: { id: h.authCreate.id } }, error: null };
         },
         updateUserById: async (id: string, attrs: unknown) => {
-          h.banned.push({ id, attrs });
-          return { error: h.updateError };
+          h.authUpdates.push({ id, attrs });
+          return { error: h.authUpdateError };
         },
         deleteUser: async (id: string) => {
-          h.deleted.push(id);
-          return { error: h.deleteError };
+          h.authDeleted.push(id);
+          return { error: h.authDeleteError };
         },
         listUsers: async () => ({ data: { users: [] }, error: null }),
       },
     },
     from: (table: string) => {
-      let filterCol = "";
-      let filterVal: unknown;
-      let mode = "select";
-      let payload: unknown;
+      const o: Op = { table, op: "select", filters: [] };
       const b: Record<string, unknown> = {};
       b.select = () => b;
       b.eq = (c: string, v: unknown) => {
-        filterCol = c;
-        filterVal = v;
+        o.filters.push([c, v]);
         return b;
       };
       b.upsert = async (p: unknown) => {
-        h.upserts.push(p);
+        h.ops.push({ ...o, op: "upsert", payload: p });
         return { error: h.upsertError };
       };
-      b.update = (p: unknown) => {
-        mode = "update";
-        payload = p;
+      b.insert = (p: unknown) => {
+        o.op = "insert";
+        o.payload = p;
         return b;
       };
-      b.maybeSingle = async () => ({ data: h.profiles.find((x) => (x as Record<string, unknown>)[filterCol] === filterVal) ?? null, error: null });
+      b.update = (p: unknown) => {
+        o.op = "update";
+        o.payload = p;
+        return b;
+      };
+      b.delete = () => {
+        o.op = "delete";
+        return b;
+      };
+      b.single = async () => {
+        h.ops.push({ ...o });
+        return h.insertDoctorError ? { data: null, error: h.insertDoctorError } : { data: { id: "newdoc" }, error: null };
+      };
+      b.maybeSingle = async () => ({ data: null, error: null });
       b.then = (res: (v: unknown) => unknown) => {
-        if (mode === "update") {
-          h.updates.push({ table, payload, id: filterVal });
+        if (o.op !== "select") {
+          h.ops.push({ ...o });
           return Promise.resolve({ error: null }).then(res);
         }
+        if (table === "doctors") return Promise.resolve({ data: h.doctorRows, error: null }).then(res);
         return Promise.resolve({ data: h.profiles, error: null }).then(res);
       };
       return b;
@@ -74,72 +88,151 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { createUser, deleteUser, setUserActive, setUserPassword, setUserRole, updateUserDetails } from "./actions";
 
+const ops = (table: string, op: string) => (h.ops as Op[]).filter((x) => x.table === table && x.op === op);
+
 beforeEach(() => {
   h.actor = "p1";
   h.profiles = [
     { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres" },
-    { id: "m1", role: "medico", active: true, doctor_id: "d1", full_name: "Med" },
+    { id: "m1", role: "medico", active: true, doctor_id: "d1", full_name: "Med Uno" },
     { id: "a1", role: "administracion", active: true, doctor_id: null, full_name: "Adm" },
-  ];
-  h.invite = { error: null, id: "new1" };
-  h.invited = [];
-  h.upserts = [];
+  ] satisfies Profile[];
+  h.doctorRows = [];
+  h.authCreate = { error: null, id: "new1" };
+  h.created = [];
+  h.authUpdates = [];
+  h.authDeleted = [];
+  h.authDeleteError = null;
+  h.authUpdateError = null;
+  h.ops = [];
   h.upsertError = null;
-  h.updateError = null;
-  h.deleteError = null;
-  h.deleted = [];
-  h.updates = [];
-  h.banned = [];
+  h.insertDoctorError = null;
 });
 
 const PW = "unaclavelarga1";
-const base = { email: "a@b.com", full_name: "A", password: PW };
+const base = { email: "a@b.com", full_name: "Ana Gómez", password: PW };
 
 describe("createUser", () => {
   test("email mal formado", async () => {
     expect(await createUser({ ...base, email: "x", role: "tesoreria" })).toEqual({ ok: false, error: "email_invalido" });
-    expect(h.invited).toHaveLength(0);
+    expect(h.created).toHaveLength(0);
   });
   test("contraseña corta o demasiado larga", async () => {
     expect(await createUser({ ...base, password: "corta", role: "tesoreria" })).toEqual({ ok: false, error: "password_corta" });
     expect(await createUser({ ...base, password: "a".repeat(80), role: "tesoreria" })).toEqual({ ok: false, error: "password_larga" });
-    expect(h.invited).toHaveLength(0);
-  });
-  test("médico sin ficha / con ficha ocupada", async () => {
-    expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "medico_requiere_ficha" });
-    expect(await createUser({ ...base, role: "medico", doctor_id: "d1" })).toEqual({ ok: false, error: "ficha_ocupada" });
-    expect(h.invited).toHaveLength(0);
+    expect(h.created).toHaveLength(0);
   });
   test("no se crea con rol paciente", async () => {
     expect(await createUser({ ...base, role: "paciente" })).toEqual({ ok: false, error: "rol_invalido" });
   });
+  test("un Médico necesita nombre (es el de su ficha)", async () => {
+    expect(await createUser({ ...base, full_name: "  ", role: "medico" })).toEqual({ ok: false, error: "medico_requiere_nombre" });
+    expect(h.created).toHaveLength(0);
+  });
   test("email ya registrado", async () => {
-    h.invite.error = { message: "A user with this email address has already been registered" };
+    h.authCreate.error = { message: "A user with this email address has already been registered" };
     expect(await createUser({ ...base, role: "tesoreria" })).toEqual({ ok: false, error: "ya_existe" });
-    expect(h.upserts).toHaveLength(0);
+    expect(ops("profiles", "upsert")).toHaveLength(0);
   });
-  test("caso feliz: crea con email confirmado y deja el rol en el perfil", async () => {
-    const r = await createUser({ email: " Ana@Club.com ", full_name: "Ana", password: PW, role: "medico", doctor_id: "d9" });
+  test("rol común: crea con email confirmado, sin ficha de médico", async () => {
+    expect(await createUser({ email: " Ana@Club.com ", full_name: "Ana", password: PW, role: "tesoreria" })).toEqual({ ok: true });
+    expect(h.created[0]).toMatchObject({ email: "ana@club.com", password: PW, email_confirm: true });
+    expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "tesoreria", doctor_id: null, active: true });
+    expect(ops("doctors", "insert")).toHaveLength(0);
+  });
+  test("rol Médico: crea también su ficha profesional y la vincula", async () => {
+    const r = await createUser({ ...base, role: "medico", doctor: { matricula: " MN 123 ", especialidad: "Endocannabinología", refeps: "" } });
     expect(r).toEqual({ ok: true });
-    expect(h.invited[0]).toMatchObject({ email: "ana@club.com", password: PW, email_confirm: true });
-    expect(h.upserts[0]).toMatchObject({ id: "new1", role: "medico", doctor_id: "d9", active: true, full_name: "Ana" });
+    expect(ops("doctors", "insert")[0].payload).toMatchObject({
+      full_name: "Ana Gómez",
+      matricula: "MN 123",
+      refeps: null,
+      especialidad: "Endocannabinología",
+      active: true,
+    });
+    expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "medico", doctor_id: "newdoc" });
   });
-  test("falla al fijar el rol: error claro y se deshace el usuario creado", async () => {
+  test("si no se puede crear la ficha, se deshace la cuenta", async () => {
+    h.insertDoctorError = { code: "XX", message: "boom" };
+    expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "error" });
+    expect(h.authDeleted).toEqual(["new1"]);
+    expect(ops("profiles", "upsert")).toHaveLength(0);
+  });
+  test("si falla fijar el rol, se deshace la cuenta y la ficha", async () => {
     h.upsertError = { code: "23505", message: "duplicate key" };
-    expect(await createUser({ ...base, role: "medico", doctor_id: "d9" })).toEqual({ ok: false, error: "ficha_ocupada" });
-    expect(h.deleted).toEqual(["new1"]);
+    expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "error" });
+    expect(h.authDeleted).toEqual(["new1"]);
+    expect(ops("doctors", "delete")).toHaveLength(1);
+  });
+});
+
+describe("setUserRole", () => {
+  test("no puede cambiar su propio rol", async () => {
+    expect(await setUserRole("p1", "tesoreria")).toEqual({ ok: false, error: "propio_rol" });
+    expect(ops("profiles", "update")).toHaveLength(0);
+  });
+  test("pasar a Médico crea su ficha con el nombre de la cuenta", async () => {
+    expect(await setUserRole("a1", "medico")).toEqual({ ok: true });
+    expect(ops("doctors", "insert")[0].payload).toMatchObject({ full_name: "Adm", active: true });
+    expect(ops("profiles", "update")[0].payload).toMatchObject({ role: "medico", doctor_id: "newdoc" });
+  });
+  test("pasar a Médico reutiliza una ficha inactiva suya en vez de duplicarla", async () => {
+    h.doctorRows = [{ id: "viejo" }];
+    expect(await setUserRole("a1", "medico")).toEqual({ ok: true });
+    expect(ops("doctors", "insert")).toHaveLength(0);
+    expect(ops("profiles", "update")[0].payload).toMatchObject({ role: "medico", doctor_id: "viejo" });
+    expect(ops("doctors", "update").some((x) => (x.payload as { active?: boolean }).active === true)).toBe(true);
+  });
+  test("una ficha ya vinculada a otra cuenta no se reutiliza", async () => {
+    h.doctorRows = [{ id: "d1" }]; // d1 es la ficha de m1
+    await setUserRole("a1", "medico");
+    expect(ops("doctors", "insert")).toHaveLength(1);
+  });
+  test("dejar de ser Médico desvincula y desactiva la ficha", async () => {
+    expect(await setUserRole("m1", "tesoreria")).toEqual({ ok: true });
+    expect(ops("profiles", "update")[0].payload).toMatchObject({ role: "tesoreria", doctor_id: null });
+    expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
+  });
+  test("pasar a Médico sin nombre en la cuenta se rechaza", async () => {
+    h.profiles = [
+      { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres" },
+      { id: "a2", role: "administracion", active: true, doctor_id: null, full_name: null },
+    ];
+    expect(await setUserRole("a2", "medico")).toEqual({ ok: false, error: "medico_requiere_nombre" });
+  });
+});
+
+describe("setUserActive", () => {
+  test("desactivar bloquea el ingreso y desactiva la ficha del médico", async () => {
+    expect(await setUserActive("m1", false)).toEqual({ ok: true });
+    expect(ops("profiles", "update")[0].payload).toMatchObject({ active: false });
+    expect(h.authUpdates[0]).toMatchObject({ id: "m1", attrs: { ban_duration: "876000h" } });
+    expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
+  });
+  test("reactivar levanta el bloqueo y reactiva la ficha", async () => {
+    await setUserActive("m1", true);
+    expect(h.authUpdates[0]).toMatchObject({ attrs: { ban_duration: "none" } });
+    expect(ops("doctors", "update")[0].payload).toEqual({ active: true });
+  });
+  test("un usuario sin ficha no toca doctores", async () => {
+    await setUserActive("a1", false);
+    expect(ops("doctors", "update")).toHaveLength(0);
+  });
+  test("no puede desactivarse a sí mismo", async () => {
+    expect(await setUserActive("p1", false)).toEqual({ ok: false, error: "propio_rol" });
   });
 });
 
 describe("updateUserDetails / setUserPassword / deleteUser", () => {
-  test("cambia email y nombre de cualquier usuario", async () => {
-    expect(await updateUserDetails("a1", { full_name: " Nuevo ", email: "NUEVO@x.com" })).toEqual({ ok: true });
-    expect(h.banned[0]).toMatchObject({ id: "a1", attrs: { email: "nuevo@x.com", email_confirm: true } });
-    expect(h.updates[0].payload).toMatchObject({ full_name: "Nuevo" });
+  test("cambia email y nombre; el nombre del médico se refleja en su ficha", async () => {
+    expect(await updateUserDetails("m1", { full_name: " Nuevo ", email: "NUEVO@x.com" })).toEqual({ ok: true });
+    expect(h.authUpdates[0]).toMatchObject({ id: "m1", attrs: { email: "nuevo@x.com", email_confirm: true } });
+    expect(ops("profiles", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
+    expect(ops("doctors", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
   });
   test("email inválido o repetido", async () => {
     expect(await updateUserDetails("a1", { full_name: "N", email: "mal" })).toEqual({ ok: false, error: "email_invalido" });
-    h.updateError = { message: "Email address already registered" };
+    h.authUpdateError = { message: "Email address already registered" };
     expect(await updateUserDetails("a1", { full_name: "N", email: "otro@x.com" })).toEqual({ ok: false, error: "ya_existe" });
   });
   test("usuario inexistente", async () => {
@@ -149,47 +242,22 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
   test("contraseña nueva: valida y la fija", async () => {
     expect(await setUserPassword("a1", "corta")).toEqual({ ok: false, error: "password_corta" });
     expect(await setUserPassword("a1", PW)).toEqual({ ok: true });
-    expect(h.banned[0]).toMatchObject({ id: "a1", attrs: { password: PW } });
+    expect(h.authUpdates[0]).toMatchObject({ id: "a1", attrs: { password: PW } });
   });
   test("eliminar: no a uno mismo ni al último Presidente", async () => {
     expect(await deleteUser("p1")).toEqual({ ok: false, error: "propio_rol" });
-    h.actor = "a1"; // otro actor intentando borrar al único Presidente
+    h.actor = "a1";
     expect(await deleteUser("p1")).toEqual({ ok: false, error: "ultimo_presidente" });
-    expect(h.deleted).toHaveLength(0);
+    expect(h.authDeleted).toHaveLength(0);
   });
-  test("eliminar a un usuario sin historial", async () => {
-    expect(await deleteUser("a1")).toEqual({ ok: true });
-    expect(h.deleted).toEqual(["a1"]);
+  test("eliminar a un médico desactiva su ficha (el historial queda)", async () => {
+    expect(await deleteUser("m1")).toEqual({ ok: true });
+    expect(h.authDeleted).toEqual(["m1"]);
+    expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
   });
   test("con historial en el sistema no se puede borrar", async () => {
-    h.deleteError = { message: "Database error deleting user" };
+    h.authDeleteError = { message: "Database error deleting user" };
     expect(await deleteUser("a1")).toEqual({ ok: false, error: "tiene_historial" });
-  });
-});
-
-describe("setUserRole / setUserActive", () => {
-  test("no puede cambiar su propio rol", async () => {
-    expect(await setUserRole("p1", "tesoreria")).toEqual({ ok: false, error: "propio_rol" });
-    expect(h.updates).toHaveLength(0);
-  });
-  test("al pasar a un rol que no es médico se desvincula la ficha", async () => {
-    expect(await setUserRole("m1", "tesoreria")).toEqual({ ok: true });
-    expect(h.updates[0].payload).toMatchObject({ role: "tesoreria", doctor_id: null });
-  });
-  test("médico exige ficha libre", async () => {
-    expect(await setUserRole("a1", "medico")).toEqual({ ok: false, error: "medico_requiere_ficha" });
-    expect(await setUserRole("a1", "medico", "d1")).toEqual({ ok: false, error: "ficha_ocupada" });
-  });
-  test("desactivar bloquea también el inicio de sesión", async () => {
-    expect(await setUserActive("a1", false)).toEqual({ ok: true });
-    expect(h.updates[0].payload).toMatchObject({ active: false });
-    expect(h.banned[0]).toMatchObject({ id: "a1", attrs: { ban_duration: "876000h" } });
-  });
-  test("reactivar levanta el bloqueo", async () => {
-    await setUserActive("a1", true);
-    expect(h.banned[0]).toMatchObject({ attrs: { ban_duration: "none" } });
-  });
-  test("no puede desactivarse a sí mismo", async () => {
-    expect(await setUserActive("p1", false)).toEqual({ ok: false, error: "propio_rol" });
+    expect(ops("doctors", "update")).toHaveLength(0);
   });
 });

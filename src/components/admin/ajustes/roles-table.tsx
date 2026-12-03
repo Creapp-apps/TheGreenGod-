@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Copy, Eye, EyeOff, KeyRound, Loader2, Pencil, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import {
@@ -18,8 +19,6 @@ import { Select } from "@/components/admin/ui/select";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/auth/permissions";
 import { roleErrorMessage } from "./role-messages";
 
-export type DoctorOption = { id: string; full_name: string };
-
 const roleOptions = (withPaciente: boolean) =>
   ROLES.filter((r) => withPaciente || r !== "paciente").map((r) => ({ value: r, label: ROLE_LABEL[r] }));
 
@@ -29,16 +28,12 @@ const fmtDate = (iso: string | null) =>
 function Row({
   user,
   isMe,
-  doctors,
-  takenDoctorIds,
   onError,
   onEdit,
   onDelete,
 }: {
   user: OrgUser;
   isMe: boolean;
-  doctors: DoctorOption[];
-  takenDoctorIds: Set<string>;
   onError: (msg: string | null) => void;
   onEdit: (u: OrgUser) => void;
   onDelete: (u: OrgUser) => void;
@@ -46,9 +41,7 @@ function Row({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [role, setRole] = useState<Role>(user.role);
-  const [doctorId, setDoctorId] = useState<string>(user.doctor_id ?? "");
-  const dirty = role !== user.role || (role === "medico" && doctorId !== (user.doctor_id ?? ""));
-  const freeDoctors = doctors.filter((d) => !takenDoctorIds.has(d.id) || d.id === user.doctor_id);
+  const dirty = role !== user.role;
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
     start(async () => {
@@ -77,23 +70,16 @@ function Row({
             onChange={(v) => setRole(v as Role)}
             options={roleOptions(true)}
           />
-          {role === "medico" && (
-            <Select
-              aria-label="Ficha de médico"
-              size="sm"
-              className="w-48"
-              value={doctorId}
-              placeholder="Elegí la ficha"
-              disabled={pending}
-              onChange={setDoctorId}
-              options={freeDoctors.map((d) => ({ value: d.id, label: d.full_name }))}
-            />
+          {user.role === "medico" && user.doctor_id && (
+            <Link href={`/admin/medicos/${user.doctor_id}`} className="text-xs text-neutral-600 underline hover:text-neutral-900">
+              Ficha profesional
+            </Link>
           )}
           {dirty && (
             <button
               type="button"
-              disabled={pending || (role === "medico" && !doctorId)}
-              onClick={() => run(() => setUserRole(user.id, role, role === "medico" ? doctorId : null))}
+              disabled={pending}
+              onClick={() => run(() => setUserRole(user.id, role))}
               className="rounded-md bg-neutral-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
             >
               {pending ? <Loader2 className="size-3.5 animate-spin" /> : "Guardar"}
@@ -134,20 +120,11 @@ function Row({
   );
 }
 
-export function RolesTable({
-  users,
-  doctors,
-  currentUserId,
-}: {
-  users: OrgUser[];
-  doctors: DoctorOption[];
-  currentUserId: string;
-}) {
+export function RolesTable({ users, currentUserId }: { users: OrgUser[]; currentUserId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<OrgUser | null>(null);
   const [deleting, setDeleting] = useState<OrgUser | null>(null);
-  const taken = new Set(users.map((u) => u.doctor_id).filter((x): x is string => !!x));
 
   return (
     <div className="space-y-4">
@@ -184,8 +161,6 @@ export function RolesTable({
                 key={u.id}
                 user={u}
                 isMe={u.id === currentUserId}
-                doctors={doctors}
-                takenDoctorIds={taken}
                 onError={setError}
                 onEdit={setEditing}
                 onDelete={setDeleting}
@@ -194,7 +169,7 @@ export function RolesTable({
           </tbody>
         </table>
       </div>
-      {creating && <CreateUserDialog doctors={doctors.filter((d) => !taken.has(d.id))} onClose={() => setCreating(false)} />}
+      {creating && <CreateUserDialog onClose={() => setCreating(false)} />}
       {editing && <EditUserDialog user={editing} onClose={() => setEditing(null)} />}
       {deleting && <DeleteUserDialog user={deleting} onClose={() => setDeleting(null)} />}
     </div>
@@ -282,14 +257,16 @@ function PasswordField({ value, onChange, label }: { value: string; onChange: (v
   );
 }
 
-function CreateUserDialog({ doctors, onClose }: { doctors: DoctorOption[]; onClose: () => void }) {
+function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("administracion");
-  const [doctorId, setDoctorId] = useState("");
+  const [matricula, setMatricula] = useState("");
+  const [refeps, setRefeps] = useState("");
+  const [especialidad, setEspecialidad] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
 
@@ -297,7 +274,13 @@ function CreateUserDialog({ doctors, onClose }: { doctors: DoctorOption[]; onClo
     e.preventDefault();
     setError(null);
     start(async () => {
-      const res = await createUser({ email, full_name: name, password, role, doctor_id: role === "medico" ? doctorId : undefined });
+      const res = await createUser({
+        email,
+        full_name: name,
+        password,
+        role,
+        doctor: role === "medico" ? { matricula, refeps, especialidad } : undefined,
+      });
       if (!res.ok) return setError(roleErrorMessage(res.error));
       setCreated({ email: email.trim().toLowerCase(), password });
       router.refresh();
@@ -334,16 +317,24 @@ function CreateUserDialog({ doctors, onClose }: { doctors: DoctorOption[]; onClo
             <Select aria-label="Rol" value={role} onChange={(v) => setRole(v as Role)} options={roleOptions(false)} />
           </div>
           {role === "medico" && (
-            <div className="space-y-1 text-sm">
-              <span className="text-neutral-600">Ficha de médico</span>
-              <Select
-                aria-label="Ficha de médico"
-                value={doctorId}
-                onChange={setDoctorId}
-                placeholder={doctors.length ? "Elegí la ficha" : "No hay fichas libres"}
-                options={doctors.map((d) => ({ value: d.id, label: d.full_name }))}
-              />
-            </div>
+            <fieldset className="space-y-3 rounded-md border border-neutral-200 p-3">
+              <legend className="px-1 text-xs font-medium text-neutral-600">Datos profesionales (se pueden completar después)</legend>
+              <p className="text-xs text-neutral-500">
+                Al crear la cuenta se crea también su ficha de médico: el nombre de arriba es el que se muestra en la agenda.
+              </p>
+              <label className="block space-y-1 text-sm">
+                <span className="text-neutral-600">Matrícula</span>
+                <input value={matricula} onChange={(e) => setMatricula(e.target.value)} className={inputCls} />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span className="text-neutral-600">REFEPS</span>
+                <input value={refeps} onChange={(e) => setRefeps(e.target.value)} className={inputCls} />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span className="text-neutral-600">Especialidad</span>
+                <input value={especialidad} onChange={(e) => setEspecialidad(e.target.value)} className={inputCls} />
+              </label>
+            </fieldset>
           )}
           {error && (
             <p role="alert" className="text-sm text-red-600">
@@ -356,7 +347,7 @@ function CreateUserDialog({ doctors, onClose }: { doctors: DoctorOption[]; onClo
             </button>
             <button
               type="submit"
-              disabled={pending || (role === "medico" && !doctorId)}
+              disabled={pending}
               className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
             >
               {pending && <Loader2 className="size-4 animate-spin" />}
@@ -409,6 +400,15 @@ function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void 
           Guardar datos
         </button>
       </form>
+      {user.role === "medico" && user.doctor_id && (
+        <p className="text-sm text-neutral-600">
+          Matrícula, REFEPS, foto, honorarios y horarios se editan en su{" "}
+          <Link href={`/admin/medicos/${user.doctor_id}`} className="underline">
+            ficha profesional
+          </Link>
+          .
+        </p>
+      )}
       <div className="space-y-2 border-t border-neutral-200 pt-4">
         <PasswordField value={password} onChange={setPassword} label="Contraseña nueva" />
         <button

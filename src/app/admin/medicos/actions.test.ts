@@ -55,7 +55,6 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import {
-  createDoctor,
   deleteDoctor,
   removeTimeOff,
   setDoctorActive,
@@ -67,15 +66,6 @@ import {
 beforeEach(() => {
   calls.length = 0;
   auth.user = true;
-});
-
-describe("createDoctor", () => {
-  test("inserta con active default true", async () => {
-    const r = await createDoctor({ full_name: "Dra. Paz" });
-    expect(r).toEqual({ ok: true, doctorId: "d1" });
-    const ins = calls.find((c) => c.table === "doctors" && c.op === "insert");
-    expect(ins?.payload).toMatchObject({ full_name: "Dra. Paz", active: true });
-  });
 });
 
 describe("setDoctorAvailability", () => {

@@ -74,24 +74,6 @@ function revalidate(doctorId?: string) {
   revalidatePath("/admin/medicos/[id]", "page");
 }
 
-export async function createDoctor(
-  input: DoctorInput,
-): Promise<{ ok: boolean; doctorId?: string; error?: string }> {
-  await requirePermission("medicos.gestionar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  if (!input.full_name?.trim()) return { ok: false, error: "nombre_requerido" };
-
-  const { data, error } = await supabase
-    .from("doctors")
-    .insert({ ...input, full_name: input.full_name.trim(), active: input.active ?? true })
-    .select("id")
-    .single();
-  if (error || !data) return { ok: false, error: "error_crear" };
-  revalidate();
-  return { ok: true, doctorId: (data as { id: string }).id };
-}
-
 export async function updateDoctor(
   id: string,
   input: Partial<DoctorInput>,
