@@ -6,7 +6,7 @@ import { getGuide } from "@/lib/publico/guias";
 import { isValidLinkCode, LINK_CODE_MAX, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { BookingFlow, type BookingDoctor } from "@/components/publico/booking-flow";
 import { LinkCodeWizard } from "./link-code-wizard";
-import { parseWizard, serializeWizard, WIZARD_STORAGE_KEY, type WizardState } from "./wizard-state";
+import { completeStep, parseWizard, serializeWizard, WIZARD_STORAGE_KEY, type WizardState } from "./wizard-state";
 
 const STEPS = getGuide("reprocann")?.steps ?? [];
 const btn =
@@ -14,7 +14,7 @@ const btn =
 
 function readStored(): WizardState {
   try {
-    return parseWizard(window.localStorage.getItem(WIZARD_STORAGE_KEY), STEPS.length);
+    return parseWizard(window.sessionStorage.getItem(WIZARD_STORAGE_KEY), STEPS.length);
   } catch {
     return { phase: "pregunta" };
   }
@@ -32,7 +32,7 @@ export function LinkCodeGate({ doctors, tz }: { doctors: BookingDoctor[]; tz?: s
   function go(next: WizardState) {
     setState(next);
     try {
-      window.localStorage.setItem(WIZARD_STORAGE_KEY, serializeWizard(next));
+      window.sessionStorage.setItem(WIZARD_STORAGE_KEY, serializeWizard(next));
     } catch {
       /* sin storage: la página sigue funcionando */
     }
@@ -41,19 +41,7 @@ export function LinkCodeGate({ doctors, tz }: { doctors: BookingDoctor[]; tz?: s
   if (!state) return <div className="min-h-64" aria-busy="true" />;
 
   if (state.phase === "reservar") {
-    return (
-      <div className="space-y-4">
-        <p className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-pub-line-dark bg-white/5 px-4 py-3 text-sm text-pub-on-night">
-          <span>
-            Tu código: <strong className="tracking-wide">{state.code}</strong>
-          </span>
-          <button type="button" onClick={() => go({ phase: "codigo" })} className="font-semibold underline">
-            Cambiar mi código
-          </button>
-        </p>
-        <BookingFlow doctors={doctors} tz={tz} initialCode={state.code} />
-      </div>
-    );
+    return <BookingFlow doctors={doctors} tz={tz} initialCode={state.code} />;
   }
 
   if (state.phase === "pasos") {
@@ -63,8 +51,7 @@ export function LinkCodeGate({ doctors, tz }: { doctors: BookingDoctor[]; tz?: s
         step={state.step}
         done={state.done}
         onStep={(n) => go({ phase: "pasos", step: n, done: state.done })}
-        onDone={(n) => go({ phase: "pasos", step: state.step, done: [...new Set([...state.done, n])] })}
-        onFinish={() => go({ phase: "codigo" })}
+        onComplete={(n) => go(completeStep(state, n, STEPS.length))}
       />
     );
   }
@@ -98,8 +85,9 @@ export function LinkCodeGate({ doctors, tz }: { doctors: BookingDoctor[]; tz?: s
 
 function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) => void }) {
   const [value, setValue] = useState("");
+  const [touched, setTouched] = useState(false);
   const valid = isValidLinkCode(value);
-  const showError = value.length > 0 && !valid;
+  const showError = value.length > 0 && !valid && (touched || value.length >= 6);
   return (
     <section aria-labelledby="code-title" className="space-y-5">
       <h2 id="code-title" className="font-pub-serif text-2xl font-semibold text-pub-on-night">
@@ -122,6 +110,7 @@ function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) =
           id="gate-code"
           value={value}
           onChange={(e) => setValue(normalizeLinkCode(e.target.value))}
+          onBlur={() => setTouched(true)}
           maxLength={LINK_CODE_MAX}
           autoComplete="off"
           autoCapitalize="characters"
@@ -130,7 +119,7 @@ function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) =
           aria-describedby="gate-code-msg"
           className="min-h-11 w-full rounded-lg border-2 border-white/30 bg-white/5 px-4 text-lg tracking-widest text-pub-on-night outline-none focus:border-pub-lime"
         />
-        <p id="gate-code-msg" className={"text-sm " + (showError ? "text-red-300" : "text-pub-on-night-dim")} aria-live="polite">
+        <p id="gate-code-msg" className={"text-sm " + (showError ? "text-red-300" : "text-pub-on-night-dim")} aria-live={showError ? "polite" : "off"}>
           {showError ? "Revisá tu código de vinculación: debe tener entre 6 y 20 letras, números o guiones." : valid ? "Código válido." : " "}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-3">

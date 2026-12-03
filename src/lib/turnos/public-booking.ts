@@ -172,38 +172,74 @@ export type BookResult = {
   contactId?: string;
 };
 
-/** Guarda el código en el expediente activo del contacto (o crea uno). Nunca lanza: el turno ya existe. */
+/**
+ * Guarda el código en el expediente activo del contacto (o crea uno). Nunca lanza: el turno ya existe.
+ * No pisa un código ya cargado: el contacto se resuelve por email o teléfono sin autenticación, así que
+ * un tercero podría apuntar al de otra persona; el staff corrige desde Expedientes.
+ */
 export async function saveLinkCode(
   db: Db,
   p: { contactId: string; doctorId: string; appointmentId: string; code: string },
 ): Promise<void> {
   try {
-    const { data: existing } = await db
-      .from("reprocann_cases")
-      .select("id,doctor_id,appointment_id")
-      .eq("contact_id", p.contactId)
-      .not("status", "in", "(vencido,rechazado)")
-      .maybeSingle();
-    const cur = existing as { id: string; doctor_id: string | null; appointment_id: string | null } | null;
-    const res = cur
-      ? await db
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { data: existing } = await db
+        .from("reprocann_cases")
+        .select("id,doctor_id,appointment_id,codigo_vinculacion")
+        .eq("contact_id", p.contactId)
+        .not("status", "in", "(vencido,rechazado)")
+        .maybeSingle();
+      const cur = existing as {
+        id: string;
+        doctor_id: string | null;
+        appointment_id: string | null;
+        codigo_vinculacion: string | null;
+      } | null;
+      if (cur) {
+        if (cur.codigo_vinculacion) return; // ya cargado: no se sobrescribe
+        const { error } = await db
           .from("reprocann_cases")
           .update({
             codigo_vinculacion: p.code,
             doctor_id: cur.doctor_id ?? p.doctorId,
             appointment_id: cur.appointment_id ?? p.appointmentId,
           })
-          .eq("id", cur.id)
-      : await db.from("reprocann_cases").insert({
+          .eq("id", cur.id);
+        if (error) console.error("saveLinkCode: update falló", { code: error.code, message: error.message });
+        return;
+      }
+      const { data: created, error } = await db
+        .from("reprocann_cases")
+        .insert({
           contact_id: p.contactId,
           doctor_id: p.doctorId,
           appointment_id: p.appointmentId,
           status: "vinculacion",
           codigo_vinculacion: p.code,
+        })
+        .select("id")
+        .single();
+      if (error) {
+        // Carrera con otra reserva del mismo contacto (índice único parcial): reintenta como update.
+        if (error.code === "23505" && attempt === 0) continue;
+        console.error("saveLinkCode: insert falló", { code: error.code, message: error.message });
+        return;
+      }
+      const caseId = (created as { id?: string } | null)?.id;
+      if (caseId) {
+        const { error: ee } = await db.from("case_events").insert({
+          case_id: caseId,
+          type: "cambio_estado",
+          from_status: null,
+          to_status: "vinculacion",
+          message: "Alta desde la reserva web",
         });
-    if (res.error) console.error("saveLinkCode failed", res.error);
+        if (ee) console.error("saveLinkCode: evento falló", { code: ee.code, message: ee.message });
+      }
+      return;
+    }
   } catch (e) {
-    console.error("saveLinkCode failed", e);
+    console.error("saveLinkCode falló", e instanceof Error ? e.message : "error");
   }
 }
 

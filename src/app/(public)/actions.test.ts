@@ -339,8 +339,22 @@ describe("código de vinculación", () => {
     });
   });
 
+  test("sin expediente: crea también el evento inicial", async () => {
+    await publicBookAppointment(booking());
+    expect(writes("case_events")[0]?.payload).toMatchObject({ to_status: "vinculacion", type: "cambio_estado" });
+  });
+
+  test("expediente con código ya cargado: no se pisa", async () => {
+    state.tables.reprocann_cases = {
+      data: { id: "r1", doctor_id: null, appointment_id: null, codigo_vinculacion: "OTRO-123" },
+    };
+    expect((await publicBookAppointment(booking())).ok).toBe(true);
+    expect(calls.find((c) => c.table === "reprocann_cases" && c.op === "update")).toBeUndefined();
+    expect(writes("reprocann_cases")).toHaveLength(0);
+  });
+
   test("expediente activo existente: actualiza, no inserta", async () => {
-    state.tables.reprocann_cases = { data: { id: "r1", doctor_id: null, appointment_id: null } };
+    state.tables.reprocann_cases = { data: { id: "r1", doctor_id: null, appointment_id: null, codigo_vinculacion: null } };
     const r = await publicBookAppointment(booking());
     expect(r.ok).toBe(true);
     expect(writes("reprocann_cases")).toHaveLength(0);

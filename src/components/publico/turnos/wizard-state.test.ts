@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseWizard, serializeWizard, type WizardState } from "./wizard-state";
+import { completeStep, parseWizard, serializeWizard, type WizardState } from "./wizard-state";
 
 describe("wizard-state", () => {
   test("nulo o corrupto -> pregunta", () => {
@@ -18,5 +18,15 @@ describe("wizard-state", () => {
   test("reservar con código válido se conserva; inválido -> codigo", () => {
     expect(parseWizard('{"phase":"reservar","code":"AB12-CD"}', 7)).toEqual({ phase: "reservar", code: "AB12-CD" });
     expect(parseWizard('{"phase":"reservar","code":"x"}', 7)).toEqual({ phase: "codigo" });
+  });
+});
+
+describe("completeStep", () => {
+  test("marca hecho y avanza en un solo estado", () => {
+    expect(completeStep({ phase: "pasos", step: 0, done: [] }, 0, 7)).toEqual({ phase: "pasos", step: 1, done: [0] });
+    expect(completeStep({ phase: "pasos", step: 1, done: [0] }, 1, 7)).toEqual({ phase: "pasos", step: 2, done: [0, 1] });
+  });
+  test("el último paso pasa a ingresar el código", () => {
+    expect(completeStep({ phase: "pasos", step: 6, done: [0, 1, 2, 3, 4, 5] }, 6, 7)).toEqual({ phase: "codigo" });
   });
 });

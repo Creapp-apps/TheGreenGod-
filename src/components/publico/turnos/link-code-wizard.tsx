@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink } from "lucide-react";
 import type { Step } from "@/lib/publico/guias";
 import { GuideMock } from "@/components/publico/guias/guide-mock";
@@ -13,16 +14,25 @@ export function LinkCodeWizard({
   step,
   done,
   onStep,
-  onDone,
-  onFinish,
+  onComplete,
 }: {
   steps: Step[];
   step: number;
   done: number[];
   onStep: (n: number) => void;
-  onDone: (n: number) => void;
-  onFinish: () => void;
+  /** "Hecho, seguir": marca el paso como hecho y avanza (o termina, si es el último). */
+  onComplete: (n: number) => void;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  // Al cambiar de paso el foco va al título, para que lectores de pantalla lo anuncien.
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    titleRef.current?.focus();
+  }, [step]);
   const s = steps[step];
   const last = step === steps.length - 1;
   return (
@@ -76,7 +86,7 @@ export function LinkCodeWizard({
       </div>
 
       <div key={step} className="space-y-4">
-        <h2 id="wiz-title" className="font-pub-serif text-2xl font-semibold leading-snug text-pub-on-night">
+        <h2 id="wiz-title" ref={titleRef} tabIndex={-1} className="font-pub-serif text-2xl font-semibold leading-snug text-pub-on-night">
           {s.title}
         </h2>
         <div className="space-y-3 leading-relaxed text-pub-on-night-dim">
@@ -108,11 +118,7 @@ export function LinkCodeWizard({
         </button>
         <button
           type="button"
-          onClick={() => {
-            onDone(step);
-            if (last) onFinish();
-            else onStep(step + 1);
-          }}
+          onClick={() => onComplete(step)}
           className={`${btn} bg-pub-lime text-pub-night hover:brightness-110`}
         >
           {last ? "Ya tengo mi código" : "Hecho, seguir"} <ArrowRight className="size-4" aria-hidden="true" />

@@ -37,3 +37,9 @@ export function parseWizard(raw: string | null, totalSteps: number): WizardState
     return start;
   }
 }
+
+/** "Hecho, seguir": marca el paso como hecho y avanza, o pasa al código si era el último. */
+export function completeStep(state: Extract<WizardState, { phase: "pasos" }>, n: number, total: number): WizardState {
+  if (n >= total - 1) return { phase: "codigo" };
+  return { phase: "pasos", step: n + 1, done: [...new Set([...state.done, n])] };
+}
