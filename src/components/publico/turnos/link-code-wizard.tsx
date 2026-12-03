@@ -48,7 +48,7 @@ export function LinkCodeWizard({
           aria-valuemax={steps.length}
           aria-valuenow={step + 1}
           aria-label="Progreso"
-          className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"
+          className="mt-2 h-2 overflow-hidden rounded-full bg-pub-on-night/10"
         >
           <div
             className="h-full rounded-full bg-pub-lime transition-[width] duration-300 motion-reduce:transition-none"
@@ -74,7 +74,7 @@ export function LinkCodeWizard({
                       ? "bg-pub-lime text-pub-night"
                       : isDone
                         ? "bg-pub-lime/30 text-pub-on-night"
-                        : "bg-white/10 text-pub-on-night-dim") +
+                        : "bg-pub-on-night/10 text-pub-on-night-dim") +
                     " disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
                   }
                 >
@@ -128,7 +128,7 @@ export function LinkCodeWizard({
           type="button"
           disabled={step === 0}
           onClick={() => goTo(step - 1)}
-          className={`${btn} border-2 border-white/30 text-pub-on-night hover:bg-white/10 disabled:opacity-40`}
+          className={`${btn} border-2 border-pub-on-night/30 text-pub-on-night hover:bg-pub-on-night/10 disabled:opacity-40`}
         >
           <ArrowLeft className="size-4 transition-transform duration-300 group-hover:-translate-x-1 motion-reduce:transform-none" aria-hidden="true" /> Atrás
         </button>

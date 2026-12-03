@@ -90,7 +90,7 @@ export function LinkCodeGate({
           <button
             type="button"
             onClick={() => go({ phase: "pasos", step: 0, done: [] })}
-            className={`${btn} border-2 border-white/40 text-pub-on-night hover:border-pub-lime hover:bg-pub-lime/15 hover:text-pub-lime`}
+            className={`${btn} border-2 border-pub-on-night/40 text-pub-on-night hover:border-pub-lime hover:bg-pub-lime/15 hover:text-pub-lime`}
           >
             No, guiame
             <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1 motion-reduce:transform-none" aria-hidden="true" />
@@ -120,12 +120,12 @@ export function LinkCodeGate({
 function GateSkeleton() {
   return (
     <div className="space-y-5 text-center" aria-busy="true" aria-label="Cargando">
-      <div className="mx-auto h-8 w-3/4 animate-pulse rounded-lg bg-white/10" />
-      <div className="mx-auto h-4 w-full max-w-xl animate-pulse rounded bg-white/10" />
-      <div className="mx-auto h-4 w-2/3 animate-pulse rounded bg-white/10" />
+      <div className="mx-auto h-8 w-3/4 animate-pulse rounded-lg bg-pub-on-night/10" />
+      <div className="mx-auto h-4 w-full max-w-xl animate-pulse rounded bg-pub-on-night/10" />
+      <div className="mx-auto h-4 w-2/3 animate-pulse rounded bg-pub-on-night/10" />
       <div className="flex justify-center gap-3">
-        <div className="h-11 w-40 animate-pulse rounded-lg bg-white/10" />
-        <div className="h-11 w-36 animate-pulse rounded-lg bg-white/10" />
+        <div className="h-11 w-40 animate-pulse rounded-lg bg-pub-on-night/10" />
+        <div className="h-11 w-36 animate-pulse rounded-lg bg-pub-on-night/10" />
       </div>
     </div>
   );
@@ -165,7 +165,7 @@ function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) =
           spellCheck={false}
           aria-invalid={showError || undefined}
           aria-describedby="gate-code-msg"
-          className="min-h-11 w-full rounded-lg border-2 border-white/30 bg-white/5 px-4 text-lg tracking-widest text-pub-on-night outline-none focus:border-pub-lime"
+          className="min-h-11 w-full rounded-lg border-2 border-pub-on-night/30 bg-pub-on-night/5 px-4 text-lg tracking-widest text-pub-on-night outline-none focus:border-pub-lime"
         />
         <p id="gate-code-msg" className={"text-sm " + (showError ? "text-red-300" : "text-pub-on-night-dim")} aria-live={showError ? "polite" : "off"}>
           {showError ? "Revisá tu código de vinculación: debe tener entre 6 y 20 letras, números o guiones." : valid ? "Código válido." : " "}

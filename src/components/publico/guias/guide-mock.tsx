@@ -23,7 +23,7 @@ function Frame({ url, children }: { url: string; children: React.ReactNode }) {
 }
 
 const Num = ({ n }: { n: number }) => (
-  <span aria-hidden="true" className="ml-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white">
+  <span aria-hidden="true" className="ml-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-[#ffffff]">
     {n}
   </span>
 );
@@ -31,7 +31,7 @@ const Field = ({ label, value, n }: { label: string; value?: string; n?: number 
   <div>
     <p className="mb-1 text-[11px] text-[#46594f]">{label}</p>
     <div className="flex items-center">
-      <div className="h-8 flex-1 rounded border border-[#c9d6ce] bg-white px-2 text-xs leading-8 text-[#46594f]">{value}</div>
+      <div className="h-8 flex-1 rounded border border-[#c9d6ce] bg-[#ffffff] px-2 text-xs leading-8 text-[#46594f]">{value}</div>
       {n ? <Num n={n} /> : null}
     </div>
   </div>
@@ -41,7 +41,7 @@ const Btn = ({ children, n, tone = "blue" }: { children: React.ReactNode; n?: nu
     <div
       className={
         "flex h-8 flex-1 items-center justify-center rounded text-xs font-medium " +
-        (tone === "blue" ? "bg-[#1f6fb5] text-white" : tone === "green" ? "bg-[#2c7554] text-white" : "border border-[#c9d6ce] bg-white text-[#14261e]")
+        (tone === "blue" ? "bg-[#1f6fb5] text-[#ffffff]" : tone === "green" ? "bg-[#2c7554] text-[#ffffff]" : "border border-[#c9d6ce] bg-[#ffffff] text-[#14261e]")
       }
     >
       {children}
@@ -100,18 +100,18 @@ export function GuideMock({ id }: { id: MockId }) {
         <Frame url="https://reprocann.msal.gob.ar/home">
           <p className="mb-3 text-center text-xs text-[#46594f]">Seleccioná un perfil para operar en el registro</p>
           <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
-            <div className="rounded-lg border-2 border-[#2c7554] bg-white p-2.5">
+            <div className="rounded-lg border-2 border-[#2c7554] bg-[#ffffff] p-2.5">
               <p className="font-semibold">Paciente y/o Autocultivador</p>
               <p className="mt-1 text-[#46594f]">Persona en tratamiento con fórmulas con cannabis medicinal.</p>
               <p className="mt-2 inline-flex items-center font-semibold text-[#2c7554]">Elegí este perfil<Num n={1} /></p>
             </div>
             {["Responsable", "Profesional"].map((t) => (
-              <div key={t} className="rounded-lg border border-[#c9d6ce] bg-white p-2.5 opacity-60">
+              <div key={t} className="rounded-lg border border-[#c9d6ce] bg-[#ffffff] p-2.5 opacity-60">
                 <p className="font-semibold">{t}</p>
               </div>
             ))}
             {["Tercero Cultivador", "ONG"].map((t) => (
-              <div key={t} className="rounded-lg border-2 border-red-500 bg-white p-2.5">
+              <div key={t} className="rounded-lg border-2 border-red-500 bg-[#ffffff] p-2.5">
                 <p className="flex items-center justify-between font-semibold">{t}<span className="text-red-600">✕</span></p>
                 <p className="mt-1 text-red-700">No elijas este perfil</p>
               </div>
@@ -124,15 +124,15 @@ export function GuideMock({ id }: { id: MockId }) {
         <Frame url="https://reprocann.msal.gob.ar/paciente/registro">
           <div className="mx-auto max-w-sm space-y-3">
             <p className="text-sm font-semibold">Registro de paciente</p>
-            <div className="rounded border border-[#c9d6ce] bg-white p-2 text-xs">
+            <div className="rounded border border-[#c9d6ce] bg-[#ffffff] p-2 text-xs">
               <p className="flex items-center font-semibold">Identificación<Num n={1} /></p>
               <p className="mt-1 text-[11px] text-[#46594f]">Verificá que tus datos personales sean correctos.</p>
             </div>
-            <div className="rounded border border-[#c9d6ce] bg-white p-2 text-xs">
+            <div className="rounded border border-[#c9d6ce] bg-[#ffffff] p-2 text-xs">
               <p className="flex items-center font-semibold">Domicilio<Num n={2} /></p>
               <p className="mt-1 text-[11px] text-[#46594f]">Provincia, localidad, calle y número.</p>
             </div>
-            <div className="rounded border border-[#c9d6ce] bg-white p-2 text-xs">
+            <div className="rounded border border-[#c9d6ce] bg-[#ffffff] p-2 text-xs">
               <p className="flex items-center font-semibold">Datos de contacto<Num n={3} /></p>
               <p className="mt-1 text-[11px] text-[#46594f]">Correo y celular: obligatorios (*).</p>
             </div>
@@ -147,7 +147,7 @@ export function GuideMock({ id }: { id: MockId }) {
             <div>
               <p className="mb-1 text-[11px] text-[#46594f]">Tipo de cultivo *</p>
               <div className="flex items-center">
-                <div className="h-8 flex-1 rounded border-2 border-[#2c7554] bg-white px-2 text-xs leading-8">Autocultivo</div>
+                <div className="h-8 flex-1 rounded border-2 border-[#2c7554] bg-[#ffffff] px-2 text-xs leading-8">Autocultivo</div>
                 <Num n={1} />
               </div>
               <p className="mt-1 text-[11px] text-red-700">✕ No elijas “Otro”: delega el cultivo y el trámite queda trabado.</p>
