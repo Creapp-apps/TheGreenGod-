@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText } from "@/lib/meta/send";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { requirePermission } from "@/lib/auth/roles";
+import { can, normalizeRole } from "@/lib/auth/permissions";
 import { CHANNELS, type Channel } from "@/lib/meta/types";
 import { friendlySendError, withSignature } from "@/lib/inbox/signature";
 
@@ -32,6 +33,7 @@ async function getUser() {
 export async function getConversationMessages(
   conversationId: string,
 ): Promise<Message[]> {
+  await requirePermission("bandeja");
   const { supabase, user } = await getUser();
   if (!user) return [];
   const { data } = await supabase
@@ -45,6 +47,7 @@ export async function getConversationMessages(
 export async function markConversationRead(
   conversationId: string,
 ): Promise<void> {
+  await requirePermission("bandeja");
   const { supabase, user } = await getUser();
   if (!user) return;
   await supabase
@@ -63,6 +66,7 @@ export async function sendReply(
 
   const body = withSignature(signer, text.trim());
 
+  await requirePermission("bandeja");
   const { user } = await getUser();
   if (!user) return { ok: false, error: "No autenticado." };
 
@@ -121,6 +125,9 @@ export async function assignConversation(
 ): Promise<void> {
   await requirePermission("bandeja");
   const { supabase } = await getUser();
+  // Solo se asigna a quien opera la bandeja (no a Médicos, Tesorería, Pacientes ni inexistentes).
+  const { data: target } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (!can(normalizeRole((target as { role: string } | null)?.role), "bandeja")) return;
   await supabase
     .from("conversations")
     .update({ assigned_to: userId })

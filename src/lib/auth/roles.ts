@@ -39,11 +39,12 @@ const getProfile = cache(async (userId: string): Promise<Profile | null> => {
     .eq("id", userId)
     .maybeSingle();
   if (!full.error) raw = full.data as RawProfile | null;
-  else {
+  else if ((full.error as { code?: string }).code === "42703") {
     // Antes de aplicar la migración 0024 no existen doctor_id/active: se lee lo básico.
     const base = await supabase.from("profiles").select("id, role, full_name").eq("id", userId).maybeSingle();
     raw = base.data as RawProfile | null;
   }
+  // Cualquier otro error (red, permisos): sin perfil, no se asume nada.
   const role = normalizeRole(raw?.role);
   if (!raw || !role) return null;
   return { id: raw.id, role, full_name: raw.full_name, doctor_id: raw.doctor_id ?? null, active: raw.active ?? true };

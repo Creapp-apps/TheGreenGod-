@@ -45,7 +45,7 @@ grant execute on function public.can_front_office(), public.is_my_patient(uuid) 
 
 -- Políticas por rol ------------------------------------------------------------------------
 drop policy if exists "staff_read_contacts" on public.contacts;
-create policy "staff_read_contacts" on public.contacts for select to authenticated using (public.current_app_role() in ('presidente', 'administracion') or public.current_app_role() = 'tesoreria' or (public.current_app_role() = 'medico' and public.is_my_patient(id)));
+create policy "staff_read_contacts" on public.contacts for select to authenticated using (public.current_app_role() in ('presidente', 'administracion') or (public.current_app_role() = 'tesoreria' and exists (select 1 from public.members m where m.contact_id = contacts.id)) or (public.current_app_role() = 'medico' and public.is_my_patient(id)));
 drop policy if exists "staff_insert_contacts" on public.contacts;
 create policy "staff_insert_contacts" on public.contacts for insert to authenticated with check (public.current_app_role() in ('presidente', 'administracion'));
 drop policy if exists "staff_update_contacts" on public.contacts;
@@ -139,7 +139,7 @@ create policy "staff_read_case_events" on public.case_events for select to authe
 drop policy if exists "staff_insert_case_events" on public.case_events;
 create policy "staff_insert_case_events" on public.case_events for insert to authenticated with check (public.current_app_role() in ('presidente', 'administracion'));
 drop policy if exists "staff_update_case_events" on public.case_events;
-create policy "staff_update_case_events" on public.case_events for update to authenticated using (public.current_app_role() in ('presidente', 'administracion') or (public.current_app_role() = 'medico' and exists (select 1 from public.reprocann_cases c where c.id = case_id and c.doctor_id = public.my_doctor_id()))) with check (public.current_app_role() in ('presidente', 'administracion') or (public.current_app_role() = 'medico' and exists (select 1 from public.reprocann_cases c where c.id = case_id and c.doctor_id = public.my_doctor_id())));
+create policy "staff_update_case_events" on public.case_events for update to authenticated using (public.current_app_role() in ('presidente', 'administracion')) with check (public.current_app_role() in ('presidente', 'administracion'));
 
 drop policy if exists "staff_read_business_settings" on public.business_settings;
 create policy "staff_read_business_settings" on public.business_settings for select to authenticated using (public.is_staff());
@@ -342,6 +342,7 @@ begin
   ) then
     raise exception 'no_autorizado';
   end if;
+  perform set_config('app.advance_case', '1', true);
   update public.reprocann_cases
      set status      = p_new_status,
          approved_at = coalesce(p_approved_at, approved_at),
@@ -422,6 +423,140 @@ begin
     select p_case_id, 'recordatorio_renovacion', (e->>'scheduled_for')::date, e->>'message'
       from jsonb_array_elements(p_events) as e;
   end if;
+end;
+$$;
+
+-- lead_drawer: solo Presidente/Administración, y la lista de asignables excluye a médicos, tesorería, pacientes e inactivos ----
+create or replace function public.lead_drawer(p_lead_id uuid)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select case
+    when not public.can_front_office() then null
+    else jsonb_build_object(
+      'detail', (
+        select jsonb_build_object(
+          'id', l.id,
+          'status', l.status,
+          'classification', l.classification,
+          'channel_source', l.channel_source,
+          'created_at', l.created_at,
+          'contact_id', l.contact_id,
+          'notes', l.notes,
+          'converted_member_id', l.converted_member_id,
+          'codigo_vinculacion', l.codigo_vinculacion,
+          'numero_tramite', l.numero_tramite,
+          'dni', l.dni,
+          'edad', l.edad,
+          'domicilio', l.domicilio,
+          'localidad', l.localidad,
+          'provincia', l.provincia,
+          'medico_tratante', l.medico_tratante,
+          'medico_matricula', l.medico_matricula,
+          'diagnostico', l.diagnostico,
+          'dj_firma', l.dj_firma,
+          'dj_firmada_at', l.dj_firmada_at,
+          'dj_version', l.dj_version,
+          'contact', case when c.id is not null then
+            jsonb_build_object('display_name', c.display_name, 'phone', c.phone, 'email', c.email) end,
+          'assignee', case when p.id is not null then
+            jsonb_build_object('id', p.id, 'full_name', p.full_name) end,
+          'consents', coalesce((
+            select jsonb_agg(jsonb_build_object('kind', k.kind, 'accepted_at', k.accepted_at) order by k.accepted_at)
+            from public.consents k where k.contact_id = l.contact_id
+          ), '[]'::jsonb),
+          'events', coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'kind', e.kind, 'data', e.data, 'created_at', e.created_at,
+              'actor', case when a.id is not null then jsonb_build_object('full_name', a.full_name) end
+            ) order by e.created_at)
+            from public.lead_events e left join public.profiles a on a.id = e.actor_id
+            where e.lead_id = l.id
+          ), '[]'::jsonb)
+        )
+        from public.leads l
+        left join public.contacts c on c.id = l.contact_id
+        left join public.profiles p on p.id = l.assigned_to
+        where l.id = p_lead_id
+      ),
+      'users', coalesce((
+        select jsonb_agg(jsonb_build_object('id', u.id, 'full_name', u.full_name) order by u.full_name)
+        from public.profiles u
+        where u.active and u.role in ('presidente', 'administracion')
+      ), '[]'::jsonb)
+    )
+  end;
+$$;
+
+-- Candados de columnas para el Médico (la política limita FILAS; esto limita QUÉ puede cambiar) ----------------------
+-- Sin esto, un Médico podría reapuntar el contact_id de su turno o expediente a cualquier contacto (y así "ser su médico")
+-- o editar el estado de un expediente por fuera de la máquina de estados.
+create or replace function public.guard_medico_appointment_update()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if public.current_app_role() = 'medico'
+     and (to_jsonb(new) - 'status' - 'updated_at') is distinct from (to_jsonb(old) - 'status' - 'updated_at') then
+    raise exception 'no_autorizado: el médico solo puede cambiar el estado del turno';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists appointments_guard_medico on public.appointments;
+create trigger appointments_guard_medico
+  before update on public.appointments
+  for each row execute function public.guard_medico_appointment_update();
+
+create or replace function public.guard_medico_case_update()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if public.current_app_role() = 'medico' then
+    if new.contact_id is distinct from old.contact_id
+       or new.member_id is distinct from old.member_id
+       or new.doctor_id is distinct from old.doctor_id
+       or new.appointment_id is distinct from old.appointment_id
+       or new.created_by is distinct from old.created_by then
+      raise exception 'no_autorizado: el médico no puede reasignar el expediente';
+    end if;
+    -- El estado solo cambia a través de advance_case (que marca este flag).
+    if new.status is distinct from old.status and coalesce(current_setting('app.advance_case', true), '') <> '1' then
+      raise exception 'no_autorizado: el estado del expediente se cambia con las acciones del sistema';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists reprocann_cases_guard_medico on public.reprocann_cases;
+create trigger reprocann_cases_guard_medico
+  before update on public.reprocann_cases
+  for each row execute function public.guard_medico_case_update();
+
+-- Carrera entre dos Presidentes que se degradan a la vez: se serializa con un lock de transacción ----------------------
+create or replace function public.guard_last_presidente()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if old.role = 'presidente' and old.active
+     and (tg_op = 'DELETE' or new.role <> 'presidente' or not new.active) then
+    perform pg_advisory_xact_lock(hashtext('guard_last_presidente'));
+    if not exists (
+      select 1 from public.profiles
+      where role = 'presidente' and active and id <> old.id
+    ) then
+      raise exception 'ultimo_presidente';
+    end if;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
 end;
 $$;
 

@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   sub: "u1" as string | null,
   profile: null as null | Record<string, unknown>,
   extraColumnsMissing: false,
+  transientError: false,
   redirected: null as string | null,
 }));
 
@@ -26,6 +27,9 @@ vi.mock("@/lib/supabase/server", () => ({
       };
       b.eq = () => b;
       b.maybeSingle = async () => {
+        if (state.transientError && cols.includes("doctor_id")) {
+          return { data: null, error: { code: "08006", message: "connection failure" } };
+        }
         if (state.extraColumnsMissing && cols.includes("doctor_id")) {
           return { data: null, error: { code: "42703", message: "column does not exist" } };
         }
@@ -42,6 +46,7 @@ beforeEach(() => {
   state.sub = "u1";
   state.profile = null;
   state.extraColumnsMissing = false;
+  state.transientError = false;
   state.redirected = null;
 });
 
@@ -63,6 +68,14 @@ describe("getSessionProfile", () => {
     state.profile = { id: "u1", role: "agente", full_name: "Ana" };
     const p = await getSessionProfile();
     expect(p).toMatchObject({ role: "administracion", doctor_id: null, active: true });
+  });
+});
+
+describe("fallback anterior a 0024", () => {
+  test("un error transitorio NO asume perfil activo", async () => {
+    state.transientError = true;
+    state.profile = { id: "u1", role: "presidente", full_name: "Ana" };
+    expect(await getSessionProfile()).toBeNull();
   });
 });
 

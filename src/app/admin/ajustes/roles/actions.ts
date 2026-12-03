@@ -97,7 +97,9 @@ export async function inviteUser(input: {
   });
   if (pe) {
     console.error("[roles] no se pudo fijar el rol de la invitación", { code: pe.code });
-    return { ok: false, error: "error" };
+    // Sin rol asignado el usuario quedaría como Paciente con el mail ya enviado: se deshace la invitación.
+    await db.auth.admin.deleteUser(data.user.id);
+    return { ok: false, error: pe.code === "23505" ? "ficha_ocupada" : "error" };
   }
   revalidatePath("/admin/ajustes/roles");
   return { ok: true };
@@ -143,7 +145,8 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
     return { ok: false, error: error.message?.includes("ultimo_presidente") ? "ultimo_presidente" : "error" };
   }
   // Desactivar también bloquea el inicio de sesión; reactivar lo habilita.
-  await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
+  const { error: banError } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
+  if (banError) console.error("[roles] no se pudo (des)bloquear el inicio de sesión", { message: banError.message });
   revalidatePath("/admin/ajustes/roles");
   return { ok: true };
 }

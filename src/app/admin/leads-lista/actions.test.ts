@@ -14,7 +14,7 @@ function builder(table: string) {
   let mode = "";
   const result = () =>
     h.results[`${table}.${mode}`] ?? h.results[table] ?? { data: [], error: null, count: 0 };
-  for (const m of ["select", "eq", "is", "or", "order", "range", "update", "insert"]) {
+  for (const m of ["select", "eq", "is", "or", "order", "range", "update", "insert", "in"]) {
     b[m] = (...args: unknown[]) => {
       h.calls.push([`${table}.${m}`, args]);
       if (m === "update" || m === "insert") mode = m;
@@ -177,6 +177,7 @@ describe("getAssignableUsers", () => {
     const res = await getAssignableUsers();
     expect(find("profiles.select")[0][1]).toEqual(["id,full_name"]);
     expect(find("profiles.order")[0][1][0]).toBe("full_name");
+    expect(find("profiles.in")[0][1]).toEqual(["role", ["presidente", "administracion", "admin", "agente"]]);
     expect(res).toEqual([{ id: "p1", full_name: "Ana" }]);
   });
 });
@@ -226,7 +227,16 @@ describe("mutaciones", () => {
   const updates = () => find("leads.update");
 
   describe("assignLead", () => {
+    test("no se asigna a quien no opera la bandeja (médico, tesorería, inexistente)", async () => {
+      h.results["profiles"] = { data: { role: "medico" }, error: null };
+      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+      expect(await assignLead("l1", "p9")).toEqual({ ok: false, error: "destino_invalido" });
+      expect(updates()).toHaveLength(0);
+      h.results["profiles"] = { data: null, error: null };
+      expect((await assignLead("l1", "p9")).ok).toBe(false);
+    });
     test("ok: update + evento con actor de sesion", async () => {
+      h.results["profiles"] = { data: { role: "administracion" }, error: null };
       h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
       const res = await assignLead("l1", "p9");
       expect(requirePermission).toHaveBeenCalledWith("bandeja");
@@ -238,6 +248,7 @@ describe("mutaciones", () => {
       expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
     });
     test("0 filas -> error sin evento", async () => {
+      h.results["profiles"] = { data: { role: "administracion" }, error: null };
       h.results["leads.update"] = { data: [], error: null };
       const res = await assignLead("l1", "p9");
       expect(res.ok).toBe(false);
@@ -251,6 +262,7 @@ describe("mutaciones", () => {
       expect(inserts()[0][1][0]).toMatchObject({ data: { assigned_to: null } });
     });
     test("sin sesion -> error sin update", async () => {
+      h.results["profiles"] = { data: { role: "administracion" }, error: null };
       h.userId = null;
       const res = await assignLead("l1", "p9");
       expect(res.ok).toBe(false);

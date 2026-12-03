@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePermission, requireUser } from "@/lib/auth/roles";
+import { can, normalizeRole } from "@/lib/auth/permissions";
 import { createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canSetLeadStatus } from "@/lib/leads/status";
@@ -146,6 +147,8 @@ async function fetchAssignableUsers(supabase: Supabase): Promise<AssignableUsers
   const { data, error } = await supabase
     .from("profiles")
     .select("id,full_name")
+    // Solo quienes operan la bandeja (incluye los roles legados hasta aplicar la migración 0024).
+    .in("role", ["presidente", "administracion", "admin", "agente"])
     .order("full_name", { ascending: true });
   if (error) console.error("[leads-lista] getAssignableUsers falló", error);
   return (data ?? []) as AssignableUsers;
@@ -220,7 +223,7 @@ export async function getLeadDetail(
 export async function getLeadDrawerData(
   leadId: string,
 ): Promise<{ detail: LeadDetail | null; users: AssignableUsers }> {
-  await requireUser();
+  await requirePermission("bandeja");
   const supabase = await createServerClient();
   const { data, error } = await supabase.rpc("lead_drawer", { p_lead_id: leadId });
   if (error) {
@@ -273,6 +276,14 @@ export async function assignLead(
   const supabase = await createServerClient();
   const actorId = await sessionActorId(supabase);
   if (!actorId) return { ok: false, error: "sin_sesion" };
+
+  if (userId) {
+    // Solo se asigna a quien opera la bandeja.
+    const { data: target } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+    if (!can(normalizeRole((target as { role: string } | null)?.role), "bandeja")) {
+      return { ok: false, error: "destino_invalido" };
+    }
+  }
 
   const { data, error } = await supabase
     .from("leads")

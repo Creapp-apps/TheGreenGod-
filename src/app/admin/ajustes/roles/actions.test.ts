@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   invite: { error: null as null | { message: string }, id: "new1" },
   invited: [] as unknown[],
   upserts: [] as unknown[],
+  upsertError: null as null | { code: string; message: string },
+  deleted: [] as string[],
   updates: [] as { table: string; payload: unknown; id: unknown }[],
   banned: [] as unknown[],
 }));
@@ -28,6 +30,10 @@ vi.mock("@/lib/supabase/admin", () => ({
           h.banned.push({ id, attrs });
           return { error: null };
         },
+        deleteUser: async (id: string) => {
+          h.deleted.push(id);
+          return { error: null };
+        },
         listUsers: async () => ({ data: { users: [] }, error: null }),
       },
     },
@@ -45,7 +51,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       b.upsert = async (p: unknown) => {
         h.upserts.push(p);
-        return { error: null };
+        return { error: h.upsertError };
       };
       b.update = (p: unknown) => {
         mode = "update";
@@ -77,6 +83,8 @@ beforeEach(() => {
   h.invite = { error: null, id: "new1" };
   h.invited = [];
   h.upserts = [];
+  h.upsertError = null;
+  h.deleted = [];
   h.updates = [];
   h.banned = [];
 });
@@ -106,6 +114,17 @@ describe("inviteUser", () => {
     expect(r).toEqual({ ok: true });
     expect(h.invited[0]).toMatchObject({ email: "ana@club.com" });
     expect(h.upserts[0]).toMatchObject({ id: "new1", role: "medico", doctor_id: "d9", active: true, full_name: "Ana" });
+  });
+});
+
+describe("inviteUser: falla al fijar el rol", () => {
+  test("carrera en la ficha: error claro y se deshace el usuario creado", async () => {
+    h.upsertError = { code: "23505", message: "duplicate key" };
+    expect(await inviteUser({ email: "a@b.com", full_name: "A", role: "medico", doctor_id: "d9" })).toEqual({
+      ok: false,
+      error: "ficha_ocupada",
+    });
+    expect(h.deleted).toEqual(["new1"]);
   });
 });
 

@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   updateError: null as { message: string } | null,
 }));
 
+const requirePermission = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission }));
 vi.mock("@/lib/meta/send", () => ({ sendText }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -30,7 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { sendReply } from "./actions";
+import { sendReply, getConversationMessages, markConversationRead } from "./actions";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -119,5 +121,18 @@ describe("sendReply", () => {
     const res = await sendReply("c2", "hola");
     expect(res).toEqual({ ok: false, error: "boom" });
     expect(updates).toContainEqual({ handled_by: "human", bot_active: false });
+  });
+});
+
+describe("permiso de bandeja", () => {
+  test("sendReply, lectura y marcado exigen bandeja; sin permiso no envía ni consulta", async () => {
+    requirePermission.mockRejectedValue(new Error("REDIRECT:/acceso-denegado"));
+    sendText.mockClear();
+    await expect(sendReply("c1", "hola")).rejects.toThrow("REDIRECT");
+    await expect(getConversationMessages("c1")).rejects.toThrow("REDIRECT");
+    await expect(markConversationRead("c1")).rejects.toThrow("REDIRECT");
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
+    expect(sendText).not.toHaveBeenCalled();
+    requirePermission.mockResolvedValue({});
   });
 });
