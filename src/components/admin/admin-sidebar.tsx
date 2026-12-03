@@ -35,7 +35,7 @@ export function AdminSidebar({ email, groups, signOut }: { email: string | null;
       style={d(0)}
       data-rail={rail ? "true" : undefined}
       className={cn(
-        "tgg-slide-x flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-pub-line-dark bg-pub-night p-4 text-pub-on-night",
+        "tgg-slide-x hidden flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-pub-line-dark bg-pub-night p-4 text-pub-on-night md:flex",
         "md:sticky md:top-3 md:m-3 md:max-h-[calc(100dvh-1.5rem)] md:flex-col md:flex-nowrap md:items-stretch md:justify-start md:self-start md:overflow-y-auto md:overflow-x-hidden md:rounded-2xl md:border md:shadow-lg md:shadow-black/20",
         "md:transition-[width,padding] md:duration-300 md:ease-[cubic-bezier(.22,1,.36,1)]",
         rail ? "md:w-[4.5rem] md:px-2" : "md:w-60",

@@ -68,6 +68,7 @@ export function Select({
           "hover:border-neutral-400 focus-visible:border-neutral-900 focus-visible:ring-3 focus-visible:ring-neutral-900/10",
           "data-[popup-open]:border-neutral-900 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
           size === "sm" ? "px-2 py-1 text-xs" : "px-3 py-1.5 text-sm",
+          "max-md:min-h-[50px] max-md:rounded-xl max-md:border-pub-line max-md:bg-pub-mist max-md:px-4 max-md:text-base max-md:font-medium",
           className,
         )}
       >

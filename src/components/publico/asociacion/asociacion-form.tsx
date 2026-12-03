@@ -20,9 +20,9 @@ type FormIn = z.input<typeof asociacionDatosSchema>;
 type FormOut = z.output<typeof asociacionDatosSchema>;
 
 const field =
-  "w-full max-md:text-center rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
-const labelCls = "mb-1 block max-md:text-center text-sm font-medium text-pub-on-night";
-const errCls = "mt-1 max-md:text-center text-sm text-red-400";
+  "w-full max-md:min-h-[50px] max-md:rounded-xl max-md:px-4 max-md:text-left max-md:font-medium rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
+const labelCls = "mb-1 block max-md:px-1 max-md:text-left text-sm font-medium text-pub-on-night";
+const errCls = "mt-1 max-md:px-1 max-md:text-left text-sm text-red-400";
 
 function HelpTip({ text }: { text: string }) {
   return (
@@ -132,7 +132,7 @@ export function AsociacionForm() {
         animate={reduced ? undefined : "show"}
       >
         <Item>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="as-nombre" className={labelCls}>Nombre</label>
               <input id="as-nombre" autoComplete="given-name" className={field}
@@ -149,7 +149,7 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="as-dob" className={labelCls}>Fecha de nacimiento</label>
               <input type="hidden" {...register("edad")} />
@@ -177,7 +177,7 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="as-telefono" className={labelCls}>Teléfono</label>
               <PhoneField
@@ -190,7 +190,7 @@ export function AsociacionForm() {
               {errors.telefono ? (
                 <p className={errCls}>{errors.telefono.message}</p>
               ) : (
-                <p className="mt-1 max-md:text-center text-sm text-pub-on-night-dim">Sin 0 ni 15. Ej: 11 5555 0000</p>
+                <p className="mt-1 max-md:px-1 max-md:text-left text-sm text-pub-on-night-dim">Sin 0 ni 15. Ej: 11 5555 0000</p>
               )}
             </div>
             <div>
@@ -205,7 +205,7 @@ export function AsociacionForm() {
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Datos de tu REPROCANN</legend>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="as-codigo" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
                   Código de vinculación
@@ -231,7 +231,7 @@ export function AsociacionForm() {
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu domicilio</legend>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label htmlFor="as-domicilio" className={labelCls}>Calle y número</label>
                 <input id="as-domicilio" autoComplete="street-address" className={field}
@@ -257,7 +257,7 @@ export function AsociacionForm() {
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="as-medico" className={labelCls}>Médico tratante</label>
                 <input id="as-medico" className={field}
@@ -311,7 +311,7 @@ export function AsociacionForm() {
           )}
           <div className="flex justify-center">
             <button type="submit" disabled={isSubmitting}
-              className="inline-flex min-h-11 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60">
+              className="inline-flex min-h-11 items-center rounded-md max-md:w-full max-md:min-h-[51px] max-md:justify-center max-md:rounded-full max-md:px-8 max-md:text-base bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60">
               {isSubmitting ? "Preparando documento…" : "Continuar a la firma"}
             </button>
           </div>

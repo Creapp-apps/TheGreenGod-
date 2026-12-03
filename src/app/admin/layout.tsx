@@ -1,3 +1,5 @@
+import { MobileTableLabels } from "@/components/admin/mobile-table-labels";
+import { AdminDial } from "@/components/admin/admin-dial";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { navFor } from "@/components/admin/nav-config";
 import { getSessionProfile, requireStaff, requireUser } from "@/lib/auth/roles";
@@ -23,6 +25,8 @@ export default async function AdminLayout({
   return (
     <div className="admin-theme flex min-h-dvh flex-col md:flex-row">
       <AdminSidebar email={user.email} groups={groups} signOut={signOut} />
+      <MobileTableLabels />
+      <AdminDial email={user.email} groups={groups} signOut={signOut} />
       <main style={d(0.45)} className="tgg-rise min-w-0 flex-1 p-4 md:p-6">
         {children}
       </main>

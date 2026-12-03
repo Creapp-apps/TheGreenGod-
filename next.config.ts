@@ -10,6 +10,8 @@ const supabaseHost = (() => {
 })();
 
 const nextConfig: NextConfig = {
+  // Probar desde el celular en la red local (dev): sin esto Next bloquea los recursos de desarrollo.
+  allowedDevOrigins: ["192.168.*.*"],
   // Archivos que se suben desde el panel (comprobantes de compras y documentos de la ONG: hasta 10 MB).
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
   images: {

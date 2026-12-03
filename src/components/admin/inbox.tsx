@@ -264,7 +264,7 @@ export function Inbox({
   return (
     // reducedMotion="user": con movimiento reducido, motion omite transform/layout (queda solo opacidad).
     <MotionConfig reducedMotion="user">
-      <div className="flex h-[calc(100dvh-5rem)] flex-col">
+      <div data-chat-open={selectedConv ? "" : undefined} className="flex h-[calc(100dvh-5rem)] flex-col">
         <header className="mb-4">
           <h1 className="text-2xl font-semibold">Bandeja</h1>
           <p className="text-sm text-neutral-500">

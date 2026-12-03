@@ -61,11 +61,11 @@ export function CalendarToolbar({
     go(patch);
   };
 
-  const navBtn = "inline-flex items-center rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm transition-colors hover:bg-neutral-100 active:scale-95";
+  const navBtn = "inline-flex items-center rounded-md border border-neutral-300 px-2.5 py-1.5 text-sm max-md:min-h-10 max-md:rounded-full max-md:px-4 transition-colors hover:bg-neutral-100 active:scale-95";
   return (
     <div className="relative space-y-3">
       {!hideChips && (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Médico">
+        <div className="flex flex-wrap gap-2 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none]" role="tablist" aria-label="Médico">
           {doctors.map((d) => (
             <Link
               key={d.id}
@@ -75,8 +75,8 @@ export function CalendarToolbar({
               role="tab"
               aria-selected={d.id === nav.doctorId}
               className={cn(
-                "rounded-full border px-3 py-1 text-sm transition-all duration-200 active:scale-95",
-                d.id === nav.doctorId ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-300 hover:bg-neutral-100",
+                "rounded-full border px-3 py-1 text-sm transition-all duration-200 active:scale-95 max-md:shrink-0 max-md:whitespace-nowrap max-md:px-4 max-md:py-2",
+                d.id === nav.doctorId ? "border-neutral-900 bg-neutral-900 text-white max-md:border-m-primary max-md:bg-m-primary" : "border-neutral-300 hover:bg-neutral-100",
                 !d.active && d.id !== nav.doctorId && "opacity-60",
               )}
             >
@@ -110,7 +110,7 @@ export function CalendarToolbar({
           >
             <ChevronRight className="size-4" />
           </Link>
-          <h2 className="ml-2 text-base font-semibold capitalize" aria-live="polite">
+          <h2 className="ml-2 text-base font-semibold capitalize max-md:font-pub-serif max-md:text-xl max-md:font-medium" aria-live="polite">
             {rangeTitle(nav.view, nav.anchor)}
           </h2>
         </div>
@@ -124,7 +124,7 @@ export function CalendarToolbar({
           label="Mostrar cancelados y ausentes"
         />
         {nav.view !== "mes" && (
-          <div className="inline-flex items-center overflow-hidden rounded-md border border-neutral-300" role="group" aria-label="Zoom">
+          <div className="inline-flex items-center overflow-hidden rounded-md border border-neutral-300 max-md:hidden" role="group" aria-label="Zoom">
             <button
               type="button"
               onClick={() => stepZoom(-1)}
@@ -152,7 +152,7 @@ export function CalendarToolbar({
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-2.5 py-1.5 transition-colors hover:bg-neutral-100 active:scale-95"
+            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-2.5 py-1.5 transition-colors hover:bg-neutral-100 active:scale-95 max-md:hidden"
           >
             {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             {fullscreen ? "Salir de pantalla completa" : "Pantalla completa"}

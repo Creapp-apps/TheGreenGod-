@@ -30,7 +30,9 @@ export function Segmented({ value, onChange, options, "aria-label": ariaLabel, v
         <div
           role="group"
           aria-label={ariaLabel}
-          className={cn(toggle ? "grid auto-cols-fr grid-flow-col gap-1 rounded-md bg-neutral-100 p-1" : "flex flex-wrap gap-1", className)}
+          className={cn(toggle ? "grid auto-cols-fr grid-flow-col gap-1 rounded-md bg-neutral-100 p-1" : "flex flex-wrap gap-1",
+            // Celular: pista redonda a todo el ancho con la pestaña activa en blanco (tabs del kit).
+            "max-md:grid max-md:w-full max-md:auto-cols-fr max-md:grid-flow-col max-md:gap-0 max-md:rounded-full max-md:border max-md:border-pub-line max-md:bg-pub-mist max-md:p-0.5", className)}
         >
           {options.map((o) => {
             const active = o.value === value;
@@ -42,13 +44,13 @@ export function Segmented({ value, onChange, options, "aria-label": ariaLabel, v
                 onClick={() => onChange(o.value)}
                 whileTap={{ scale: 0.96 }}
                 className={cn(
-                  "relative rounded-md px-3 py-1.5 text-sm transition-colors duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600",
-                  active ? "font-medium text-white" : "text-neutral-600 hover:bg-neutral-100",
+                  "relative rounded-md px-3 py-1.5 text-sm max-md:h-10 max-md:rounded-full max-md:text-base max-md:font-semibold transition-colors duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600",
+                  active ? "font-medium text-white max-md:text-m-primary" : "text-neutral-600 hover:bg-neutral-100 max-md:text-m-subtle max-md:hover:bg-transparent",
                   toggle && !active && "hover:bg-white/60",
                 )}
               >
                 {active ? (
-                  <motion.span layoutId="pill" aria-hidden="true" className="absolute inset-0 rounded-md bg-neutral-900 shadow-sm" transition={PILL_SPRING} />
+                  <motion.span layoutId="pill" aria-hidden="true" className="absolute inset-0 rounded-md bg-neutral-900 shadow-sm max-md:rounded-full max-md:bg-white" transition={PILL_SPRING} />
                 ) : null}
                 <span className="relative">{o.label}</span>
               </motion.button>

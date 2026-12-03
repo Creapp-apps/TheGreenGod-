@@ -99,7 +99,7 @@ export function ChatWidget() {
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-[80] flex flex-col items-end gap-3">
+    <div className="fixed bottom-5 right-5 z-[80] max-md:hidden flex flex-col items-end gap-3">
       <AnimatePresence>
         {open && (
           <motion.section

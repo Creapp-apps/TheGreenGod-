@@ -117,7 +117,7 @@ export function CalendarShell(props: ShellProps) {
           onClick={() => setCreating(true)}
           aria-label="Agendar un nuevo turno"
           title="Nuevo turno"
-          className="group fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center rounded-full bg-neutral-900 text-white shadow-lg shadow-black/25 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:scale-95 motion-reduce:transition-none"
+          className="group fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center rounded-full bg-neutral-900 text-white max-md:bottom-[calc(83px+env(safe-area-inset-bottom)+1rem)] max-md:bg-m-primary shadow-lg shadow-black/25 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:scale-95 motion-reduce:transition-none"
         >
           <Plus className="size-6 transition-transform duration-300 group-hover:rotate-90 motion-reduce:transform-none" aria-hidden="true" />
         </button>

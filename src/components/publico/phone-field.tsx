@@ -6,10 +6,10 @@ import { AR_MOBILE_PREFIX, buildArPhone, digitsOnly } from "@/lib/phone/ar-phone
 const BOX = {
   // Formularios claros que viven dentro de `.pub-dark` (reserva de turnos).
   scope:
-    "rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700",
+    "max-md:min-h-[50px] max-md:rounded-xl max-md:px-4 max-md:font-medium rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700",
   // Formularios sobre fondo noche (contacto, asociación).
   night:
-    "rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500",
+    "max-md:min-h-[50px] max-md:rounded-xl max-md:px-4 max-md:font-medium rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500",
 } as const;
 
 /**

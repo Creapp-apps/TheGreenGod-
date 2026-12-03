@@ -54,6 +54,21 @@
   color: #eaf4ec;
 }
 
+/* Sistema móvil (UI kit): alias semánticos sobre la paleta pub-*, así hereda el verde de la plataforma.
+   primary = pub-green-600 (texto blanco 5.6:1). Prefijo m- para no tocar /admin ni el sitio público. */
+@theme inline {
+  --color-m-primary: var(--color-pub-green-600);
+  --color-m-primary-dark: var(--color-pub-green-800);
+  --color-m-primary-tint: var(--color-pub-green-100);
+  --color-m-accent: var(--color-pub-lime);
+  --color-m-ink: var(--color-pub-ink);
+  --color-m-body: var(--color-pub-muted);
+  --color-m-subtle: #6b8077;
+  --color-m-surface: var(--color-pub-mist);
+  --color-m-line: var(--color-pub-line);
+  --color-m-bar: #fafcfb;
+}
+
 /* Título de las páginas internas: sube desde una máscara al cargar. */
 @keyframes ph-rise {
   from { transform: translateY(108%); }
@@ -290,6 +305,18 @@ html[data-splash="out"] .tgg-splash {
   70% { transform: scale(1.18); opacity: 1; }
   100% { transform: scale(1); }
 }
+/* Pestaña de la rueda: late con un aro lima que se expande, para que se descubra y se recuerde. */
+@keyframes tgg-dial-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(184, 242, 74, 0.55), 0 10px 25px -10px rgba(0, 0, 0, 0.4); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(184, 242, 74, 0), 0 10px 25px -10px rgba(0, 0, 0, 0.4); }
+}
+.tgg-dial-pulse {
+  animation: tgg-dial-pulse 2s ease-in-out infinite;
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tgg-dial-pulse { animation: none; box-shadow: 0 0 0 3px rgba(184, 242, 74, 0.45); }
+}
 @keyframes tgg-breathe {
   0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
   50% { transform: scale(1.12); box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
@@ -429,4 +456,141 @@ html[data-splash="out"] .tgg-splash {
 .agenda-vt::view-transition-new(root) {
   animation-duration: 0.38s;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ───────────────────────────────────────────────────────────────────────────────
+   Panel /admin en el celular: estética del kit móvil (formularios, listas, tarjetas, hojas).
+   Todo por debajo de md y dentro de .admin-theme; en escritorio no cambia nada.
+   Va sin @layer a propósito: le gana a las utilidades de cada componente sin tocar cada archivo.
+   ─────────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 767.98px) {
+  .admin-theme {
+    font-family: var(--font-pub-sans), system-ui, sans-serif;
+  }
+
+  /* Con una conversación abierta, el compositor ocupa el borde inferior y la pestaña del menú
+     taparía el chat: se oculta (el botón de volver de la conversación sigue disponible). */
+  body:has([data-chat-open]) [data-dial] > button {
+    display: none;
+  }
+
+  /* Títulos de pantalla */
+  .admin-theme main h1 {
+    font-family: var(--font-pub-serif);
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 600;
+  }
+
+  /* Campos: 50 px, esquinas suaves, fondo gris verdoso. 16 px evita el zoom de iOS al enfocar. */
+  .admin-theme
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="submit"], [type="button"]),
+      select,
+      textarea
+    ) {
+    min-height: 50px;
+    border-radius: 12px;
+    border-color: var(--color-pub-line, #d3e1d8);
+    background-color: var(--color-pub-mist, #f1f6f3);
+    padding-inline: 16px;
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .admin-theme textarea {
+    min-height: 96px;
+    padding-block: 12px;
+  }
+
+  /* Botones de envío: píldora de 51 px */
+  .admin-theme button[type="submit"] {
+    min-height: 51px;
+    border-radius: 9999px;
+    padding-inline: 24px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  /* Tarjetas y contenedores con borde */
+  .admin-theme [class~="border-neutral-200"]:is([class~="rounded-md"], [class~="rounded-lg"], [class~="rounded-xl"]):not(button, a, input, select, textarea) {
+    border-radius: 16px;
+  }
+
+  /* Hojas: los diálogos suben desde abajo, a todo el ancho, con esquinas superiores redondeadas */
+  .admin-theme [class~="fixed"][class~="inset-0"][class*="bg-black/"]:not([class~="z-40"]) {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .admin-theme [class~="fixed"][class~="inset-0"][class*="bg-black/"]:not([class~="z-40"]) > [class~="bg-white"] {
+    margin: 0 auto;
+    max-width: 430px;
+    max-height: 92dvh;
+    overflow-y: auto;
+    border-radius: 28px 28px 0 0;
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+
+  /* Tablas → tarjetas. El primer dato es el título; el resto, etiqueta / valor. Las etiquetas
+     salen del encabezado (data-label, ver MobileTableLabels). */
+  .admin-theme div:has(> table) {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .admin-theme table,
+  .admin-theme table tbody {
+    display: grid;
+    width: 100%;
+    gap: 12px;
+  }
+  .admin-theme table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .admin-theme table tbody > tr {
+    display: grid;
+    gap: 8px;
+    border: 1px solid var(--color-pub-line, #d3e1d8);
+    border-radius: 16px;
+    background: #fff;
+    padding: 16px;
+  }
+  .admin-theme table tbody > tr > :is(td, th) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border: 0;
+    padding: 0;
+    text-align: right;
+    font-size: 14px;
+  }
+  .admin-theme table tbody > tr > :is(td, th)::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    text-align: left;
+    font-size: 12px;
+    color: var(--color-m-subtle, #6b8077);
+  }
+  .admin-theme table tbody > tr > :is(td, th)[data-label=""]::before,
+  .admin-theme table tbody > tr > :is(td, th):not([data-label])::before {
+    display: none;
+  }
+  .admin-theme table tbody > tr > :is(td, th):first-child {
+    display: block;
+    text-align: left;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .admin-theme table tbody > tr > :is(td, th):first-child::before {
+    display: none;
+  }
+  .admin-theme table tbody > tr > [colspan] {
+    display: block;
+    text-align: left;
+  }
 }

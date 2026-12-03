@@ -27,9 +27,9 @@ const SUCCESS_REDIRECT_MS = 5500;
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700";
 const field =
-  "w-full max-md:text-center rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700";
-const labelCls = "mb-1 block max-md:text-center text-sm font-medium text-pub-ink";
-const errCls = "mt-1 max-md:text-center text-sm text-red-800";
+  "w-full max-md:min-h-[50px] max-md:rounded-xl max-md:px-4 max-md:text-left max-md:font-medium rounded-md border border-pub-line bg-white px-3 py-2.5 text-base text-pub-ink placeholder:text-pub-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 aria-[invalid=true]:border-red-700";
+const labelCls = "mb-1 block max-md:px-1 max-md:text-left text-sm font-medium text-pub-ink";
+const errCls = "mt-1 max-md:px-1 max-md:text-left text-sm text-red-800";
 const h2Cls = "max-md:text-center font-pub-serif text-2xl font-semibold leading-tight text-pub-ink outline-none";
 
 type Status = "idle" | "loading" | "ready" | "error";
@@ -322,7 +322,7 @@ export function BookingFlow({
                   {errors.codigoVinculacion.message}
                 </p>
               ) : (
-                <p id="bk-codigo-help" className="mt-1 max-md:text-center text-sm text-pub-ink/70">
+                <p id="bk-codigo-help" className="mt-1 max-md:px-1 max-md:text-left text-sm text-pub-ink/70">
                   Lo necesitamos para tu consulta.{" "}
                   <a href="/guias/reprocann" target="_blank" rel="noreferrer" className="font-medium underline">
                     ¿No lo tenés? Te guiamos paso a paso
@@ -331,7 +331,7 @@ export function BookingFlow({
               )}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="bk-dni" className={labelCls}>
                   DNI
@@ -373,7 +373,7 @@ export function BookingFlow({
                     {errors.telefono.message}
                   </p>
                 ) : (
-                  <p id="bk-telefono-help" className="mt-1 max-md:text-center text-sm text-pub-muted">
+                  <p id="bk-telefono-help" className="mt-1 max-md:px-1 max-md:text-left text-sm text-pub-muted">
                     Sin 0 ni 15. Ej: 11 5555 0000
                   </p>
                 )}
@@ -446,7 +446,7 @@ export function BookingFlow({
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`inline-flex min-h-11 items-center rounded-md bg-pub-green-700 px-6 text-base font-semibold text-white hover:bg-pub-green-800 disabled:opacity-60 ${focus}`}
+              className={`inline-flex min-h-11 items-center rounded-md max-md:w-full max-md:min-h-[51px] max-md:justify-center max-md:rounded-full max-md:px-8 max-md:text-base bg-pub-green-700 px-6 text-base font-semibold text-white hover:bg-pub-green-800 disabled:opacity-60 ${focus}`}
             >
               {isSubmitting ? "Reservando…" : "Reservar consulta"}
             </button>

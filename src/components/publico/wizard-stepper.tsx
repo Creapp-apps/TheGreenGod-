@@ -3,7 +3,7 @@ import type { WizardStep } from "@/lib/publico/wizard";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-green-700";
-const btn = `inline-flex min-h-11 items-center rounded-md border border-pub-green-700 px-5 text-base font-semibold text-pub-green-700 hover:bg-pub-mist ${focus}`;
+const btn = `inline-flex min-h-11 items-center rounded-md max-md:min-h-[51px] max-md:rounded-full max-md:px-6 border border-pub-green-700 px-5 text-base font-semibold text-pub-green-700 hover:bg-pub-mist ${focus}`;
 
 export function WizardStepper({ steps }: { steps: WizardStep[] }) {
   return (

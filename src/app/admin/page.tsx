@@ -29,7 +29,7 @@ function Tile({ href, label, value, hint, Icon, alert }: { href: string; label: 
   return (
     <Link
       href={href}
-      className="group relative flex flex-col gap-1 rounded-xl border border-neutral-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-neutral-400 hover:shadow-sm"
+      className="group relative flex flex-col gap-1 rounded-xl border border-neutral-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-neutral-400 hover:shadow-sm max-md:bg-pub-mist"
     >
       <div className="flex items-center justify-between text-neutral-500">
         <span className="flex items-center gap-2 text-sm">
@@ -38,7 +38,7 @@ function Tile({ href, label, value, hint, Icon, alert }: { href: string; label: 
         </span>
         {alert ? <Badge n={value} /> : null}
       </div>
-      <p className="text-3xl font-semibold tabular-nums text-neutral-900">{value}</p>
+      <p className="text-3xl font-semibold tabular-nums text-neutral-900 max-md:text-m-primary">{value}</p>
       <p className="text-xs text-neutral-500">{hint}</p>
     </Link>
   );
@@ -48,11 +48,11 @@ function Panel({ title, href, count, children }: { title: string; href: string; 
   return (
     <section className="rounded-xl border border-neutral-200 bg-white">
       <header className="flex items-center justify-between border-b border-neutral-100 px-4 py-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
+        <h2 className="flex items-center gap-2 text-sm font-semibold max-md:font-pub-serif max-md:text-lg max-md:font-medium">
           {title}
           {count ? <Badge n={count} /> : null}
         </h2>
-        <Link href={href} className="text-xs text-neutral-500 hover:text-neutral-900">
+        <Link href={href} className="text-xs text-neutral-500 hover:text-neutral-900 max-md:text-sm max-md:font-medium max-md:text-m-primary">
           Ver todo →
         </Link>
       </header>
@@ -129,7 +129,7 @@ export default async function PanoramaPage() {
             <Empty text="No hay formularios pendientes." />
           ) : (
             data.leads.map((l) => (
-              <Link key={l.id} href="/admin/leads" className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+              <Link key={l.id} href="/admin/leads" className="flex min-h-[62px] items-center gap-3 px-4 py-3 hover:bg-neutral-50">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100">
                   <Globe className="size-4 text-emerald-700" />
                 </span>
@@ -150,7 +150,7 @@ export default async function PanoramaPage() {
             data.convs.map((c) => {
               const Icon = CHANNEL_ICON[c.channel as keyof typeof CHANNEL_ICON] ?? Inbox;
               return (
-                <Link key={c.id} href="/admin/leads" className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+                <Link key={c.id} href="/admin/leads" className="flex min-h-[62px] items-center gap-3 px-4 py-3 hover:bg-neutral-50">
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-neutral-100">
                     <Icon className="size-4 text-neutral-600" />
                   </span>
@@ -173,7 +173,7 @@ export default async function PanoramaPage() {
             <Empty text="No hay turnos en los próximos 7 días." />
           ) : (
             data.appointments.map((a) => (
-              <Link key={a.id} href="/admin/turnos" className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+              <Link key={a.id} href="/admin/turnos" className="flex min-h-[62px] items-center gap-3 px-4 py-3 hover:bg-neutral-50">
                 <span className="w-16 shrink-0 text-center">
                   <span className="block text-xs capitalize text-neutral-500">{apptDay.format(new Date(a.start))}</span>
                   <span className="block text-sm font-semibold tabular-nums">{timeFmt.format(new Date(a.start))}</span>
@@ -197,7 +197,7 @@ export default async function PanoramaPage() {
             <Empty text="Ningún REPROCANN vence en los próximos 30 días." />
           ) : (
             data.expiring.map((e) => (
-              <Link key={e.id} href={`/admin/expedientes/${e.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-neutral-50">
+              <Link key={e.id} href={`/admin/expedientes/${e.id}`} className="flex min-h-[62px] items-center gap-3 px-4 py-3 hover:bg-neutral-50">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-100">
                   <Users className="size-4 text-amber-800" />
                 </span>

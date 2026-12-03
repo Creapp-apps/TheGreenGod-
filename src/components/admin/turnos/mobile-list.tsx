@@ -42,7 +42,7 @@ export function MobileList({
         const free = slots.filter((s) => dayKey(s.starts_at, tz) === d);
         return (
           <section key={d} className="space-y-2">
-            <h3 className={cn("text-sm font-semibold capitalize", d === today && "text-emerald-700")}>
+            <h3 className={cn("font-pub-serif text-xl capitalize", d === today && "text-m-primary")}>
               {formatDay(`${d}T15:00:00Z`, "UTC")}
               {d === today && " · hoy"}
             </h3>
@@ -53,7 +53,7 @@ export function MobileList({
                   key={a.id}
                   type="button"
                   onClick={() => onOpen(a)}
-                  className={cn("flex w-full flex-wrap items-center gap-2 rounded-md border p-2 text-left text-sm", STATUS_STYLE[a.status])}
+                  className={cn("flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border px-4 py-3 text-left text-sm", STATUS_STYLE[a.status])}
                 >
                   <span className="font-medium">
                     {formatTime(a.starts_at, tz)} - {formatTime(a.ends_at, tz)}
@@ -72,7 +72,7 @@ export function MobileList({
                     type="button"
                     disabled={!doctorActive || (nowMs !== null && Date.parse(s.starts_at) <= nowMs)}
                     onClick={() => onBook(s)}
-                    className="rounded-md border border-dashed border-emerald-300 px-2.5 py-1 text-xs text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+                    className="min-h-10 rounded-full border border-m-primary/30 bg-m-primary-tint/50 px-4 text-sm font-medium text-m-primary hover:bg-m-primary-tint disabled:opacity-40"
                   >
                     {slotLabel(s.starts_at, s.ends_at, tz)}
                   </button>
