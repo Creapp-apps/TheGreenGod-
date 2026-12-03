@@ -30,7 +30,7 @@ export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
 export const PLATFORM_TABLES: readonly string[] = ["tenants", "tenant_domains", "tenant_counters"];
 
 /** Funciones definer con parámetro de tenant aceptadas: solo devuelven un booleano de estado de la ONG (no leen datos de negocio). */
-export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = ["tenant_is_active"];
+export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = ["tenant_is_active(uuid)"];
 
 type PolicyRow = { tablename: string; policyname: string; permissive: string; cmd: string; roles: string[]; qual: string | null; with_check: string | null };
 
@@ -99,15 +99,16 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
   }
 
   // Funciones security definer: search_path fijo y sin parámetro de tenant.
-  const fns = await db.query<{ name: string; definer: boolean; config: string[] | null; args: string[] | null }>(`
-    select p.proname as name, p.prosecdef as definer, p.proconfig as config, p.proargnames as args
+  const fns = await db.query<{ name: string; definer: boolean; config: string[] | null; args: string[] | null; sig: string }>(`
+    select p.proname as name, p.prosecdef as definer, p.proconfig as config, p.proargnames as args,
+           oidvectortypes(p.proargtypes) as sig
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prokind = 'f'`);
   for (const f of fns.rows) {
     if (!f.definer) continue;
     const obj = `public.${f.name}`;
     if (!(f.config ?? []).some((c) => c.startsWith("search_path="))) add("definer_no_search_path", obj);
-    if (!DEFINER_TENANT_PARAM_ALLOWED.includes(f.name) && (f.args ?? []).some((a) => /tenant/i.test(a))) add("definer_takes_tenant_param", obj);
+    if (!DEFINER_TENANT_PARAM_ALLOWED.includes(`${f.name}(${f.sig})`) && (f.args ?? []).some((a) => /tenant/i.test(a))) add("definer_takes_tenant_param", obj);
   }
 
   // Buckets de storage: deben tener una política por prefijo de ONG (foldername).

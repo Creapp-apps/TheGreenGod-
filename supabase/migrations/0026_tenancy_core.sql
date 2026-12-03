@@ -6,6 +6,7 @@ begin;
 -- ---------- Tablas de plataforma (solo service_role / dueño) ----------
 create table if not exists public.tenants (
   id uuid primary key default gen_random_uuid(),
+  -- decisión: se permiten guiones dobles en el slug (ej. 'a--b'); solo se exige minúscula/dígito en los extremos
   slug text not null unique check (slug ~ '^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$'),
   name text not null,
   legal_name text,
@@ -104,22 +105,32 @@ begin
 end
 $$;
 
+-- Id de la única ONG activa (null si hay 0 o más de una). Definer: el invocante no lee `tenants`.
+create or replace function public.sole_active_tenant()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select t.id from public.tenants t
+  where t.status = 'active' and (select count(*) from public.tenants a where a.status = 'active') = 1
+$$;
+
 -- TEMPORAL (se retira en la Fase 3): con una segunda ONG activa deja de aplicar y obliga a resolver el tenant.
 create or replace function public.tenant_default_fallback()
 returns trigger
 language plpgsql
+security definer
 set search_path = public, pg_temp
 as $$
-declare
-  only_one uuid;
 begin
+  -- definer: corre también para anon/authenticated sin permisos sobre `tenants` ni EXECUTE de las funciones
   if new.tenant_id is null then
     new.tenant_id := public.current_tenant_id();
   end if;
   if new.tenant_id is null then
-    select t.id into only_one from public.tenants t
-    where t.status = 'active' and (select count(*) from public.tenants a where a.status = 'active') = 1;
-    new.tenant_id := only_one;
+    new.tenant_id := public.sole_active_tenant();
   end if;
   if new.tenant_id is null then
     raise exception 'tenant_id requerido';
@@ -131,7 +142,7 @@ $$;
 create or replace function public.next_tenant_counter(p_key text)
 returns bigint
 language plpgsql
-security invoker
+security definer
 set search_path = public, pg_temp
 as $$
 declare
@@ -151,8 +162,8 @@ $$;
 
 -- Ejecución: nunca anon/PUBLIC.
 revoke all on function public.tenant_is_active(uuid), public.current_tenant_id(), public.forbid_tenant_change(),
-  public.tenant_default_fallback(), public.next_tenant_counter(text) from public, anon, authenticated;
+  public.tenant_default_fallback(), public.next_tenant_counter(text), public.sole_active_tenant() from public, anon, authenticated;
 grant execute on function public.tenant_is_active(uuid), public.current_tenant_id() to authenticated, service_role;
-grant execute on function public.next_tenant_counter(text) to service_role;
+grant execute on function public.next_tenant_counter(text), public.sole_active_tenant() to authenticated, service_role;
 
 commit;

@@ -1,6 +1,7 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
+import { restAs } from "./rest";
 import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
 
@@ -176,6 +177,28 @@ describe("next_tenant_counter", () => {
   test("sin tenant da error", async () => {
     await expect(db.query("select public.next_tenant_counter('k')")).rejects.toThrow(/tenant/i);
   });
+
+  test("vía API real: usuario autenticado de A y de B cuentan 1,2,3 de forma independiente", async () => {
+    const a = asUser(seeded, "A", "presidente");
+    const b = asUser(seeded, "B", "presidente");
+    const seq = async (r: typeof a) => {
+      const out: unknown[] = [];
+      for (let i = 0; i < 3; i++) out.push((await r.rpc("next_tenant_counter", { p_key: "api" })).rows[0]);
+      return out;
+    };
+    expect(await seq(a)).toEqual([1, 2, 3]);
+    expect(await seq(b)).toEqual([1, 2, 3]);
+    const { rows } = await db.query("select tenant_id, value from public.tenant_counters where key = 'api' order by tenant_id");
+    expect(rows.map((r) => [r.tenant_id, Number(r.value)])).toEqual([
+      [TENANTS.A.id, 3],
+      [TENANTS.B.id, 3],
+    ]);
+  });
+
+  test("anon no puede ejecutarla", async () => {
+    const r = await restAs(null).rpc("next_tenant_counter", { p_key: "x" });
+    expect([401, 403]).toContain(r.status);
+  });
 });
 
 describe("triggers auxiliares", () => {
@@ -194,6 +217,66 @@ describe("triggers auxiliares", () => {
       const { rows } = await db.query("select tenant_id from zz_t where id = 2");
       expect(rows[0].tenant_id).toBe(TENANTS.A.id);
       await expect(db.query("update zz_t set tenant_id = $1 where id = 2", [TENANTS.B.id])).rejects.toThrow(/no se puede modificar/);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+});
+
+describe("fallback bajo roles reales", () => {
+  const claims = JSON.stringify({ role: "authenticated" }); // sin app_metadata
+
+  async function insertAs(role: "authenticated" | "anon", activeCount: "one" | "two"): Promise<string | Error> {
+    await db.query("begin");
+    try {
+      await db.query("create temp table zz_f (id int, tenant_id uuid) on commit drop");
+      await db.query("grant all on zz_f to anon, authenticated");
+      await db.query("create trigger b before insert on zz_f for each row execute function public.tenant_default_fallback()");
+      if (activeCount === "one") await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+      await db.query("select set_config('request.jwt.claims', $1, true)", [claims]);
+      await db.query(`set local role ${role}`);
+      try {
+        const { rows } = await db.query("insert into zz_f (id) values (1) returning tenant_id");
+        return rows[0].tenant_id;
+      } catch (e) {
+        return e as Error;
+      }
+    } finally {
+      await db.query("rollback");
+    }
+  }
+
+  test.each(["authenticated", "anon"] as const)("%s con una sola ONG activa: usa la única", async (role) => {
+    expect(await insertAs(role, "one")).toBe(TGG);
+  });
+
+  test.each(["authenticated", "anon"] as const)("%s con dos ONG activas: tenant_id requerido", async (role) => {
+    const r = await insertAs(role, "two");
+    expect(r).toBeInstanceOf(Error);
+    expect((r as Error).message).toMatch(/tenant_id requerido/);
+  });
+});
+
+describe("privilegios de ejecución", () => {
+  async function canExecute(role: string, sig: string): Promise<boolean> {
+    const { rows } = await db.query("select has_function_privilege($1, $2, 'execute') as ok", [role, sig]);
+    return rows[0].ok;
+  }
+  test.each(["forbid_tenant_change()", "tenant_default_fallback()"])("authenticated no ejecuta %s", async (sig) => {
+    expect(await canExecute("authenticated", `public.${sig}`)).toBe(false);
+  });
+  test.each(["current_tenant_id()", "tenant_is_active(uuid)", "next_tenant_counter(text)", "sole_active_tenant()"])("anon no ejecuta %s", async (sig) => {
+    expect(await canExecute("anon", `public.${sig}`)).toBe(false);
+  });
+  test.each(["next_tenant_counter(text)", "sole_active_tenant()"])("authenticated y service_role ejecutan %s", async (sig) => {
+    expect(await canExecute("authenticated", `public.${sig}`)).toBe(true);
+    expect(await canExecute("service_role", `public.${sig}`)).toBe(true);
+  });
+  test("authenticated no escribe tenant_counters", async () => {
+    await db.query("begin");
+    try {
+      await db.query("set local role authenticated");
+      await expect(db.query("insert into public.tenant_counters (tenant_id, key) values ($1, 'x')", [TENANTS.A.id])).rejects.toThrow(/permission denied/i);
     } finally {
       await db.query("rollback");
     }
