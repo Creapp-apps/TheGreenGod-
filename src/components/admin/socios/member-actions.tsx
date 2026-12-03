@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { deleteMember } from "@/app/admin/socios/actions";
+import { HoldToConfirmButton } from "@/components/admin/ui/hold-to-confirm-button";
 
 export function MemberActions({
   memberId,
@@ -74,7 +75,7 @@ export function MemberActions({
           >
             <h2 className="text-base font-semibold">Eliminar a {name}</h2>
             <p className="text-sm text-neutral-600">
-              Esta acción es permanente. Si el socio tiene historial, no se podrá borrar.
+              Esta acción es permanente. Para confirmar, mantené apretado el botón “Eliminar socio” durante 3 segundos. Si el socio tiene historial, no se podrá borrar.
             </p>
             {error && (
               <p role="alert" className="text-sm text-red-600">
@@ -90,15 +91,11 @@ export function MemberActions({
               >
                 Cancelar
               </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={confirm}
-                className="flex items-center gap-2 rounded-md bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-40"
-              >
-                {pending && <Loader2 className="size-4 animate-spin" />}
-                Eliminar
-              </button>
+              <HoldToConfirmButton
+                label="Eliminar socio"
+                pending={pending}
+                onConfirm={confirm}
+              />
             </div>
           </div>
         </div>
