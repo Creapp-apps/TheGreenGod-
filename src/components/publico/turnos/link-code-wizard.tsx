@@ -115,7 +115,7 @@ export function LinkCodeWizard({
           <a
             href={s.link.href}
             {...(s.link.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}
-            className={`${btn} border-2 border-white/40 bg-white/10 text-pub-on-night hover:bg-white hover:text-pub-night`}
+            className={`${btn} bg-pub-lime text-pub-night hover:brightness-110`}
           >
             {s.link.label} <ExternalLink className="size-4" aria-hidden="true" />
           </a>

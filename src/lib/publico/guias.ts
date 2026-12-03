@@ -150,16 +150,16 @@ export const GUIAS: Guide[] = [
         link: { label: "Ir a Mi Argentina", href: "https://mi.argentina.gob.ar" },
       },
       {
-        title: "Pasá al REPROCANN pegando el enlace",
+        title: "Pasá al REPROCANN",
         body: [
-          "Con la sesión iniciada, copiá este enlace: https://reprocann.msal.gob.ar/home",
-          "Pegalo vos mismo en la barra de direcciones del navegador y apretá Enter.",
+          "Con la sesión de Mi Argentina iniciada, tocá el botón de abajo: se abre el REPROCANN en una pestaña nueva.",
           "Vas a ver el inicio del REPROCANN con la consigna “Seleccioná un perfil para operar en el registro”.",
         ],
         mock: "rp-perfiles",
+        link: { label: "Clic acá para ir a REPROCANN · Mi Argentina", href: "https://reprocann.msal.gob.ar/home" },
         callout: {
           kind: "importante",
-          text: "Hacelo de forma manual. Pegar el enlace es lo que permite que el sistema tome tu sesión activa de Mi Argentina; si entrás desde un buscador o un enlace, no funciona.",
+          text: "Dejá abierta la sesión de Mi Argentina en este mismo navegador. Si el REPROCANN te pide ingresar de nuevo o no ves los perfiles, cerrá esa pestaña, copiá https://reprocann.msal.gob.ar/home, pegalo vos mismo en la barra de direcciones y apretá Enter.",
         },
       },
       {
