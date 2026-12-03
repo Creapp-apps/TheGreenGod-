@@ -100,7 +100,7 @@ const lead = (over: Record<string, unknown> = {}) => ({
 const booking = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
   dni: "30111222",
-  codigoVinculacion: "ab12-cd",
+  codigoVinculacion: "ab12 cd34 ef567",
   telefono: "1155550000",
   email: "ana@x.com",
   consentimiento: true,
@@ -333,7 +333,7 @@ describe("código de vinculación", () => {
     const r = await publicBookAppointment(booking());
     expect(r.ok).toBe(true);
     expect(writes("reprocann_cases")[0].payload).toMatchObject({
-      codigo_vinculacion: "AB12-CD",
+      codigo_vinculacion: "AB12CD34EF567",
       status: "vinculacion",
       contact_id: "c1",
     });
@@ -359,7 +359,7 @@ describe("código de vinculación", () => {
     expect(r.ok).toBe(true);
     expect(writes("reprocann_cases")).toHaveLength(0);
     const upd = calls.find((c) => c.table === "reprocann_cases" && c.op === "update");
-    expect(upd?.payload).toMatchObject({ codigo_vinculacion: "AB12-CD" });
+    expect(upd?.payload).toMatchObject({ codigo_vinculacion: "AB12CD34EF567" });
   });
 
   test("falla al guardar el expediente: el turno igual queda", async () => {

@@ -16,7 +16,7 @@ describe("wizard-state", () => {
     expect(parseWizard('{"phase":"pasos","step":-3,"done":[]}', 7)).toEqual({ phase: "pasos", step: 0, done: [] });
   });
   test("reservar con código válido se conserva; inválido -> codigo", () => {
-    expect(parseWizard('{"phase":"reservar","code":"AB12-CD"}', 7)).toEqual({ phase: "reservar", code: "AB12-CD" });
+    expect(parseWizard('{"phase":"reservar","code":"AB12CD34EF567"}', 7)).toEqual({ phase: "reservar", code: "AB12CD34EF567" });
     expect(parseWizard('{"phase":"reservar","code":"x"}', 7)).toEqual({ phase: "codigo" });
   });
 });

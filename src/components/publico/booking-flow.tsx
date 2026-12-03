@@ -306,13 +306,13 @@ export function BookingFlow({
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                maxLength={LINK_CODE_MAX}
+                maxLength={LINK_CODE_MAX + 7}
                 className={field}
                 aria-invalid={errors.codigoVinculacion ? true : undefined}
                 aria-describedby={errors.codigoVinculacion ? "bk-codigo-err" : "bk-codigo-help"}
                 {...register("codigoVinculacion", {
                   onChange: (e) => {
-                    e.target.value = normalizeLinkCode(e.target.value);
+                    e.target.value = normalizeLinkCode(e.target.value).slice(0, LINK_CODE_MAX);
                   },
                 })}
               />

@@ -135,7 +135,7 @@ function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) =
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
   const valid = isValidLinkCode(value);
-  const showError = value.length > 0 && !valid && (touched || value.length >= 6);
+  const showError = value.length > 0 && !valid && (touched || value.length >= 13);
   return (
     <section aria-labelledby="code-title" className="space-y-5">
       <h2 id="code-title" className="font-pub-serif text-2xl font-semibold text-pub-on-night">
@@ -157,9 +157,9 @@ function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) =
         <input
           id="gate-code"
           value={value}
-          onChange={(e) => setValue(normalizeLinkCode(e.target.value))}
+          onChange={(e) => setValue(normalizeLinkCode(e.target.value).slice(0, LINK_CODE_MAX))}
           onBlur={() => setTouched(true)}
-          maxLength={LINK_CODE_MAX}
+          maxLength={LINK_CODE_MAX + 7} // deja pegar con espacios o guiones; se normaliza y recorta
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
@@ -168,7 +168,7 @@ function CodeStep({ onBack, onOk }: { onBack: () => void; onOk: (code: string) =
           className="min-h-11 w-full rounded-lg border-2 border-pub-on-night/30 bg-pub-on-night/5 px-4 text-lg tracking-widest text-pub-on-night outline-none focus:border-pub-lime"
         />
         <p id="gate-code-msg" className={"text-sm " + (showError ? "text-red-300" : "text-pub-on-night-dim")} aria-live={showError ? "polite" : "off"}>
-          {showError ? "Revisá tu código de vinculación: debe tener entre 6 y 20 letras, números o guiones." : valid ? "Código válido." : " "}
+          {showError ? "Revisá tu código de vinculación: debe tener 13 letras y números." : valid ? "Código válido." : " "}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button type="button" onClick={onBack} className="text-sm font-semibold text-pub-on-night underline">
