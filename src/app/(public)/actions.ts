@@ -105,7 +105,10 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = publicBookingSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success) {
+    const onlyCode = parsed.error.issues.every((i) => i.path[0] === "codigoVinculacion");
+    return { ok: false, error: onlyCode ? "codigo_invalido" : "datos_invalidos" };
+  }
   const v = parsed.data;
 
   const startMs = Date.parse(v.startsAt);
@@ -123,6 +126,7 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     dni: v.dni,
     telefono: v.telefono,
     email: v.email,
+    codigoVinculacion: v.codigoVinculacion,
     origin: "web",
     consentKind: "booking_web",
   });

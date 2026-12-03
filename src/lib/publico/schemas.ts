@@ -1,3 +1,4 @@
+import { isValidLinkCode, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { z } from "zod";
 
 const consentimiento = z.literal(true, {
@@ -36,6 +37,10 @@ export const publicBookingSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{7,8}$/, "Ingresá tu DNI: 7 u 8 números, sin puntos."),
+  codigoVinculacion: z
+    .string("Ingresá tu código de vinculación.")
+    .transform(normalizeLinkCode)
+    .refine(isValidLinkCode, "Revisá tu código de vinculación."),
   telefono: z.string().trim().min(1, "Ingresá tu teléfono."),
   email: z.string().trim().email("Ingresá un email válido."),
   consentimiento,

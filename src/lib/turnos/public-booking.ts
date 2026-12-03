@@ -32,6 +32,8 @@ export type BookInput = {
   dni: string;
   telefono: string;
   email: string;
+  /** Ya normalizado. Obligatorio en la web (lo exige el schema); el bot no lo manda. */
+  codigoVinculacion?: string;
   origin: "web" | "whatsapp";
   consentKind: "booking_web" | "booking_whatsapp";
 };
@@ -170,6 +172,41 @@ export type BookResult = {
   contactId?: string;
 };
 
+/** Guarda el código en el expediente activo del contacto (o crea uno). Nunca lanza: el turno ya existe. */
+export async function saveLinkCode(
+  db: Db,
+  p: { contactId: string; doctorId: string; appointmentId: string; code: string },
+): Promise<void> {
+  try {
+    const { data: existing } = await db
+      .from("reprocann_cases")
+      .select("id,doctor_id,appointment_id")
+      .eq("contact_id", p.contactId)
+      .not("status", "in", "(vencido,rechazado)")
+      .maybeSingle();
+    const cur = existing as { id: string; doctor_id: string | null; appointment_id: string | null } | null;
+    const res = cur
+      ? await db
+          .from("reprocann_cases")
+          .update({
+            codigo_vinculacion: p.code,
+            doctor_id: cur.doctor_id ?? p.doctorId,
+            appointment_id: cur.appointment_id ?? p.appointmentId,
+          })
+          .eq("id", cur.id)
+      : await db.from("reprocann_cases").insert({
+          contact_id: p.contactId,
+          doctor_id: p.doctorId,
+          appointment_id: p.appointmentId,
+          status: "vinculacion",
+          codigo_vinculacion: p.code,
+        });
+    if (res.error) console.error("saveLinkCode failed", res.error);
+  } catch (e) {
+    console.error("saveLinkCode failed", e);
+  }
+}
+
 export async function bookAppointmentCore(
   db: Db,
   v: BookInput,
@@ -225,7 +262,7 @@ export async function bookAppointmentCore(
   if (ce) return { ok: false, error: "error" };
 
   const notes = `DNI: ${v.dni.trim()}`;
-  const { error } = await db
+  const { data: appt, error } = await db
     .from("appointments")
     .insert({
       doctor_id: v.doctorId,
@@ -241,6 +278,16 @@ export async function bookAppointmentCore(
     .single();
   if (error) {
     return { ok: false, error: (error as { code?: string }).code === PG_EXCLUSION_VIOLATION ? "slot_ocupado" : "error" };
+  }
+
+  const appointmentId = (appt as { id?: string } | null)?.id;
+  if (v.codigoVinculacion && appointmentId) {
+    await saveLinkCode(db, {
+      contactId: c.contactId,
+      doctorId: v.doctorId,
+      appointmentId,
+      code: v.codigoVinculacion,
+    });
   }
 
   // Lead DESPUÉS del turno (un 23P01 no deja lead huérfano). appointments.lead_id queda

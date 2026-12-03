@@ -35,6 +35,11 @@ function makeClient() {
         call.payload = payload;
         return b;
       };
+      b.update = (payload?: unknown) => {
+        call.op = "update";
+        call.payload = payload;
+        return b;
+      };
       for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit"]) {
         b[m] = (...args: unknown[]) => {
           call.filters.push([m, ...args]);
@@ -95,6 +100,7 @@ const lead = (over: Record<string, unknown> = {}) => ({
 const booking = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
   dni: "30111222",
+  codigoVinculacion: "ab12-cd",
   telefono: "1155550000",
   email: "ana@x.com",
   consentimiento: true,
@@ -303,6 +309,49 @@ describe("publicBookAppointment", () => {
     const r = await publicBookAppointment(booking({ startsAt: "2026-11-30T20:00:00.000Z" }));
     expect(r).toEqual({ ok: false, error: "slot_invalido" });
     expect(writes("appointments")).toHaveLength(0);
+  });
+});
+
+describe("código de vinculación", () => {
+  test("sin código o inválido -> codigo_invalido, sin turno", async () => {
+    expect(await publicBookAppointment(booking({ codigoVinculacion: undefined }))).toEqual({
+      ok: false,
+      error: "codigo_invalido",
+    });
+    expect(await publicBookAppointment(booking({ codigoVinculacion: "A$" }))).toEqual({
+      ok: false,
+      error: "codigo_invalido",
+    });
+    expect(writes("appointments")).toHaveLength(0);
+  });
+
+  test("otro campo inválido sigue siendo datos_invalidos", async () => {
+    expect(await publicBookAppointment(booking({ dni: "12" }))).toEqual({ ok: false, error: "datos_invalidos" });
+  });
+
+  test("contacto sin expediente: inserta vinculacion con el código normalizado", async () => {
+    const r = await publicBookAppointment(booking());
+    expect(r.ok).toBe(true);
+    expect(writes("reprocann_cases")[0].payload).toMatchObject({
+      codigo_vinculacion: "AB12-CD",
+      status: "vinculacion",
+      contact_id: "c1",
+    });
+  });
+
+  test("expediente activo existente: actualiza, no inserta", async () => {
+    state.tables.reprocann_cases = { data: { id: "r1", doctor_id: null, appointment_id: null } };
+    const r = await publicBookAppointment(booking());
+    expect(r.ok).toBe(true);
+    expect(writes("reprocann_cases")).toHaveLength(0);
+    const upd = calls.find((c) => c.table === "reprocann_cases" && c.op === "update");
+    expect(upd?.payload).toMatchObject({ codigo_vinculacion: "AB12-CD" });
+  });
+
+  test("falla al guardar el expediente: el turno igual queda", async () => {
+    state.insertErrorTables = ["reprocann_cases"];
+    expect((await publicBookAppointment(booking())).ok).toBe(true);
+    expect(writes("appointments")).toHaveLength(1);
   });
 });
 
