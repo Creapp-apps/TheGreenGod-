@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   invite: { error: null as null | { message: string }, id: "new1" },
   invited: [] as unknown[],
   upserts: [] as unknown[],
+  updateError: null as null | { message: string },
+  deleteError: null as null | { message: string },
   upsertError: null as null | { code: string; message: string },
   deleted: [] as string[],
   updates: [] as { table: string; payload: unknown; id: unknown }[],
@@ -17,22 +19,21 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
   requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true })),
 }));
-vi.mock("@/lib/meta/config", () => ({ SITE_URL: "https://club.test" }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     auth: {
       admin: {
-        inviteUserByEmail: async (email: string, opts: unknown) => {
-          h.invited.push({ email, opts });
+        createUser: async (attrs: unknown) => {
+          h.invited.push(attrs);
           return h.invite.error ? { data: null, error: h.invite.error } : { data: { user: { id: h.invite.id } }, error: null };
         },
         updateUserById: async (id: string, attrs: unknown) => {
           h.banned.push({ id, attrs });
-          return { error: null };
+          return { error: h.updateError };
         },
         deleteUser: async (id: string) => {
           h.deleted.push(id);
-          return { error: null };
+          return { error: h.deleteError };
         },
         listUsers: async () => ({ data: { users: [] }, error: null }),
       },
@@ -71,7 +72,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { inviteUser, setUserActive, setUserRole } from "./actions";
+import { createUser, deleteUser, setUserActive, setUserPassword, setUserRole, updateUserDetails } from "./actions";
 
 beforeEach(() => {
   h.actor = "p1";
@@ -84,47 +85,85 @@ beforeEach(() => {
   h.invited = [];
   h.upserts = [];
   h.upsertError = null;
+  h.updateError = null;
+  h.deleteError = null;
   h.deleted = [];
   h.updates = [];
   h.banned = [];
 });
 
-describe("inviteUser", () => {
+const PW = "unaclavelarga1";
+const base = { email: "a@b.com", full_name: "A", password: PW };
+
+describe("createUser", () => {
   test("email mal formado", async () => {
-    expect(await inviteUser({ email: "x", full_name: "A", role: "tesoreria" })).toEqual({ ok: false, error: "email_invalido" });
+    expect(await createUser({ ...base, email: "x", role: "tesoreria" })).toEqual({ ok: false, error: "email_invalido" });
     expect(h.invited).toHaveLength(0);
   });
-  test("médico sin ficha", async () => {
-    expect(await inviteUser({ email: "a@b.com", full_name: "A", role: "medico" })).toEqual({ ok: false, error: "medico_requiere_ficha" });
-  });
-  test("ficha ya vinculada a otra cuenta", async () => {
-    expect(await inviteUser({ email: "a@b.com", full_name: "A", role: "medico", doctor_id: "d1" })).toEqual({ ok: false, error: "ficha_ocupada" });
+  test("contraseña corta o demasiado larga", async () => {
+    expect(await createUser({ ...base, password: "corta", role: "tesoreria" })).toEqual({ ok: false, error: "password_corta" });
+    expect(await createUser({ ...base, password: "a".repeat(80), role: "tesoreria" })).toEqual({ ok: false, error: "password_larga" });
     expect(h.invited).toHaveLength(0);
   });
-  test("no se invita con rol paciente", async () => {
-    expect(await inviteUser({ email: "a@b.com", full_name: "A", role: "paciente" })).toEqual({ ok: false, error: "rol_invalido" });
+  test("médico sin ficha / con ficha ocupada", async () => {
+    expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "medico_requiere_ficha" });
+    expect(await createUser({ ...base, role: "medico", doctor_id: "d1" })).toEqual({ ok: false, error: "ficha_ocupada" });
+    expect(h.invited).toHaveLength(0);
+  });
+  test("no se crea con rol paciente", async () => {
+    expect(await createUser({ ...base, role: "paciente" })).toEqual({ ok: false, error: "rol_invalido" });
   });
   test("email ya registrado", async () => {
     h.invite.error = { message: "A user with this email address has already been registered" };
-    expect(await inviteUser({ email: "a@b.com", full_name: "A", role: "tesoreria" })).toEqual({ ok: false, error: "ya_existe" });
+    expect(await createUser({ ...base, role: "tesoreria" })).toEqual({ ok: false, error: "ya_existe" });
     expect(h.upserts).toHaveLength(0);
   });
-  test("caso feliz: invita y deja el rol en el perfil", async () => {
-    const r = await inviteUser({ email: " Ana@Club.com ", full_name: "Ana", role: "medico", doctor_id: "d9" });
+  test("caso feliz: crea con email confirmado y deja el rol en el perfil", async () => {
+    const r = await createUser({ email: " Ana@Club.com ", full_name: "Ana", password: PW, role: "medico", doctor_id: "d9" });
     expect(r).toEqual({ ok: true });
-    expect(h.invited[0]).toMatchObject({ email: "ana@club.com" });
+    expect(h.invited[0]).toMatchObject({ email: "ana@club.com", password: PW, email_confirm: true });
     expect(h.upserts[0]).toMatchObject({ id: "new1", role: "medico", doctor_id: "d9", active: true, full_name: "Ana" });
+  });
+  test("falla al fijar el rol: error claro y se deshace el usuario creado", async () => {
+    h.upsertError = { code: "23505", message: "duplicate key" };
+    expect(await createUser({ ...base, role: "medico", doctor_id: "d9" })).toEqual({ ok: false, error: "ficha_ocupada" });
+    expect(h.deleted).toEqual(["new1"]);
   });
 });
 
-describe("inviteUser: falla al fijar el rol", () => {
-  test("carrera en la ficha: error claro y se deshace el usuario creado", async () => {
-    h.upsertError = { code: "23505", message: "duplicate key" };
-    expect(await inviteUser({ email: "a@b.com", full_name: "A", role: "medico", doctor_id: "d9" })).toEqual({
-      ok: false,
-      error: "ficha_ocupada",
-    });
-    expect(h.deleted).toEqual(["new1"]);
+describe("updateUserDetails / setUserPassword / deleteUser", () => {
+  test("cambia email y nombre de cualquier usuario", async () => {
+    expect(await updateUserDetails("a1", { full_name: " Nuevo ", email: "NUEVO@x.com" })).toEqual({ ok: true });
+    expect(h.banned[0]).toMatchObject({ id: "a1", attrs: { email: "nuevo@x.com", email_confirm: true } });
+    expect(h.updates[0].payload).toMatchObject({ full_name: "Nuevo" });
+  });
+  test("email inválido o repetido", async () => {
+    expect(await updateUserDetails("a1", { full_name: "N", email: "mal" })).toEqual({ ok: false, error: "email_invalido" });
+    h.updateError = { message: "Email address already registered" };
+    expect(await updateUserDetails("a1", { full_name: "N", email: "otro@x.com" })).toEqual({ ok: false, error: "ya_existe" });
+  });
+  test("usuario inexistente", async () => {
+    expect(await updateUserDetails("zz", { full_name: "N", email: "n@x.com" })).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await setUserPassword("zz", PW)).toEqual({ ok: false, error: "no_encontrado" });
+  });
+  test("contraseña nueva: valida y la fija", async () => {
+    expect(await setUserPassword("a1", "corta")).toEqual({ ok: false, error: "password_corta" });
+    expect(await setUserPassword("a1", PW)).toEqual({ ok: true });
+    expect(h.banned[0]).toMatchObject({ id: "a1", attrs: { password: PW } });
+  });
+  test("eliminar: no a uno mismo ni al último Presidente", async () => {
+    expect(await deleteUser("p1")).toEqual({ ok: false, error: "propio_rol" });
+    h.actor = "a1"; // otro actor intentando borrar al único Presidente
+    expect(await deleteUser("p1")).toEqual({ ok: false, error: "ultimo_presidente" });
+    expect(h.deleted).toHaveLength(0);
+  });
+  test("eliminar a un usuario sin historial", async () => {
+    expect(await deleteUser("a1")).toEqual({ ok: true });
+    expect(h.deleted).toEqual(["a1"]);
+  });
+  test("con historial en el sistema no se puede borrar", async () => {
+    h.deleteError = { message: "Database error deleting user" };
+    expect(await deleteUser("a1")).toEqual({ ok: false, error: "tiene_historial" });
   });
 });
 

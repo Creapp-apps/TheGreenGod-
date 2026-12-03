@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { ROLES, type Role } from "@/lib/auth/permissions";
 import { validateRoleChange } from "@/lib/auth/role-rules";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SITE_URL } from "@/lib/meta/config";
+import { validatePassword } from "@/lib/auth/password-rules";
 
 export type OrgUser = {
   id: string;
@@ -61,9 +61,13 @@ export async function listOrgUsers(): Promise<OrgUser[]> {
     .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || (a.full_name ?? "").localeCompare(b.full_name ?? ""));
 }
 
-export async function inviteUser(input: {
+const looksDuplicate = (m?: string) => /already|registered|exists|duplicate/i.test(m ?? "");
+
+/** El Presidente crea la cuenta: define el email de ingreso y la contraseña inicial. */
+export async function createUser(input: {
   email: string;
   full_name: string;
+  password: string;
   role: Role;
   doctor_id?: string;
 }): Promise<RoleActionResult> {
@@ -71,6 +75,8 @@ export async function inviteUser(input: {
   const email = input.email.trim().toLowerCase();
   if (!EMAIL_RE.test(email)) return { ok: false, error: "email_invalido" };
   if (input.role === "paciente" || !ROLES.includes(input.role)) return { ok: false, error: "rol_invalido" };
+  const pw = validatePassword(input.password);
+  if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
 
   const db = createAdminClient();
   if (input.role === "medico") {
@@ -79,12 +85,14 @@ export async function inviteUser(input: {
   }
 
   const full_name = input.full_name.trim() || null;
-  const { data, error } = await db.auth.admin.inviteUserByEmail(email, {
-    data: { full_name },
-    redirectTo: `${SITE_URL}/auth/definir-clave`,
+  const { data, error } = await db.auth.admin.createUser({
+    email,
+    password: input.password,
+    email_confirm: true, // la cuenta queda lista para ingresar: no hay correo de confirmación
+    user_metadata: { full_name },
   });
   if (error || !data?.user) {
-    return { ok: false, error: /already|registered|exists/i.test(error?.message ?? "") ? "ya_existe" : "error" };
+    return { ok: false, error: looksDuplicate(error?.message) ? "ya_existe" : "error" };
   }
 
   // El trigger de auth.users crea el perfil como 'paciente'; acá se fija el rol real.
@@ -96,10 +104,68 @@ export async function inviteUser(input: {
     active: true,
   });
   if (pe) {
-    console.error("[roles] no se pudo fijar el rol de la invitación", { code: pe.code });
-    // Sin rol asignado el usuario quedaría como Paciente con el mail ya enviado: se deshace la invitación.
+    console.error("[roles] no se pudo fijar el rol del usuario nuevo", { code: pe.code });
+    // Sin rol asignado quedaría como Paciente: se deshace la creación.
     await db.auth.admin.deleteUser(data.user.id);
     return { ok: false, error: pe.code === "23505" ? "ficha_ocupada" : "error" };
+  }
+  revalidatePath("/admin/ajustes/roles");
+  return { ok: true };
+}
+
+/** Nombre y email de ingreso de cualquier usuario. */
+export async function updateUserDetails(
+  userId: string,
+  input: { full_name: string; email: string },
+): Promise<RoleActionResult> {
+  await requirePermission("roles");
+  const email = input.email.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { ok: false, error: "email_invalido" };
+  const full_name = input.full_name.trim() || null;
+  const db = createAdminClient();
+  const users = await loadProfiles(db);
+  if (!users.some((u) => u.id === userId)) return { ok: false, error: "no_encontrado" };
+
+  const { error } = await db.auth.admin.updateUserById(userId, {
+    email,
+    email_confirm: true,
+    user_metadata: { full_name },
+  });
+  if (error) return { ok: false, error: looksDuplicate(error.message) ? "ya_existe" : "error" };
+  const { error: pe } = await db.from("profiles").update({ full_name }).eq("id", userId);
+  if (pe) {
+    console.error("[roles] no se pudo guardar el nombre", { code: pe.code });
+    return { ok: false, error: "error" };
+  }
+  revalidatePath("/admin/ajustes/roles");
+  return { ok: true };
+}
+
+/** Define una contraseña nueva para el usuario (el Presidente se la comunica). */
+export async function setUserPassword(userId: string, password: string): Promise<RoleActionResult> {
+  await requirePermission("roles");
+  const pw = validatePassword(password);
+  if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
+  const db = createAdminClient();
+  const users = await loadProfiles(db);
+  if (!users.some((u) => u.id === userId)) return { ok: false, error: "no_encontrado" };
+  const { error } = await db.auth.admin.updateUserById(userId, { password });
+  if (error) return { ok: false, error: "error" };
+  return { ok: true };
+}
+
+/** Elimina la cuenta. Si tiene historial en el sistema no se puede: hay que desactivarla. */
+export async function deleteUser(userId: string): Promise<RoleActionResult> {
+  const me = await requirePermission("roles");
+  const db = createAdminClient();
+  const users = await loadProfiles(db);
+  // Mismas protecciones que desactivar: no la propia y nunca el último Presidente.
+  const rule = validateRoleChange({ actorId: me.id, targetId: userId, newActive: false, users });
+  if (!rule.ok) return rule;
+  const { error } = await db.auth.admin.deleteUser(userId);
+  if (error) {
+    console.error("[roles] eliminar usuario falló", { message: error.message });
+    return { ok: false, error: "tiene_historial" };
   }
   revalidatePath("/admin/ajustes/roles");
   return { ok: true };

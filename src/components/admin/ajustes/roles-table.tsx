@@ -2,8 +2,18 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, UserPlus, X } from "lucide-react";
-import { inviteUser, setUserActive, setUserRole, type OrgUser } from "@/app/admin/ajustes/roles/actions";
+import { Copy, Eye, EyeOff, KeyRound, Loader2, Pencil, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
+import {
+  createUser,
+  deleteUser,
+  setUserActive,
+  setUserPassword,
+  setUserRole,
+  updateUserDetails,
+  type OrgUser,
+} from "@/app/admin/ajustes/roles/actions";
+import { HoldToConfirmButton } from "@/components/admin/ui/hold-to-confirm-button";
+import { generatePassword, PASSWORD_MIN } from "@/lib/auth/password-rules";
 import { Select } from "@/components/admin/ui/select";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/auth/permissions";
 import { roleErrorMessage } from "./role-messages";
@@ -22,12 +32,16 @@ function Row({
   doctors,
   takenDoctorIds,
   onError,
+  onEdit,
+  onDelete,
 }: {
   user: OrgUser;
   isMe: boolean;
   doctors: DoctorOption[];
   takenDoctorIds: Set<string>;
   onError: (msg: string | null) => void;
+  onEdit: (u: OrgUser) => void;
+  onDelete: (u: OrgUser) => void;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -89,14 +103,32 @@ function Row({
       </td>
       <td className="px-3 py-2 text-xs">{fmtDate(user.last_sign_in_at)}</td>
       <td className="px-3 py-2">
-        <button
-          type="button"
-          disabled={isMe || pending}
-          onClick={() => run(() => setUserActive(user.id, !user.active))}
-          className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs hover:bg-neutral-100 disabled:opacity-40"
-        >
-          {user.active ? "Desactivar" : "Reactivar"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onEdit(user)}
+            className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs hover:bg-neutral-100"
+          >
+            <Pencil className="size-3" aria-hidden="true" /> Editar
+          </button>
+          <button
+            type="button"
+            disabled={isMe || pending}
+            onClick={() => run(() => setUserActive(user.id, !user.active))}
+            className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs hover:bg-neutral-100 disabled:opacity-40"
+          >
+            {user.active ? "Desactivar" : "Reactivar"}
+          </button>
+          <button
+            type="button"
+            disabled={isMe}
+            onClick={() => onDelete(user)}
+            aria-label={`Eliminar a ${user.full_name ?? user.email ?? "usuario"}`}
+            className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-40"
+          >
+            <Trash2 className="size-3" aria-hidden="true" />
+          </button>
+        </div>
       </td>
     </tr>
   );
@@ -112,21 +144,23 @@ export function RolesTable({
   currentUserId: string;
 }) {
   const [error, setError] = useState<string | null>(null);
-  const [inviting, setInviting] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<OrgUser | null>(null);
+  const [deleting, setDeleting] = useState<OrgUser | null>(null);
   const taken = new Set(users.map((u) => u.doctor_id).filter((x): x is string => !!x));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-neutral-600">
-          Asigná el rol de cada persona del equipo. Los cambios rigen desde su próximo movimiento en el sistema.
+          Creá las cuentas del equipo, definí su email de ingreso y contraseña, y asigná el rol de cada persona. Los cambios rigen desde su próximo movimiento en el sistema.
         </p>
         <button
           type="button"
-          onClick={() => setInviting(true)}
+          onClick={() => setCreating(true)}
           className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
         >
-          <UserPlus className="size-4" /> Invitar usuario
+          <UserPlus className="size-4" /> Crear usuario
         </button>
       </div>
       {error && (
@@ -141,7 +175,7 @@ export function RolesTable({
               <th className="px-3 py-2 font-medium">Persona</th>
               <th className="px-3 py-2 font-medium">Rol</th>
               <th className="px-3 py-2 font-medium">Último ingreso</th>
-              <th className="px-3 py-2 font-medium">Estado</th>
+              <th className="px-3 py-2 font-medium">Acciones</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
@@ -153,114 +187,282 @@ export function RolesTable({
                 doctors={doctors}
                 takenDoctorIds={taken}
                 onError={setError}
+                onEdit={setEditing}
+                onDelete={setDeleting}
               />
             ))}
           </tbody>
         </table>
       </div>
-      {inviting && <InviteDialog doctors={doctors.filter((d) => !taken.has(d.id))} onClose={() => setInviting(false)} />}
+      {creating && <CreateUserDialog doctors={doctors.filter((d) => !taken.has(d.id))} onClose={() => setCreating(false)} />}
+      {editing && <EditUserDialog user={editing} onClose={() => setEditing(null)} />}
+      {deleting && <DeleteUserDialog user={deleting} onClose={() => setDeleting(null)} />}
     </div>
   );
 }
 
-function InviteDialog({ doctors, onClose }: { doctors: DoctorOption[]; onClose: () => void }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [role, setRole] = useState<Role>("administracion");
-  const [doctorId, setDoctorId] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const input = "w-full rounded-md border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900";
+const inputCls = "w-full rounded-md border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900";
 
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    start(async () => {
-      const res = await inviteUser({ email, full_name: name, role, doctor_id: role === "medico" ? doctorId : undefined });
-      if (!res.ok) return setError(roleErrorMessage(res.error));
-      setSent(true);
-      router.refresh();
-    });
-  }
-
+function Modal({ title, titleId, onClose, busy, children }: { title: string; titleId: string; onClose: () => void; busy?: boolean; children: React.ReactNode }) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      onClick={(e) => e.target === e.currentTarget && !pending && onClose()}
+      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
     >
-      <form
-        onSubmit={submit}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="inv-title"
-        className="mt-16 w-full max-w-md space-y-4 rounded-lg bg-white p-5 shadow-xl"
-      >
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="mt-16 w-full max-w-md space-y-4 rounded-lg bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between">
-          <h2 id="inv-title" className="text-base font-semibold">
-            Invitar usuario
+          <h2 id={titleId} className="text-base font-semibold">
+            {title}
           </h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
             <X className="size-4" />
           </button>
         </div>
-        {sent ? (
-          <div className="space-y-3">
-            <p className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
-              Listo: le enviamos un email a <strong>{email}</strong> para que elija su contraseña.
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Campo de contraseña con mostrar/ocultar, generar y copiar. */
+function PasswordField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const [show, setShow] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-1 text-sm">
+      <label className="text-neutral-600" htmlFor="pw-field">
+        {label}
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="pw-field"
+          type={show ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoComplete="new-password"
+          minLength={PASSWORD_MIN}
+          className={inputCls}
+        />
+        <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "Ocultar contraseña" : "Mostrar contraseña"} className="rounded-md border border-neutral-300 px-2.5 hover:bg-neutral-100">
+          {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onChange(generatePassword());
+            setShow(true);
+          }}
+          aria-label="Generar contraseña"
+          title="Generar contraseña"
+          className="rounded-md border border-neutral-300 px-2.5 hover:bg-neutral-100"
+        >
+          <RefreshCw className="size-4" />
+        </button>
+        <button
+          type="button"
+          disabled={!value}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            } catch {
+              /* sin permiso de portapapeles */
+            }
+          }}
+          aria-label="Copiar contraseña"
+          title={copied ? "Copiada" : "Copiar"}
+          className="rounded-md border border-neutral-300 px-2.5 hover:bg-neutral-100 disabled:opacity-40"
+        >
+          <Copy className="size-4" />
+        </button>
+      </div>
+      <p className="text-xs text-neutral-500">Al menos {PASSWORD_MIN} caracteres. Después se la comunicás a la persona.</p>
+    </div>
+  );
+}
+
+function CreateUserDialog({ doctors, onClose }: { doctors: DoctorOption[]; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<Role>("administracion");
+  const [doctorId, setDoctorId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    start(async () => {
+      const res = await createUser({ email, full_name: name, password, role, doctor_id: role === "medico" ? doctorId : undefined });
+      if (!res.ok) return setError(roleErrorMessage(res.error));
+      setCreated({ email: email.trim().toLowerCase(), password });
+      router.refresh();
+    });
+  }
+
+  return (
+    <Modal title="Crear usuario" titleId="cu-title" onClose={onClose} busy={pending}>
+      {created ? (
+        <div className="space-y-3">
+          <p className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">Listo: la cuenta ya puede ingresar al sistema.</p>
+          <dl className="space-y-1 rounded-md border border-neutral-200 p-3 text-sm">
+            <div className="flex justify-between gap-3"><dt className="text-neutral-500">Email</dt><dd className="select-all font-medium">{created.email}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-neutral-500">Contraseña</dt><dd className="select-all font-mono font-medium">{created.password}</dd></div>
+          </dl>
+          <p className="text-xs text-neutral-500">Anotala ahora: por seguridad no se vuelve a mostrar. Si hace falta, podés definir una nueva desde “Editar”.</p>
+          <button type="button" onClick={onClose} className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100">
+            Cerrar
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block space-y-1 text-sm">
+            <span className="text-neutral-600">Nombre y apellido</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} required />
+          </label>
+          <label className="block space-y-1 text-sm">
+            <span className="text-neutral-600">Email de ingreso</span>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} required autoComplete="off" />
+          </label>
+          <PasswordField value={password} onChange={setPassword} label="Contraseña" />
+          <div className="space-y-1 text-sm">
+            <span className="text-neutral-600">Rol</span>
+            <Select aria-label="Rol" value={role} onChange={(v) => setRole(v as Role)} options={roleOptions(false)} />
+          </div>
+          {role === "medico" && (
+            <div className="space-y-1 text-sm">
+              <span className="text-neutral-600">Ficha de médico</span>
+              <Select
+                aria-label="Ficha de médico"
+                value={doctorId}
+                onChange={setDoctorId}
+                placeholder={doctors.length ? "Elegí la ficha" : "No hay fichas libres"}
+                options={doctors.map((d) => ({ value: d.id, label: d.full_name }))}
+              />
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-red-600">
+              {error}
             </p>
-            <button type="button" onClick={onClose} className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100">
-              Cerrar
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={pending} className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100">
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={pending || (role === "medico" && !doctorId)}
+              className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
+            >
+              {pending && <Loader2 className="size-4 animate-spin" />}
+              Crear usuario
             </button>
           </div>
-        ) : (
-          <>
-            <label className="block space-y-1 text-sm">
-              <span className="text-neutral-600">Nombre y apellido</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} className={input} required />
-            </label>
-            <label className="block space-y-1 text-sm">
-              <span className="text-neutral-600">Email</span>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} required />
-            </label>
-            <div className="space-y-1 text-sm">
-              <span className="text-neutral-600">Rol</span>
-              <Select aria-label="Rol" value={role} onChange={(v) => setRole(v as Role)} options={roleOptions(false)} />
-            </div>
-            {role === "medico" && (
-              <div className="space-y-1 text-sm">
-                <span className="text-neutral-600">Ficha de médico</span>
-                <Select
-                  aria-label="Ficha de médico"
-                  value={doctorId}
-                  onChange={setDoctorId}
-                  placeholder={doctors.length ? "Elegí la ficha" : "No hay fichas libres"}
-                  options={doctors.map((d) => ({ value: d.id, label: d.full_name }))}
-                />
-              </div>
-            )}
-            {error && (
-              <p role="alert" className="text-sm text-red-600">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={onClose} disabled={pending} className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100">
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={pending || (role === "medico" && !doctorId)}
-                className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
-              >
-                {pending && <Loader2 className="size-4 animate-spin" />}
-                Enviar invitación
-              </button>
-            </div>
-          </>
-        )}
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [name, setName] = useState(user.full_name ?? "");
+  const [email, setEmail] = useState(user.email ?? "");
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string, after?: () => void) =>
+    start(async () => {
+      setMsg(null);
+      const res = await fn();
+      if (res.ok) {
+        setMsg({ ok: true, text: okText });
+        after?.();
+        router.refresh();
+      } else setMsg({ ok: false, text: roleErrorMessage(res.error) });
+    });
+
+  return (
+    <Modal title={`Editar a ${user.full_name ?? user.email ?? "usuario"}`} titleId="eu-title" onClose={onClose} busy={pending}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(() => updateUserDetails(user.id, { full_name: name, email }), "Datos guardados.");
+        }}
+        className="space-y-3"
+      >
+        <label className="block space-y-1 text-sm">
+          <span className="text-neutral-600">Nombre y apellido</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span className="text-neutral-600">Email de ingreso</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} required />
+        </label>
+        <button type="submit" disabled={pending} className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40">
+          Guardar datos
+        </button>
       </form>
-    </div>
+      <div className="space-y-2 border-t border-neutral-200 pt-4">
+        <PasswordField value={password} onChange={setPassword} label="Contraseña nueva" />
+        <button
+          type="button"
+          disabled={pending || password.length < PASSWORD_MIN}
+          onClick={() => run(() => setUserPassword(user.id, password), "Contraseña cambiada. Comunicásela a la persona.", () => setPassword(""))}
+          className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40"
+        >
+          <KeyRound className="size-4" aria-hidden="true" /> Cambiar contraseña
+        </button>
+      </div>
+      {msg && (
+        <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>
+          {msg.text}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+function DeleteUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal title={`Eliminar a ${user.full_name ?? user.email ?? "usuario"}`} titleId="du-title" onClose={onClose} busy={pending}>
+      <p className="text-sm text-neutral-600">
+        Se elimina la cuenta y deja de poder ingresar. Para confirmar, mantené apretado el botón durante 3 segundos. Si la persona tiene actividad en el sistema, no se
+        podrá borrar: en ese caso desactivala.
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} disabled={pending} className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100">
+          Cancelar
+        </button>
+        <HoldToConfirmButton
+          label="Eliminar usuario"
+          pending={pending}
+          onConfirm={() =>
+            start(async () => {
+              setError(null);
+              const res = await deleteUser(user.id);
+              if (res.ok) {
+                onClose();
+                router.refresh();
+              } else setError(roleErrorMessage(res.error));
+            })
+          }
+        />
+      </div>
+    </Modal>
   );
 }
