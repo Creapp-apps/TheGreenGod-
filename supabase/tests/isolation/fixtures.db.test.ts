@@ -10,7 +10,7 @@ const decode = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1], "base6
 describe("clientes REST reales", () => {
   test("anónimo no ve contactos (401/403 o vacío)", async () => {
     const r = await restAs(null).select("contacts");
-    expect([401, 403].includes(r.status) || r.rows.length === 0).toBe(true);
+    expect([401, 403].includes(r.status) || (r.status === 200 && r.rows.length === 0)).toBe(true);
   });
 
   test("service_role responde 200", async () => {
@@ -96,12 +96,27 @@ describe("siembra de 3 ONG", () => {
   });
 
   test("asUser devuelve un cliente autenticado", async () => {
-    expect((await asUser(s, "A", "presidente").select("profiles", "select=id")).status).toBe(200);
+    const me = s.users["A:presidente"].id;
+    const r = await asUser(s, "A", "presidente").select("profiles", `select=id&id=eq.${me}`);
+    expect(r.status).toBe(200);
+    expect(r.rows).toEqual([{ id: me }]);
   });
 
   test("es idempotente", async () => {
+    const before = new Set(Object.values(s.users).map((u) => u.id));
     const again = await seedTenants();
     expect(Object.keys(again.users)).toHaveLength(15);
+    const ids = Object.values(again.users).map((u) => u.id);
+    expect(new Set(ids).size).toBe(15);
+    expect(ids.some((id) => before.has(id))).toBe(false); // se recrearon, no se acumularon
+    const db = await getDb();
+    try {
+      const { rows } = await db.query("select email, count(*)::int as n from auth.users where email like 'iso-%@isolation.invalid' group by email");
+      expect(rows).toHaveLength(15);
+      expect(rows.every((r) => r.n === 1)).toBe(true);
+    } finally {
+      await db.end();
+    }
     s = again;
   });
 

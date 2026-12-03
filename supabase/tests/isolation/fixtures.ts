@@ -73,9 +73,13 @@ export async function insertCatalog(
 export async function cleanupTenants(): Promise<void> {
   const db = await getDb();
   try {
+    // Requiere privilegios para `session_replication_role` (el rol postgres del Supabase local los tiene).
+    // getDb() conecta como `postgres` al Supabase local (o TEST_DATABASE_URL, que debe ser superusuario).
     await db.query("begin");
     // sin triggers de usuario (inmutabilidad de finanzas, último presidente) ni cascadas: se borra en orden inverso
-    await db.query("set local session_replication_role = replica");
+    await db.query("set local session_replication_role = replica").catch((e) => {
+      throw new Error(`cleanupTenants necesita la conexión de superusuario (postgres): ${e instanceof Error ? e.message : e}`);
+    });
     for (const e of [...SEED_ORDER].reverse()) {
       if (e.table === "profiles") continue;
       if ((await tableColumns(db, e.table)).has("tenant_id")) {
@@ -84,10 +88,12 @@ export async function cleanupTenants(): Promise<void> {
     }
     await db.query("delete from public.business_settings where key like 'seed\\_%'");
     await db.query("delete from public.profiles where id in (select id from auth.users where email like 'iso-%@isolation.invalid')");
-    // con las cascadas de FK activas (identities, sessions, refresh tokens) y huérfanos de corridas viejas
+    // con las cascadas de FK activas; identities de los usuarios sembrados antes de borrarlos (por si quedaron huérfanas)
     await db.query("set local session_replication_role = origin");
+    await db.query(
+      "delete from auth.identities where user_id in (select id from auth.users where email like 'iso-%@isolation.invalid')",
+    );
     await db.query("delete from auth.users where email like 'iso-%@isolation.invalid'");
-    await db.query("delete from auth.identities where user_id not in (select id from auth.users)");
     const { rows } = await db.query("select to_regclass('public.tenants') as t");
     if (rows[0].t) await db.query("delete from public.tenants where id = any($1::uuid[])", [TENANT_IDS]);
     await db.query("commit");
