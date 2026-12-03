@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BookingFlow } from "@/components/publico/booking-flow";
+import { LinkCodeGate } from "@/components/publico/turnos/link-code-gate";
 import { getPublicDoctors } from "@/app/(public)/actions";
 import { getClubTz } from "@/lib/time/zone";
 import { getLandingMedia } from "@/lib/landing/public-media";
@@ -33,7 +33,7 @@ export default async function TurnosPage() {
       <section className="relative z-10 px-4 pb-[14vh] sm:px-6" aria-label="Reserva">
         <ScrollReveal className="mx-auto max-w-3xl">
           <div data-rv className="pub-dark rounded-3xl border border-pub-line-dark bg-pub-night-2/70 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-10">
-            <BookingFlow doctors={doctors} tz={tz} />
+            <LinkCodeGate doctors={doctors} tz={tz} />
           </div>
         </ScrollReveal>
       </section>
