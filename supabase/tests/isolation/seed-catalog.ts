@@ -11,7 +11,6 @@ export type SeedCtx = {
 export type SeedEntry = { table: string; key?: string; build(ctx: SeedCtx): Record<string, unknown> };
 
 const sfx = (c: SeedCtx) => c.tenantId.slice(0, 8);
-const KINDS = ["efectivo", "banco", "mercadopago"] as const;
 
 /**
  * Una fila mínima válida por tabla de `public` (salvo tenants, tenant_domains y tenant_counters),
@@ -29,7 +28,7 @@ export const SEED_ORDER: SeedEntry[] = [
   { table: "supplies", build: (c) => ({ id: c.ids.supplies, name: `Insumo ${sfx(c)}`, unit: "unidad" }) },
   {
     table: "finance_accounts",
-    build: (c) => ({ id: c.ids.finance_accounts, name: `Cuenta ${sfx(c)}`, kind: KINDS[parseInt(c.tenantId[0], 16) % 3] }),
+    build: (c) => ({ id: c.ids.finance_accounts, name: `Cuenta ${sfx(c)}`, kind: "efectivo" }),
   },
   { table: "finance_categories", build: (c) => ({ id: c.ids.finance_categories, name: `Categoría ${sfx(c)}`, kind: "ingreso" }) },
   {

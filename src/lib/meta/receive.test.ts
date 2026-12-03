@@ -92,7 +92,7 @@ describe("recordInbound idempotencia (admin mockeado)", () => {
     for (const call of messagesUpsert.mock.calls) {
       expect(call[0]).toMatchObject({ external_id: "wamid.dup", direction: "in" });
       expect(call[1]).toEqual({
-        onConflict: "external_id",
+        onConflict: "tenant_id,external_id",
         ignoreDuplicates: true,
       });
     }

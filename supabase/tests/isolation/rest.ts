@@ -6,6 +6,8 @@ export type RestResult = { status: number; rows: unknown[]; error?: string };
 export interface Rest {
   select(table: string, query?: string): Promise<RestResult>;
   insert(table: string, row: object): Promise<RestResult>;
+  /** Igual que supabase-js `.upsert(row, { onConflict })`: sin `onConflict` PostgREST usa la clave primaria. */
+  upsert(table: string, row: object, onConflict?: string): Promise<RestResult>;
   update(table: string, match: string, patch: object): Promise<RestResult>;
   remove(table: string, match: string): Promise<RestResult>;
   rpc(fn: string, args: object): Promise<RestResult>;
@@ -55,6 +57,13 @@ function client(token: string | null, apikey: string): Rest {
   return {
     select: (table, query) => call("GET", `${table}${q(query)}`),
     insert: (table, row) => call("POST", table, row),
+    upsert: (table, row, onConflict) =>
+      call(
+        "POST",
+        onConflict ? `${table}?on_conflict=${encodeURIComponent(onConflict)}` : table,
+        row,
+        "return=representation,resolution=merge-duplicates",
+      ),
     update: (table, match, patch) => call("PATCH", `${table}?${match}`, patch),
     remove: (table, match) => call("DELETE", `${table}?${match}`),
     rpc: (fn, args) => call("POST", `rpc/${fn}`, args),

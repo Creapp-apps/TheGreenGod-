@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
 import { getDb } from "./db";
 import { localEnv, restAs, type Rest } from "./rest";
-import { SEED_ORDER, type SeedCtx } from "./seed-catalog";
+import { SEED_ORDER, SEEDED_TABLES, type SeedCtx } from "./seed-catalog";
 
 export type TenantKey = "A" | "B" | "C";
 export type RoleKey = "presidente" | "administracion" | "tesoreria" | "medico" | "paciente";
@@ -36,11 +36,8 @@ async function tableColumns(db: Client, table: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.column_name));
 }
 
-/**
- * Tablas que `seedTenants` siembra por ahora. El resto del catálogo se activa en la Task 4
- * (finance_accounts tiene UNIQUE(kind) global hasta entonces y arrastra a las tablas que dependen de ella).
- */
-export const ACTIVE_SEED_TABLES: ReadonlySet<string> = new Set(["profiles", "contacts", "strains", "suppliers"]);
+/** Tablas que `seedTenants` siembra: todo el catálogo (desde la Task 4 las unicidades son por ONG). */
+export const ACTIVE_SEED_TABLES: ReadonlySet<string> = new Set(SEEDED_TABLES);
 
 /** Inserta las filas del catálogo de una ONG. `tenant_id` solo si la columna existe; con `onlyTenanted` se salta las tablas que aún no la tienen. */
 export async function insertCatalog(

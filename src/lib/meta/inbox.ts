@@ -40,7 +40,8 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
         ...(msg.contactName ? { contact_name: msg.contactName } : null),
         ...(msg.contactHandle ? { contact_handle: msg.contactHandle } : null),
       },
-      { onConflict: "channel,external_id" },
+      // Unicidad por ONG (0028): tenant_id lo completa el default/fallback de la tabla.
+      { onConflict: "tenant_id,channel,external_id" },
     )
     .select("id, unread, last_inbound_at")
     .single();
@@ -59,7 +60,7 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
       media_type: msg.mediaType ?? null,
       created_at: at.toISOString(),
     },
-    { onConflict: "external_id", ignoreDuplicates: true },
+    { onConflict: "tenant_id,external_id", ignoreDuplicates: true },
   ).select("id");
   if (msgErr) throw new Error(`messages insert: ${msgErr.message}`);
   // Con ignoreDuplicates (ON CONFLICT DO NOTHING) un duplicado no devuelve fila.
