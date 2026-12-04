@@ -249,7 +249,7 @@ Hoy ~12 archivos usan `service_role` y por eso se saltan la RLS. Regla nueva:
 ## 7. Identidad y autenticación (A1)
 
 ### 7.1 Modelo
-- Cada persona de una ONG tiene su `auth.users` propio. `auth.users.email` = **alias sintético** `u_<uuid>@t_<tenant_short>.id.miong.invalid` (dominio `.invalid`, nunca enrutable; evita colisión de email entre ONG).
+- Cada persona de una ONG tiene su `auth.users` propio. `auth.users.email` = **alias sintético** `u_<uuid>@t-<tenant_short>.id.miong.invalid` (dominio `.invalid`, nunca enrutable; evita colisión de email entre ONG).
 - `tenant_users` mapea `(tenant_id, login_email)` ↔ `auth_user_id`/`alias_email`. El email real vive en `login_email` (y se muestra en la UI); **nunca** se envía correo a `alias_email`.
 - `app_metadata = { tenant_id, tenant_role?: … }` se fija al crear el usuario. El rol sigue en `profiles.role`.
 - Confirmación de email de Supabase **desactivada**: las cuentas las crea el Presidente (flujo existente `ajustes/roles`) o el alta de plataforma; el control de existencia/propiedad del email real se hace con el flujo de invitación (§7.3).

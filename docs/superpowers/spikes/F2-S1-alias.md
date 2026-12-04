@@ -37,3 +37,6 @@ Vía admin API (`updateUserById(id, { email: alias })`, con y sin `email_confirm
 - Hay que correr el swap con rol dueño de `auth` (migración / `postgres`), en transacción y de a un usuario por vez (o en lote) para no dejar `users` e `identities` desalineados.
 - Los emails reales deben guardarse antes en otro lado (p. ej. `public.users`), porque el swap los pisa; las confirmaciones/recuperaciones por mail dejan de funcionar con el alias (`.invalid` no recibe correo).
 - No se probaron sesiones ya emitidas: el JWT sigue válido (el `sub` no cambia) pero lleva el email viejo en el claim hasta que se refresque.
+
+## Decisión (controlador)
+El alias usa guion en la etiqueta de dominio: `u_<uuid>@t-<12hex>.id.miong.invalid`. Con `_` la admin API de GoTrue lo rechaza ("invalid format") y quedarían sin funcionar `updateUser`/recovery; con `-` pasa. Spec §7.1 y plan de Fase 2 actualizados. El swap de los usuarios existentes (backfill) se hace por SQL en la migración 0035 (UPDATE `auth.users` + `auth.identities`, conserva el hash); las altas nuevas usan `admin.createUser` con el alias.

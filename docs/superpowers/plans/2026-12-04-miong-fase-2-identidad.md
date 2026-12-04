@@ -4,7 +4,7 @@
 
 **Goal:** Cada persona tiene un usuario de Auth propio por ONG (alias sintético), con login por ONG, invitación y recuperación de contraseña propias, anti-fuerza-bruta, usuarios de TGG migrados y superadmin base con MFA.
 
-**Architecture:** `tenant_users` mapea `(tenant_id, login_email)` ↔ `auth_user_id`/`alias_email`; Supabase Auth solo ve el alias (`u_<uuid>@t_<short>.id.miong.invalid`). El login resuelve la ONG con un seam `resolveRequestTenant()` (en F2 devuelve TGG; F3 lo reemplaza por Host), busca el alias y llama `signInWithPassword`. Invitación y recuperación usan tokens propios (hash en `password_resets`) enviados por un `Mailer` (Resend por HTTP; salida a consola/outbox en desarrollo). El superadmin vive en el tenant `_platform` con TOTP obligatorio (aal2).
+**Architecture:** `tenant_users` mapea `(tenant_id, login_email)` ↔ `auth_user_id`/`alias_email`; Supabase Auth solo ve el alias (`u_<uuid>@t-<short>.id.miong.invalid`). El login resuelve la ONG con un seam `resolveRequestTenant()` (en F2 devuelve TGG; F3 lo reemplaza por Host), busca el alias y llama `signInWithPassword`. Invitación y recuperación usan tokens propios (hash en `password_resets`) enviados por un `Mailer` (Resend por HTTP; salida a consola/outbox en desarrollo). El superadmin vive en el tenant `_platform` con TOTP obligatorio (aal2).
 
 **Tech Stack:** Next.js 16 (leer `node_modules/next/dist/docs/` antes de tocar proxy/rutas), Supabase local (Postgres + GoTrue), vitest (`pnpm test`, `pnpm test:db`), `@supabase/ssr`, Resend (API HTTP).
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - `app_metadata.tenant_id` es la única fuente de la ONG en el JWT; nunca `user_metadata`; `tenant_id` nunca viene de input del usuario (§6.3.4).
-- Alias: `u_<uuid>@t_<tenant_short>.id.miong.invalid`; nunca se envía correo al alias (§7.1). `login_email` siempre lower-case y normalizado.
+- Alias: `u_<uuid>@t-<tenant_short>.id.miong.invalid`; nunca se envía correo al alias (§7.1). `login_email` siempre lower-case y normalizado.
 - Anti-enumeración: mismo mensaje y mismo orden de tiempo exista o no el email (§7.2, §7.3). Mensaje de login: `"Email o contraseña incorrectos."`.
 - Tokens: 256 bits aleatorios, solo el hash SHA-256 en base; invitación vence ≤ 24 h, recuperación ≤ 1 h; un solo uso; uno nuevo invalida los anteriores.
 - Toda tabla nueva de tenant nace con RLS `enable` + `force`, política restrictiva `tenant_isolation`, `anon` sin privilegios y entra en la guardia (§12.2); las de plataforma se agregan a `PLATFORM_TABLES` con política propia.
@@ -73,13 +73,13 @@
 **Interfaces:**
 - Produces:
   - `tenantShort(tenantId: string): string` — primeros 12 hex del uuid sin guiones.
-  - `buildAlias(tenantId: string, authUuid: string): string` → `u_<uuid>@t_<short>.id.miong.invalid`.
+  - `buildAlias(tenantId: string, authUuid: string): string` → `u_<uuid>@t-<short>.id.miong.invalid`.
   - `isAlias(email: string): boolean`.
   - `normalizeEmail(raw: string): string | null` — trim + lower; `null` si no cumple `/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/` o supera 254 chars.
   - `newToken(): { token: string; hash: string }` — 32 bytes base64url; `hashToken(token: string): string` — SHA-256 hex.
   - `tokenExpiry(kind: "invite" | "reset", now?: Date): Date` — +24 h / +1 h.
 
-- [ ] **Step 1: Write failing tests** — `buildAlias` produce exactamente `u_<uuid>@t_<12hex>.id.miong.invalid`; `isAlias` true solo para ese dominio; `normalizeEmail("  Ana@Mail.COM ")==="ana@mail.com"`, `normalizeEmail("x")===null`, `normalizeEmail("a b@c.com")===null`; `newToken().token` tiene 43 chars y `hashToken(token)===hash`; dos tokens nunca iguales; `tokenExpiry("invite",d)-d===24h`, `reset===1h`.
+- [ ] **Step 1: Write failing tests** — `buildAlias` produce exactamente `u_<uuid>@t-<12hex>.id.miong.invalid`; `isAlias` true solo para ese dominio; `normalizeEmail("  Ana@Mail.COM ")==="ana@mail.com"`, `normalizeEmail("x")===null`, `normalizeEmail("a b@c.com")===null`; `newToken().token` tiene 43 chars y `hashToken(token)===hash`; dos tokens nunca iguales; `tokenExpiry("invite",d)-d===24h`, `reset===1h`.
 - [ ] **Step 2:** `pnpm vitest run src/lib/identity` → FAIL (módulos inexistentes).
 - [ ] **Step 3: Implement** las firmas de Interfaces con `node:crypto`.
 - [ ] **Step 4:** mismo comando → PASS.
