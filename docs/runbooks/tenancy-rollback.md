@@ -1,4 +1,4 @@
-# Reversa de la migración multi-ONG (0026–0041)
+# Reversa de la migración multi-ONG (0026–0042)
 
 Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0034) y de la Fase 2 (0035 a 0037, identidad por ONG), y qué partes **no** se pueden deshacer.
 
@@ -7,7 +7,7 @@ Hay dos caminos:
 | Camino | Cuándo usarlo |
 |---|---|
 | **A. Restaurar el respaldo** tomado justo antes de migrar | Es el camino por defecto en producción, y el **único** si ya hay datos de una segunda ONG. Ojo: se pierde todo lo cargado después de migrar. |
-| **B. Reversa por SQL** (los bloques de abajo, de 0041 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
+| **B. Reversa por SQL** (los bloques de abajo, de 0042 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
 
 Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fase 2 se ensayaron el 2026-12-04 (ver "Ensayo de la Fase 2").
 
@@ -33,14 +33,14 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fa
 
 **Condición:** solo filas de The Green God (`00000000-0000-4000-8000-000000000001`). Los bloques 0028 y 0027 lo comprueban y cortan si hay otra ONG.
 
-**Orden:** de la más nueva a la más vieja: 0041, 0040, 0039, 0038, 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
+**Orden:** de la más nueva a la más vieja: 0042, 0041, 0040, 0039, 0038, 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
 
-**Los estados intermedios no son para usar.** Solo hay tres estados seguros: todo aplicado (0041), solo la Fase 1 (0034, con el código de la Fase 1) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
+**Los estados intermedios no son para usar.** Solo hay tres estados seguros: todo aplicado (0042), solo la Fase 1 (0034, con el código de la Fase 1) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
 
 En local, el script hace todo. Las dos acciones modifican la base, así que piden confirmar con `--yes-local`:
 
 ```bash
-scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 16 bloques (0041..0026) sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 17 bloques (0042..0026) sobre la base local
 scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local    # ensayo completo con datos (ver "Ensayo")
 bash scripts/test-rollback-guard.sh                            # prueba la guardia "solo local" (no se conecta)
 ```
@@ -147,11 +147,33 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 - **Ensayo completo con datos** (`scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local`, ahora de 0041 a 0026): `verify` da `RESULTADO: PASS (0 FAIL)` al migrar y al reaplicar; la reversa deja el esquema idéntico a 0025 y al reaplicar es idéntico a la primera migración. Datos de TGG iguales a antes de migrar (solo cambia `updated_at` en `doctors` y `strains`, como siempre). Respaldos pre y post restaurados con conteos y md5 idénticos (30 y 35 tablas).
 - `scripts/verify-tenant-migration.sql` suma los controles de 0040 (ninguna política FOR ALL para `tenant_service`; sin privilegios en plataforma, `tenant_users` ni vistas) y de 0041 (sin funciones ni triggers del fallback).
 
+## Ensayo de la Fase 3: 0042 y ensayo completo de 0042 a 0026 (2026-12-04, Supabase local)
+
+- `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local` ahora empieza la reversa por 0042 (17 bloques, 0042..0026). Resultado: `verify` da `RESULTADO: PASS (0 FAIL)` al migrar y al reaplicar (el control nuevo confirma que `mfa_throttle_hit` y `mfa_throttle_locked_until` solo las ejecuta `service_role`); la reversa deja el esquema idéntico a 0025 y al reaplicar es idéntico a la primera migración; datos de TGG iguales a antes de migrar salvo `updated_at` en `doctors` y `strains`; respaldos pre y post restaurados con conteos y md5 idénticos (30 y 35 tablas). El script informa 1 error de `pg_restore` por respaldo (preexistente, sin efecto sobre conteos ni md5).
+- El ensayo recorre los bloques 0038, 0039, 0040 y 0041 (los cuatro existen en este archivo) y el nuevo 0042.
+
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
-Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2).
+Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2).
+
+### 0042: límite de intentos del código TOTP
+
+**Antes de correr este bloque:** nada para la base. Con el código de la Fase 3 en producción, `/plataforma/mfa` llama a `mfa_throttle_hit` y `mfa_throttle_locked_until`: sin las funciones el código **falla** al verificar un TOTP. Para volver a un código anterior a la Task 23 de la Fase 3, corré este bloque junto con ese código. Si solo querés revertir la base y dejar el código nuevo, no lo hagas: el superadmin no podría verificar el segundo factor.
+
+Qué **no** se revierte: nada que valga la pena. El bloque borra las dos funciones y las filas `mfa:<uuid>` y `mfa:<uuid>:*` de `login_throttle` (solo del tenant `_platform`: son contadores de bloqueo, se regeneran). No toca las filas del login por contraseña.
+
+```sql rollback-0042
+-- Reversa 0042: borra mfa_throttle_hit, mfa_throttle_locked_until y los contadores de MFA de login_throttle.
+begin;
+drop function public.mfa_throttle_hit(uuid, inet);
+drop function public.mfa_throttle_locked_until(uuid, inet);
+delete from public.login_throttle
+where tenant_id = '00000000-0000-4000-8000-0000000000ff'::uuid and login_email like 'mfa:%';
+delete from supabase_migrations.schema_migrations where version = '0042';
+commit;
+```
 
 ### 0041: sin fallback de ONG única
 

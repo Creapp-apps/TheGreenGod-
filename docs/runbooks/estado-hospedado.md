@@ -1,0 +1,45 @@
+# Estado del proyecto Supabase hospedado (The Green God)
+
+Proyecto `sscpwtclnugkgymfalwb` (etiqueta "production", sin datos importantes: el usuario autorizó trabajar directamente sobre él el 2026-12-04, "estamos en fase de desarrollo"). Este documento registra qué se aplicó, cómo se verificó y qué falta. Se escribió el 2026-12-04, al cierre de la Fase 3.
+
+## Qué se aplicó
+
+Las **42 migraciones (0001–0042)** están aplicadas. Antes de empezar se hizo un respaldo de esquema y datos fuera del repo (`hosted-backup`, en el directorio de trabajo temporal de la sesión).
+
+El camino no fue lineal porque el proyecto tenía **drift de historial**: la tabla de migraciones decía 0013, pero el esquema real era el de ~0025, aplicado a mano en algún momento (por ejemplo, `strains` ya existía). Se resolvió así:
+
+1. `supabase db push` aplicó 0014–0016.
+2. La 0017 falló porque `strains` ya existía. Se verificó en el dump que los objetos de 0017–0025 estaban presentes y se marcaron como aplicadas con `supabase migration repair --status applied` las migraciones **0017–0019 y 0021–0025**.
+3. `supabase db push --include-all` aplicó la 0020 (bucket `landing-media`) y 0026–0030.
+4. La **0031 se frenó a propósito**: había 1 objeto de `strain-images` sin prefijo de ONG. Se lo movió con el script de `docs/runbooks/storage-prefijo-ong.md` (snapshot, move y verify por hash, todo OK).
+5. `supabase db push` aplicó 0031–0042. La 0035 (`UPDATE` sobre `auth.users` y `auth.identities`) corrió sin errores en el hospedado: **queda resuelto el bloqueo "rol de migración puede hacer UPDATE en auth"**.
+
+## Cómo se verificó (solo lectura)
+
+| Control | Resultado |
+|---|---|
+| `public.tenants` | `_platform` y `the-green-god` (activa) |
+| `tenant_users` | 2 filas, con alias |
+| `auth.users` | 2 |
+| `platform_admins` | 0 |
+| Rol `tenant_service` | existe |
+| `leads` sin `tenant_id` | 0 |
+
+No se corrió `scripts/verify-tenant-migration.sql` completo en el hospedado como parte de este registro: conviene correrlo (es de solo lectura, termina con `rollback`) antes del despliegue del código.
+
+## Lo que falta
+
+El código desplegado en Vercel **sigue siendo el viejo**: la app en producción puede fallar contra el esquema nuevo (0041 retira el fallback y la 0035 cambió el email de Auth por alias) hasta que se despliegue la rama. **No usar el Instant Rollback** (ver `despliegue-fase-1.md`, sección "Fase 3").
+
+- [ ] **Verificar HS256 con `tenant_service`** contra el PostgREST hospedado antes de poner `TENANT_DB_MODE=jwt` (`despliegue-fase-1.md`, "Plan A o plan B"). Hasta entonces, `filter`.
+- [ ] **Config de Auth a mano** (`auth-config-hospedado.md`): registro abierto desactivado, rate limits de inicio de sesión por IP, rate limit de verificación MFA, TOTP (enroll y verify) activado, Confirm email desactivado. Verificar con los `curl` de ese runbook.
+- [ ] **Crear el superadmin real** con `scripts/create-platform-admin.ts … --yes-hosted` y, en la misma sesión, abrir el enlace por el host de plataforma (`PLATFORM_HOST`), elegir contraseña, entrar por `/plataforma/login` y registrar el TOTP. Hoy hay 0 superadmins.
+- [ ] **Variables en Vercel (Production):** `MIONG_ROOT_DOMAIN`, `PLATFORM_HOST`, `TENANT_HEADER_SECRET`, `TENANT_DB_MODE=filter`, `SUPABASE_JWT_SECRET` (solo si `jwt`), y `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` **solo en Production**. Sin `TENANT_HEADER_SECRET` la app responde 503. Además siguen pendientes `SITE_URL`, `RESEND_API_KEY` y `MAIL_FROM` de la Fase 2.
+- [ ] **Desplegar el código de la rama** (la rama aún no se pusheó ni tiene PR).
+- [ ] **DNS comodín** `*.miong.com.ar` y dominio de TGG (`dominios.md`).
+- [ ] Respaldo programado (Supabase Free no tiene backups automáticos: `backup-restore.md`).
+
+## Cuidados
+
+- `.env.local` apunta a este proyecto: un `pnpm dev` sin overrides escribe en él. Los tests y los scripts de ensayo se niegan a correr contra una URL no local.
+- No crear ninguna ONG nueva en este proyecto hasta la Fase 7.

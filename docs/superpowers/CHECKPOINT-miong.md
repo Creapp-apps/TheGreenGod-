@@ -1,56 +1,54 @@
-# Checkpoint — MiONG multi-tenant (cierre de Fase 2)
+# Checkpoint — MiONG multi-tenant (cierre de Fase 3)
 
-Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Commits de cierre: `bcd00b0` (tests de la Task 12), `b877ce9` (informe y checkpoint) y la ola final de correcciones de la revisión de rama (ver `git log`) · 63 commits sobre `main` · **nada pusheado, sin PR**.
+Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Fase 3 = `aeda7b5` (plan) .. `e2f3ccf` (Task 25) más el commit de salida (Task 26; ver `git log`) · **nada pusheado, sin PR**.
 
 (Hasta la Fase 1 este archivo se llamaba `CHECKPOINT-miong-fase-1.md`.)
 
 ## Dónde estamos
 
-- Fases 0, 1 y 2 completas. Cada tarea tuvo su revisión; la Fase 2 cerró con los tests de la Task 12.
-- Migraciones 0026–0034 (Fase 1: datos separados por ONG) y **0035–0037 (Fase 2: identidad por ONG)**:
-  - 0035: `tenant_users` y alias en Auth con uuid aleatorio (los usuarios existentes pasan a alias **conservando la contraseña**; `provider_id` de identities no se toca), `platform_admins`, `password_resets`, `login_throttle`, tenant `_platform`.
-  - 0036: el directorio de perfiles lo lee solo el front office.
-  - 0037: `_platform` no recibe perfiles.
-- App de la Fase 2: login por ONG, invitación y recuperación con enlaces propios, límite de intentos, `ajustes/roles` por ONG, superadmin con TOTP obligatorio en `/plataforma`.
-- Tests (corridos al cierre, después de `pnpm db:reset`): `pnpm test:db` **19 archivos / 374** · `pnpm test` **130 / 1495** · tsc 0 errores · lint 0 errores (15 warnings previos) · `gaps.baseline.json` = `[]`.
-- Reversa de 0035–0037 ensayada en local: esquema idéntico y el usuario vuelve a entrar con su email real y la misma contraseña. El ensayo completo va de 0037 a 0026.
+- Fases 0, 1, 2 y **3 completas** en local. Cada tarea tuvo su revisión salvo las Tasks 24 y 25 (tests e infraestructura), que cubre la **revisión final de la rama (la hace el controlador)**.
+- Migraciones 0026–0034 (Fase 1), 0035–0037 (Fase 2) y **0038–0042 (Fase 3)**: slugs y estado de dominios (0038), storage para `tenant_service` (0039), recorte de `tenant_service` (0040), fallback de ONG única retirado (0041), límite de intentos del TOTP (0042).
+- App de la Fase 3: proxy por Host con header firmado, `getTenant()`, dominios propios y subdominios (alta y verificación desde Ajustes → Dominios), `getTenantDb` (plan A JWT / plan B filtro) y `getTenantStorage` en todo el servidor, lista blanca verificada por AST, auditoría de cachés, superadmin por su host.
+- Tests (después de `pnpm db:reset`): `pnpm test:db` **24 archivos / 1049** · `pnpm test` **170 / 2072** · `pnpm e2e:f3` **34/34 en jwt y 34/34 en filter** · tsc 0 errores · lint 0 errores (15 warnings previos) · `gaps.baseline.json` = `[]`. `next build` real verde (5 rutas estáticas, 51 dinámicas, bundle del navegador sin secretos).
+- Reversa de 0038–0042 ensayada en local (de 0042 a 0026): esquema idéntico a 0025.
+- **Proyecto hospedado de TGG** (`sscpwtclnugkgymfalwb`): las 42 migraciones están aplicadas (hubo drift de historial y un movimiento de storage antes de la 0031: ver `docs/runbooks/estado-hospedado.md`). **El código en Vercel sigue siendo el viejo.**
 
 ## Documentos clave
 
 - Spec: `docs/superpowers/specs/2026-12-03-miong-multi-tenant-design.md`
-- Planes: `docs/superpowers/plans/2026-12-03-miong-fase-1-tenancy-base.md`, `docs/superpowers/plans/2026-12-04-miong-fase-2-identidad.md`
-- Informes de salida (rulings, diferidos, bloqueos): `docs/superpowers/spikes/FASE-1-INFORME.md`, **`docs/superpowers/spikes/FASE-2-INFORME.md`**
-- Spike del alias: `docs/superpowers/spikes/F2-S1-alias.md`
-- Runbooks: `docs/runbooks/{despliegue-fase-1,tenancy-rollback,auth-config-hospedado,storage-prefijo-ong,backup-restore}.md` (el de despliegue tiene una sección "Fase 2")
-- Verificación: `scripts/verify-tenant-migration.sql`; reversa local: `scripts/rollback-tenancy-rehearsal.sh`; superadmin: `scripts/create-platform-admin.ts`
-- Workspaces SDD (ignorados por git, se pierden con `git clean -fdx`): `.superpowers/sdd/2026-12-03-miong-fase-1-tenancy-base/` y `.superpowers/sdd/2026-12-04-miong-fase-2-identidad/`
+- Planes: `docs/superpowers/plans/2026-12-03-miong-fase-1-tenancy-base.md`, `…2026-12-04-miong-fase-2-identidad.md`, `…2026-12-04-miong-fase-3-ruteo-y-tenantdb.md`
+- Informes de salida (rulings, diferidos, bloqueos): `docs/superpowers/spikes/FASE-1-INFORME.md`, `FASE-2-INFORME.md`, **`FASE-3-INFORME.md`**; spikes `F2-S1-alias.md` y `F3-S1-storage.md`
+- Runbooks (`docs/runbooks/`): `despliegue-fase-1` (secciones Fase 2 y **Fase 3**), `tenancy-rollback` (bloques 0042..0026), `auth-config-hospedado`, `dominios`, `estado-hospedado`, `cache-fase-3`, `e2e-fase-3`, `storage-prefijo-ong`, `backup-restore`
+- Verificación: `scripts/verify-tenant-migration.sql`, `scripts/verify-cache-headers.sh`, `scripts/e2e-f3.sh` (`pnpm e2e:f3`), reversa local `scripts/rollback-tenancy-rehearsal.sh`, superadmin `scripts/create-platform-admin.ts`
+- Workspaces SDD (ignorados por git): `.superpowers/sdd/2026-12-03-miong-fase-1-tenancy-base/`, `…2026-12-04-miong-fase-2-identidad/`, `…2026-12-04-miong-fase-3-ruteo-y-tenantdb/` (ledger con rulings y minors por tarea)
 
 ## Próximo paso
 
-1. Revisión final de la rama para la Fase 2 (la hace el controlador).
-2. Decidir con el usuario: ¿PR ahora (Fases 0–2) o seguir con la **Fase 3** en la misma rama? El usuario pidió **un solo PR** para toda la transformación. Push y PR solo con su OK; el PR termina con la línea de atribución de Claude Code.
-3. **Fase 3:** proxy por Host, `getTenant()` firmado, dominios y subdominios, `getTenantDb` en lugar de `createAdminClient`, lint de lista blanca, auditoría de cachés. Salida: §12.5–12.7 completas. Arrastra de la Fase 2: invitación y recuperación del superadmin por el host de plataforma.
-4. **PUERTA DE LA FASE 3 (antes de la segunda ONG):** `getProfile`/`getSessionProfile` tiene que comparar la ONG del JWT con la ONG resuelta del pedido y, si no coinciden, negar y hacer `signOut` local. Hoy solo lo hace el proxy; los route handlers y las Server Actions fuera de su matcher no lo tienen.
+1. **Revisión final de la rama de la Fase 3** (controlador, opus). Cubre T24 y T25.
+2. **Pendientes del despliegue** (los hace el controlador o el usuario; ver `FASE-3-INFORME.md`, "Bloqueos de release"): verificar HS256 con `tenant_service` en el hospedado, config de Auth, crear el superadmin real, variables de Vercel, desplegar el código, DNS comodín y dominio de TGG.
+3. Decidir con el usuario: ¿PR ahora (Fases 0–3) o seguir con la **Fase 4** en la misma rama? El usuario pidió **un solo PR**. Push y PR solo con su OK; el PR termina con la línea de atribución de Claude Code.
+4. **Fase 4 (marca por ONG)**: `tenant_branding`, variables CSS, eliminar los literales "The Green God" (incluida la `metadata` del layout público), textos del bot/legales/guías, PDF y favicon por ONG. Puertas heredadas de la F3: `/login` y `/ui-mobile` son estáticas (si llevan marca pasan a dinámicas); dispensario, finanzas, expedientes, bandeja y convert siguen con cliente de sesión + RLS (migrarlos exige la migración 0043).
 
 ## Bloqueos de release (no desplegar sin esto)
 
-- **0035 sale junto con el login por alias** (misma ventana, app en mantenimiento). Las sesiones abiertas no se cortan (mismo usuario y ONG en el token). **No usar el Instant Rollback de Vercel con 0035 aplicada**: el código viejo deja a todos afuera.
-- **Correo (P2):** sin `RESEND_API_KEY` y `MAIL_FROM` (dominio verificado en Resend) no sale ningún mail en producción; Roles muestra el enlace para copiarlo. Falta `SITE_URL` en Vercel.
-- **Config de Auth a mano** en el hospedado: signup desactivado, TOTP activado, Confirm email desactivado y Rate Limits de sign-in por IP (≤ 30 cada 5 minutos).
-- En staging: confirmar que el rol de migración puede hacer `UPDATE` sobre `auth.users` y `auth.identities` (si no, la 0035 aborta).
-- **`.env.local` apunta al proyecto hospedado**: un `pnpm dev` sin overrides escribe en producción.
-- **Ninguna segunda fila en `public.tenants` hasta la Fase 3** (además de TGG y `_platform`).
-- Supabase Free sin backups automáticos.
-- Siguen los de la Fase 1: 0029 con 0030 y 0032, storage antes de 0031, ensayo sobre una copia real, verificar en el hospedado (`tenant_service`, `bypassrls`, `btree_gist`). La CI de GitHub nunca corrió (rama sin pushear).
+Los completos están en `FASE-3-INFORME.md`. Los que más importan:
+
+- **0038–0042 con el código nuevo, misma ventana.** La base hospedada ya está en 0042: hasta desplegar, la app vieja puede fallar.
+- **No usar el Instant Rollback de Vercel** (0035 y 0041 aplicadas: el código viejo no entra ni inserta).
+- **Variables de Vercel:** `MIONG_ROOT_DOMAIN`, `PLATFORM_HOST`, `TENANT_HEADER_SECRET` (sin ella todo 503), `TENANT_DB_MODE=filter` hasta verificar HS256, `SUPABASE_JWT_SECRET` si `jwt`, `VERCEL_API_TOKEN`/`PROJECT_ID`/`TEAM_ID` solo Production; sin `DEV_TENANT_SLUG`; más `SITE_URL`, `RESEND_API_KEY`, `MAIL_FROM`.
+- **Config de Auth a mano**, con rate limit de verificación MFA (la barrera real contra la fuerza bruta del TOTP).
+- **No `next start -H 127.0.0.1`.**
+- **DNS pendiente:** "TGG por su dominio y por `the-green-god.miong.com.ar` en staging" no se probó (local con `*.localhost`).
+- **Segunda ONG real:** bloqueo levantado en local; en el hospedado sigue hasta el despliegue (y el piloto es de la Fase 7).
+- Siguen los de las Fases 1 y 2: backups de Supabase Free, ensayo sobre una copia real, `.env.local` apunta al hospedado.
 
 ## Pendientes del usuario (fuera de esta jornada)
 
-Required checks en GitHub, plan y backups de Supabase, dominio miong.com.ar y DNS, pasar a Pro, DNS del dominio de TGG, logos SVG, **Resend (P2)**, revisión legal, sitio institucional.
+Required checks en GitHub, plan y backups de Supabase, dominio `miong.com.ar` y DNS comodín, DNS del dominio de TGG, token de Vercel, pasar a Pro, logos SVG, **Resend (P2)**, revisión legal, sitio institucional.
 
 ## Fases siguientes (spec §13)
 
-- **F3** proxy por Host + `getTenantDb`, recortar `tenant_service_all`, host de plataforma.
-- **F4** marca por ONG. **F5** integraciones, bot y crons por ONG. **F6** plataforma (panel, alta de ONG, purga de `login_throttle` por cron). **F7** endurecimiento (diferidos menores de las Fases 1 y 2, ver los informes).
+- **F4** marca por ONG. **F5** integraciones, bot y crons por ONG (Meta con credenciales por ONG; webhook por ONG). **F6** plataforma (panel, alta de ONG, suspensión, purga). **F7** endurecimiento (diferidos menores de las Fases 1 a 3, ver los informes) y piloto con una segunda ONG real.
 
 ## Decisiones vigentes del usuario (resumen)
 

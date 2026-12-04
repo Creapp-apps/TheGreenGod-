@@ -1,4 +1,4 @@
--- Verificación de integridad de la migración multi-ONG (0026–0041). SOLO LECTURA.
+-- Verificación de integridad de la migración multi-ONG (0026–0042). SOLO LECTURA.
 --
 -- Uso (base local):
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql
@@ -292,6 +292,16 @@ begin
   select count(*) into m from pg_trigger where not tgisinternal and tgname like '%\_tenant\_default';
   if n = 0 and m = 0 then raise notice 'PASS  sin fallback de ONG única (funciones y triggers *_tenant_default borrados, 0041)';
   else raise notice 'FAIL  quedan % funciones y % triggers del fallback', n, m; fails := fails + 1; end if;
+
+  -- ---------- 11. límite de intentos del TOTP (0042): solo service_role ejecuta las funciones ----------
+  select count(*) into n from pg_proc
+  where pronamespace = 'public'::regnamespace and proname in ('mfa_throttle_hit', 'mfa_throttle_locked_until')
+    and has_function_privilege('service_role', oid, 'execute')
+    and not has_function_privilege('anon', oid, 'execute')
+    and not has_function_privilege('authenticated', oid, 'execute')
+    and not has_function_privilege('tenant_service', oid, 'execute');
+  if n = 2 then raise notice 'PASS  mfa_throttle_hit y mfa_throttle_locked_until solo para service_role (0042)';
+  else raise notice 'FAIL  funciones de límite MFA con permisos correctos: % de 2', n; fails := fails + 1; end if;
 
   -- ---------- resultado ----------
   if fails = 0 then

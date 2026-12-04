@@ -19,7 +19,7 @@ trap 'kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null; rm -rf .next-verif
 for _ in $(seq 1 40); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.5; done
 
 FAIL=0
-hdr() { curl -s -o /dev/null -D - -H "Host: $1" ${3:+-X "$3"} "http://127.0.0.1:$PORT$2" | tr -d '\r'; }
+hdr() { curl -s --path-as-is -o /dev/null -D - -H "Host: $1" ${3:+-X "$3"} "http://127.0.0.1:$PORT$2" | tr -d '\r'; }
 check() { # host path método esperado-vary(1/0) esperado-cache-control(texto o "") [status esperado]
   local out status vary cc ok=1
   out="$(hdr "$1" "$2" "${3:-GET}")"
@@ -47,6 +47,12 @@ check desconocido.com /asociarme/firmar/x.xml GET 0 "private, no-store" 404
 check "$ONG" /guias/reprocann.png GET 1 "" 404
 check "$ONG" /asociarme/firmar/x.xml GET 1 "" 200
 check desconocido.com /logo-horizontal.png GET 0 "" 200
+echo "# normalización de rutas (curl --path-as-is): un matcher exento no puede dejar pasar el panel sin cabeceras"
+check "$ONG" /landing/../admin GET 0 "private, no-store" 307
+# fuera del matcher del proxy: Next responde 404 (nunca el panel) y no cacheable
+check "$ONG" /_next/static/../admin GET 0 "no-store" 404
+check desconocido.com /landing/../admin GET 0 "private, no-store" 404
+check desconocido.com /_next/static/../admin GET 0 "private, no-store" 404
 echo "# ruta inexistente en una ONG"
 check "$ONG" /no-existe GET 1 "" 404
 exit "$FAIL"

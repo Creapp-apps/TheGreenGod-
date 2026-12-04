@@ -157,3 +157,61 @@ El camino de "Crear el primer presidente" de arriba **ya no alcanza**: un usuari
    ```
 
 3. Dale el rol en `profiles`, como arriba.
+
+## Fase 3 (ruteo por Host, `getTenantDb` y 0038–0042)
+
+La Fase 3 cambia **cómo se elige la ONG de cada pedido** (por `Host`, con un header firmado por el proxy) y **cómo el servidor habla con la base** (`getTenantDb` y `getTenantStorage` en lugar del cliente de servicio crudo). Trae cinco migraciones: 0038 (slugs, redirecciones y estado de dominios), 0039 (storage para `tenant_service`), 0040 (recorte de `tenant_service`), 0041 (retira el fallback de ONG única) y 0042 (límite de intentos del TOTP). El estado ya aplicado en el proyecto hospedado y lo que falta está en `estado-hospedado.md`.
+
+### Orden y ventana
+
+1. **Primero** (días antes): confirmar en staging que PostgREST hospedado acepta un JWT HS256 firmado por nosotros con el rol `tenant_service` (ver "Plan A o plan B"). Hasta confirmarlo, `TENANT_DB_MODE=filter` (decisión registrada en el ledger de la fase: plan B por defecto).
+2. Cargar las variables nuevas en Vercel (Production):
+
+   | Variable | Valor |
+   |---|---|
+   | `MIONG_ROOT_DOMAIN` | `miong.com.ar` |
+   | `PLATFORM_HOST` | `app.miong.com.ar` |
+   | `TENANT_HEADER_SECRET` | 48 bytes aleatorios en base64 (`openssl rand -base64 48`). Lo firma y lo lee solo el servidor. Si falta, **todo responde 503 a propósito** (falla cerrado). |
+   | `TENANT_DB_MODE` | `filter` (plan B) o `jwt` (plan A, solo tras verificar HS256) |
+   | `SUPABASE_JWT_SECRET` | El secreto JWT del proyecto Supabase. Solo hace falta con `TENANT_DB_MODE=jwt`. |
+   | `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` | Solo Production, para dominios propios (`dominios.md`). |
+
+   **No** poner `DEV_TENANT_SLUG` en producción (es solo para desarrollo y el modo dev lo exige estricto).
+3. En la ventana de mantenimiento, **0038 a 0042 en la misma ventana que el código nuevo**: `supabase db push` (o la aplicación por tu medio) y publicar el código de la Fase 3 sin dejar pasar tráfico entre una cosa y la otra. El código viejo con 0041 aplicada falla (ver abajo); el código nuevo con la base vieja también (no existe `mfa_throttle_hit`, `tenant_slug_redirects`, etc.).
+4. `psql "$DB_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql` → `RESULTADO: PASS (0 FAIL)`.
+5. Hasta cerrar la Fase 3 debe seguir dando `0`:
+
+   ```sql
+   select count(*) from public.tenants
+   where id not in ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000ff');
+   ```
+
+   La segunda ONG real es de la Fase 7; mientras tanto no se crean ONG nuevas en un entorno real.
+6. Probar en el host real: `curl -sI https://<host de TGG>/` (200), `/admin` (redirige al login con `Cache-Control: private, no-store`), un host inventado (404 uniforme), y entrar con el presidente.
+7. Correr `scripts/verify-cache-headers.sh` contra un build local con el mismo código antes de publicar (ver `cache-fase-3.md`).
+
+### Plan A o plan B (`TENANT_DB_MODE`)
+
+- **`filter` (plan B):** el servidor usa la clave de servicio, pero cada consulta sale con el filtro `tenant_id` inyectado, la lista blanca de tablas y la comprobación de que la ONG está activa. Es el modo por defecto. Ninguno de los dos planes se probó todavía contra el Supabase hospedado (solo local: `pnpm e2e:f3` corre los dos); ver `estado-hospedado.md`.
+- **`jwt` (plan A):** el servidor firma un JWT HS256 de corta vida con rol `tenant_service` y ONG, y PostgREST/Storage aplican las políticas de 0039 y 0040. Antes de activarlo hay que **verificar en el hospedado** que PostgREST acepta ese token con el secreto del proyecto: pedir una tabla de ONG con el token (200 y solo filas de la ONG) y una tabla de plataforma (403/401). Si no anda, queda en `filter`. Registrar la decisión en el informe.
+
+### No usar el Instant Rollback con la 0041 aplicada
+
+La 0041 **retira el fallback** que completaba `tenant_id` en los inserts del código viejo (el código anterior a la Fase 3 inserta sin `tenant_id` y dependía del trigger `<tabla>_tenant_default`). Con la 0041 aplicada, el Instant Rollback de Vercel o un redeploy de un commit anterior a la Fase 3 hace que **fallen todos los inserts**. Si algo sale mal después de la 0041:
+
+- Se arregla **hacia adelante** con el código de la Fase 3, o
+- se revierte la base con `rollback-0042` y `rollback-0041` de `tenancy-rollback.md` **junto con** el código anterior (bloques en orden, 0042 primero).
+
+El código de la Fase 3 funciona con o sin el fallback. Por eso la 0041 es la que cierra la puerta de vuelta; las 0038–0040 y 0042 se pueden revertir sin tocar el código nuevo (0042 solo si el superadmin no necesita verificar TOTP: ver su bloque).
+
+### Reversa
+
+`tenancy-rollback.md` tiene un bloque por migración: `rollback-0042`, `rollback-0041`, `rollback-0040`, `rollback-0039` y `rollback-0038` (y los de Fase 2 y 1). Se ensayó de 0042 a 0026 en local con datos (`scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local`): esquema idéntico a 0025 al volver y al reaplicar.
+
+### No arrancar `next start` con bind restringido
+
+No uses `next start -H 127.0.0.1` ni un `HOSTNAME` restringido a loopback detrás de un proxy propio. El 404 uniforme (host desconocido, ONG suspendida, dominio sin verificar) se reescribe a `/_not-found` **por el Host del pedido**, y con el servidor atado a loopback ese GET se **cuelga**. En Vercel no aplica (no controlás el bind); si algún día se autoaloja, escuchar en `0.0.0.0` y filtrar por firewall.
+
+### Lo que NO es de este despliegue
+
+Dispensario, finanzas (salvo insumos), expedientes, bandeja y la conversión de leads siguen con el cliente de sesión y RLS (no usan la clave de servicio): migrarlos a `getTenantDb` exige una migración 0043 con GRANT nuevos para `tenant_service`. El envío por Meta usa credenciales globales de TGG hasta la Fase 5. Ver `FASE-3-INFORME.md`.

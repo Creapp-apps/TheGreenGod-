@@ -44,7 +44,12 @@ export async function startEnroll(): Promise<EnrollResult> {
  * factor recién enrolado (lo deja verificado) y el código de cada ingreso. Si sale bien, la sesión pasa a aal2.
  * Límite propio de códigos fallidos (migración 0042, separado del login por contraseña): por (usuario, IP), 5 fallos
  * en 15 min bloquean 15 min con backoff ×2 hasta 24 h; por usuario desde cualquier IP, 20 fallos en 15 min. Se
- * consulta ANTES de verificar y, bloqueado, ni se llama a GoTrue. Encima sigue el límite de GoTrue del proyecto.
+ * consulta ANTES de verificar y, bloqueado, ni se llama a GoTrue.
+ *
+ * Límite de alcance: este contador solo frena a quien pasa por esta acción. Quien tenga una sesión aal1 puede llamar
+ * a GoTrue directo (`/auth/v1/factors/.../verify`) con la anon key y su token, y esos intentos no pasan por acá. La
+ * barrera real contra eso es el rate limit de verificación MFA de GoTrue del proyecto hospedado (y, si se usa, el
+ * hook `mfa_verification_attempt`), que se configura a mano: ver docs/runbooks/auth-config-hospedado.md.
  */
 export async function verifyMfa(
   _prev: { error?: string } | undefined,
