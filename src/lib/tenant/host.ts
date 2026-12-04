@@ -19,9 +19,10 @@ export type HostClass =
 export function hostConfigFromEnv(env: Record<string, string | undefined> = process.env): HostConfig {
   const rootDomain = normalizeHost(env.MIONG_ROOT_DOMAIN);
   const platformHost = normalizeHost(env.PLATFORM_HOST);
-  if (!rootDomain) throw new Error("Falta MIONG_ROOT_DOMAIN");
-  if (!platformHost) throw new Error("Falta PLATFORM_HOST");
-  const production = env.NODE_ENV === "production";
+  if (!rootDomain) throw new Error("MIONG_ROOT_DOMAIN falta o es inválido");
+  if (!platformHost) throw new Error("PLATFORM_HOST falta o es inválido");
+  // Modo dev SOLO con NODE_ENV development/test; cualquier otro valor (o sin definir) se trata como producción.
+  const production = env.NODE_ENV !== "development" && env.NODE_ENV !== "test";
   // DEV_TENANT_SLUG solo rige fuera de producción: en producción nunca hay ONG "por defecto".
   const devTenantSlug = production ? null : (env.DEV_TENANT_SLUG ?? DEFAULT_TENANT_SLUG);
   return { rootDomain, platformHost, devTenantSlug, production };
@@ -33,7 +34,7 @@ const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 /** Minúsculas, sin puerto ni punto final. Devuelve null si no es un hostname válido (incluye IPv6 entre corchetes). */
 export function normalizeHost(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
-  let h = raw.trim().toLowerCase();
+  let h = raw.toLowerCase(); // sin trim: un Host con espacios al borde se rechaza
   if (h.startsWith("[")) return null; // IPv6 literal: nunca es un hostname de ONG
   h = h.replace(/:\d*$/, "").replace(/\.$/, "");
   if (!h || h.length > 253) return null;
@@ -56,6 +57,9 @@ export function classifyHost(host: string | null, cfg: HostConfig): HostClass {
     if (!cfg.production && cfg.devTenantSlug) return { kind: "subdomain", slug: cfg.devTenantSlug };
     return { kind: "unknown" };
   }
+
+  // Formas numéricas abreviadas (127.1, 2130706433): ningún TLD es numérico, así que son IP disfrazadas.
+  if (/^\d+$/.test(h.split(".").pop() ?? "")) return { kind: "unknown" };
 
   if (h === cfg.rootDomain) return { kind: "unknown" };
   const suffix = `.${cfg.rootDomain}`;

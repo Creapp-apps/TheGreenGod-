@@ -8,6 +8,10 @@ export const RESERVED_SLUGS: readonly string[] = [
   // Rutas de la plataforma (src/app)
   "recuperar", "invitacion", "acceso-denegado", "ui-mobile",
   "consola",
+  // Rutas públicas (src/app/(public))
+  "asociarme", "catalogo", "contacto", "eliminar-datos", "guias", "privacidad", "terminos", "turnos", "landing",
+  // Infraestructura
+  "mail", "smtp", "ftp", "ns1", "ns2", "cdn", "docs", "blog", "help", "support", "dev", "staging", "test", "billing",
 ];
 
 export function isValidSlug(slug: string): boolean {
