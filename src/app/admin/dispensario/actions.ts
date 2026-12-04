@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
+import type { Database } from "@/types/database.types";
 import { getClubTz, monthStartUtc } from "@/lib/time/zone";
 import {
   dispensationSchema,
@@ -11,6 +12,8 @@ import {
   type DispensationInput,
   type Unit,
 } from "@/lib/dispensario/dispensation";
+
+type DispensationInsert = Database["public"]["Tables"]["dispensations"]["Insert"];
 
 const COLS =
   "id,ticket_number,member_id,member_name,member_dni,strain_id,strain_name,product,quantity,unit,notes,dispensed_at,dispensed_by,voided_at,void_reason";
@@ -106,20 +109,22 @@ export async function createDispensation(
     strainName = (s as { name: string }).name;
   }
 
+  // columnas chequeadas contra el tipo generado; ticket_number lo pone el trigger assign_ticket_number
+  const insertRow: Omit<DispensationInsert, "ticket_number"> = {
+    member_id: v.member_id,
+    member_name: `${m.first_name} ${m.last_name}`.trim(),
+    member_dni: m.dni,
+    strain_id: v.strain_id,
+    strain_name: strainName,
+    product: v.product,
+    quantity: v.quantity,
+    unit: v.unit,
+    notes: v.notes,
+    dispensed_by: userId,
+  };
   const { data, error } = await db
     .from("dispensations")
-    .insert({
-      member_id: v.member_id,
-      member_name: `${m.first_name} ${m.last_name}`.trim(),
-      member_dni: m.dni,
-      strain_id: v.strain_id,
-      strain_name: strainName,
-      product: v.product,
-      quantity: v.quantity,
-      unit: v.unit,
-      notes: v.notes,
-      dispensed_by: userId,
-    } as never) // ticket_number lo pone el trigger assign_ticket_number
+    .insert(insertRow as DispensationInsert)
     .select("id,ticket_number")
     .single();
   if (error || !data) {

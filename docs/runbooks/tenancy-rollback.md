@@ -160,7 +160,9 @@ Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y s
 
 ### 0043: `tenant_service` para dispensario, finanzas, expedientes, bandeja y conversión (Fase 4)
 
-**Antes de correr este bloque:** publicá el código **anterior** a la Task 1 de la Fase 4 (esos cinco módulos usaban el cliente de sesión). Con el código nuevo y la base sin 0043, crear o anular una dispensa, cargar un movimiento de caja y ver la caja, el detalle de un expediente y los recordatorios **fallan**: `tenant_service` ya no tiene los permisos que esos módulos usan.
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit `ac52211` (Task 1 de la Fase 4) y a todos los commits posteriores. Ese código viejo usaba el cliente de sesión en esos cinco módulos. Recién después corré este bloque.
+
+**Si lo hacés al revés** (código nuevo con 0043 revertida), parte de dispensario, finanzas y expedientes **falla** con "permission denied": crear o anular una dispensa, cargar un movimiento, ver la caja, ver el detalle de un expediente y ver los recordatorios. La bandeja y la conversión de leads siguen andando, porque usan permisos que ya existían en 0040. No hay fuga de datos: la base niega la operación y no deja ver ni escribir nada de otra ONG.
 
 Qué **no** se revierte: nada. Solo cambian permisos y políticas de `tenant_service`; no toca filas. El bloque lo genera `scripts/gen-tenant-service-trim.ts` (`renderTenantServiceRollback`) desde `supabase/tests/isolation/tenant-service-grants.0040.json`, y `usage-scan.test.ts` verifica que este texto sea igual al generado: no se edita a mano.
 

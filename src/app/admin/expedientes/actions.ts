@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
+import type { Database } from "@/types/database.types";
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { getClubTz } from "@/lib/time/zone";
@@ -210,7 +211,7 @@ export async function updateCaseDetails(
   const url = blank(patch.credential_url);
   if (url && !isSafeHttpUrl(url)) return { ok: false, error: "url_invalida" };
 
-  const update: Record<string, unknown> = {};
+  const update: Database["public"]["Tables"]["reprocann_cases"]["Update"] = {};
   const fields = {
     codigo_vinculacion: blank(patch.codigo_vinculacion),
     approved_at: blank(patch.approved_at),
@@ -219,7 +220,7 @@ export async function updateCaseDetails(
     notes: blank(patch.notes),
     rejection_reason: blank(patch.rejection_reason),
   };
-  for (const [k, v] of Object.entries(fields)) if (v !== undefined) update[k] = v;
+  for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] !== undefined) update[k] = fields[k];
   if (Object.keys(update).length === 0) return { ok: true };
 
   const { data, error: selErr } = await db
@@ -239,7 +240,7 @@ export async function updateCaseDetails(
 
   // Solo columnas de `fields` (nunca contact/member/doctor/appointment/status: con tenant_service el trigger
   // guard_medico_case_update no ve el rol). El médico escribe solo si el expediente sigue siendo suyo.
-  let upd = db.from("reprocann_cases").update(update as never).eq("id", caseId);
+  let upd = db.from("reprocann_cases").update(update).eq("id", caseId);
   if (scope !== "all") upd = upd.eq("doctor_id", scope);
   const { error } = await upd;
   if (error) return { ok: false, error: "error" };

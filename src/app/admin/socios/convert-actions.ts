@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
+import type { Database } from "@/types/database.types";
 import { canConvertLead } from "@/lib/socios/rules";
 import {
   memberErrorCode,
@@ -11,6 +12,8 @@ import {
   splitInput,
 } from "@/lib/socios/contacts";
 import type { MemberInput } from "./actions";
+
+type Tables = Database["public"]["Tables"];
 
 type ConvertResult = {
   ok: boolean;
@@ -98,12 +101,13 @@ export async function convertLeadToMember(
   // 1) member primero: si falla no se toca el lead.
   const { data: member, error: memberError } = await supabase
     .from("members")
+    // memberData sale de pickMemberInput (columnas de MemberInput, con first_name/last_name/dni): el cast es solo de él
     .insert({
-      ...memberData,
+      ...(memberData as Pick<Tables["members"]["Insert"], "first_name" | "last_name" | "dni">),
       contact_id: contactId,
       origin: "lead",
       source_lead_id: leadId,
-    } as never)
+    })
     .select("id")
     .single();
   if (memberError || !member) {
@@ -113,7 +117,7 @@ export async function convertLeadToMember(
 
   // Sincronizar datos de contacto (best effort: el member ya existe).
   if (Object.keys(contactData).length) {
-    await supabase.from("contacts").update(contactData as never).eq("id", contactId);
+    await supabase.from("contacts").update(contactData as Tables["contacts"]["Update"]).eq("id", contactId);
   }
 
   // 2) lead después, verificando el error.

@@ -347,11 +347,19 @@ describe("roles distintos de Presidente: el permiso lo frena el código, no la R
 
   describe.each(["tesoreria", "medico", "administracion"] as const)("rol %s de A", (role) => {
     let h: Harness;
+    /** Expediente de A asignado a la ficha del médico (solo para el rol médico). */
+    let ownCaseId = "";
 
     beforeAll(async () => {
       h = await createHarness(seeded, { tenant: "A", role });
       // el médico tiene ficha (el médico sembrado de A); el expediente sembrado de A no es suyo (doctor_id nulo)
-      if (role === "medico") await h.db.query("update public.profiles set doctor_id = $1 where id = $2", [seeded.rowIds.A.doctors, h.userId]);
+      if (role === "medico") {
+        await h.db.query("update public.profiles set doctor_id = $1 where id = $2", [seeded.rowIds.A.doctors, h.userId]);
+        // un expediente que SÍ es suyo (contacto propio: hay un solo expediente activo por contacto)
+        const c = await h.db.query("insert into public.contacts (tenant_id, display_name) values ($1, 'Paciente del médico') returning id", [h.tenantId]);
+        const k = await h.db.query("insert into public.reprocann_cases (tenant_id, contact_id, doctor_id) values ($1, $2, $3) returning id", [h.tenantId, c.rows[0].id, seeded.rowIds.A.doctors]);
+        ownCaseId = String(k.rows[0].id);
+      }
     }, T);
     afterAll(async () => {
       if (role === "medico") await h?.db.query("update public.profiles set doctor_id = null where id = $1", [h.userId]);
@@ -371,6 +379,12 @@ describe("roles distintos de Presidente: el permiso lo frena el código, no la R
       expect(out.kind, JSON.stringify(out)).toBe("value");
       expect(isDenied(out)).toBe(false);
       expect(Array.isArray((out as { value: unknown }).value)).toBe(true);
+      if (role === "medico") {
+        // ve el suyo y no el expediente sembrado de A, que no tiene médico asignado
+        const ids = ((out as { value: { id: string }[] }).value).map((c) => c.id);
+        expect(ids).toContain(ownCaseId);
+        expect(ids).not.toContain(seeded.rowIds.A.reprocann_cases);
+      }
     }, T);
 
     test.each(denied.map((c) => [c.id, c] as const))("%s → rechazado y la fila de A intacta", async (_id, c) => {
