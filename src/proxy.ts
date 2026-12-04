@@ -103,7 +103,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (resolution.kind === "not_found") return notFound(request);
   if (resolution.kind === "redirect") {
     const target = `${resolution.location}${path}${request.nextUrl.search}`;
-    return withCacheHeaders(NextResponse.redirect(target, 308), path, false);
+    // 308 es cacheable por defecto: sin esto un navegador o CDN fijaría la redirección aunque el slug cambie otra vez.
+    const res = withCacheHeaders(NextResponse.redirect(target, 308), path, false);
+    res.headers.set("Cache-Control", "private, no-store");
+    return res;
   }
 
   const platform = resolution.kind === "platform";

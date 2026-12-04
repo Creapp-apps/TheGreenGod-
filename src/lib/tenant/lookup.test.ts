@@ -75,6 +75,7 @@ describe("resolveHost", () => {
     expect(calls[0].table).toBe("tenant_domains");
     expect(calls[0].filters).toContainEqual(["eq", ["hostname", "ong.org"]]);
     expect(calls[0].filters).toContainEqual(["not", ["verified_at", "is", null]]);
+    expect(calls[0].filters).toContainEqual(["eq", ["status", "verified"]]);
     expect(calls[0].filters).toContainEqual(["eq", ["tenants.status", "active"]]);
   });
 

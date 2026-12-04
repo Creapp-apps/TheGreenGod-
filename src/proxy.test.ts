@@ -111,6 +111,13 @@ describe("proxy: resolución por Host", () => {
     expect(updateSession).not.toHaveBeenCalled();
   });
 
+  test("el 308 de slug viejo no se cachea (Cache-Control: private, no-store) y conserva Vary: Host", async () => {
+    const res = await proxy(req("https://ong-a-vieja.miong.com.ar/turnos"));
+    expect(res.status).toBe(308);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("vary") ?? "").toMatch(/host/i);
+  });
+
   test("error de la base al resolver → 503 genérico, sin el mensaje y sin caer a otra ONG", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     resolveHost.mockRejectedValueOnce(new Error("resolveHost: connection refused 10.0.0.1"));

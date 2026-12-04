@@ -44,6 +44,8 @@ async function byCustomDomain(client: SupabaseClient<Database>, hostname: string
     .select("hostname, tenants!inner(id, slug, name, status)")
     .eq("hostname", hostname)
     .not("verified_at", "is", null)
+    // misconfigured conserva verified_at (regla de 0038) pero NO resuelve: solo un dominio 'verified' sirve a una ONG
+    .eq("status", "verified")
     .eq("tenants.status", "active")
     .maybeSingle();
   if (error) throw new Error(`resolveHost: ${error.message}`);
