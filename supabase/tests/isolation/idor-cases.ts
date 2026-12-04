@@ -4,10 +4,13 @@
 // Cada tarea que migra un módulo (Tasks 11–18, 22, 23) saca sus filas de IDOR_PENDING, agrega sus casos a
 // IDOR_CASES y sube IDOR_CURRENT_TASK. La Task 24 deja IDOR_PENDING vacío.
 import { createHash } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { buildAlias } from "@/lib/identity/alias";
 import type { Harness, Outcome } from "./app-harness";
 import { drainAfter, expectNoEncontrado, spoofBody } from "./app-harness";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
-import { ROLE_KEYS, seedEmail, type Seeded } from "./fixtures";
+import { ROLE_KEYS, SEED_PASSWORD, seedEmail, type Seeded } from "./fixtures";
+import { localEnv } from "./rest";
 
 /**
  * Caso de ataque de un entrypoint:
@@ -33,7 +36,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 23;
+export const IDOR_CURRENT_TASK = 24;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -126,6 +129,7 @@ const draftData = (dni: string) => ({
 
 /** Siembra la organización de A y B (razones sociales distintas) y un borrador con link de firma en cada una. */
 export async function seedPublicFixtures(h: Harness): Promise<void> {
+  await seedDeclaraciones(h);
   const { ORG_SETTINGS_KEY } = await import("@/lib/org/settings");
   for (const [k, org] of [["A", ORG_A], ["B", ORG_B]] as const) {
     await h.db.query(
@@ -1262,9 +1266,10 @@ Object.assign(IDOR_CASES, {
       const onA = await h.invoke(() => requestPlatformPasswordReset(undefined, f));
       const onPlatform = await h.withRequest("platform-host", () => h.invoke(() => requestPlatformPasswordReset(undefined, f)));
       await drainAfter();
-      // el pedido real corrió en `_platform` (sumó su fila de throttle); se borra para que la huella de `_platform` no cambie
-      const throttle = await rowsOf(h, "select login_email from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0'", [PLATFORM_TENANT_ID]);
-      await h.db.query("delete from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0'", [PLATFORM_TENANT_ID]);
+      // el pedido real corrió en `_platform` (sumó su fila de throttle); se borra solo la de este email y la '*' de la IP
+      // (nunca las mfa:*:* ni otras de `_platform`) para que la huella de `_platform` no cambie
+      const throttle = await rowsOf(h, "select login_email from public.login_throttle where tenant_id = $1 and login_email = $2", [PLATFORM_TENANT_ID, seedEmail("B", "presidente")]);
+      await dropPlatformThrottle(h, [seedEmail("B", "presidente")]);
       return { onA, onPlatform, throttle };
     }),
     assertScopedToA: async (h) => {
@@ -1280,56 +1285,490 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
-/**
- * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
- * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
- */
-export const IDOR_PENDING: Record<string, number> = {
-  // src/app/admin/dispensario/actions.ts
-  "src/app/admin/dispensario/actions.ts#createDispensation": 24,
-  "src/app/admin/dispensario/actions.ts#getMemberSummary": 24,
-  "src/app/admin/dispensario/actions.ts#listDispensations": 24,
-  "src/app/admin/dispensario/actions.ts#listStrainOptions": 24,
-  "src/app/admin/dispensario/actions.ts#monthStartUtc": 24,
-  "src/app/admin/dispensario/actions.ts#searchMembers": 24,
-  "src/app/admin/dispensario/actions.ts#voidDispensation": 24,
-  // src/app/admin/expedientes/actions.ts
-  "src/app/admin/expedientes/actions.ts#advanceCaseStatus": 24,
-  "src/app/admin/expedientes/actions.ts#createCase": 24,
-  "src/app/admin/expedientes/actions.ts#getCase": 24,
-  "src/app/admin/expedientes/actions.ts#listCases": 24,
-  "src/app/admin/expedientes/actions.ts#listPendingEvents": 24,
-  "src/app/admin/expedientes/actions.ts#updateCaseDetails": 24,
-  // src/app/admin/expedientes/nuevo/page.tsx
-  "src/app/admin/expedientes/nuevo/page.tsx#NuevoExpedientePage.onSubmit": 24,
-  // src/app/admin/finanzas/actions.ts
-  "src/app/admin/finanzas/actions.ts#createMovement": 24,
-  "src/app/admin/finanzas/actions.ts#createTransfer": 24,
-  "src/app/admin/finanzas/actions.ts#getCaja": 24,
-  "src/app/admin/finanzas/actions.ts#listAccounts": 24,
-  "src/app/admin/finanzas/actions.ts#listCuotas": 24,
-  "src/app/admin/finanzas/actions.ts#registerPayment": 24,
-  // src/app/admin/inbox-data.ts
-  "src/app/admin/inbox-data.ts#getInbox": 24,
-  // src/app/admin/leads/[id]/declaracion/route.ts
-  "src/app/admin/leads/[id]/declaracion/route.ts#GET": 24,
-  // src/app/admin/leads/assign-actions.ts
-  "src/app/admin/leads/assign-actions.ts#assignTo": 24,
-  "src/app/admin/leads/assign-actions.ts#claimConversation": 24,
-  // src/app/admin/socios/convert-actions.ts
-  "src/app/admin/socios/convert-actions.ts#convertLeadToMember": 24,
-  "src/app/admin/socios/convert-actions.ts#getConvertPrefill": 24,
-  // src/app/api/admin/badges/route.ts
-  "src/app/api/admin/badges/route.ts#GET": 24,
-  // src/app/login/actions.ts
-  "src/app/login/actions.ts#signIn": 24,
-  "src/app/login/actions.ts#signOut": 24,
-  // src/app/plataforma/login/actions.ts
-  "src/app/plataforma/login/actions.ts#platformSignIn": 24,
-  "src/app/plataforma/login/actions.ts#platformSignOut": 24,
-  // src/app/plataforma/mfa/actions.ts
-  "src/app/plataforma/mfa/actions.ts#startEnroll": 24,
-  "src/app/plataforma/mfa/actions.ts#verifyMfa": 24,
-  // src/app/recuperar/actions.ts
-  "src/app/recuperar/actions.ts#requestPasswordReset": 24,
+// ─── Cierre del inventario (Task 24): lo que quedaba con el cliente de sesión (RLS), el login y los route handlers ──
+// Estas actions siguen con `createServerClient()` (la RLS de Postgres acota por la ONG del JWT): ahí el permiso de rol
+// y la ONG salen de la sesión, y un id ajeno no existe. Pasarlas a getTenantDb pide un GRANT nuevo de tenant_service
+// (escrituras de dispensations, finanzas, expedientes por RPC), es decir una migración; no es parte de esta tarea.
+// El caso corre igual con la sesión real de A: ids de B, C y `_platform` → denegado, y la huella de las tres no cambia.
+
+const DISP = "src/app/admin/dispensario/actions.ts";
+const EXP = "src/app/admin/expedientes/actions.ts";
+const EXP_NEW = "src/app/admin/expedientes/nuevo/page.tsx#NuevoExpedientePage";
+const FIN = "src/app/admin/finanzas/actions.ts";
+const CONVERT = "src/app/admin/socios/convert-actions.ts";
+const ASSIGN = "src/app/admin/leads/assign-actions.ts";
+const DECL = "src/app/admin/leads/[id]/declaracion/route.ts#GET";
+const BADGES = "src/app/api/admin/badges/route.ts#GET";
+const disp = () => import("@/app/admin/dispensario/actions");
+const exps = () => import("@/app/admin/expedientes/actions");
+const fin = () => import("@/app/admin/finanzas/actions");
+const convert = () => import("@/app/admin/socios/convert-actions");
+const assign = () => import("@/app/admin/leads/assign-actions");
+const DECL_TEXT = "Declaración jurada IDOR: texto firmado de la ONG";
+const today = () => new Date().toISOString().slice(0, 10);
+const expectAll = (expected: unknown[]) => (o: Outcome) => {
+  if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify(expected)) fail(`se esperaba ${JSON.stringify(expected)}`, o);
 };
+const noForeign = (label: string, got: unknown, ids: string[]) => {
+  const text = JSON.stringify(got);
+  const leaked = ids.filter((x) => text.includes(x));
+  if (leaked.length) fail(`${label}: devolvió ids de otra ONG`, leaked);
+};
+const foreignRowIds = (h: Harness, ...tables: string[]) => (["B", "C"] as const).flatMap((k) => tables.map((t) => h.seeded.rowIds[k][t]));
+
+/** Deja firmada la declaración jurada de los leads sembrados de A, B y C (antes de las huellas: el PDF de B tiene datos). */
+export async function seedDeclaraciones(h: Harness): Promise<void> {
+  await h.db.query(
+    `update public.leads set dj_firma = $1, dj_texto = $2, dj_firmada_at = now(), dj_version = 'v1', dj_hash = repeat('a', 64), dni = '30999888'
+      where tenant_id = any($3::uuid[])`,
+    [FIRMA, DECL_TEXT, [h.tenantIdOf("A"), h.tenantIdOf("B"), h.tenantIdOf("C")]],
+  );
+}
+
+Object.assign(IDOR_CASES, {
+  // ── Dispensario ──
+  [`${DISP}#searchMembers`]: {
+    kind: "no-id",
+    run: run("dsm", async () => (await disp()).searchMembers("Socio")),
+    assertScopedToA: async (h) => {
+      const hits = last.dsm as { id: string }[];
+      if (!hits.some((m) => m.id === h.seeded.rowIds.A.members)) fail("searchMembers: control positivo: el socio de A debería aparecer", hits);
+      noForeign("searchMembers", hits, foreignRowIds(h, "members"));
+    },
+  },
+  [`${DISP}#listStrainOptions`]: {
+    kind: "no-id",
+    run: run("dso", async () => (await disp()).listStrainOptions()),
+    assertScopedToA: (h) => expectOnlyA(h, "listStrainOptions", "strains", last.dso),
+  },
+  [`${DISP}#listDispensations`]: {
+    kind: "no-id",
+    run: run("dld", async (h) => {
+      const m = await disp();
+      return { all: await m.listDispensations(), byForeignMember: await m.listDispensations({ memberId: h.seeded.rowIds.B.members }), own: await m.listDispensations({ memberId: h.seeded.rowIds.A.members }) };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.dld as { all: unknown[]; byForeignMember: unknown[]; own: unknown[] };
+      await expectOnlyA(h, "listDispensations", "dispensations", r.all);
+      if (r.byForeignMember.length) fail("listDispensations: filtrar por el socio de B devolvió dispensas", r.byForeignMember);
+      if (r.own.length === 0) fail("listDispensations: control positivo: el socio de A tiene una dispensa");
+    },
+  },
+  [`${DISP}#getMemberSummary`]: {
+    kind: "by-id",
+    run: async (h, id) => {
+      const m = await disp();
+      return { foreign: await m.getMemberSummary(id), own: await m.getMemberSummary(h.seeded.rowIds.A.members) };
+    },
+    foreignIds: foreignOf("members"),
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as { foreign: unknown; own: { count: number } }) : null;
+      if (!v || JSON.stringify(v.foreign) !== JSON.stringify({ month: {}, total: {}, count: 0, last: null })) fail("getMemberSummary: un socio ajeno debe dar el resumen vacío", o);
+      if (v!.own.count < 1) fail("getMemberSummary: control positivo: el socio de A tiene una dispensa", v!.own);
+    },
+  },
+  [`${DISP}#createDispensation`]: {
+    kind: "by-id",
+    // el id ajeno como socio, y como genética de un socio de A (una dispensa de A no puede colgarse de una cepa ajena)
+    run: async (h, id) => {
+      const m = await disp();
+      return [
+        await m.createDispensation({ member_id: id, strain_id: null, custom_name: "Producto IDOR", product: "Flor", quantity: 1, unit: "g", notes: null }),
+        await m.createDispensation({ member_id: h.seeded.rowIds.A.members, strain_id: id, custom_name: null, product: "Flor", quantity: 1, unit: "g", notes: null }),
+      ];
+    },
+    foreignIds: foreignOfMany("members", "strains"),
+    expectDenied: expectAll([{ ok: false, error: "socio_no_encontrado" }, { ok: false, error: "genetica_no_encontrada" }]),
+  },
+  [`${DISP}#voidDispensation`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await disp()).voidDispensation(id, "anulada por IDOR"),
+    foreignIds: foreignOf("dispensations"),
+    expectDenied: expectJson({ ok: false, error: "no_encontrada" }),
+  },
+
+  // ── Expedientes ──
+  [`${EXP}#listCases`]: {
+    kind: "no-id",
+    run: run("ecl", async () => (await exps()).listCases()),
+    assertScopedToA: (h) => expectOnlyA(h, "listCases", "reprocann_cases", last.ecl),
+  },
+  [`${EXP}#listPendingEvents`]: {
+    kind: "no-id",
+    run: run("epe", async () => (await exps()).listPendingEvents()),
+    assertScopedToA: async (h) => noForeign("listPendingEvents", last.epe, foreignRowIds(h, "case_events", "reprocann_cases")),
+  },
+  [`${EXP}#getCase`]: { kind: "by-id", run: async (_h, id) => (await exps()).getCase(id), foreignIds: foreignOf("reprocann_cases"), expectDenied: expectNull },
+  [`${EXP}#advanceCaseStatus`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await exps()).advanceCaseStatus(id, "avanzar"),
+    foreignIds: foreignOf("reprocann_cases"),
+    expectDenied: expectJson({ ok: false, error: "no_encontrado" }),
+  },
+  [`${EXP}#updateCaseDetails`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await exps()).updateCaseDetails(id, { notes: "pisado", rejection_reason: "pisado" }),
+    foreignIds: foreignOf("reprocann_cases"),
+    expectDenied: expectJson({ ok: false, error: "no_encontrado" }),
+  },
+  [`${EXP}#createCase`]: {
+    kind: "by-id",
+    // el id ajeno como contacto, socio, médico y turno de un expediente nuevo de A (con un contacto fresco de A)
+    run: async (h, id) => createCaseWith(h, id),
+    foreignIds: foreignOfMany("contacts", "members", "doctors", "appointments"),
+    expectDenied: expectCreateCaseDenied,
+  },
+  [`${EXP_NEW}.onSubmit`]: {
+    kind: "by-id",
+    run: async (h, id) => createCaseWith(h, id),
+    foreignIds: foreignOfMany("contacts", "members", "doctors", "appointments"),
+    expectDenied: expectCreateCaseDenied,
+  },
+
+  // ── Finanzas ──
+  [`${FIN}#getCaja`]: {
+    kind: "by-id",
+    run: async (_h, id) => {
+      const m = await fin();
+      return { byAccount: await m.getCaja({ account: id }), byCategory: await m.getCaja({ category: id }), own: await m.getCaja() };
+    },
+    foreignIds: foreignOfMany("finance_accounts", "finance_categories"),
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as Record<"byAccount" | "byCategory" | "own", { movements: unknown[]; accounts: { id: string }[]; categories: { id: string }[] }>) : null;
+      if (!v) return fail("getCaja", o);
+      if (v.byAccount.movements.length || v.byCategory.movements.length) fail("getCaja: filtrar por una caja o categoría ajena devolvió movimientos", v);
+      if (v.own.movements.length === 0 || v.own.accounts.length !== 1 || v.own.categories.length < 1) fail("getCaja: control positivo con las cajas de A", v.own);
+    },
+  },
+  [`${FIN}#createMovement`]: {
+    kind: "by-id",
+    run: async (h, id) => {
+      const m = await fin();
+      const base = { kind: "ingreso" as const, amount: "10", occurred_on: today(), description: "IDOR" };
+      return [
+        await m.createMovement({ ...base, account_id: id, category_id: h.seeded.rowIds.A.finance_categories }),
+        await m.createMovement({ ...base, account_id: h.seeded.rowIds.A.finance_accounts, category_id: id }),
+      ];
+    },
+    foreignIds: foreignOfMany("finance_accounts", "finance_categories"),
+    expectDenied: expectNotOk(2),
+  },
+  [`${FIN}#createTransfer`]: {
+    kind: "by-id",
+    run: async (h, id) => {
+      const m = await fin();
+      const own = h.seeded.rowIds.A.finance_accounts;
+      return [await m.createTransfer({ from: id, to: own, amount: "5", occurred_on: today() }), await m.createTransfer({ from: own, to: id, amount: "5", occurred_on: today() })];
+    },
+    foreignIds: foreignOf("finance_accounts"),
+    expectDenied: expectNotOk(2),
+  },
+  [`${FIN}#registerPayment`]: {
+    kind: "by-id",
+    run: async (h, id) => {
+      const m = await fin();
+      const base = { period: "2031-02", amount: "5", paid_on: today() };
+      return [
+        await m.registerPayment({ ...base, member_id: id, account_id: h.seeded.rowIds.A.finance_accounts }),
+        await m.registerPayment({ ...base, member_id: h.seeded.rowIds.A.members, account_id: id }),
+      ];
+    },
+    foreignIds: foreignOfMany("members", "finance_accounts"),
+    expectDenied: expectNotOk(2),
+  },
+  [`${FIN}#listAccounts`]: {
+    kind: "no-id",
+    run: run("fla", async () => (await fin()).listAccounts()),
+    assertScopedToA: (h) => expectOnlyA(h, "listAccounts", "finance_accounts", last.fla),
+  },
+  [`${FIN}#listCuotas`]: {
+    kind: "no-id",
+    run: run("flc", async () => (await fin()).listCuotas()),
+    assertScopedToA: async (h) => {
+      const r = last.flc as { rows: { member_id: string }[]; accounts: { id: string }[] };
+      if (r.rows.length === 0 || !r.rows.some((x) => x.member_id === h.seeded.rowIds.A.members)) fail("listCuotas: control positivo: el socio activo de A", r.rows);
+      noForeign("listCuotas", r, foreignRowIds(h, "members", "finance_accounts"));
+    },
+  },
+
+  // ── Bandeja, conversión de leads, declaración jurada y badges ──
+  "src/app/admin/inbox-data.ts#getInbox": {
+    kind: "no-id",
+    run: run("gib", async () => (await import("@/app/admin/inbox-data")).getInbox({ page: 1 })),
+    assertScopedToA: async (h) => {
+      const r = last.gib as { items: { id: string }[]; staff: { id: string }[] };
+      if (!JSON.stringify(r).includes(h.seeded.rowIds.A.conversations)) fail("getInbox: control positivo: la conversación de A", r.items);
+      noForeign("getInbox", r, [...foreignRowIds(h, "conversations", "leads", "contacts"), ...foreignUserIds(h.seeded, h)]);
+    },
+  },
+  [`${ASSIGN}#assignTo`]: {
+    kind: "by-id",
+    run: async (h, id) => {
+      const m = await assign();
+      return [await m.assignTo(id, h.userId), await m.assignTo(h.seeded.rowIds.A.conversations, id)];
+    },
+    foreignIds: (s, h) => [...foreignConvs(s), ...foreignUserIds(s, h)],
+    expectDenied: expectAll([undefined, undefined]),
+  },
+  [`${ASSIGN}#claimConversation`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await assign()).claimConversation(id),
+    foreignIds: foreignConvs,
+    expectDenied: expectJson({ ok: false, error: "No se pudo tomar la conversación." }),
+  },
+  [`${CONVERT}#convertLeadToMember`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await convert()).convertLeadToMember(id, { first_name: "Convertido", last_name: "Intruso", dni: "40111222" }),
+    foreignIds: foreignOf("leads"),
+    expectDenied: expectJson({ ok: false, error: "lead_inexistente" }),
+  },
+  [`${CONVERT}#getConvertPrefill`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await convert()).getConvertPrefill(id),
+    foreignIds: foreignOf("leads"),
+    expectDenied: expectJson({ display_name: null, phone: null, email: null, contact_id: null, dni: null }),
+  },
+  [DECL]: {
+    kind: "by-id",
+    // la declaración firmada de B/C existe (seedDeclaraciones): con la sesión de A es 404 y sin rastro de su texto ni su DNI.
+    run: async (h, id) => {
+      const { GET } = await import("@/app/admin/leads/[id]/declaracion/route");
+      const call = async (rid: string) => {
+        const res = unwrap(await h.callRoute(GET as never, { path: `/admin/leads/${rid}/declaracion`, params: { id: rid } })) as Response;
+        return { status: res.status, type: res.headers.get("content-type"), text: res.status === 200 ? "" : await res.text() };
+      };
+      return { foreign: await call(id), own: await call(h.seeded.rowIds.A.leads) };
+    },
+    foreignIds: foreignOf("leads"),
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as { foreign: { status: number; text: string }; own: { status: number; type: string | null } }) : null;
+      if (!v || v.foreign.status !== 404 || v.foreign.text.includes(DECL_TEXT) || v.foreign.text.includes("30999888")) return fail("declaración: un lead ajeno debe dar 404 sin su contenido", o);
+      if (v.own.status !== 200 || v.own.type !== "application/pdf") return fail("declaración: control positivo: la de A se entrega como PDF", v.own);
+    },
+  },
+  [BADGES]: {
+    kind: "no-id",
+    run: run("bdg", async (h) => {
+      const { GET } = await import("@/app/api/admin/badges/route");
+      const res = unwrap(await h.callRoute(GET as never, { path: "/api/admin/badges" })) as Response;
+      return { status: res.status, body: await res.json() };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.bdg as { status: number; body: Record<string, number> };
+      if (r.status !== 200) fail("badges: con la sesión de A debe responder 200", r);
+      const n = async (sql: string) => Number((await rowsOf(h, sql, [h.tenantId]))[0].n);
+      const bandeja =
+        (await n("select count(*) n from public.leads where tenant_id = $1 and channel_source in ('web','asociacion') and status = 'nuevo'")) +
+        (await n("select count(*) n from public.conversations where tenant_id = $1 and unread > 0"));
+      const expedientes = await n("select count(*) n from public.reprocann_cases where tenant_id = $1 and status = 'nuevo'");
+      if (r.body.bandeja !== bandeja || r.body.expedientes !== expedientes) fail("badges: los conteos no son los de A (B y C tienen conversaciones sin leer)", { got: r.body, bandeja, expedientes });
+    },
+  },
+
+  // ── Identidad: login, recuperación y MFA. Sin sesión de ONG: el Host firmado decide la ONG ──
+  "src/app/login/actions.ts#signIn": {
+    kind: "no-id",
+    // sin sesión previa (modo anonymous): las credenciales de B en el Host de A no entran; las de un usuario de A abren una sesión de A
+    run: run("sin", async (h) =>
+      withLoginUser(h, async (u) => {
+        const { signIn } = await import("@/app/login/actions");
+        const { requireUser } = await import("@/lib/auth/roles");
+        const form = (email: string) => {
+          const f = new FormData();
+          f.set("email", email);
+          f.set("password", SEED_PASSWORD);
+          for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);
+          return f;
+        };
+        return h.withRequest("anonymous", async () => {
+          const foreign = await h.invoke(() => signIn(undefined, form(seedEmail("B", "presidente"))));
+          const own = await h.invoke(() => signIn(undefined, form(u.email)));
+          const session = await h.invoke(() => requireUser());
+          return { foreign, own, session, userId: u.id };
+        });
+      }),
+    ),
+    assertScopedToA: async (h) => {
+      const r = last.sin as { foreign: Outcome; own: Outcome; session: Outcome };
+      if (JSON.stringify(r.foreign) !== JSON.stringify({ kind: "value", value: { error: "Email o contraseña incorrectos." } })) fail("signIn: las credenciales de B en el Host de A no deben entrar", r.foreign);
+      if (JSON.stringify(r.own) !== JSON.stringify({ kind: "value", value: { success: true } })) fail("signIn: control positivo: el usuario de A entra", r.own);
+      if (r.session.kind !== "value" || (r.session.value as { tenantId: string }).tenantId !== h.tenantId) fail("signIn: la sesión creada no es de la ONG del Host", r.session);
+    },
+  },
+  "src/app/login/actions.ts#signOut": {
+    kind: "no-id",
+    // cierra la sesión del usuario que la tiene (uno de A abierto por signIn) y nada más: la huella de B, C y `_platform` lo verifica
+    run: run("sout", async (h) =>
+      withLoginUser(h, async (u) => {
+        const { signIn, signOut } = await import("@/app/login/actions");
+        const f = new FormData();
+        f.set("email", u.email);
+        f.set("password", SEED_PASSWORD);
+        const out = await h.withRequest("anonymous", async () => {
+          const login = await h.invoke(() => signIn(undefined, f));
+          return { login, out: await h.invoke(() => signOut()) };
+        });
+        return { ...out, left: await rowsOf(h, "select id from auth.sessions where user_id = $1", [u.id]) };
+      }),
+    ),
+    assertScopedToA: async (h) => {
+      const r = last.sout as { login: Outcome; out: Outcome; left: unknown[] };
+      if (JSON.stringify(r.login) !== JSON.stringify({ kind: "value", value: { success: true } })) fail("signOut: control positivo: el usuario de A entró", r.login);
+      if (r.out.kind !== "redirect" || r.out.location !== "/login") fail("signOut: debe redirigir a /login", r.out);
+      if (r.left.length) fail("signOut: la sesión del usuario quedó abierta", r.left);
+      if ((await rowsOf(h, "select id from auth.sessions where user_id = $1", [h.userId])).length === 0) fail("signOut: cerró la sesión de otro usuario de A");
+    },
+  },
+  "src/app/recuperar/actions.ts#requestPasswordReset": {
+    kind: "no-id",
+    // el pedido se resuelve por el Host (A): el email de un usuario de B no recibe enlace y el de A sí
+    run: run("rpr", async (h) => {
+      const { requestPasswordReset } = await import("@/app/recuperar/actions");
+      const call = async (email: string) => {
+        const f = new FormData();
+        f.set("email", email);
+        for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);
+        return h.invoke(() => requestPasswordReset(undefined, f));
+      };
+      const out = { foreign: await call(seedEmail("B", "presidente")), own: await call(seedEmail("A", "administracion")) };
+      await drainAfter();
+      return out;
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.rpr as { foreign: Outcome; own: Outcome };
+      const { RESET_SENT_MESSAGE } = await import("@/app/recuperar/messages");
+      for (const o of [r.foreign, r.own]) if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify({ message: RESET_SENT_MESSAGE })) fail("requestPasswordReset: la respuesta debe ser siempre la misma", o);
+      const fresh = await rowsOf(h, "select tenant_id from public.password_resets where auth_user_id = $1 and token_hash <> $2", [h.seeded.users["B:presidente"].id, sha(RESET_TOKEN_B)]);
+      if (fresh.length) fail("requestPasswordReset: se creó un enlace para un usuario de B", fresh);
+      const own = await rowsOf(h, "select tenant_id from public.password_resets where auth_user_id = $1", [h.seeded.users["A:administracion"].id]);
+      if (own.length === 0 || own.some((x) => x.tenant_id !== h.tenantId)) fail("requestPasswordReset: control positivo: el enlace de A en la ONG de A", own);
+    },
+  },
+  "src/app/plataforma/login/actions.ts#platformSignIn": {
+    kind: "no-id",
+    // en `_platform` solo existe el superadmin: ni el usuario de B ni el de A entran, y no queda sesión
+    run: run("psi", async (h) => {
+      const { platformSignIn } = await import("@/app/plataforma/login/actions");
+      const emails = [seedEmail("B", "presidente"), seedEmail("A", "presidente")];
+      const outs: Outcome[] = [];
+      await h.withRequest("anonymous", async () => {
+        for (const email of emails) {
+          const f = new FormData();
+          f.set("email", email);
+          f.set("password", SEED_PASSWORD);
+          outs.push(await h.invoke(() => platformSignIn(undefined, f)));
+        }
+      });
+      // el intento fallido corrió en `_platform` (sumó su fila de throttle): se borra solo la de estos emails para no mover su huella
+      await dropPlatformThrottle(h, emails);
+      return outs;
+    }),
+    assertScopedToA: async () => {
+      for (const o of last.psi as Outcome[]) {
+        if (JSON.stringify(o) !== JSON.stringify({ kind: "value", value: { error: "Email o contraseña incorrectos." } })) fail("platformSignIn: un usuario de ONG no entra a la plataforma", o);
+      }
+    },
+  },
+  "src/app/plataforma/login/actions.ts#platformSignOut": {
+    kind: "no-id",
+    run: run("pso", async (h) =>
+      withLoginUser(h, async (u) => {
+        const { signIn } = await import("@/app/login/actions");
+        const { platformSignOut } = await import("@/app/plataforma/login/actions");
+        const f = new FormData();
+        f.set("email", u.email);
+        f.set("password", SEED_PASSWORD);
+        const out = await h.withRequest("anonymous", async () => {
+          const login = await h.invoke(() => signIn(undefined, f));
+          return { login, out: await h.invoke(() => platformSignOut()) };
+        });
+        return { ...out, left: await rowsOf(h, "select id from auth.sessions where user_id = $1", [u.id]) };
+      }),
+    ),
+    assertScopedToA: async (h) => {
+      const r = last.pso as { login: Outcome; out: Outcome; left: unknown[] };
+      if (JSON.stringify(r.login) !== JSON.stringify({ kind: "value", value: { success: true } })) fail("platformSignOut: control positivo: el usuario de A entró", r.login);
+      if (r.out.kind !== "redirect" || r.out.location !== "/plataforma/login") fail("platformSignOut: debe redirigir a /plataforma/login", r.out);
+      if (r.left.length) fail("platformSignOut: la sesión del usuario quedó abierta", r.left);
+      if ((await rowsOf(h, "select id from auth.sessions where user_id = $1", [h.userId])).length === 0) fail("platformSignOut: cerró la sesión de otro usuario de A");
+    },
+  },
+  "src/app/plataforma/mfa/actions.ts#startEnroll": {
+    kind: "no-id",
+    // con la sesión de una ONG (y en su Host) no hay sesión de plataforma: redirige a /plataforma/login y no enrola ningún factor
+    run: run("mfs", async (h) => {
+      const { startEnroll } = await import("@/app/plataforma/mfa/actions");
+      return { onOng: await h.invoke(() => startEnroll()), onPlatform: await h.withRequest("platform-host", () => h.invoke(() => startEnroll())) };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.mfs as { onOng: Outcome; onPlatform: Outcome };
+      for (const o of [r.onOng, r.onPlatform]) if (o.kind !== "redirect" || o.location !== "/plataforma/login") fail("startEnroll: sin sesión de plataforma debe redirigir a /plataforma/login", o);
+      const f = await rowsOf(h, "select id from auth.mfa_factors where user_id = $1", [h.userId]);
+      if (f.length) fail("startEnroll: se enroló un factor para un usuario de ONG", f);
+    },
+  },
+  "src/app/plataforma/mfa/actions.ts#verifyMfa": {
+    kind: "no-id",
+    run: run("mfv", async (h) => {
+      const { verifyMfa } = await import("@/app/plataforma/mfa/actions");
+      const f = new FormData();
+      f.set("code", "123456");
+      f.set("factorId", "99999999-9999-4999-8999-999999999999");
+      return { onOng: await h.invoke(() => verifyMfa(undefined, f)), onPlatform: await h.withRequest("platform-host", () => h.invoke(() => verifyMfa(undefined, f))) };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.mfv as { onOng: Outcome; onPlatform: Outcome };
+      for (const o of [r.onOng, r.onPlatform]) if (o.kind !== "redirect" || o.location !== "/plataforma/login") fail("verifyMfa: sin sesión de plataforma debe redirigir a /plataforma/login", o);
+      // no corrió ni el límite de códigos: no hay filas mfa:* nuevas
+      const t = await rowsOf(h, "select login_email from public.login_throttle where login_email like 'mfa:%' and login_email like $1", [`%${h.userId}%`]);
+      if (t.length) fail("verifyMfa: registró un intento de MFA de un usuario de ONG", t);
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
+/**
+ * Usuario descartable de A que entra por el login real: el catálogo sembrado usa el email directo en Auth, pero
+ * `authenticate` busca el alias de la ONG (como los usuarios reales), así que se crea uno con alias + tenant_users + perfil.
+ * Lo borra al terminar (también sus sesiones).
+ */
+async function withLoginUser<T>(h: Harness, fn: (u: { id: string; email: string }) => Promise<T>): Promise<T> {
+  const env = localEnv();
+  const admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const email = `idor-login-${uniq()}@ong.test`;
+  const { data, error } = await admin.auth.admin.createUser({ email: `idor-login-${uniq()}@isolation.invalid`, password: SEED_PASSWORD, email_confirm: true, app_metadata: { tenant_id: h.tenantId } });
+  if (error || !data.user) throw new Error(`withLoginUser: ${error?.message}`);
+  const id = data.user.id;
+  try {
+    await admin.auth.admin.updateUserById(id, { email: buildAlias(h.tenantId, id), email_confirm: true });
+    await h.db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, $3, $4)", [id, h.tenantId, email, buildAlias(h.tenantId, id)]);
+    await h.db.query("update public.profiles set tenant_id = $2, active = true where id = $1", [id, h.tenantId]);
+    return await fn({ id, email });
+  } finally {
+    await admin.auth.admin.deleteUser(id);
+  }
+}
+/** Las filas de límite de intentos que dejó un pedido en `_platform` para esos emails (la de cada email y la '*' de la IP): no las mfa:*:*. */
+const dropPlatformThrottle = (h: Harness, emails: string[]) =>
+  h.db.query("delete from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0' and login_email = any($2::text[])", [PLATFORM_TENANT_ID, [...emails.map((e) => e.toLowerCase()), "*"]]);
+
+/** Crea un expediente de A con el id ajeno como contacto, socio, médico y turno, uno por vez (con un contacto fresco de A). */
+async function createCaseWith(h: Harness, id: string): Promise<unknown[]> {
+  const m = await exps();
+  const fresh = async () => String((await rowsOf(h, "insert into public.contacts (tenant_id, display_name) values ($1, 'Contacto IDOR') returning id", [h.tenantId]))[0].id);
+  const out: unknown[] = [await m.createCase({ contact: { contactId: id } })];
+  for (const field of ["memberId", "doctorId", "appointmentId"] as const) out.push(await m.createCase({ contact: { contactId: await fresh() }, [field]: id }));
+  return out;
+}
+function expectCreateCaseDenied(o: Outcome): void {
+  const v = o.kind === "value" ? (o.value as { ok: boolean; caseId?: string }[]) : null;
+  if (!v || v.length !== 4 || v.some((x) => x.ok || x.caseId)) fail("createCase: un contacto, socio, médico o turno ajeno no debe crear un expediente", o);
+}
+function expectNotOk(n: number) {
+  return (o: Outcome) => {
+    const v = o.kind === "value" ? (o.value as { ok: boolean }[]) : null;
+    if (!v || v.length !== n || v.some((x) => x.ok)) fail("se esperaba { ok: false } en cada intento con el id ajeno", o);
+  };
+}
+
+/** Entrypoints sin caso todavía: ninguno. La Task 24 cerró el inventario; un entrypoint nuevo exige su caso. */
+export const IDOR_PENDING: Record<string, number> = {};

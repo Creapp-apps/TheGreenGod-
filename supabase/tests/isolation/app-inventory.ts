@@ -171,12 +171,9 @@ export type InventoryProblems = {
   overdue: string[];
   /** Casos public/platform/fixed-tenant sin justificación. */
   noReason: string[];
-  /** Pendientes de una tarea de migración (no la 24) cuyo archivo ya está migrado: tienen que tener su caso. */
+  /** Pendientes (de cualquier tarea, también la última) cuyo archivo ya está migrado: tienen que tener su caso. */
   migratedNoCase: string[];
 };
-
-/** Tarea que agrupa los casos de todo lo que queda al final: sus pendientes no se exigen por contenido. */
-export const IDOR_FINAL_TASK = 24;
 
 /**
  * ¿El archivo ya migró a getTenantDb? Sí si ya no importa `@/lib/platform/db` ni el viejo supabase/admin, o si
@@ -225,7 +222,63 @@ export function inventoryProblems(
       .filter(([, c]) => (c.kind === "public" || c.kind === "platform" || c.kind === "fixed-tenant") && !(c.reason && c.reason.trim().length >= 20))
       .map(([id]) => id),
     migratedNoCase: Object.entries(pending)
-      .filter(([id, t]) => t !== IDOR_FINAL_TASK && !has(cases, id) && fileOf.has(id) && migrated(fileOf.get(id)!))
+      .filter(([id]) => !has(cases, id) && fileOf.has(id) && migrated(fileOf.get(id)!))
       .map(([id]) => id),
   };
+}
+
+/** Funciones de autorización por sesión: un archivo clasificado `public` no puede importarlas (no sería público). */
+export const SESSION_GUARDS: ReadonlySet<string> = new Set(["requireUser", "requirePermission", "requireStaff"]);
+/** Palabras que nombran el mecanismo que protege un entrypoint sin sesión (firma, secreto, token, límite de intentos…). */
+export const PROTECTION_WORDS = /firma|signature|secret|token|rate[ -]?limit|l[ií]mite|throttle|hmac|captcha/i;
+export const MIN_PUBLIC_REASON = 40;
+const UNAUTH_ROUTES = /^src\/app\/api\/(?:webhooks|cron)\//;
+
+/** Nombres que un archivo importa (`import { a as b } from` cuenta `a`) o reexporta de otro módulo. */
+export function importedNames(file: string, root: string = REPO_ROOT): string[] {
+  const abs = path.join(root, file);
+  if (!fs.existsSync(abs)) return [];
+  const sf = ts.createSourceFile(abs, fs.readFileSync(abs, "utf8"), ts.ScriptTarget.Latest, true, scriptKind(abs));
+  const names: string[] = [];
+  for (const st of sf.statements) {
+    if (ts.isImportDeclaration(st) && st.importClause) {
+      if (st.importClause.name) names.push(st.importClause.name.text);
+      const nb = st.importClause.namedBindings;
+      if (nb && ts.isNamedImports(nb)) for (const el of nb.elements) names.push((el.propertyName ?? el.name).text);
+      if (nb && ts.isNamespaceImport(nb)) names.push(nb.name.text);
+    } else if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports(st.exportClause)) {
+      for (const el of st.exportClause.elements) names.push((el.propertyName ?? el.name).text);
+    }
+  }
+  return names;
+}
+
+export type ReasonProblems = {
+  /** Entrypoints `public` cuyo archivo importa requireUser/requirePermission/requireStaff. */
+  publicWithSession: string[];
+  /** `public` y los webhooks/crons (cualquier clasificación sin caso real): razón corta o sin mecanismo de protección. */
+  weakReason: string[];
+};
+
+/**
+ * Clasificaciones sin sesión: un `public` no puede importar los guardas de sesión (si los necesita, no es público),
+ * y la razón de todo `public` y de todo webhook/cron tiene que tener ≥ 40 caracteres y nombrar el mecanismo que lo protege.
+ */
+export function reasonProblems(
+  entrypoints: readonly AppEntrypoint[],
+  cases: Record<string, { kind: string; reason?: string }>,
+  imports: (file: string) => string[] = (f) => importedNames(f),
+): ReasonProblems {
+  const out: ReasonProblems = { publicWithSession: [], weakReason: [] };
+  for (const e of entrypoints) {
+    const c = Object.prototype.hasOwnProperty.call(cases, e.id) ? cases[e.id] : undefined;
+    if (!c) continue;
+    const unauth = c.kind === "public" || (UNAUTH_ROUTES.test(e.file) && c.kind !== "by-id" && c.kind !== "no-id");
+    if (c.kind === "public" && imports(e.file).some((n) => SESSION_GUARDS.has(n))) out.publicWithSession.push(e.id);
+    if (unauth) {
+      const r = (c.reason ?? "").trim();
+      if (r.length < MIN_PUBLIC_REASON || !PROTECTION_WORDS.test(r)) out.weakReason.push(e.id);
+    }
+  }
+  return out;
 }

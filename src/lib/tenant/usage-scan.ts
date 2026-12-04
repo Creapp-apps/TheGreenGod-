@@ -130,6 +130,8 @@ export function scanTenantDbUsage(roots: string[], baseDir: string = process.cwd
    * propio) deja de verse en el escáner: sus `.from()` ya no se reconocen. Se reporta como fuga.
    */
   const escapes: string[] = [];
+  /** Accesos a `from` de TenantDb que el escáner no puede seguir (`db["from"](...)`, `const f = db.from`): fallan cerrado. */
+  const hidden: string[] = [];
   const checkFlow = (expr: ts.Expression, target: ts.Type | undefined, at: string) => {
     if (!carriesTenantDb(checker.getTypeAtLocation(expr))) return;
     if (target && carriesTenantDb(target)) return;
@@ -179,6 +181,21 @@ export function scanTenantDbUsage(roots: string[], baseDir: string = process.cwd
         }
         for (const t of tables) add(t, [...need]);
       }
+      // `db["from"](...)` / `db[k](...)`: el acceso por corchetes esquiva el reconocimiento por nombre. Sobre un TenantDb solo
+      // existe `from` (y `tenantId`): cualquier corchete que sea "from" o que no se pueda leer es una fuga.
+      if (ts.isElementAccessExpression(node) && carriesTenantDb(checker.getTypeAtLocation(node.expression))) {
+        const keys = literalValues(checker, node.argumentExpression);
+        if (!keys || keys.includes("from")) hidden.push(where(node));
+      }
+      // `const f = db.from` (sin llamarlo en el acto): ya no se ve el comando ni la tabla
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        node.name.text === "from" &&
+        isTenantDbFrom(node.name) &&
+        !(ts.isCallExpression(outer(node).parent) && (outer(node).parent as ts.CallExpression).expression === outer(node))
+      ) {
+        hidden.push(where(node));
+      }
       if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
         checkFlow(node.expression, checker.getTypeFromTypeNode(node.type), where(node));
       } else if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
@@ -199,6 +216,7 @@ export function scanTenantDbUsage(roots: string[], baseDir: string = process.cwd
     visit(sf);
   }
 
+  if (hidden.length) throw new Error(`scanTenantDbUsage: acceso a \`from\` de TenantDb que el escáner no puede seguir (usá \`db.from("tabla").comando(...)\`):\n${hidden.join("\n")}`);
   if (escapes.length) throw new Error(`scanTenantDbUsage: TenantDb que pierde su tipo (tipá el parámetro como Pick<TenantDb, "from">):\n${escapes.join("\n")}`);
 
   const out: Record<string, TenantOp[]> = {};

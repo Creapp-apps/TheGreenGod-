@@ -1,10 +1,9 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
-import { getClubTz } from "@/lib/time/zone";
+import { getClubTz, monthStartUtc } from "@/lib/time/zone";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { formatTicketNumber, sumByUnit, type Dispensation } from "@/lib/dispensario/dispensation";
 import { buildTicketPdf } from "@/lib/dispensario/ticket-pdf";
-import { monthStartUtc } from "../../actions";
 
 // Comprobante de dispensa en PDF.
 //   GET /admin/dispensario/:id/ticket               -> inline

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
-import { getClubTz, zonedTimeToUtc } from "@/lib/time/zone";
+import { getClubTz, monthStartUtc } from "@/lib/time/zone";
 import {
   dispensationSchema,
   sumByUnit,
@@ -17,12 +17,6 @@ const COLS =
 
 export type MemberHit = { id: string; name: string; dni: string; status: "activo" | "inactivo" };
 export type MemberSummary = { month: Partial<Record<Unit, number>>; total: Partial<Record<Unit, number>>; count: number; last: string | null };
-
-/** Primer instante del mes calendario de `at` en la zona del club. */
-export async function monthStartUtc(at: Date, tz: string): Promise<Date> {
-  const ym = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(at).slice(0, 7);
-  return zonedTimeToUtc({ date: `${ym}-01`, time: "00:00" }, tz);
-}
 
 export async function searchMembers(q: string): Promise<MemberHit[]> {
   await requirePermission("dispensario");

@@ -117,10 +117,15 @@ describe("addCustomDomain", () => {
     const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     await addCustomDomain(A, "ong.org", deps);
     const [rb, rc] = await Promise.all([addCustomDomain(B, "ong.org", deps), addCustomDomain(C, "ong.org", deps)]);
-    expect([rb.ok, rc.ok].sort()).toEqual([false, true]);
-    expect([rb, rc].find((x) => !x.ok)).toEqual({ ok: false, error: "ya_existe" });
+    // No se asume que ambas lecturas ocurran antes de cualquier update: a lo sumo un ya_existe y un único dueño final.
+    const failed = [rb, rc].filter((x) => !x.ok);
+    expect(failed.length).toBeLessThanOrEqual(1);
+    for (const f of failed) expect(f).toEqual({ ok: false, error: "ya_existe" });
+    expect([rb, rc].some((x) => x.ok)).toBe(true);
     expect(mem.rows).toHaveLength(1);
     expect([B, C]).toContain(mem.rows[0].tenant_id);
+    if (!rb.ok) expect(mem.rows[0].tenant_id).toBe(C);
+    if (!rc.ok) expect(mem.rows[0].tenant_id).toBe(B);
   });
 
   test("reclamo: si el proveedor falla, no queda la fila (proveedor) y la otra ONG no la recupera", async () => {

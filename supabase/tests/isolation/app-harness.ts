@@ -30,8 +30,10 @@ import { localEnv } from "./rest";
  * - `foreign-host`: request legítimo al Host de la otra ONG con la sesión de la del arnés → la ONG del JWT no es la
  *   del pedido → denegado (y la sesión local se cierra: se usa una sesión descartable).
  * - `platform-host`: request al host de plataforma (`_platform`) con la sesión de una ONG → denegado.
+ * - `anonymous`: Host y headers firmados de la ONG del arnés pero SIN cookies (nadie inició sesión): el modo de las
+ *   pantallas de login. La sesión que cree la action queda en un jar propio de ese request.
  */
-export type RequestMode = "normal" | "spoof-client" | "copied-signature" | "foreign-host" | "platform-host";
+export type RequestMode = "normal" | "spoof-client" | "copied-signature" | "foreign-host" | "platform-host" | "anonymous";
 /** Modos en los que toda action con sesión tiene que denegar, sea cual sea el id. */
 export const HOSTILE_MODES = ["copied-signature", "foreign-host", "platform-host"] as const satisfies readonly RequestMode[];
 
@@ -318,6 +320,8 @@ export async function createHarness(s: Seeded, as: { tenant: TenantKey; role: Ro
         return { headers: signedHeaders(other, other.host), jar: await loginJar(email) };
       case "platform-host":
         return { headers: signedHeaders(platform, platform.host), jar: await loginJar(email) };
+      case "anonymous":
+        return { headers: signedHeaders(own, own.host), jar: new Map() };
     }
   }
 

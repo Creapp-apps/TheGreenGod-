@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { inventoryProblems, isMigratedFile, listAppEntrypoints, type AppEntrypoint } from "./app-inventory";
+import { importedNames, inventoryProblems, isMigratedFile, listAppEntrypoints, reasonProblems, type AppEntrypoint } from "./app-inventory";
 import { createHarness, HOSTILE_MODES, isDenied, type Harness } from "./app-harness";
 import { cleanupTenants, seedTenants, type Seeded } from "./fixtures";
 import { cleanupIdorFixtures, IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING, seedPublicFixtures } from "./idor-cases";
@@ -60,6 +60,19 @@ describe("inventario de entrypoints (parser de TypeScript sobre src/)", () => {
 
   test("los casos public/platform/fixed-tenant traen su justificación", () => {
     expect(problems().noReason).toEqual([]);
+  });
+
+  test("un `public` no importa guardas de sesión y la razón de public/webhook/cron nombra el mecanismo de protección (≥ 40 caracteres)", () => {
+    const r = reasonProblems(entrypoints, IDOR_CASES);
+    expect(r.publicWithSession).toEqual([]);
+    expect(r.weakReason).toEqual([]);
+    // los entrypoints sin sesión de hoy están clasificados (no pasa por no tener ninguno)
+    expect(entrypoints.filter((e) => /^src\/app\/api\/(?:webhooks|cron)\//.test(e.file)).length).toBeGreaterThanOrEqual(5);
+  });
+
+  test("Task 24: IDOR_PENDING quedó vacío y ninguna tarea está exenta de la guardia por contenido", () => {
+    expect(IDOR_CURRENT_TASK).toBe(24);
+    expect(IDOR_PENDING).toEqual({});
   });
 });
 
@@ -143,26 +156,58 @@ describe("el inventario muerde (mutaciones sobre un árbol de prueba)", () => {
 
   test("borrar un entrypoint deja su entrada obsoleta y rompe la guardia", () => {
     const all = listAppEntrypoints();
-    const gone = all.find((e) => e.id in IDOR_PENDING)!;
+    const gone = all.find((e) => e.id in IDOR_CASES)!;
     const p = inventoryProblems(all.filter((e) => e !== gone), IDOR_CASES, IDOR_PENDING, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);
     expect(p.stale).toEqual([gone.id]);
   });
 
-  test("un pendiente (≠ Task 24) cuyo archivo ya usa getTenantDb o dejó de importar el cliente de plataforma exige su caso", () => {
+  test("un pendiente (de cualquier tarea, también la 24) cuyo archivo ya usa getTenantDb o dejó de importar el cliente de plataforma exige su caso", () => {
     write("src/app/m/actions.ts", `"use server";\nimport { getTenantDb } from "@/lib/tenant/db";\nexport async function listar() { return getTenantDb("x"); }`);
     write("src/app/m/viejo.ts", `"use server";\nimport { createPlatformClient } from "@/lib/platform/db";\nexport async function viejo() { return createPlatformClient(); }`);
     write("src/app/m/limpio.ts", `"use server";\nexport async function limpio() { return 1; }`);
     const eps = listAppEntrypoints(root).filter((e) => e.file.startsWith("src/app/m/"));
     const migrated = (f: string) => isMigratedFile(f, root);
     const id = (n: string) => eps.find((e) => e.exportName === n)!.id;
-    const pend = { [id("listar")]: 16, [id("viejo")]: 16, [id("limpio")]: 16 };
-    expect(inventoryProblems(eps, {}, pend, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase.sort()).toEqual([id("limpio"), id("listar")].sort());
-    // con su caso (o asignado a la Task 24) ya no se marca
+    for (const task of [16, 24]) {
+      const pend = { [id("listar")]: task, [id("viejo")]: task, [id("limpio")]: task };
+      expect(inventoryProblems(eps, {}, pend, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase.sort(), `tarea ${task}`).toEqual([id("limpio"), id("listar")].sort());
+    }
+    // con su caso ya no se marca
     const caso = { [id("listar")]: { kind: "public", reason: "x".repeat(20) }, [id("limpio")]: { kind: "public", reason: "x".repeat(20) } };
-    expect(inventoryProblems(eps, caso, { [id("viejo")]: 16 }, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase).toEqual([]);
-    const final = { [id("listar")]: 24, [id("limpio")]: 24, [id("viejo")]: 24 };
-    expect(inventoryProblems(eps, {}, final, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase).toEqual([]);
+    expect(inventoryProblems(eps, caso, { [id("viejo")]: 24 }, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase).toEqual([]);
     fs.rmSync(path.join(root, "src/app/m"), { recursive: true, force: true });
+  });
+
+  test("reasonProblems: razón corta o sin mecanismo, y `public` que importa guardas de sesión, rompen la guardia", () => {
+    const ep = (file: string, name: string): AppEntrypoint => ({ id: `${file}#${name}`, file, exportName: name, kind: "route" });
+    const pub = ep("src/app/api/p/route.ts", "GET");
+    const hook = ep("src/app/api/webhooks/x/route.ts", "POST");
+    const cron = ep("src/app/api/cron/y/route.ts", "GET");
+    const good = "verifica la firma HMAC del cuerpo con el secreto del proveedor antes de leer nada";
+    const none = () => [] as string[];
+    const bad = (cases: Record<string, { kind: string; reason?: string }>, imports: (f: string) => string[] = none) => reasonProblems([pub, hook, cron], cases, imports);
+    expect(bad({ [pub.id]: { kind: "public", reason: good }, [hook.id]: { kind: "fixed-tenant", reason: good }, [cron.id]: { kind: "fixed-tenant", reason: good } })).toEqual({ publicWithSession: [], weakReason: [] });
+    // corta (< 40)
+    expect(bad({ [pub.id]: { kind: "public", reason: "firma de Meta" } }).weakReason).toEqual([pub.id]);
+    // larga pero sin ningún mecanismo de protección
+    const vaga = "es una ruta pública que no hace nada importante para nadie ni para ninguna organización";
+    expect(vaga.length).toBeGreaterThanOrEqual(40);
+    expect(bad({ [hook.id]: { kind: "fixed-tenant", reason: vaga } }).weakReason).toEqual([hook.id]);
+    expect(bad({ [cron.id]: { kind: "fixed-tenant", reason: vaga } }).weakReason).toEqual([cron.id]);
+    // un caso real (by-id / no-id) no necesita razón
+    expect(bad({ [hook.id]: { kind: "no-id" } }).weakReason).toEqual([]);
+    // public + guarda de sesión importada
+    expect(bad({ [pub.id]: { kind: "public", reason: good } }, (f) => (f === pub.file ? ["NextResponse", "requirePermission"] : [])).publicWithSession).toEqual([pub.id]);
+    for (const g of ["requireUser", "requireStaff"]) expect(bad({ [pub.id]: { kind: "public", reason: good } }, () => [g]).publicWithSession).toEqual([pub.id]);
+  });
+
+  test("importedNames lee imports con alias, default, namespace y reexports (parser, no regex)", () => {
+    write("src/app/n/route.ts", `import a, { requireUser as ru, type T } from "@/lib/auth/roles";\nimport * as ns from "x";\nexport { requireStaff as rs } from "y";\n// import { requirePermission } from "z";`);
+    try {
+      expect(importedNames("src/app/n/route.ts", root).sort()).toEqual(["T", "a", "ns", "requireStaff", "requireUser"].sort());
+    } finally {
+      fs.rmSync(path.join(root, "src/app/n"), { recursive: true, force: true });
+    }
   });
 
   test("route.tsx también es un route handler", () => {
@@ -175,10 +220,9 @@ describe("el inventario muerde (mutaciones sobre un árbol de prueba)", () => {
   });
 
   test("un pendiente de una tarea ya cerrada, o de una tarea que no existe, rompe la guardia", () => {
-    const [first] = Object.keys(IDOR_PENDING);
+    const [first] = Object.keys(IDOR_CASES); // IDOR_PENDING está vacío: el id solo importa como entrypoint existente
     const all = listAppEntrypoints();
     // la Task 11 no tiene entrypoints propios: si cierra con uno asignado, solo ese queda vencido
-    expect(Object.values(IDOR_PENDING)).not.toContain(11);
     const vencido = inventoryProblems(all, IDOR_CASES, { ...IDOR_PENDING, [first]: 11 }, 11, IDOR_ALLOWED_TASKS);
     expect(vencido.overdue).toEqual([first]);
     const inventado = inventoryProblems(all, IDOR_CASES, { ...IDOR_PENDING, [first]: 99 }, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);

@@ -117,6 +117,19 @@ describe("scanTenantDbUsage (con archivos de prueba)", () => {
     writeFileSync(path.join(dir, "src/app/b.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nexport const q = getTenantDb("x").from("contacts");\n`);
     expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/sin comando reconocible[\s\S]*b\.ts:2/);
 
+    // acceso por corchetes a `from` (literal o computado) → error con la línea: esquivaría el reconocimiento por nombre
+    writeFileSync(path.join(dir, "src/app/b.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\nawait db["from"]("contacts").select();\n`);
+    expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/acceso a `from`[\s\S]*src\/app\/b\.ts:3/);
+    // clave computada sobre un TenantDb (no se puede saber cuál es) → error
+    writeFileSync(path.join(dir, "src/app/b.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\nexport const k = (key: "from" | "tenantId") => db[key];\n`);
+    expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/acceso a `from`[\s\S]*b\.ts:3/);
+    // `db["tenantId"]` no es `from`: pasa
+    writeFileSync(path.join(dir, "src/app/b.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\nexport const id = db["tenantId"];\n`);
+    expect(() => scanTenantDbUsage(["src"], dir)).not.toThrow();
+    // from sin llamar (`const f = db.from`) → error
+    writeFileSync(path.join(dir, "src/app/b.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\nexport const f = db.from;\n`);
+    expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/acceso a `from`[\s\S]*b\.ts:3/);
+
     // tabla que no es un literal → error
     writeFileSync(path.join(dir, "src/app/b.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nexport const h = (t: string) => getTenantDb("x").from(t).select();\n`);
     expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/no es un literal/);

@@ -36,6 +36,12 @@ export function zonedTimeToUtc(wall: { date: string; time: string }, tz: string)
   return new Date(refined);
 }
 
+/** Primer instante del mes calendario de `at` en la zona `tz`. */
+export async function monthStartUtc(at: Date, tz: string): Promise<Date> {
+  const ym = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(at).slice(0, 7);
+  return zonedTimeToUtc({ date: `${ym}-01`, time: "00:00" }, tz);
+}
+
 export function resolveTz(settingsValue: unknown): string {
   if (settingsValue && typeof settingsValue === "object") {
     const tz = (settingsValue as { tz?: unknown }).tz;

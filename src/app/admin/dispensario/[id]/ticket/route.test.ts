@@ -31,8 +31,6 @@ vi.mock("@/lib/tenant/db", async (orig) => ({
     return h.db;
   },
 }));
-// el módulo de actions del dispensario trae el cliente de sesión: acá solo se usa monthStartUtc
-vi.mock("../../actions", () => ({ monthStartUtc: async () => new Date("2026-05-01T03:00:00Z") }));
 vi.mock("@/lib/dispensario/ticket-pdf", () => ({
   buildTicketPdf: async (i: { org: unknown; dispensation: unknown }) => {
     h.pdf.push(i);

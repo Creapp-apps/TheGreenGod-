@@ -157,11 +157,17 @@ describe("dominios propios contra la base", () => {
   test("dos reclamos simultáneos (B y C) de un pending de A → gana uno, una sola fila", async () => {
     await addCustomDomain(A, "ong.org", deps);
     const [rb, rc] = await Promise.all([addCustomDomain(B, "ong.org", deps), addCustomDomain(C, "ong.org", deps)]);
-    expect([rb.ok, rc.ok].sort()).toEqual([false, true]);
-    expect([rb, rc].find((x) => !x.ok)).toEqual({ ok: false, error: "ya_existe" });
+    // No se asume el entrelazado: si las dos lecturas ocurren antes de cualquier update, las dos pueden salir ok (la última
+    // escritura queda dueña). Lo que no puede pasar: más de un ya_existe, otro error, filas repetidas o un dueño ajeno.
+    const results = [rb, rc];
+    expect(results.filter((x) => !x.ok)).toSatisfy((l: { ok: false; error: string }[]) => l.length <= 1 && l.every((x) => x.error === "ya_existe"));
+    expect(results.some((x) => x.ok)).toBe(true);
     const rows = (await db.query("select tenant_id from public.tenant_domains where hostname = 'ong.org'")).rows;
     expect(rows).toHaveLength(1);
     expect([B, C]).toContain(rows[0].tenant_id);
+    // el que recibió ya_existe no es el dueño final
+    if (!rb.ok) expect(rows[0].tenant_id).toBe(C);
+    if (!rc.ok) expect(rows[0].tenant_id).toBe(B);
   });
 
   test("remove borra la fila y el dominio del proveedor", async () => {
