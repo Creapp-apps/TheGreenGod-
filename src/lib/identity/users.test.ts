@@ -17,6 +17,10 @@ const h = vi.hoisted(() => ({
   createdAttrs: [] as Row[],
   deleted: [] as string[],
   listCalls: [] as { page: number; perPage: number }[],
+  getCalls: [] as string[],
+  inFlight: 0,
+  maxInFlight: 0,
+  deleteError: null as null | { message: string },
   fail: {} as Partial<Record<"createUser" | "tenant_users" | "profiles" | "password_resets", boolean>>,
   sent: [] as { to: string; subject: string; text: string; html: string; fromName: string }[],
   mailOk: true,
@@ -56,12 +60,22 @@ vi.mock("@/lib/supabase/admin", () => ({
         },
         deleteUser: async (id: string) => {
           h.deleted.push(id);
+          if (h.deleteError) return { error: h.deleteError };
           h.users = h.users.filter((u) => u.id !== id);
           for (const t of ["tenant_users", "password_resets", "profiles"]) {
             const key = t === "profiles" ? "id" : "auth_user_id";
             h.tables[t] = table(t).filter((r) => r[key] !== id);
           }
           return { error: null };
+        },
+        getUserById: async (id: string) => {
+          h.getCalls.push(id);
+          h.inFlight++;
+          h.maxInFlight = Math.max(h.maxInFlight, h.inFlight);
+          await new Promise((r) => setTimeout(r, 1));
+          h.inFlight--;
+          const user = h.users.find((u) => u.id === id);
+          return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: "User not found" } };
         },
         listUsers: async ({ page, perPage }: { page: number; perPage: number }) => {
           h.listCalls.push({ page, perPage });
@@ -132,7 +146,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { hashToken } from "./tokens";
-import { changeLoginEmail, createTenantUser, deleteTenantUser, hasPendingInvite, tenantUserDirectory } from "./users";
+import { changeLoginEmail, createTenantUser, deleteTenantUser, hasPendingInvite, loginEmailOf, tenantUserDirectory } from "./users";
 
 const ALIAS_RE = /^u_[0-9a-f-]{36}@t-[0-9a-f]{12}\.id\.miong\.invalid$/;
 const base = { loginEmail: " Ana@Club.com ", fullName: "Ana", role: "tesoreria" as const, invite: true };
@@ -144,6 +158,10 @@ beforeEach(() => {
   h.createdAttrs = [];
   h.deleted = [];
   h.listCalls = [];
+  h.getCalls = [];
+  h.inFlight = 0;
+  h.maxInFlight = 0;
+  h.deleteError = null;
   h.fail = {};
   h.sent = [];
   h.mailOk = true;
@@ -272,6 +290,12 @@ describe("createTenantUser: unicidad por ONG", () => {
     expect(await createTenantUser(A, { ...base, loginEmail: "mal" })).toEqual({ ok: false, error: "email_invalido" });
     expect(h.createdAttrs).toHaveLength(0);
   });
+  test("un alias o un dominio .invalid no sirven como email de ingreso", async () => {
+    const alias = "u_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee@t-aaaaaaaaaaaa.id.miong.invalid";
+    expect(await createTenantUser(A, { ...base, loginEmail: alias })).toEqual({ ok: false, error: "email_invalido" });
+    expect(await createTenantUser(A, { ...base, loginEmail: "ana@algo.invalid" })).toEqual({ ok: false, error: "email_invalido" });
+    expect(h.createdAttrs).toHaveLength(0);
+  });
 });
 
 describe("createTenantUser sin invitación", () => {
@@ -317,6 +341,21 @@ describe("createTenantUser: si falla un paso, se deshace todo", () => {
     });
     expect(undo).toHaveBeenCalledTimes(1);
   });
+  test("si el undo de prepare lanza, igual se borra el usuario de Auth", async () => {
+    h.fail.profiles = true;
+    const undo = vi.fn(async () => {
+      throw new Error("boom");
+    });
+    expect(await createTenantUser(A, { ...base, prepare: async () => ({ doctorId: "d", undo }) })).toEqual({ ok: false, error: "error" });
+    expect(undo).toHaveBeenCalled();
+    expect(h.deleted).toEqual(["auth-1"]);
+  });
+  test("si no se puede borrar el usuario de Auth, al menos se borra su fila de tenant_users", async () => {
+    h.fail.profiles = true;
+    h.deleteError = { message: "boom" };
+    expect(await createTenantUser(A, base)).toEqual({ ok: false, error: "error" });
+    expect(rows("tenant_users")).toHaveLength(0);
+  });
   test("prepare falla (null): se deshace la cuenta", async () => {
     expect(await createTenantUser(A, { ...base, prepare: async () => null })).toEqual({ ok: false, error: "error" });
     expect(h.deleted).toEqual(["auth-1"]);
@@ -326,9 +365,10 @@ describe("createTenantUser: si falla un paso, se deshace todo", () => {
 
 describe("changeLoginEmail", () => {
   beforeEach(async () => {
-    await createTenantUser(A, base); // auth-1
-    await createTenantUser(A, { ...base, loginEmail: "beto@club.com" }); // auth-2
+    await createTenantUser(A, { ...base, invite: false, password: "unaclavelarga1" }); // auth-1, sin invitación
+    await createTenantUser(A, { ...base, loginEmail: "beto@club.com" }); // auth-2, invitación pendiente
     await createTenantUser(B, { ...base, loginEmail: "nuevo@club.com" }); // auth-3
+    h.sent = [];
   });
 
   test("cambia login_email y deja el alias (y el email de Auth) igual", async () => {
@@ -336,16 +376,61 @@ describe("changeLoginEmail", () => {
     expect(await changeLoginEmail(A, "auth-1", " NUEVO@club.com ")).toEqual({ ok: true });
     expect(rows("tenant_users")[0]).toMatchObject({ login_email: "nuevo@club.com", alias_email: alias });
     expect(h.users[0].email).toBe(alias);
+    expect(h.sent).toHaveLength(0);
   });
-  test("choca con otro de la misma ONG: ya_existe", async () => {
-    expect(await changeLoginEmail(A, "auth-1", "beto@club.com")).toEqual({ ok: false, error: "ya_existe" });
+  test("invalida los enlaces sin usar del usuario (mandados al email viejo)", async () => {
+    rows("password_resets").push(
+      { tenant_id: A, auth_user_id: "auth-1", kind: "reset", token_hash: "r1", expires_at: "2999-01-01T00:00:00Z", used_at: null },
+      { tenant_id: A, auth_user_id: "auth-1", kind: "reset", token_hash: "r0", expires_at: "2999-01-01T00:00:00Z", used_at: "2026-01-01T00:00:00Z" },
+    );
+    await changeLoginEmail(A, "auth-1", "nuevo@club.com");
+    const mine = rows("password_resets").filter((r) => r.auth_user_id === "auth-1");
+    expect(mine.find((r) => r.token_hash === "r1")!.used_at).toEqual(expect.any(String));
+    expect(mine.find((r) => r.token_hash === "r0")!.used_at).toBe("2026-01-01T00:00:00Z");
+    // los de otros usuarios no se tocan
+    expect(rows("password_resets").find((r) => r.auth_user_id === "auth-2")!.used_at ?? null).toBeNull();
   });
-  test("email inválido", async () => {
+  test("con invitación pendiente: anula la vieja y manda una nueva al email nuevo", async () => {
+    const oldHash = rows("password_resets").find((r) => r.auth_user_id === "auth-2")!.token_hash;
+    expect(await changeLoginEmail(A, "auth-2", "beto2@club.com")).toEqual({ ok: true, reinvited: true });
+    const mine = rows("password_resets").filter((r) => r.auth_user_id === "auth-2");
+    expect(mine.find((r) => r.token_hash === oldHash)!.used_at).toEqual(expect.any(String));
+    const fresh = mine.find((r) => r.token_hash !== oldHash)!;
+    expect(fresh).toMatchObject({ kind: "invite", tenant_id: A });
+    expect(fresh.used_at ?? null).toBeNull();
+    expect(h.sent.map((m) => m.to)).toEqual(["beto2@club.com"]);
+    expect(await hasPendingInvite(A, "auth-2")).toBe(true);
+  });
+  test("con invitación pendiente y el mail falla: devuelve el enlace nuevo", async () => {
+    h.mailOk = false;
+    const r = await changeLoginEmail(A, "auth-2", "beto2@club.com");
+    expect(r).toMatchObject({ ok: true, reinvited: true, inviteLink: expect.stringMatching(/^https:\/\/ong\.example\/invitacion\//) });
+  });
+  test("mismo email: no invalida nada ni reenvía", async () => {
+    expect(await changeLoginEmail(A, "auth-2", "BETO@club.com")).toEqual({ ok: true });
+    expect(await hasPendingInvite(A, "auth-2")).toBe(true);
+    expect(h.sent).toHaveLength(0);
+  });
+  test("choca con otro de la misma ONG: ya_existe, sin invalidar nada", async () => {
+    expect(await changeLoginEmail(A, "auth-2", "ana@club.com")).toEqual({ ok: false, error: "ya_existe" });
+    expect(await hasPendingInvite(A, "auth-2")).toBe(true);
+  });
+  test("email inválido, alias o .invalid", async () => {
     expect(await changeLoginEmail(A, "auth-1", "mal")).toEqual({ ok: false, error: "email_invalido" });
+    expect(await changeLoginEmail(A, "auth-1", "x@algo.invalid")).toEqual({ ok: false, error: "email_invalido" });
   });
   test("un usuario de otra ONG no se toca", async () => {
     expect(await changeLoginEmail(A, "auth-3", "x@club.com")).toEqual({ ok: false, error: "no_encontrado" });
     expect(rows("tenant_users")[2].login_email).toBe("nuevo@club.com");
+  });
+});
+
+describe("loginEmailOf", () => {
+  test("email real del usuario en su ONG; de otra ONG o sin fila, null", async () => {
+    await createTenantUser(A, base);
+    expect(await loginEmailOf(A, "auth-1")).toBe("ana@club.com");
+    expect(await loginEmailOf(B, "auth-1")).toBeNull();
+    expect(await loginEmailOf(A, "nadie")).toBeNull();
   });
 });
 
@@ -356,6 +441,13 @@ describe("deleteTenantUser", () => {
     expect(h.deleted).toEqual(["auth-1"]);
     expect(rows("tenant_users")).toHaveLength(0);
   });
+  test("si la base lo frena por ser el último presidente, responde ultimo_presidente", async () => {
+    await createTenantUser(A, base);
+    h.deleteError = { message: "Database error deleting user: ultimo_presidente" };
+    expect(await deleteTenantUser(A, "auth-1")).toEqual({ ok: false, error: "ultimo_presidente" });
+    h.deleteError = { message: "Database error deleting user" };
+    expect(await deleteTenantUser(A, "auth-1")).toEqual({ ok: false, error: "tiene_historial" });
+  });
   test("no borra un usuario de otra ONG", async () => {
     await createTenantUser(B, base);
     expect(await deleteTenantUser(A, "auth-1")).toEqual({ ok: false, error: "no_encontrado" });
@@ -364,20 +456,31 @@ describe("deleteTenantUser", () => {
 });
 
 describe("tenantUserDirectory / hasPendingInvite", () => {
-  test("email = login_email de la ONG, último ingreso paginando listUsers completo, invitación pendiente", async () => {
-    // 450 usuarios de Auth de otras ONG antes: el último ingreso del de A está en la página 3 (perPage 200)
-    for (let i = 0; i < 450; i++)
-      h.users.push({ id: `x${i}`, email: `u_${i}@t-bbbbbbbbbbbb.id.miong.invalid`, password: "", app_metadata: {}, user_metadata: {}, last_sign_in_at: null });
+  test("email = login_email de la ONG, último ingreso por getUserById solo de los usuarios de la ONG, invitación pendiente", async () => {
+    await createTenantUser(B, { ...base, loginEmail: "deb@club.com" }); // auth-1, de otra ONG
+    h.seq = 0;
+    h.users[0].id = "b-1";
+    for (const t of ["tenant_users", "password_resets", "profiles"]) for (const r of rows(t)) for (const k of ["auth_user_id", "id"]) if (r[k] === "auth-1") r[k] = "b-1";
     await createTenantUser(A, base); // auth-1, invitación pendiente
     await createTenantUser(A, { ...base, loginEmail: "sin@club.com", invite: false, password: "unaclavelarga1" }); // auth-2
     h.users.find((u) => u.id === "auth-2")!.last_sign_in_at = "2026-12-01T10:00:00Z";
 
     const dir = await tenantUserDirectory(A);
-    expect(h.listCalls.map((c) => c.perPage)).toEqual([200, 200, 200]);
+    expect(h.listCalls).toHaveLength(0);
+    expect(h.getCalls.sort()).toEqual(["auth-1", "auth-2"]);
     expect(dir.get("auth-1")).toEqual({ loginEmail: "ana@club.com", lastSignInAt: null, invitePending: true });
     expect(dir.get("auth-2")).toEqual({ loginEmail: "sin@club.com", lastSignInAt: "2026-12-01T10:00:00Z", invitePending: false });
     expect([...dir.keys()].sort()).toEqual(["auth-1", "auth-2"]);
     expect(JSON.stringify([...dir.values()])).not.toContain("miong.invalid");
+  });
+
+  test("consulta Auth con a lo sumo 10 pedidos a la vez", async () => {
+    for (let i = 0; i < 35; i++) await createTenantUser(A, { ...base, loginEmail: `u${i}@club.com`, invite: false, password: "unaclavelarga1" });
+    const dir = await tenantUserDirectory(A);
+    expect(dir.size).toBe(35);
+    expect(h.getCalls).toHaveLength(35);
+    expect(h.maxInFlight).toBeLessThanOrEqual(10);
+    expect(h.maxInFlight).toBeGreaterThan(1);
   });
 
   test("una invitación usada o vencida no cuenta como pendiente", async () => {

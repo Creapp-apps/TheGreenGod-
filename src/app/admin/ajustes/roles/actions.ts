@@ -156,10 +156,12 @@ export async function createUser(input: {
 
   const db = createAdminClient();
   // Rol Médico: se crea (o reutiliza) su ficha profesional junto con la cuenta; si algo falla después, se deshace.
+  // Se pasan los usuarios de la ONG para no reutilizar una ficha que ya está vinculada a otra cuenta.
   const prepare =
     input.role === "medico"
       ? async () => {
-          const doc = await ensureDoctorFor(db, tenantId, { fullName: full_name, extras: input.doctor, users: [] });
+          const users = await loadProfiles(db, tenantId);
+          const doc = await ensureDoctorFor(db, tenantId, { fullName: full_name, extras: input.doctor, users });
           if (!doc) return null;
           return {
             doctorId: doc.id,
@@ -189,7 +191,7 @@ export async function createUser(input: {
 export async function updateUserDetails(
   userId: string,
   input: { full_name: string; email: string },
-): Promise<RoleActionResult> {
+): Promise<RoleActionResult & { reinvited?: boolean; inviteLink?: string }> {
   const { tenantId } = await requirePermission("roles");
   const email = normalizeEmail(input.email);
   if (!email) return { ok: false, error: "email_invalido" };
@@ -199,6 +201,7 @@ export async function updateUserDetails(
   const target = users.find((u) => u.id === userId);
   if (!target) return { ok: false, error: "no_encontrado" };
 
+  // Si tenía una invitación pendiente, changeLoginEmail la anula y manda una nueva al email nuevo.
   const changed = await changeLoginEmail(tenantId, userId, email);
   if (!changed.ok) return changed;
   const { error: pe } = await db.from("profiles").update({ full_name }).eq("id", userId).eq("tenant_id", tenantId);
@@ -212,7 +215,8 @@ export async function updateUserDetails(
   }
   revalidatePath("/admin/ajustes/roles");
   revalidatePath("/admin/medicos");
-  return { ok: true };
+  if (!changed.reinvited) return { ok: true };
+  return changed.inviteLink ? { ok: true, reinvited: true, inviteLink: changed.inviteLink } : { ok: true, reinvited: true };
 }
 
 /**
@@ -301,8 +305,15 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
     console.error("[roles] activar/desactivar falló", { code: error.code });
     return { ok: false, error: error.message?.includes("ultimo_presidente") ? "ultimo_presidente" : "error" };
   }
-  // Desactivar también bloquea el inicio de sesión; reactivar lo habilita.
+  // Desactivar también bloquea el inicio de sesión (ban de Auth + tenant_users.disabled_at, que mira el login
+  // por ONG); reactivar lo habilita.
   const { error: banError } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
+  const { error: duError } = await db
+    .from("tenant_users")
+    .update({ disabled_at: active ? null : new Date().toISOString() })
+    .eq("tenant_id", me.tenantId)
+    .eq("auth_user_id", userId);
+  if (duError) console.error("[roles] no se pudo actualizar disabled_at", { code: duError.code });
   await setDoctorActiveFlag(db, me.tenantId, doctorId, active);
   if (banError) console.error("[roles] no se pudo (des)bloquear el inicio de sesión", { message: banError.message });
   revalidatePath("/admin/ajustes/roles");

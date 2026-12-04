@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 type Profile = { id: string; role: string; active: boolean; doctor_id: string | null; full_name: string | null; tenant_id: string };
 
-const TGG = "00000000-0000-4000-8000-000000000001";
+// ONG de la sesión (profile.tenantId). A propósito no es DEFAULT_TENANT_ID: las acciones no deben usar esa.
+const ONG_SESION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTRA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 type Op = { table: string; op: string; payload?: unknown; filters: [string, unknown][] };
 
@@ -30,7 +31,7 @@ const u = vi.hoisted(() => ({
   createResult: null as null | Record<string, unknown>,
   failAfterPrepare: false,
   changeCalls: [] as unknown[][],
-  changeResult: { ok: true } as { ok: boolean; error?: string },
+  changeResult: { ok: true } as { ok: boolean; error?: string; reinvited?: boolean; inviteLink?: string },
   deleteCalls: [] as unknown[][],
   deleteResult: { ok: true } as { ok: boolean; error?: string },
   pending: new Set<string>(),
@@ -58,7 +59,7 @@ vi.mock("@/lib/identity/users", () => ({
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
-  requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true, tenantId: TGG })),
+  requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true, tenantId: ONG_SESION })),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -119,9 +120,9 @@ const ops = (table: string, op: string) => (h.ops as Op[]).filter((x) => x.table
 beforeEach(() => {
   h.actor = "p1";
   h.profiles = [
-    { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: TGG },
-    { id: "m1", role: "medico", active: true, doctor_id: "d1", full_name: "Med Uno", tenant_id: TGG },
-    { id: "a1", role: "administracion", active: true, doctor_id: null, full_name: "Adm", tenant_id: TGG },
+    { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: ONG_SESION },
+    { id: "m1", role: "medico", active: true, doctor_id: "d1", full_name: "Med Uno", tenant_id: ONG_SESION },
+    { id: "a1", role: "administracion", active: true, doctor_id: null, full_name: "Adm", tenant_id: ONG_SESION },
     // usuario de otra ONG: service_role lo ve, pero las acciones de esta ONG no deben tocarlo
     { id: "x1", role: "tesoreria", active: true, doctor_id: "dx", full_name: "Otra", tenant_id: OTRA },
     { id: "xp", role: "presidente", active: true, doctor_id: null, full_name: "Pres Otra", tenant_id: OTRA },
@@ -163,7 +164,7 @@ describe("createUser", () => {
   test("por defecto invita: no pide contraseña y la ONG sale del perfil de la sesión", async () => {
     expect(await createUser({ email: " Ana@Club.com ", full_name: " Ana ", role: "tesoreria" })).toEqual({ ok: true, invited: true });
     expect(created()).toEqual({
-      tenantId: TGG,
+      tenantId: ONG_SESION,
       input: expect.objectContaining({ loginEmail: "ana@club.com", fullName: "Ana", role: "tesoreria", invite: true, password: undefined }),
     });
   });
@@ -201,8 +202,14 @@ describe("createUser", () => {
       refeps: null,
       especialidad: "Endocannabinología",
       active: true,
-      tenant_id: TGG,
+      tenant_id: ONG_SESION,
     });
+  });
+  test("rol Médico: una ficha inactiva ya vinculada a otra cuenta de la ONG no se reutiliza", async () => {
+    h.doctorRows = [{ id: "d1" }]; // d1 es la ficha de m1
+    await createUser({ ...base, role: "medico" });
+    expect(ops("doctors", "insert")).toHaveLength(1);
+    expect(ops("doctors", "update")).toHaveLength(0);
   });
   test("si no se puede crear la ficha, no queda la cuenta", async () => {
     h.insertDoctorError = { code: "XX", message: "boom" };
@@ -212,7 +219,7 @@ describe("createUser", () => {
     u.failAfterPrepare = true;
     expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "error" });
     expect(ops("doctors", "delete")).toHaveLength(1);
-    expect(ops("doctors", "delete")[0].filters).toContainEqual(["tenant_id", TGG]);
+    expect(ops("doctors", "delete")[0].filters).toContainEqual(["tenant_id", ONG_SESION]);
   });
   test("si falla después de reutilizar una ficha inactiva, vuelve a quedar inactiva", async () => {
     h.doctorRows = [{ id: "viejo" }];
@@ -252,8 +259,8 @@ describe("setUserRole", () => {
   });
   test("pasar a Médico sin nombre en la cuenta se rechaza", async () => {
     h.profiles = [
-      { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: TGG },
-      { id: "a2", role: "administracion", active: true, doctor_id: null, full_name: null, tenant_id: TGG },
+      { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: ONG_SESION },
+      { id: "a2", role: "administracion", active: true, doctor_id: null, full_name: null, tenant_id: ONG_SESION },
     ];
     expect(await setUserRole("a2", "medico")).toEqual({ ok: false, error: "medico_requiere_nombre" });
   });
@@ -265,6 +272,15 @@ describe("setUserActive", () => {
     expect(ops("profiles", "update")[0].payload).toMatchObject({ active: false });
     expect(h.authUpdates[0]).toMatchObject({ id: "m1", attrs: { ban_duration: "876000h" } });
     expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
+  });
+  test("desactivar marca tenant_users.disabled_at (de esa ONG); reactivar lo limpia", async () => {
+    await setUserActive("a1", false);
+    const [off] = ops("tenant_users", "update");
+    expect(off.payload).toEqual({ disabled_at: expect.any(String) });
+    expect(off.filters).toEqual(expect.arrayContaining([["tenant_id", ONG_SESION], ["auth_user_id", "a1"]]));
+    h.ops = [];
+    await setUserActive("a1", true);
+    expect(ops("tenant_users", "update")[0].payload).toEqual({ disabled_at: null });
   });
   test("reactivar levanta el bloqueo y reactiva la ficha", async () => {
     await setUserActive("m1", true);
@@ -283,10 +299,18 @@ describe("setUserActive", () => {
 describe("updateUserDetails / setUserPassword / deleteUser", () => {
   test("cambia el email de ingreso (login_email) y el nombre; no toca el email de Auth (el alias)", async () => {
     expect(await updateUserDetails("m1", { full_name: " Nuevo ", email: "NUEVO@x.com" })).toEqual({ ok: true });
-    expect(u.changeCalls).toEqual([[TGG, "m1", "nuevo@x.com"]]);
+    expect(u.changeCalls).toEqual([[ONG_SESION, "m1", "nuevo@x.com"]]);
     expect(h.authUpdates).toHaveLength(0);
     expect(ops("profiles", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
     expect(ops("doctors", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
+  });
+  test("si tenía invitación pendiente, avisa que se reenvió (y el enlace si el mail no salió)", async () => {
+    u.changeResult = { ok: true, reinvited: true, inviteLink: "https://x/invitacion/nuevo" };
+    expect(await updateUserDetails("a1", { full_name: "N", email: "n@x.com" })).toEqual({
+      ok: true,
+      reinvited: true,
+      inviteLink: "https://x/invitacion/nuevo",
+    });
   });
   test("email inválido o repetido en la ONG", async () => {
     expect(await updateUserDetails("a1", { full_name: "N", email: "mal" })).toEqual({ ok: false, error: "email_invalido" });
@@ -317,7 +341,7 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
   });
   test("eliminar a un médico desactiva su ficha (el historial queda)", async () => {
     expect(await deleteUser("m1")).toEqual({ ok: true });
-    expect(u.deleteCalls).toEqual([[TGG, "m1"]]);
+    expect(u.deleteCalls).toEqual([[ONG_SESION, "m1"]]);
     expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
   });
   test("con historial en el sistema no se puede borrar", async () => {
@@ -331,7 +355,7 @@ describe("usuarios de otra ONG", () => {
   test("la lista solo trae perfiles de la ONG", async () => {
     const ids = (await listOrgUsers()).map((x) => x.id);
     expect(ids.sort()).toEqual(["a1", "m1", "p1"]);
-    expect(u.dirCalls).toEqual([TGG]);
+    expect(u.dirCalls).toEqual([ONG_SESION]);
   });
   test("muestra el email de ingreso real, el último ingreso y si la invitación está pendiente", async () => {
     u.directory = new Map([
@@ -366,6 +390,6 @@ describe("usuarios de otra ONG", () => {
     await setUserActive("a1", false);
     await setUserRole("a1", "tesoreria");
     await updateUserDetails("a1", { full_name: "N", email: "n@x.com" });
-    for (const op of ops("profiles", "update")) expect(op.filters).toContainEqual(["tenant_id", TGG]);
+    for (const op of ops("profiles", "update")) expect(op.filters).toContainEqual(["tenant_id", ONG_SESION]);
   });
 });

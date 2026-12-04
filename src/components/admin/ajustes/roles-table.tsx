@@ -436,13 +436,23 @@ function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void 
   const [email, setEmail] = useState(user.email ?? "");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
 
-  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string, after?: () => void) =>
+  const run = (
+    fn: () => Promise<{ ok: boolean; error?: string; reinvited?: boolean; inviteLink?: string }>,
+    okText: string,
+    after?: () => void,
+  ) =>
     start(async () => {
       setMsg(null);
+      setInviteLink(null);
       const res = await fn();
       if (res.ok) {
-        setMsg({ ok: true, text: okText });
+        if (res.inviteLink) {
+          setInviteLink(res.inviteLink);
+          setMsg({ ok: true, text: "Datos guardados. Le generamos una invitación nueva para el email nuevo." });
+        } else if (res.reinvited) setMsg({ ok: true, text: "Datos guardados. Le mandamos una invitación nueva al email nuevo." });
+        else setMsg({ ok: true, text: okText });
         after?.();
         router.refresh();
       } else setMsg({ ok: false, text: roleErrorMessage(res.error) });
@@ -499,6 +509,17 @@ function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void 
         <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>
           {msg.text}
         </p>
+      )}
+      {inviteLink && (
+        <div className="space-y-2">
+          <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+            No pudimos enviar el mail: copiá este enlace y mandáselo a la persona.
+          </p>
+          <div className="flex items-center gap-2 rounded-md border border-neutral-200 p-2">
+            <code className="min-w-0 flex-1 select-all break-all text-xs">{inviteLink}</code>
+            <CopyButton value={inviteLink} label="Copiar enlace" />
+          </div>
+        </div>
       )}
     </Modal>
   );

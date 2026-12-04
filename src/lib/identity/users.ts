@@ -37,8 +37,14 @@ export type CreateTenantUserResult =
   | { ok: false; error: "email_invalido" | "ya_existe" | "error" };
 
 const UNIQUE_VIOLATION = "23505";
-const LIST_PER_PAGE = 200;
-const LIST_MAX_PAGES = 500; // tope de seguridad: 100.000 usuarios de Auth
+const AUTH_CONCURRENCY = 10;
+
+/** Email de ingreso válido: formato correcto y nunca un alias ni un dominio `.invalid` (no recibe mails). */
+function loginEmailFrom(raw: string): string | null {
+  const email = normalizeEmail(raw);
+  if (!email || isAlias(email) || email.endsWith(".invalid")) return null;
+  return email;
+}
 
 /** Base de los enlaces: SITE_URL sin barra final; en desarrollo, http://localhost:3000. null si falta en producción. */
 export function siteBaseUrl(): string | null {
@@ -55,7 +61,7 @@ async function tenantName(db: Db, tenantId: string): Promise<string> {
 type Db = ReturnType<typeof createAdminClient>;
 
 export async function createTenantUser(tenantId: string, input: CreateTenantUserInput): Promise<CreateTenantUserResult> {
-  const loginEmail = normalizeEmail(input.loginEmail);
+  const loginEmail = loginEmailFrom(input.loginEmail);
   if (!loginEmail) return { ok: false, error: "email_invalido" };
   if (!input.invite && !input.password) return { ok: false, error: "error" };
   const base = input.invite ? siteBaseUrl() : null;
@@ -94,9 +100,19 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
   let undoPrepare: (() => Promise<void>) | null = null;
   // Borrar el usuario de Auth arrastra en cascada tenant_users, password_resets y el perfil.
   const rollback = async (err: "ya_existe" | "error"): Promise<CreateTenantUserResult> => {
-    if (undoPrepare) await undoPrepare();
+    if (undoPrepare) {
+      try {
+        await undoPrepare();
+      } catch (e) {
+        console.error("[users] no se pudo deshacer la ficha del médico", { message: (e as Error).message });
+      }
+    }
     const { error: de } = await db.auth.admin.deleteUser(userId);
-    if (de) console.error("[users] no se pudo deshacer el usuario de Auth", { message: de.message });
+    if (de) {
+      console.error("[users] no se pudo deshacer el usuario de Auth", { message: de.message });
+      // Sin la fila de tenant_users el usuario huérfano no puede ingresar ni ocupa el email en la ONG.
+      await db.from("tenant_users").delete().eq("tenant_id", tenantId).eq("auth_user_id", userId);
+    }
     return { ok: false, error: err };
   };
 
@@ -132,19 +148,34 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
 
   if (!input.invite) return { ok: true, userId };
 
+  const inv = await issueInvite(db, tenantId, userId, loginEmail, base!);
+  if (!inv.ok) return rollback("error");
+  return inv.inviteLink ? { ok: true, userId, inviteLink: inv.inviteLink } : { ok: true, userId };
+}
+
+/**
+ * Guarda una invitación nueva (solo el hash del token, vence en 24 h) y manda el enlace al email real.
+ * Si el mail no sale, devuelve el enlace para mostrarlo y que se mande por otro medio.
+ */
+async function issueInvite(
+  db: Db,
+  tenantId: string,
+  userId: string,
+  loginEmail: string,
+  base: string,
+): Promise<{ ok: false } | { ok: true; inviteLink?: string }> {
   const { token, hash } = newToken();
-  const { error: re } = await db.from("password_resets").insert({
+  const { error } = await db.from("password_resets").insert({
     tenant_id: tenantId,
     auth_user_id: userId,
     kind: "invite",
     token_hash: hash,
     expires_at: tokenExpiry("invite").toISOString(),
   });
-  if (re) {
-    console.error("[users] no se pudo guardar la invitación", { code: re.code });
-    return rollback("error");
+  if (error) {
+    console.error("[users] no se pudo guardar la invitación", { code: error.code });
+    return { ok: false };
   }
-
   const inviteLink = `${base}/invitacion/${token}`;
   const orgName = await tenantName(db, tenantId);
   let sent = false;
@@ -154,28 +185,82 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
   } catch (e) {
     console.error("[users] falló el envío de la invitación", { message: (e as Error).message });
   }
-  // La cuenta ya existe: si el mail no salió, el enlace se muestra para copiarlo y mandarlo por otro medio.
-  return sent ? { ok: true, userId } : { ok: true, userId, inviteLink };
+  return sent ? { ok: true } : { ok: true, inviteLink };
 }
 
-/** Cambia el email de ingreso (tenant_users.login_email). El alias y el email de Auth no cambian. */
-export async function changeLoginEmail(tenantId: string, userId: string, newEmail: string): Promise<UserResult> {
-  const loginEmail = normalizeEmail(newEmail);
+export type ChangeLoginEmailResult = UserResult & {
+  /** Tenía una invitación pendiente: se anuló y se mandó una nueva al email nuevo. */
+  reinvited?: boolean;
+  /** Solo si el mail de la nueva invitación no salió: el enlace para copiarlo. */
+  inviteLink?: string;
+};
+
+/**
+ * Cambia el email de ingreso (tenant_users.login_email). El alias y el email de Auth no cambian.
+ * Spec §7.3 pide reconfirmar el email nuevo; ruling de la Fase 2: el cambio lo hace el Presidente (autorizado por
+ * la ONG), así que no se exige reconfirmación. Al cambiarlo, los enlaces sin usar (mandados al email viejo) dejan
+ * de servir; si había una invitación pendiente, se manda una nueva al email nuevo.
+ */
+export async function changeLoginEmail(tenantId: string, userId: string, newEmail: string): Promise<ChangeLoginEmailResult> {
+  const loginEmail = loginEmailFrom(newEmail);
   if (!loginEmail) return { ok: false, error: "email_invalido" };
   const db = createAdminClient();
-  const { data, error } = await db
+  const { data: current } = await db
+    .from("tenant_users")
+    .select("login_email")
+    .eq("tenant_id", tenantId)
+    .eq("auth_user_id", userId)
+    .maybeSingle();
+  if (!current) return { ok: false, error: "no_encontrado" };
+  if ((current as { login_email: string }).login_email === loginEmail) return { ok: true };
+
+  const reinvite = (await pendingInvites(db, tenantId, userId)).has(userId);
+  const base = reinvite ? siteBaseUrl() : null;
+  if (reinvite && !base) {
+    console.error("[users] falta SITE_URL: no se puede reenviar la invitación");
+    return { ok: false, error: "error" };
+  }
+
+  const { error } = await db
     .from("tenant_users")
     .update({ login_email: loginEmail })
     .eq("tenant_id", tenantId)
-    .eq("auth_user_id", userId)
-    .select("auth_user_id");
+    .eq("auth_user_id", userId);
   if (error) {
     if (error.code === UNIQUE_VIOLATION) return { ok: false, error: "ya_existe" };
     console.error("[users] no se pudo cambiar el email de ingreso", { code: error.code });
     return { ok: false, error: "error" };
   }
-  if (!data || (data as unknown[]).length === 0) return { ok: false, error: "no_encontrado" };
-  return { ok: true };
+
+  // Los enlaces mandados al email viejo (invitación o recuperación) ya no sirven.
+  const { error: ue } = await db
+    .from("password_resets")
+    .update({ used_at: new Date().toISOString() })
+    .eq("tenant_id", tenantId)
+    .eq("auth_user_id", userId)
+    .is("used_at", null);
+  if (ue) {
+    console.error("[users] no se pudieron anular los enlaces anteriores", { code: ue.code });
+    return { ok: false, error: "error" };
+  }
+
+  if (!reinvite) return { ok: true };
+  const inv = await issueInvite(db, tenantId, userId, loginEmail, base!);
+  if (!inv.ok) return { ok: false, error: "error" };
+  return inv.inviteLink ? { ok: true, reinvited: true, inviteLink: inv.inviteLink } : { ok: true, reinvited: true };
+}
+
+/** Email de ingreso real del usuario en su ONG (null si no tiene fila). Nunca el alias. */
+export async function loginEmailOf(tenantId: string, userId: string): Promise<string | null> {
+  const db = createAdminClient();
+  const { data } = await db
+    .from("tenant_users")
+    .select("login_email")
+    .eq("tenant_id", tenantId)
+    .eq("auth_user_id", userId)
+    .maybeSingle();
+  const email = (data as { login_email?: string } | null)?.login_email ?? null;
+  return email && !isAlias(email) ? email : null;
 }
 
 /** Borra el usuario de Auth de la ONG (cascada a tenant_users y al perfil). Con historial, la base lo impide. */
@@ -191,7 +276,7 @@ export async function deleteTenantUser(tenantId: string, userId: string): Promis
   const { error } = await db.auth.admin.deleteUser(userId);
   if (error) {
     console.error("[users] eliminar usuario falló", { message: error.message });
-    return { ok: false, error: "tiene_historial" };
+    return { ok: false, error: error.message?.includes("ultimo_presidente") ? "ultimo_presidente" : "tiene_historial" };
   }
   return { ok: true };
 }
@@ -219,7 +304,8 @@ export type DirectoryEntry = { loginEmail: string | null; lastSignInAt: string |
 
 /**
  * Datos de cuenta de los usuarios de la ONG: email de ingreso real (nunca el alias), último ingreso e invitación
- * pendiente. El último ingreso sale de auth.admin.listUsers, que no filtra por ONG: se pagina completo.
+ * pendiente. El último ingreso se pide a Auth solo para los usuarios de esta ONG (getUserById), de a
+ * AUTH_CONCURRENCY pedidos a la vez.
  */
 export async function tenantUserDirectory(tenantId: string): Promise<Map<string, DirectoryEntry>> {
   const db = createAdminClient();
@@ -235,18 +321,16 @@ export async function tenantUserDirectory(tenantId: string): Promise<Map<string,
       invitePending: pending.has(r.auth_user_id),
     });
   }
-  for (let page = 1; page <= LIST_MAX_PAGES; page++) {
-    const { data, error } = await db.auth.admin.listUsers({ page, perPage: LIST_PER_PAGE });
-    if (error) {
-      console.error("[users] listUsers falló", { message: error.message });
-      break;
+  const ids = [...out.keys()];
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      const { data, error } = await db.auth.admin.getUserById(id);
+      if (error) console.error("[users] getUserById falló", { message: error.message });
+      else out.get(id)!.lastSignInAt = data?.user?.last_sign_in_at ?? null;
     }
-    const users = data?.users ?? [];
-    for (const u of users) {
-      const e = out.get(u.id);
-      if (e) e.lastSignInAt = u.last_sign_in_at ?? null;
-    }
-    if (users.length < LIST_PER_PAGE) break;
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(AUTH_CONCURRENCY, ids.length) }, worker));
   return out;
 }

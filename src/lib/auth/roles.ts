@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createServerClient } from "@/lib/supabase/server";
+import { isAlias } from "@/lib/identity/alias";
 import { can, canAny, normalizeRole, type Permission, type Role } from "./permissions";
 
 export type { Role, Permission } from "./permissions";
@@ -32,7 +33,8 @@ export const requireUser = cache(async (): Promise<SessionUser> => {
   const t = (claims.app_metadata as { tenant_id?: unknown } | undefined)?.tenant_id;
   return {
     id: claims.sub,
-    email: typeof claims.email === "string" ? claims.email : null,
+    // El email del JWT es el alias de Auth (u_…@…miong.invalid): nunca se expone.
+    email: typeof claims.email === "string" && !isAlias(claims.email) ? claims.email : null,
     tenantId: typeof t === "string" && UUID.test(t) ? t.toLowerCase() : null,
   };
 });

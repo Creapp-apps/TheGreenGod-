@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   sub: "u1" as string | null,
+  email: "a@b.c" as string | undefined,
   appMeta: { tenant_id: "00000000-0000-4000-8000-000000000001" } as Record<string, unknown> | undefined,
   profile: null as null | Record<string, unknown>,
   extraColumnsMissing: false,
@@ -18,7 +19,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
-    auth: { getClaims: async () => ({ data: state.sub ? { claims: { sub: state.sub, email: "a@b.c", app_metadata: state.appMeta } } : null }) },
+    auth: { getClaims: async () => ({ data: state.sub ? { claims: { sub: state.sub, email: state.email, app_metadata: state.appMeta } } : null }) },
     from: () => {
       let cols = "";
       const b: Record<string, unknown> = {};
@@ -41,10 +42,11 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { canProfile, getSessionProfile, requireAnyPermission, requirePermission, requireStaff } from "./roles";
+import { canProfile, getSessionProfile, requireAnyPermission, requirePermission, requireStaff, requireUser } from "./roles";
 
 beforeEach(() => {
   state.sub = "u1";
+  state.email = "a@b.c";
   state.appMeta = { tenant_id: "00000000-0000-4000-8000-000000000001" };
   state.profile = null;
   state.extraColumnsMissing = false;
@@ -87,6 +89,15 @@ describe("ONG del perfil (claims.app_metadata.tenant_id)", () => {
     state.appMeta = { tenant_id: "no-es-uuid" };
     expect(await getSessionProfile()).toBeNull();
     await expect(requirePermission("roles")).rejects.toThrow("REDIRECT:/acceso-denegado");
+  });
+});
+
+describe("requireUser", () => {
+  test("nunca expone el alias de Auth como email", async () => {
+    state.email = "u_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee@t-000000000000.id.miong.invalid";
+    expect((await requireUser()).email).toBeNull();
+    state.email = "a@b.c";
+    expect((await requireUser()).email).toBe("a@b.c");
   });
 });
 
