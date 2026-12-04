@@ -2,8 +2,9 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { authenticate, ipFromForwardedFor } from "@/lib/identity/login";
+import { authenticate, clientIp, closeLocalSession } from "@/lib/identity/login";
 import { createServerClient } from "@/lib/supabase/server";
+import { resolveRequestTenant } from "@/lib/tenant/resolve";
 
 const ERROR_CREDENCIALES = "Email o contraseña incorrectos.";
 const ERROR_BLOQUEO = "Demasiados intentos. Probá de nuevo en unos minutos.";
@@ -18,16 +19,27 @@ export async function signIn(
 
   const supabase = await createServerClient();
 
-  // Si ya hay sesión, no se vuelve a loguear.
+  // Si ya hay sesión de ESTA ONG, no se vuelve a loguear. Una sesión de otra ONG (o sin ONG) se cierra
+  // y se sigue con el login (§8.5 f).
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (user) redirect("/admin");
+  if (user) {
+    let sameTenant = false;
+    try {
+      sameTenant = user.app_metadata?.tenant_id === (await resolveRequestTenant()).id;
+    } catch {
+      console.error("[login] resolveRequestTenant lanzó");
+      return { error: ERROR_CREDENCIALES };
+    }
+    if (sameTenant) redirect("/admin");
+    await closeLocalSession(supabase);
+  }
 
   // La IP solo se usa para el throttle: nunca se devuelve ni se loguea.
-  let ip = ipFromForwardedFor((await headers()).get("x-forwarded-for"));
+  let ip = clientIp(await headers());
   if (!ip) {
-    // Sin IP en producción no se puede limitar por IP: se falla cerrado.
+    // Sin IP válida en producción no se puede limitar por IP: se falla cerrado.
     if (process.env.NODE_ENV === "production") return { error: ERROR_BLOQUEO };
     ip = "0.0.0.0";
   }

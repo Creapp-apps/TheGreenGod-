@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -32,7 +32,9 @@ vi.mock("./throttle", () => ({
 const resolveRequestTenant = vi.fn();
 vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));
 
-import { authenticate, ipFromForwardedFor } from "./login";
+import { authenticate, clientIp, failTiming } from "./login";
+
+const realSleep = failTiming.sleep;
 
 function okSignIn(tenantId: string = T) {
   signInWithPassword.mockResolvedValue({
@@ -50,6 +52,9 @@ describe("authenticate", () => {
     maybeSingle.mockResolvedValue({ data: { active: true }, error: null });
     signOut.mockResolvedValue({ error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
+    // el relleno de tiempo se prueba aparte (describe "tiempo mínimo en fallos")
+    vi.spyOn(failTiming, "sleep").mockResolvedValue(undefined);
+    vi.spyOn(failTiming, "jitter").mockReturnValue(0);
   });
 
   it("login OK: usa el alias, verifica la ONG y registra éxito", async () => {
@@ -118,7 +123,7 @@ describe("authenticate", () => {
       ok: false,
       error: "credenciales",
     });
-    expect(signOut).toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(recordFailure).toHaveBeenCalledWith(T, "a@b.com", "1.2.3.4");
     expect(recordSuccess).not.toHaveBeenCalled();
   });
@@ -127,7 +132,7 @@ describe("authenticate", () => {
     signInWithPassword.mockResolvedValue({ data: { user: { id: "uid-1", app_metadata: {} }, session: {} }, error: null });
     const r = await authenticate({ email: "a@b.com", password: "pw", ip: "1.2.3.4" });
     expect(r).toEqual({ ok: false, error: "credenciales" });
-    expect(signOut).toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("perfil inactivo o ausente: cierra la sesión y devuelve credenciales", async () => {
@@ -144,7 +149,7 @@ describe("authenticate", () => {
     expect(recordFailure).toHaveBeenCalledTimes(2);
   });
 
-  it("bloqueado por throttle (5 fallos): no intenta el login", async () => {
+  it("checkThrottle (mock) dice bloqueado: devuelve bloqueado sin intentar el login", async () => {
     checkThrottle.mockResolvedValue({ allowed: false, retryAfterSec: 900 });
     await expect(authenticate({ email: "a@b.com", password: "pw", ip: "1.2.3.4" })).resolves.toEqual({
       ok: false,
@@ -177,16 +182,158 @@ describe("authenticate", () => {
   });
 });
 
-describe("ipFromForwardedFor", () => {
-  it("toma el primer valor, recorta y quita el zone id", () => {
-    expect(ipFromForwardedFor(" 1.2.3.4 , 10.0.0.1")).toBe("1.2.3.4");
-    expect(ipFromForwardedFor("fe80::1%eth0, 1.1.1.1")).toBe("fe80::1");
-    expect(ipFromForwardedFor("2001:db8::1")).toBe("2001:db8::1");
+describe("authenticate: cierre de sesión", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveRequestTenant.mockResolvedValue({ id: T, slug: "tgg", name: "TGG" });
+    checkThrottle.mockResolvedValue({ allowed: true });
+    rpc.mockResolvedValue({ data: ALIAS, error: null });
+    maybeSingle.mockResolvedValue({ data: { active: true }, error: null });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(failTiming, "sleep").mockResolvedValue(undefined);
+    vi.spyOn(failTiming, "jitter").mockReturnValue(0);
   });
 
-  it("null si falta o está vacío", () => {
-    expect(ipFromForwardedFor(null)).toBeNull();
-    expect(ipFromForwardedFor("")).toBeNull();
-    expect(ipFromForwardedFor(" , 1.2.3.4")).toBeNull();
+  it("usa signOut con scope local (borra la sesión antes del request de red)", async () => {
+    okSignIn(OTHER);
+    signOut.mockResolvedValue({ error: null });
+    await authenticate({ email: "a@b.com", password: "pw", ip: "1.2.3.4" });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("signOut devuelve {error}: igual responde credenciales", async () => {
+    okSignIn(OTHER);
+    signOut.mockResolvedValue({ error: { message: "503" } });
+    await expect(authenticate({ email: "a@b.com", password: "pw", ip: "1.2.3.4" })).resolves.toEqual({
+      ok: false,
+      error: "credenciales",
+    });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("signOut lanza: igual responde credenciales y registra el fallo", async () => {
+    okSignIn();
+    maybeSingle.mockResolvedValue({ data: { active: false }, error: null });
+    signOut.mockRejectedValue(new Error("red"));
+    await expect(authenticate({ email: "a@b.com", password: "pw", ip: "1.2.3.4" })).resolves.toEqual({
+      ok: false,
+      error: "credenciales",
+    });
+    expect(recordFailure).toHaveBeenCalled();
+  });
+
+  it("error después de un signIn OK (consulta de perfil lanza): cierra la sesión y relanza", async () => {
+    okSignIn();
+    signOut.mockResolvedValue({ error: null });
+    maybeSingle.mockRejectedValue(new Error("boom"));
+    await expect(authenticate({ email: "a@b.com", password: "pw", ip: "1.2.3.4" })).rejects.toThrow("boom");
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(recordSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe("authenticate: tiempo mínimo en fallos", () => {
+  const input = { email: "a@b.com", password: "pw", ip: "1.2.3.4" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    resolveRequestTenant.mockResolvedValue({ id: T, slug: "tgg", name: "TGG" });
+    checkThrottle.mockResolvedValue({ allowed: true });
+    rpc.mockResolvedValue({ data: ALIAS, error: null });
+    maybeSingle.mockResolvedValue({ data: { active: true }, error: null });
+    signOut.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: null, session: null }, error: { message: "x" } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(failTiming, "sleep").mockImplementation(realSleep);
+    vi.spyOn(failTiming, "jitter").mockReturnValue(0);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Lanza sin await y devuelve si terminó tras avanzar `ms` del reloj falso. */
+  async function settledAfter(run: () => Promise<unknown>, ms: number[]) {
+    let done = false;
+    run().then(
+      () => (done = true),
+      () => (done = true),
+    );
+    const out: boolean[] = [];
+    for (const step of ms) {
+      await vi.advanceTimersByTimeAsync(step);
+      out.push(done);
+    }
+    return out;
+  }
+
+  const cases: [string, () => void, Partial<typeof input>?][] = [
+    ["contraseña mala", () => {}],
+    ["email inexistente", () => rpc.mockResolvedValue({ data: null, error: null }), { email: "nadie@b.com" }],
+    ["email mal formado", () => {}, { email: "no-es-email" }],
+    ["bloqueado por throttle", () => checkThrottle.mockResolvedValue({ allowed: false, retryAfterSec: 900 })],
+    ["sesión de otra ONG", () => okSignIn(OTHER)],
+    [
+      "perfil inactivo",
+      () => {
+        okSignIn();
+        maybeSingle.mockResolvedValue({ data: { active: false }, error: null });
+      },
+    ],
+    ["RPC de alias lanza", () => rpc.mockRejectedValue(new Error("boom"))],
+  ];
+
+  for (const [name, setup, over] of cases) {
+    it(`${name}: no resuelve antes de 300 ms`, async () => {
+      setup();
+      expect(await settledAfter(() => authenticate({ ...input, ...over }), [299, 1])).toEqual([false, true]);
+    });
+  }
+
+  it("resolveRequestTenant lanza: rechaza, pero recién a los 300 ms", async () => {
+    resolveRequestTenant.mockRejectedValue(new Error("sin ONG"));
+    let rejected = false;
+    const p = authenticate(input).catch(() => (rejected = true));
+    await vi.advanceTimersByTimeAsync(299);
+    expect(rejected).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(rejected).toBe(true);
+  });
+
+  it("con jitter 50 espera al menos 350 ms", async () => {
+    vi.mocked(failTiming.jitter).mockReturnValue(50);
+    expect(await settledAfter(() => authenticate(input), [349, 1])).toEqual([false, true]);
+  });
+
+  it("el éxito no se rellena", async () => {
+    okSignIn();
+    expect(await settledAfter(() => authenticate(input), [0])).toEqual([true]);
+    expect(failTiming.sleep).not.toHaveBeenCalled();
+  });
+});
+
+describe("clientIp", () => {
+  const h = (o: Record<string, string>) => new Headers(o);
+
+  it("x-forwarded-for: primer valor, recortado y sin zone id", () => {
+    expect(clientIp(h({ "x-forwarded-for": " 1.2.3.4 , 10.0.0.1" }))).toBe("1.2.3.4");
+    expect(clientIp(h({ "x-forwarded-for": "fe80::1%eth0, 1.1.1.1" }))).toBe("fe80::1");
+    expect(clientIp(h({ "x-forwarded-for": "2001:db8::1" }))).toBe("2001:db8::1");
+  });
+
+  it("prefiere x-vercel-forwarded-for y después x-real-ip", () => {
+    const all = { "x-vercel-forwarded-for": "9.9.9.9", "x-real-ip": "8.8.8.8", "x-forwarded-for": "1.2.3.4" };
+    expect(clientIp(h(all))).toBe("9.9.9.9");
+    expect(clientIp(h({ "x-real-ip": "8.8.8.8", "x-forwarded-for": "1.2.3.4" }))).toBe("8.8.8.8");
+  });
+
+  it("null si falta, está vacío o no es una IP válida", () => {
+    expect(clientIp(h({}))).toBeNull();
+    expect(clientIp(h({ "x-forwarded-for": "" }))).toBeNull();
+    expect(clientIp(h({ "x-forwarded-for": " , 1.2.3.4" }))).toBeNull();
+    expect(clientIp(h({ "x-forwarded-for": "no-es-ip" }))).toBeNull();
+    expect(clientIp(h({ "x-real-ip": "1.2.3.4; drop" }))).toBeNull();
   });
 });

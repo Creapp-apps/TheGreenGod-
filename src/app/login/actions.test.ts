@@ -23,12 +23,18 @@ vi.mock("next/headers", () => ({
 const authenticate = vi.fn();
 vi.mock("@/lib/identity/login", async () => {
   const real = await vi.importActual<typeof import("@/lib/identity/login")>("@/lib/identity/login");
-  return { ipFromForwardedFor: real.ipFromForwardedFor, authenticate: (...a: unknown[]) => authenticate(...a) };
+  return {
+    clientIp: real.clientIp,
+    closeLocalSession: real.closeLocalSession,
+    authenticate: (...a: unknown[]) => authenticate(...a),
+  };
 });
 
-// login.ts importa estos módulos; se mockean para que el import real de ipFromForwardedFor no toque la red.
+// login.ts importa este módulo; se mockea para que el import real de clientIp no toque la red.
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: vi.fn() }));
+const T = "00000000-0000-4000-8000-000000000001";
+const resolveRequestTenant = vi.fn();
+vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));
 
 import { signIn } from "./actions";
 
@@ -47,6 +53,8 @@ describe("signIn (server action)", () => {
     vi.clearAllMocks();
     headerMap = { "x-forwarded-for": "1.2.3.4, 10.0.0.1" };
     getUser.mockResolvedValue({ data: { user: null } });
+    signOut.mockResolvedValue({ error: null });
+    resolveRequestTenant.mockResolvedValue({ id: T, slug: "tgg", name: "TGG" });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -59,10 +67,28 @@ describe("signIn (server action)", () => {
     expect(authenticate).not.toHaveBeenCalled();
   });
 
-  it("si ya hay sesión redirige a /admin", async () => {
-    getUser.mockResolvedValue({ data: { user: { id: "u" } } });
+  it("si ya hay sesión de esta ONG redirige a /admin", async () => {
+    getUser.mockResolvedValue({ data: { user: { id: "u", app_metadata: { tenant_id: T } } } });
     await expect(signIn(undefined, form("a@b.com", "pw"))).rejects.toThrow("REDIRECT:/admin");
     expect(authenticate).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("sesión previa de otra ONG: la cierra (scope local) y sigue con el login, sin redirect", async () => {
+    getUser.mockResolvedValue({ data: { user: { id: "u", app_metadata: { tenant_id: "otra" } } } });
+    authenticate.mockResolvedValue({ ok: true });
+    await expect(signIn(undefined, form("a@b.com", "pw"))).resolves.toEqual({ success: true });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(authenticate).toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("sesión previa sin tenant_id: la cierra y sigue con el login", async () => {
+    getUser.mockResolvedValue({ data: { user: { id: "u", app_metadata: {} } } });
+    authenticate.mockResolvedValue({ ok: false, error: "credenciales" });
+    await expect(signIn(undefined, form("a@b.com", "pw"))).resolves.toEqual({ error: CRED });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it("login OK devuelve success y pasa la primera IP de x-forwarded-for", async () => {
@@ -97,6 +123,20 @@ describe("signIn (server action)", () => {
     headerMap = {};
     await expect(signIn(undefined, form("a@b.com", "pw"))).resolves.toEqual({ error: BLOCK });
     expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it("IP inválida en producción: falla cerrado sin intentar el login", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    headerMap = { "x-forwarded-for": "no-es-ip" };
+    await expect(signIn(undefined, form("a@b.com", "pw"))).resolves.toEqual({ error: BLOCK });
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it("prefiere x-vercel-forwarded-for sobre x-forwarded-for", async () => {
+    headerMap = { "x-vercel-forwarded-for": "9.9.9.9", "x-forwarded-for": "1.2.3.4" };
+    authenticate.mockResolvedValue({ ok: true });
+    await signIn(undefined, form("a@b.com", "pw"));
+    expect(authenticate).toHaveBeenCalledWith({ email: "a@b.com", password: "pw", ip: "9.9.9.9" });
   });
 
   it("IP ausente en desarrollo: usa 0.0.0.0", async () => {
