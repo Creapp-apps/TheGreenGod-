@@ -1,3 +1,4 @@
+import type { TenantDb } from "@/lib/tenant/db";
 // Módulo plano (sin "use server"): helpers compartidos por las actions de socios.
 import { normalizeDni } from "./rules";
 
@@ -34,9 +35,7 @@ export function splitInput(input: Record<string, unknown>) {
   return { contact, member };
 }
 
-type Db = {
-  from: (t: any) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
-};
+type Db = Pick<TenantDb, "from">;
 
 /** Reusa un contacto por email/phone o lo crea. */
 export async function resolveContactId(

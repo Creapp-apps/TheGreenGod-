@@ -25,7 +25,7 @@ vi.mock("@/lib/identity/login", async () => {
   const real = await vi.importActual<typeof import("@/lib/identity/login")>("@/lib/identity/login");
   return { clientIp: real.clientIp, closeLocalSession: real.closeLocalSession, authenticate: (...a: unknown[]) => authenticate(...a) };
 });
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({}) }));
 vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: vi.fn() }));
 
 import { platformSignIn, platformSignOut } from "./actions";

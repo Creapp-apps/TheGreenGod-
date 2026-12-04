@@ -584,6 +584,10 @@ describe("con las ONG de prueba sembradas", () => {
       const env = localEnv();
       process.env.NEXT_PUBLIC_SUPABASE_URL = env.API_URL;
       process.env.SUPABASE_SERVICE_ROLE_KEY = env.SERVICE_ROLE_KEY;
+      // reset.ts lee `profiles` por getTenantDb: plan A por defecto en local, plan B con TENANT_DB_MODE=filter
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = env.ANON_KEY;
+      process.env.SUPABASE_JWT_SECRET = env.JWT_SECRET;
+      process.env.TENANT_DB_MODE = process.env.TENANT_DB_MODE === "filter" ? "filter" : "jwt";
       vi.doMock("server-only", () => ({}));
       reset = await import("@/lib/identity/reset");
       db2 = await getDb();

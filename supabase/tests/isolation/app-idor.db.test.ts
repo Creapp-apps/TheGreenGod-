@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { inventoryProblems, listAppEntrypoints, type AppEntrypoint } from "./app-inventory";
+import { inventoryProblems, isMigratedFile, listAppEntrypoints, type AppEntrypoint } from "./app-inventory";
 import { createHarness, HOSTILE_MODES, isDenied, type Harness } from "./app-harness";
 import { cleanupTenants, seedTenants, type Seeded } from "./fixtures";
 import { cleanupIdorFixtures, IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING, seedPublicFixtures } from "./idor-cases";
@@ -52,6 +52,8 @@ describe("inventario de entrypoints (parser de TypeScript sobre src/)", () => {
   test("cada pendiente es de una tarea del plan que todavía no cerró (Task 24 deja IDOR_PENDING vacío)", () => {
     expect(problems().badTask).toEqual([]);
     expect(problems().overdue).toEqual([]);
+    // por contenido: un pendiente de una tarea de migración cuyo archivo ya migró tiene que tener su caso
+    expect(problems().migratedNoCase).toEqual([]);
     if (IDOR_CURRENT_TASK >= 24) expect(IDOR_PENDING).toEqual({});
   });
 
@@ -143,6 +145,32 @@ describe("el inventario muerde (mutaciones sobre un árbol de prueba)", () => {
     const gone = all.find((e) => e.id in IDOR_PENDING)!;
     const p = inventoryProblems(all.filter((e) => e !== gone), IDOR_CASES, IDOR_PENDING, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);
     expect(p.stale).toEqual([gone.id]);
+  });
+
+  test("un pendiente (≠ Task 24) cuyo archivo ya usa getTenantDb o dejó de importar el cliente de plataforma exige su caso", () => {
+    write("src/app/m/actions.ts", `"use server";\nimport { getTenantDb } from "@/lib/tenant/db";\nexport async function listar() { return getTenantDb("x"); }`);
+    write("src/app/m/viejo.ts", `"use server";\nimport { createPlatformClient } from "@/lib/platform/db";\nexport async function viejo() { return createPlatformClient(); }`);
+    write("src/app/m/limpio.ts", `"use server";\nexport async function limpio() { return 1; }`);
+    const eps = listAppEntrypoints(root).filter((e) => e.file.startsWith("src/app/m/"));
+    const migrated = (f: string) => isMigratedFile(f, root);
+    const id = (n: string) => eps.find((e) => e.exportName === n)!.id;
+    const pend = { [id("listar")]: 16, [id("viejo")]: 16, [id("limpio")]: 16 };
+    expect(inventoryProblems(eps, {}, pend, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase.sort()).toEqual([id("limpio"), id("listar")].sort());
+    // con su caso (o asignado a la Task 24) ya no se marca
+    const caso = { [id("listar")]: { kind: "public", reason: "x".repeat(20) }, [id("limpio")]: { kind: "public", reason: "x".repeat(20) } };
+    expect(inventoryProblems(eps, caso, { [id("viejo")]: 16 }, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase).toEqual([]);
+    const final = { [id("listar")]: 24, [id("limpio")]: 24, [id("viejo")]: 24 };
+    expect(inventoryProblems(eps, {}, final, 15, IDOR_ALLOWED_TASKS, migrated).migratedNoCase).toEqual([]);
+    fs.rmSync(path.join(root, "src/app/m"), { recursive: true, force: true });
+  });
+
+  test("route.tsx también es un route handler", () => {
+    write("src/app/api/tsx/route.tsx", `export async function GET() { return new Response(); }`);
+    try {
+      expect(listAppEntrypoints(root).map((e) => e.id)).toContain("src/app/api/tsx/route.tsx#GET");
+    } finally {
+      fs.rmSync(path.join(root, "src/app/api/tsx"), { recursive: true, force: true });
+    }
   });
 
   test("un pendiente de una tarea ya cerrada, o de una tarea que no existe, rompe la guardia", () => {

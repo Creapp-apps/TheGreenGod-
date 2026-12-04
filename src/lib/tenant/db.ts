@@ -282,8 +282,12 @@ function checkSelectList(list: string): void {
     if (inner === "") {
       // agregado: `count()`, `alias:count()`, `amount.sum()`, con cast opcional `::int`
       const fn = head.slice(head.indexOf(":") + 1);
-      const name = fn.includes(".") ? fn.slice(fn.lastIndexOf(".") + 1) : fn;
+      const dot = fn.lastIndexOf(".");
+      const name = dot === -1 ? fn : fn.slice(dot + 1);
       if (!AGGREGATES.has(name)) throw selectError("función desconocida");
+      // `columna.count()`: lo anterior es un nombre simple. Con `!hint` (`tenants!inner.count()`) o más puntos
+      // se podría contar una relación ajena a la ONG.
+      if (dot !== -1 && !IDENT.test(fn.slice(0, dot))) throw selectError("agregado sobre algo que no es una columna");
       if (rest !== "" && !/^::[A-Za-z_][A-Za-z0-9_]*$/.test(rest)) throw selectError("cast inválido");
       continue;
     }

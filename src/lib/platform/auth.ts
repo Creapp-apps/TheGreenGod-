@@ -1,6 +1,6 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createPlatformClient } from "@/lib/platform/db";
 import { createServerClient } from "@/lib/supabase/server";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getTenant } from "@/lib/tenant/current";
@@ -42,7 +42,7 @@ async function platformUser(supabase: Supabase): Promise<{ id: string; role: Pla
   } = await supabase.auth.getUser();
   if (!user || user.app_metadata?.tenant_id !== PLATFORM_TENANT_ID) redirect(PLATFORM_LOGIN_PATH);
 
-  const { data, error } = await createAdminClient()
+  const { data, error } = await createPlatformClient()
     .from("platform_admins")
     .select("role")
     .eq("auth_user_id", user.id)

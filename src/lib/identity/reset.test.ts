@@ -48,8 +48,11 @@ vi.mock("./throttle", () => ({
 
 const table = (name: string) => (h.tables[name] ??= []);
 
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
+// Qué tablas se piden por getTenantDb(ONG) y cuáles por el cliente de plataforma.
+const t = vi.hoisted(() => ({ via: false, tenantIds: [] as string[], tenantTables: [] as string[], platformTables: [] as string[] }));
+
+vi.mock("@/lib/platform/db", () => ({
+  createPlatformClient: () => ({
     auth: {
       admin: {
         getUserById: async (id: string) => {
@@ -67,6 +70,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       },
     },
     from: (name: string) => {
+      (t.via ? t.tenantTables : t.platformTables).push(name);
       const filters: ((r: Row) => boolean)[] = [];
       let op: "select" | "insert" | "update" | "delete" = "select";
       let payload: Row | null = null;
@@ -118,6 +122,28 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+// getTenantDb: mismo simulador, pero anota la ONG y la tabla (profiles/doctors no pueden salir por el cliente de plataforma).
+vi.mock("@/lib/tenant/db", async () => {
+  const { createPlatformClient } = await import("@/lib/platform/db");
+  return {
+    getTenantDb: (tenantId: string) => {
+      t.tenantIds.push(tenantId);
+      return {
+        tenantId,
+        mode: "filter",
+        from: (name: string) => {
+          t.via = true;
+          try {
+            return createPlatformClient().from(name as never);
+          } finally {
+            t.via = false;
+          }
+        },
+      };
+    },
+  };
+});
+
 import { failTiming } from "./timing";
 import { hashToken, newToken } from "./tokens";
 import { consumeToken, requestReset } from "./reset";
@@ -153,6 +179,9 @@ function seedToken(tenantId: string, userId: string, opts: { kind?: "invite" | "
 const tokenFromMail = (i = h.sent.length - 1) => h.sent[i].text.match(/\/invitacion\/([A-Za-z0-9_-]+)/)![1];
 
 beforeEach(() => {
+  t.tenantIds = [];
+  t.tenantTables = [];
+  t.platformTables = [];
   h.users = [];
   h.tables = { tenants: [{ id: A, name: "ONG A" }, { id: B, name: "ONG B" }] };
   h.rowSeq = 0;
@@ -194,6 +223,14 @@ describe("requestReset", () => {
     const exp = new Date(String(r.expires_at)).getTime();
     expect(exp - before).toBeGreaterThanOrEqual(3600_000 - 1000);
     expect(exp - before).toBeLessThanOrEqual(3600_000 + 5000);
+  });
+
+  test("el perfil se lee por getTenantDb(A), nunca por el cliente de plataforma", async () => {
+    await requestReset(A, "ana@club.com", IP);
+    expect(h.sent).toHaveLength(1);
+    expect(t.tenantIds).toEqual([A]);
+    expect(t.tenantTables).toEqual(["profiles"]);
+    expect(t.platformTables.filter((n) => n === "profiles" || n === "doctors")).toEqual([]);
   });
 
   test("emitir uno nuevo anula los enlaces anteriores sin usar (invitación y reset)", async () => {

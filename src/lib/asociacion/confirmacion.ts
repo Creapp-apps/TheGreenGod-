@@ -5,9 +5,10 @@ import { renderPlainText, type OutMessage } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessage } from "@/lib/meta/send";
 import type { Channel } from "@/lib/meta/types";
+import type { TenantDb } from "@/lib/tenant/db";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: any) => any; tenantId?: string };
+/** `tenantId` es obligatorio: la bandeja se escribe en la ONG del cliente de datos. */
+type Db = Pick<TenantDb, "from" | "tenantId">;
 
 // Meta rechaza texto libre pasadas 24 h del último mensaje del paciente: dejamos 1 h de margen.
 export const VENTANA_MS = 23 * 3600_000;

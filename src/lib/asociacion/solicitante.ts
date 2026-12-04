@@ -1,8 +1,8 @@
+import type { TenantDb } from "@/lib/tenant/db";
 // Reconoce a un socio o una solicitud abierta a partir del teléfono (wa_id) de la conversación.
 // Nunca se loguea el teléfono ni nombres.
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: any) => any };
+type Db = Pick<TenantDb, "from">;
 
 export type Solicitante = { kind: "socio" | "lead_abierto"; nombre: string | null };
 

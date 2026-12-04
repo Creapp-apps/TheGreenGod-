@@ -2,7 +2,10 @@ import "server-only";
 import { validatePassword } from "@/lib/auth/password-rules";
 import { getMailer } from "@/lib/mail/mailer";
 import { resetEmail } from "@/lib/mail/templates";
-import { createAdminClient } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createPlatformClient } from "@/lib/platform/db";
+import { getTenantDb } from "@/lib/tenant/db";
+import type { Database } from "@/types/database.types";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { isAlias } from "./alias";
 import { normalizeEmail } from "./email";
@@ -16,7 +19,8 @@ import { hashToken, newToken, tokenExpiry } from "./tokens";
  * Un enlace nuevo anula los anteriores sin usar del mismo usuario. Nunca se loguea el token ni el email.
  */
 
-type Db = ReturnType<typeof createAdminClient>;
+/** Cliente de plataforma: GoTrue Admin, tenant_users, password_resets, platform_admins y tenants. */
+export type Db = SupabaseClient<Database>;
 type TokenKind = "invite" | "reset";
 
 export type ConsumeResult =
@@ -90,7 +94,7 @@ async function isActiveMember(db: Db, tenantId: string, userId: string): Promise
     db.from("tenant_users").select("disabled_at").eq("tenant_id", tenantId).eq("auth_user_id", userId).maybeSingle(),
     platform
       ? db.from("platform_admins").select("role").eq("auth_user_id", userId).maybeSingle()
-      : db.from("profiles").select("active").eq("id", userId).eq("tenant_id", tenantId).maybeSingle(),
+      : getTenantDb(tenantId).from("profiles").select("active").eq("id", userId).eq("tenant_id", tenantId).maybeSingle(),
     db.auth.admin.getUserById(userId),
   ]);
   if (tu.error || !tu.data || (tu.data as { disabled_at: string | null }).disabled_at) return false;
@@ -127,7 +131,7 @@ async function issueReset(tenantId: string, rawEmail: string, ip: string): Promi
   await recordFailure(tenantId, throttleEmail, ip);
   if (!email || isAlias(email)) return;
 
-  const db = createAdminClient();
+  const db = createPlatformClient();
   const { data: tu } = await db
     .from("tenant_users")
     .select("auth_user_id, login_email")
@@ -172,7 +176,7 @@ export async function consumeToken(token: string, newPassword: string): Promise<
   if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
   if (!TOKEN_RE.test(token)) return { ok: false, error: "invalido" };
 
-  const db = createAdminClient();
+  const db = createPlatformClient();
   const hash = hashToken(token);
   const { data: row, error } = await db
     .from("password_resets")

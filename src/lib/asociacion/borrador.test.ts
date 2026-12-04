@@ -70,7 +70,7 @@ function fakeDb(seed: Record<string, Row[]> = {}) {
     };
     return b;
   };
-  const db: FakeDb = { from };
+  const db = { from } as unknown as FakeDb;
   return { db, tables };
 }
 

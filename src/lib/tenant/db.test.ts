@@ -535,6 +535,11 @@ describe("Fix round 2 — select: solo caracteres de la gramática permitida", (
     "id>x",
     "id,contacts(id)&select=tenants(*)",
     "id,contacts!fk#x(id)",
+    // agregado sobre una relación con hint o ruta: lo anterior a `.count` tiene que ser un nombre simple
+    "id,x:tenants!inner.count()",
+    "tenants!inner.count()",
+    "contacts.tenants.count()",
+    "tenants!fk.sum()",
   ];
   const ACCEPTED = ["*", "id", "id,data->>x", "id,data->x->>y", "id::text", "a:id", "count()", "amount.sum()", "id, contacts!inner(display_name)", "id,\n contacts (\n display_name )"];
 
@@ -552,6 +557,46 @@ describe("Fix round 2 — select: solo caracteres de la gramática permitida", (
   test.each(["jwt", "filter"] as const)("%s: las formas válidas siguen pasando", (mode) => {
     const { db } = makeDb(mode);
     for (const sel of ACCEPTED) expect(() => db.from("leads").select(sel as never), sel).not.toThrow();
+  });
+
+  // Los selects multilínea y de plantilla reales del panel (con las constantes ya interpoladas): inbox-data.ts,
+  // leads-lista/actions.ts, socios/actions.ts y expedientes/actions.ts. Tienen que pasar la gramática tal cual.
+  const LEAD_COLS = "id,status,classification,channel_source,created_at,converted_member_id";
+  const ASSIGNEE = "assignee:profiles!leads_assigned_to_fkey(id,full_name)";
+  const CONTACT_COLS = "display_name,phone,email";
+  const REAL_SELECTS: [string, string, string][] = [
+    ["inbox-data.ts (con búsqueda)", "leads", `${LEAD_COLS},contacts!inner(display_name,phone,email),${ASSIGNEE}`],
+    ["inbox-data.ts (sin búsqueda)", "leads", `${LEAD_COLS},contacts(display_name,phone,email),${ASSIGNEE}`],
+    [
+      "leads-lista/actions.ts (detalle)",
+      "leads",
+      `${LEAD_COLS},contact_id,notes,codigo_vinculacion,numero_tramite,dni,edad,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico,dj_firma,dj_firmada_at,dj_version,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
+    ],
+    ["leads-lista/actions.ts (eventos)", "lead_events", "kind,data,created_at,actor:profiles!lead_events_actor_id_fkey(full_name)"],
+    [
+      "socios/actions.ts",
+      "members",
+      "id,contact_id,first_name,last_name,dni,status,joined_at,next_due_date,fee_amount,fee_period,cultivation_active,contact:contacts(display_name,phone,email)",
+    ],
+    [
+      "expedientes/actions.ts (listado)",
+      "reprocann_cases",
+      "id,contact_id,member_id,doctor_id,status,approved_at,expires_at,created_at,contact:contacts(display_name,phone,email)",
+    ],
+    [
+      "expedientes/actions.ts (detalle)",
+      "reprocann_cases",
+      "*,contact:contacts(id,display_name,phone,email),member:members(id,first_name,last_name),doctor:doctors(id,full_name),appointment:appointments(id,starts_at)",
+    ],
+  ];
+
+  test.each(["jwt", "filter"] as const)("%s: los 7 selects reales del panel pasan la gramática", (mode) => {
+    const { db } = makeDb(mode);
+    for (const [where, table, sel] of REAL_SELECTS) {
+      expect(() => db.from(table as never).select(sel as never), where).not.toThrow();
+      // y con saltos de línea e indentación (como quedan en el código fuente)
+      expect(() => db.from(table as never).select(`\n      ${sel.replaceAll(",", ",\n      ")}\n    ` as never), where).not.toThrow();
+    }
   });
 });
 

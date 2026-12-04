@@ -45,7 +45,7 @@ vi.mock("@/lib/auth/roles", () => ({
   })),
 }));
 
-vi.mock("@/lib/supabase/admin", () => {
+vi.mock("@/lib/platform/db", () => {
   const matches = (r: Record<string, unknown>, fs: [string, string, unknown][]) =>
     fs.every(([k, c, v]) =>
       k === "eq" || k === "is" ? r[c] === v : k === "neq" ? r[c] !== v : k === "gt" ? String(r[c]) > String(v) : true,
@@ -91,7 +91,7 @@ vi.mock("@/lib/supabase/admin", () => {
   };
   const authUser = (id: string) => ({ id, app_metadata: { tenant_id: (h.tables.profiles ?? []).find((p) => p.id === id)?.tenant_id } });
   return {
-    createAdminClient: () => ({
+    createPlatformClient: () => ({
       from,
       auth: {
         admin: {
@@ -121,12 +121,12 @@ vi.mock("@/lib/supabase/admin", () => {
 // memoria (sin el filtro automático de ONG de db.ts: así `unscoped()` exige que la propia action ya acote a A).
 // getTenantDb real (filtros, insert/upsert con tenant_id) se prueba en src/lib/tenant/db.test.ts.
 vi.mock("@/lib/tenant/db", async (orig) => {
-  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const { createPlatformClient } = await import("@/lib/platform/db");
   return {
     ...(await orig<object>()),
     getTenantDb: (tenantId: string) => {
       h.dbIds.push(tenantId);
-      return { tenantId, mode: "filter", from: createAdminClient().from };
+      return { tenantId, mode: "filter", from: createPlatformClient().from };
     },
   };
 });

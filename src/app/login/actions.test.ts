@@ -31,7 +31,7 @@ vi.mock("@/lib/identity/login", async () => {
 });
 
 // login.ts importa este módulo; se mockea para que el import real de clientIp no toque la red.
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({}) }));
 const T = "00000000-0000-4000-8000-000000000001";
 const resolveRequestTenant = vi.fn();
 vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));

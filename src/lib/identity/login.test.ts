@@ -12,7 +12,7 @@ const adminMaybeSingle = vi.fn();
 const adminEq = vi.fn(() => ({ maybeSingle: adminMaybeSingle }));
 const adminSelect = vi.fn(() => ({ eq: adminEq }));
 const adminFrom = vi.fn(() => ({ select: adminSelect }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc, from: adminFrom }) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ rpc, from: adminFrom }) }));
 
 const signInWithPassword = vi.fn();
 const signOut = vi.fn();

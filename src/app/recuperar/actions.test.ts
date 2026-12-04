@@ -11,7 +11,7 @@ vi.mock("next/server", () => ({ after: (fn: () => unknown) => void pending.push(
 
 const requestReset = vi.fn();
 vi.mock("@/lib/identity/reset", () => ({ requestReset: (...a: unknown[]) => requestReset(...a) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({}) }));
 
 const T = "00000000-0000-4000-8000-000000000001";
 const resolveRequestTenant = vi.fn();

@@ -3,10 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Role } from "@/lib/auth/permissions";
 import { getMailer } from "@/lib/mail/mailer";
 import { inviteEmail } from "@/lib/mail/templates";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createPlatformClient } from "@/lib/platform/db";
+import { getTenantDb } from "@/lib/tenant/db";
 import { buildAlias, isAlias } from "./alias";
 import { normalizeEmail } from "./email";
-import { createToken, siteBaseUrl, tenantName, voidPendingTokens } from "./reset";
+import { createToken, siteBaseUrl, tenantName, voidPendingTokens, type Db } from "./reset";
 
 export { siteBaseUrl };
 
@@ -14,7 +15,8 @@ export { siteBaseUrl };
  * Usuarios de una ONG (spec §7.1, §7.3). Auth guarda un alias (formato en ./alias.ts); el email
  * real vive en `tenant_users.login_email`, que es el que se muestra y al que se mandan los mails.
  * Todas las funciones reciben la ONG explícita y filtran por ella: el cliente admin (service_role) ve todas las ONG.
- * Cliente de plataforma = createAdminClient (acceso de plataforma; la Fase 3 lo reemplaza por getTenantDb).
+ * Cliente de plataforma (createPlatformClient) solo para GoTrue Admin, tenant_users y password_resets;
+ * los perfiles (`profiles`) van por getTenantDb(tenantId).
  */
 
 export type UserResult = { ok: boolean; error?: string };
@@ -48,8 +50,6 @@ function loginEmailFrom(raw: string): string | null {
   return email;
 }
 
-type Db = ReturnType<typeof createAdminClient>;
-
 export async function createTenantUser(tenantId: string, input: CreateTenantUserInput): Promise<CreateTenantUserResult> {
   const loginEmail = loginEmailFrom(input.loginEmail);
   if (!loginEmail) return { ok: false, error: "email_invalido" };
@@ -60,7 +60,7 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
     return { ok: false, error: "error" };
   }
   const fullName = input.fullName.trim() || null;
-  const db = createAdminClient();
+  const db = createPlatformClient();
 
   // Verificación previa para no crear un usuario de Auth de más (la unicidad real la da la base: 23505 abajo).
   const { data: existing } = await db
@@ -122,17 +122,16 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
     undoPrepare = prep.undo;
   }
 
-  // El trigger crea el perfil como 'paciente'; acá se fija el rol real en la misma ONG.
-  const { error: pe } = await db.from("profiles").upsert({
-    id: userId,
-    tenant_id: tenantId,
-    role: input.role,
-    full_name: fullName,
-    doctor_id: doctorId,
-    active: true,
-  });
-  if (pe) {
-    console.error("[users] no se pudo fijar el rol del usuario nuevo", { code: pe.code });
+  // El trigger crea el perfil como 'paciente'; acá se fija el rol real en la misma ONG. Update y no upsert:
+  // getTenantDb exige un conflicto con tenant_id y profiles no tiene esa clave. Sin fila (el trigger no corrió) falla.
+  const { data: fixed, error: pe } = await getTenantDb(tenantId)
+    .from("profiles")
+    .update({ role: input.role, full_name: fullName, doctor_id: doctorId, active: true })
+    .eq("id", userId)
+    .eq("tenant_id", tenantId)
+    .select("id");
+  if (pe || !fixed || fixed.length === 0) {
+    console.error("[users] no se pudo fijar el rol del usuario nuevo", { code: pe?.code ?? "sin_perfil" });
     return rollback("error");
   }
 
@@ -173,7 +172,7 @@ export type ChangeLoginEmailResult = UserResult & {
 export async function changeLoginEmail(tenantId: string, userId: string, newEmail: string): Promise<ChangeLoginEmailResult> {
   const loginEmail = loginEmailFrom(newEmail);
   if (!loginEmail) return { ok: false, error: "email_invalido" };
-  const db = createAdminClient();
+  const db = createPlatformClient();
   const { data: current } = await db
     .from("tenant_users")
     .select("login_email")
@@ -239,7 +238,7 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
 
 /** Email de ingreso real del usuario en su ONG (null si no tiene fila). Nunca el alias. */
 export async function loginEmailOf(tenantId: string, userId: string): Promise<string | null> {
-  const db = createAdminClient();
+  const db = createPlatformClient();
   const { data } = await db
     .from("tenant_users")
     .select("login_email")
@@ -252,7 +251,7 @@ export async function loginEmailOf(tenantId: string, userId: string): Promise<st
 
 /** Borra el usuario de Auth de la ONG (cascada a tenant_users y al perfil). Con historial, la base lo impide. */
 export async function deleteTenantUser(tenantId: string, userId: string): Promise<UserResult> {
-  const db = createAdminClient();
+  const db = createPlatformClient();
   const { data } = await db
     .from("tenant_users")
     .select("auth_user_id")
@@ -284,7 +283,7 @@ async function pendingInvites(db: Db, tenantId: string, userId?: string): Promis
 
 /** ¿El usuario tiene una invitación vigente sin usar? */
 export async function hasPendingInvite(tenantId: string, userId: string): Promise<boolean> {
-  return (await pendingInvites(createAdminClient(), tenantId, userId)).has(userId);
+  return (await pendingInvites(createPlatformClient(), tenantId, userId)).has(userId);
 }
 
 export type DirectoryEntry = { loginEmail: string | null; lastSignInAt: string | null; invitePending: boolean };
@@ -295,7 +294,7 @@ export type DirectoryEntry = { loginEmail: string | null; lastSignInAt: string |
  * AUTH_CONCURRENCY pedidos a la vez.
  */
 export async function tenantUserDirectory(tenantId: string): Promise<Map<string, DirectoryEntry>> {
-  const db = createAdminClient();
+  const db = createPlatformClient();
   const [tu, pending] = await Promise.all([
     db.from("tenant_users").select("auth_user_id, login_email").eq("tenant_id", tenantId),
     pendingInvites(db, tenantId),
@@ -331,7 +330,7 @@ async function isMemberOf(db: Db, tenantId: string, userId: string): Promise<boo
 
 /** Define la contraseña de un usuario de la ONG (no_encontrado si no pertenece a ella). */
 export async function setTenantUserPassword(tenantId: string, userId: string, password: string): Promise<UserResult> {
-  const db = createAdminClient();
+  const db = createPlatformClient();
   if (!(await isMemberOf(db, tenantId, userId))) return { ok: false, error: "no_encontrado" };
   const { error } = await db.auth.admin.updateUserById(userId, { password });
   return error ? { ok: false, error: "error" } : { ok: true };
@@ -342,7 +341,7 @@ export async function setTenantUserPassword(tenantId: string, userId: string, pa
  * el login por ONG). `ok` es false si alguno de los dos pasos falló (el llamador avisa para reintentar).
  */
 export async function setTenantUserAccess(tenantId: string, userId: string, active: boolean): Promise<UserResult> {
-  const db = createAdminClient();
+  const db = createPlatformClient();
   if (!(await isMemberOf(db, tenantId, userId))) return { ok: false, error: "no_encontrado" };
   const { error: banError } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
   const { error: duError } = await db

@@ -44,8 +44,11 @@ function table(name: string) {
   return (h.tables[name] ??= []);
 }
 
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
+// Qué tablas se piden por getTenantDb(ONG) y cuáles por el cliente de plataforma.
+const t = vi.hoisted(() => ({ via: false, tenantIds: [] as string[], tenantTables: [] as string[], platformTables: [] as string[] }));
+
+vi.mock("@/lib/platform/db", () => ({
+  createPlatformClient: () => ({
     auth: {
       admin: {
         createUser: async (attrs: Row) => {
@@ -60,6 +63,8 @@ vi.mock("@/lib/supabase/admin", () => ({
             last_sign_in_at: null,
           };
           h.users.push(u);
+          // El trigger de auth.users crea el perfil como 'paciente' en la ONG de app_metadata.
+          table("profiles").push({ id: u.id, tenant_id: u.app_metadata.tenant_id, role: "paciente", active: true });
           return { data: { user: u }, error: null };
         },
         deleteUser: async (id: string) => {
@@ -92,6 +97,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       },
     },
     from: (name: string) => {
+      (t.via ? t.tenantTables : t.platformTables).push(name);
       const filters: ((r: Row) => boolean)[] = [];
       let op: "select" | "insert" | "update" | "upsert" | "delete" = "select";
       let payload: Row | null = null;
@@ -160,6 +166,28 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+// getTenantDb: mismo simulador, pero anota la ONG y la tabla (profiles/doctors no pueden salir por el cliente de plataforma).
+vi.mock("@/lib/tenant/db", async () => {
+  const { createPlatformClient } = await import("@/lib/platform/db");
+  return {
+    getTenantDb: (tenantId: string) => {
+      t.tenantIds.push(tenantId);
+      return {
+        tenantId,
+        mode: "filter",
+        from: (name: string) => {
+          t.via = true;
+          try {
+            return createPlatformClient().from(name as never);
+          } finally {
+            t.via = false;
+          }
+        },
+      };
+    },
+  };
+});
+
 import { hashToken } from "./tokens";
 import { changeLoginEmail, createTenantUser, deleteTenantUser, hasPendingInvite, loginEmailOf, setTenantUserAccess, setTenantUserPassword, tenantUserDirectory } from "./users";
 
@@ -182,6 +210,9 @@ beforeEach(() => {
   h.rowSeq = 0;
   h.sent = [];
   h.mailOk = true;
+  t.tenantIds = [];
+  t.tenantTables = [];
+  t.platformTables = [];
   vi.stubEnv("SITE_URL", "https://ong.example/");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -191,6 +222,23 @@ afterEach(() => {
 });
 
 const rows = (t: string) => h.tables[t] ?? [];
+
+describe("perfiles por getTenantDb", () => {
+  test("createTenantUser fija el perfil por getTenantDb(A); profiles y doctors nunca salen por el cliente de plataforma", async () => {
+    const r = await createTenantUser(A, { ...base, role: "medico" });
+    expect(r).toMatchObject({ ok: true });
+    expect(t.tenantIds).toEqual([A]);
+    expect(t.tenantTables).toEqual(["profiles"]);
+    expect(t.platformTables.filter((n) => n === "profiles" || n === "doctors")).toEqual([]);
+    expect(rows("profiles")).toMatchObject([{ id: "auth-1", tenant_id: A, role: "medico", active: true }]);
+  });
+
+  test("sin perfil (el trigger no corrió) no queda un usuario a medias: se deshace", async () => {
+    h.failOp.add("profiles.update");
+    expect(await createTenantUser(A, base)).toEqual({ ok: false, error: "error" });
+    expect(h.deleted).toEqual(["auth-1"]);
+  });
+});
 
 describe("createTenantUser con invitación", () => {
   test("Auth guarda el alias (con un uuid propio) y tenant_users el email real normalizado", async () => {

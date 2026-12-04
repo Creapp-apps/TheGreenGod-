@@ -3,8 +3,8 @@
 // - PLATFORM_DB_ALLOWLIST: archivos que pueden usar el cliente de plataforma para siempre. Solo entran los que
 //   ya existen y lo usan (el test rompe ante entradas muertas); tenant/db.ts, tenant/storage.ts y
 //   domains/service.ts se agregan en la tarea que los crea.
-// - PENDING_MIGRATION: consumidores de ONG que todavía usan createAdminClient (filas 9–37). Cada tarea de
-//   migración saca sus filas; la Task 18 la deja vacía y borra src/lib/supabase/admin.ts.
+// - PENDING_MIGRATION: vacía desde la Task 18 (src/lib/supabase/admin.ts borrado). Se mantiene el tipo para que el
+//   test siga exigiendo que no haya entradas pendientes ni importaciones del módulo viejo.
 
 export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] = [
   { file: "src/lib/platform/db.ts", reason: "fábrica del cliente de plataforma: único lugar que lee la clave de servicio" },
@@ -13,13 +13,11 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
   { file: "src/lib/tenant/storage.ts", reason: "getTenantStorage: modo filter usa el cliente de plataforma con la ruta de la ONG validada; modo jwt usa el token tenant_service. No exporta el cliente crudo" },
   { file: "src/lib/tenant/lookup.ts", reason: "resolveHost: tenants, tenant_domains y tenant_slug_redirects antes de conocer la ONG" },
   { file: "src/lib/platform/tenants.ts", reason: "listActiveTenantIds: los crons por ONG listan las ONG activas (tenants) antes de operar cada una con getTenantDb" },
-  { file: "src/lib/identity/login.ts", reason: "GoTrue + tenant_user_for_login" },
-  { file: "src/lib/identity/throttle.ts", reason: "login_throttle_*" },
-  { file: "src/lib/identity/reset.ts", reason: "password_resets y GoTrue" },
-  { file: "src/lib/identity/users.ts", reason: "GoTrue y tenant_users" },
+  { file: "src/lib/identity/login.ts", reason: "GoTrue + tenant_user_for_login (RPC de service_role) + platform_admins; antes de conocer la sesión de la ONG" },
+  { file: "src/lib/identity/throttle.ts", reason: "login_throttle_hit/locked_until y limpieza de login_throttle (tabla y RPC solo de service_role)" },
+  { file: "src/lib/identity/reset.ts", reason: "password_resets, tenant_users, platform_admins, tenants.name (tenantName) y GoTrue Admin; profiles va por getTenantDb" },
+  { file: "src/lib/identity/users.ts", reason: "GoTrue Admin (alta, baja, ban, contraseña), tenant_users y password_resets; profiles va por getTenantDb" },
   { file: "scripts/create-platform-admin.ts", reason: "script de CLI: no puede importar server-only, lee la clave por su cuenta" },
 ];
 
-export const PENDING_MIGRATION: readonly { file: string; task: number }[] = [
-  // Tasks 16 y 17 (bandeja, bot, webhook y crons) migradas: sin pendientes de esas tareas.
-];
+export const PENDING_MIGRATION: readonly { file: string; task: number }[] = [];

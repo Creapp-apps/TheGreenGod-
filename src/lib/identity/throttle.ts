@@ -1,6 +1,6 @@
 import "server-only";
 import { isIP } from "node:net";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createPlatformClient } from "@/lib/platform/db";
 import { normalizeEmail } from "./email";
 
 /**
@@ -33,7 +33,7 @@ export async function checkThrottle(
 ): Promise<{ allowed: boolean; retryAfterSec?: number }> {
   const k = key(loginEmail, ip);
   try {
-    const { data, error } = await createAdminClient().rpc("login_throttle_locked_until", {
+    const { data, error } = await createPlatformClient().rpc("login_throttle_locked_until", {
       p_tenant: tenantId,
       p_email: k.email,
       p_ip: k.ip,
@@ -56,7 +56,7 @@ export async function checkThrottle(
 export async function recordFailure(tenantId: string, loginEmail: string, ip: string): Promise<void> {
   const k = key(loginEmail, ip);
   try {
-    const { error } = await createAdminClient().rpc("login_throttle_hit", {
+    const { error } = await createPlatformClient().rpc("login_throttle_hit", {
       p_tenant: tenantId,
       p_email: k.email,
       p_ip: k.ip,
@@ -72,7 +72,7 @@ export async function recordFailure(tenantId: string, loginEmail: string, ip: st
 export async function recordSuccess(tenantId: string, loginEmail: string, ip: string): Promise<void> {
   const k = key(loginEmail, ip);
   try {
-    const { error } = await createAdminClient()
+    const { error } = await createPlatformClient()
       .from("login_throttle")
       .delete()
       .eq("tenant_id", tenantId)
@@ -88,7 +88,7 @@ export async function recordSuccess(tenantId: string, loginEmail: string, ip: st
 export async function purgeOldThrottle(): Promise<void> {
   const cutoff = new Date(Date.now() - PURGE_AGE_MS).toISOString();
   try {
-    const { error } = await createAdminClient()
+    const { error } = await createPlatformClient()
       .from("login_throttle")
       .delete()
       .lt("window_start", cutoff)

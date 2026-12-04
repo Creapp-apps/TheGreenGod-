@@ -11,7 +11,7 @@ const or = vi.fn((..._a: unknown[]) => chain);
 Object.assign(chain, { eq, lt, or, then: (res: (v: unknown) => unknown) => res(del()) });
 const deleteFn = vi.fn(() => chain);
 const from = vi.fn(() => ({ delete: deleteFn }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc, from }) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ rpc, from }) }));
 
 import { checkThrottle, purgeOldThrottle, recordFailure, recordSuccess } from "./throttle";
 

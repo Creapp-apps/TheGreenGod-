@@ -27,7 +27,7 @@ const maybeSingle = vi.fn();
 const eq = vi.fn(() => ({ maybeSingle }));
 const select = vi.fn(() => ({ eq }));
 const from = vi.fn(() => ({ select }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from }) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from }) }));
 
 const redirect = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);

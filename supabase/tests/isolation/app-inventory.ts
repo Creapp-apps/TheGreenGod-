@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { scanSource } from "../../../src/lib/platform/ast-scan";
 
 export type EntrypointKind = "action" | "route";
 export type AppEntrypoint = { id: string; file: string; exportName: string; kind: EntrypointKind };
@@ -17,7 +18,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "coverage", "dist"]);
-const ROUTE_FILE = /^route\.[cm]?[jt]s$/;
+const ROUTE_FILE = /^route\.[cm]?[jt]sx?$/;
 
 function walk(dir: string, out: string[]): void {
   if (!fs.existsSync(dir)) return;
@@ -170,7 +171,32 @@ export type InventoryProblems = {
   overdue: string[];
   /** Casos public/platform/fixed-tenant sin justificación. */
   noReason: string[];
+  /** Pendientes de una tarea de migración (no la 24) cuyo archivo ya está migrado: tienen que tener su caso. */
+  migratedNoCase: string[];
 };
+
+/** Tarea que agrupa los casos de todo lo que queda al final: sus pendientes no se exigen por contenido. */
+export const IDOR_FINAL_TASK = 24;
+
+/**
+ * ¿El archivo ya migró a getTenantDb? Sí si ya no importa `@/lib/platform/db` ni el viejo supabase/admin, o si
+ * llama a getTenantDb (parser, no regex). Un archivo que no se puede leer cuenta como no migrado (lo atrapa `stale`).
+ */
+export function isMigratedFile(file: string, root: string = REPO_ROOT): boolean {
+  const abs = path.join(root, file);
+  if (!fs.existsSync(abs)) return false;
+  const code = fs.readFileSync(abs, "utf8");
+  const kinds = scanSource(file, code).map((u) => u.kind);
+  if (!kinds.includes("import-platform-db") && !kinds.includes("import-supabase-admin")) return true;
+  const sf = ts.createSourceFile(abs, code, ts.ScriptTarget.Latest, true, scriptKind(abs));
+  let uses = false;
+  const visit = (n: ts.Node): void => {
+    if (ts.isIdentifier(n) && n.text === "getTenantDb") uses = true;
+    if (!uses) ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return uses;
+}
 
 /** Compara el inventario con los casos y los pendientes declarados. Todo vacío = cobertura completa. */
 export function inventoryProblems(
@@ -179,9 +205,11 @@ export function inventoryProblems(
   pending: Record<string, number>,
   currentTask: number,
   allowedTasks: readonly number[],
+  migrated: (file: string) => boolean = isMigratedFile,
 ): InventoryProblems {
   const ids = new Set(entrypoints.map((e) => e.id));
   const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  const fileOf = new Map(entrypoints.map((e) => [e.id, e.file]));
   const declared = [...new Set([...Object.keys(cases), ...Object.keys(pending)])].sort();
   return {
     missing: entrypoints.filter((e) => !has(cases, e.id) && !has(pending, e.id)).map((e) => e.id),
@@ -195,6 +223,9 @@ export function inventoryProblems(
       .map(([id]) => id),
     noReason: Object.entries(cases)
       .filter(([, c]) => (c.kind === "public" || c.kind === "platform" || c.kind === "fixed-tenant") && !(c.reason && c.reason.trim().length >= 20))
+      .map(([id]) => id),
+    migratedNoCase: Object.entries(pending)
+      .filter(([id, t]) => t !== IDOR_FINAL_TASK && !has(cases, id) && fileOf.has(id) && migrated(fileOf.get(id)!))
       .map(([id]) => id),
   };
 }

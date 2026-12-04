@@ -9,9 +9,11 @@ import { COPY } from "@/lib/bot/copy";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
 const hAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
-const dbWith = (conv: unknown) => ({
-  from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: conv, error: null }) }) }) }),
-});
+const dbWith = (conv: unknown) =>
+  ({
+    tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: conv, error: null }) }) }) }),
+  }) as unknown as Parameters<typeof enviarConfirmacionFirma>[0];
 const mk = (send?: ConfirmacionDeps["send"]) => {
   const d = {
     send: vi.fn(send ?? (async () => ({ ok: true, messageId: "wamid.1" }))),

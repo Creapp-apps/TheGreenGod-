@@ -1,6 +1,6 @@
 import "server-only";
 import { isIP } from "node:net";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createPlatformClient } from "@/lib/platform/db";
 import { createServerClient } from "@/lib/supabase/server";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { resolveRequestTenant } from "@/lib/tenant/resolve";
@@ -107,7 +107,7 @@ export async function closeLocalSession(supabase: { auth: { signOut: (o: { scope
 
 /** ¿El usuario tiene fila en platform_admins? Un error de base cuenta como "no". */
 async function isPlatformAdmin(userId: string): Promise<boolean> {
-  const { data, error } = await createAdminClient()
+  const { data, error } = await createPlatformClient()
     .from("platform_admins")
     .select("role")
     .eq("auth_user_id", userId)
@@ -122,7 +122,7 @@ async function isPlatformAdmin(userId: string): Promise<boolean> {
 /** Alias del usuario activo de esa ONG, o null. Un error de base se trata como "no existe". */
 async function lookupAlias(tenantId: string, email: string): Promise<string | null> {
   try {
-    const { data, error } = await createAdminClient().rpc("tenant_user_for_login", {
+    const { data, error } = await createPlatformClient().rpc("tenant_user_for_login", {
       p_tenant: tenantId,
       p_email: email,
     });

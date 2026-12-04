@@ -1,15 +1,11 @@
+import { existsSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { PENDING_MIGRATION, PLATFORM_DB_ALLOWLIST } from "./allowlist";
-import { scanServiceRoleUsage, scanSource } from "./ast-scan";
+import { findRawClientExports, scanServiceRoleUsage, scanSource } from "./ast-scan";
 
 // Escaneo real del repo (src/ y scripts/), relativo a la raíz donde corre vitest.
 const usage = scanServiceRoleUsage(["src", "scripts"]);
-const allowed = new Set([
-  ...PLATFORM_DB_ALLOWLIST.map((a) => a.file),
-  ...PENDING_MIGRATION.map((p) => p.file),
-  // Fábrica vieja: re-exporta createPlatformClient hasta la Task 18, que la borra.
-  "src/lib/supabase/admin.ts",
-]);
+const allowed = new Set([...PLATFORM_DB_ALLOWLIST.map((a) => a.file), ...PENDING_MIGRATION.map((p) => p.file)]);
 
 describe("lista blanca de service_role (§6.3.3)", () => {
   test("ningún archivo fuera de la lista blanca usa service_role", () => {
@@ -29,6 +25,32 @@ describe("lista blanca de service_role (§6.3.3)", () => {
   test("cada pendiente apunta a una tarea de migración de la Fase 3 (11–18)", () => {
     expect(PENDING_MIGRATION.filter((p) => p.task < 11 || p.task > 18)).toEqual([]);
   });
+
+  test("PENDING_MIGRATION está vacía y src/lib/supabase/admin.ts no existe", () => {
+    expect(PENDING_MIGRATION).toEqual([]);
+    expect(existsSync("src/lib/supabase/admin.ts")).toBe(false);
+  });
+
+  test("ningún archivo importa @/lib/supabase/admin (tampoco tests ni scripts)", () => {
+    expect(usage.filter((u) => u.kind === "import-supabase-admin")).toEqual([]);
+    // los tests quedan fuera del escáner (mockean a propósito), así que se mira su texto con el mismo parser
+    const all = scanServiceRoleUsage(["src", "scripts"], process.cwd(), { includeTests: true });
+    expect(all.filter((u) => u.kind === "import-supabase-admin")).toEqual([]);
+  });
+
+  test("ningún archivo de la app importa un módulo de test (*.test.* o testing/)", () => {
+    expect(usage.filter((u) => u.kind === "import-test-module")).toEqual([]);
+  });
+
+  test("cada módulo de la lista blanca exporta solo cosas que no son el cliente crudo ni lo devuelven", () => {
+    // platform/db.ts es la fábrica: exportar el cliente es su única función. Los demás (tenants.ts, tenant/db.ts,
+    // tenant/storage.ts, identity/*, auth.ts, lookup.ts) lo usan por dentro y no lo exponen.
+    const modules = PLATFORM_DB_ALLOWLIST.map((a) => a.file).filter((f) => f !== "src/lib/platform/db.ts" && f.startsWith("src/"));
+    expect(modules.length).toBeGreaterThan(5);
+    expect(findRawClientExports(modules)).toEqual([]);
+    // la fábrica sí lo devuelve: prueba de que el detector muerde
+    expect(findRawClientExports(["src/lib/platform/db.ts"])).toEqual(["src/lib/platform/db.ts#createPlatformClient"]);
+  }, 120_000);
 
   test("SUPABASE_SERVICE_ROLE_KEY solo aparece en platform/db.ts; SUPABASE_JWT_SECRET solo en tenant/db.ts y tenant/storage.ts", () => {
     // El script de CLI no puede importar "server-only": lee la clave por su cuenta (inventario fila 4).
@@ -61,6 +83,13 @@ describe("escáner de AST", () => {
     expect(kinds(`export * from "@/lib/supabase/admin";`)).toEqual(["import-supabase-admin"]);
     expect(kinds(`const m = require("@/lib/supabase/admin");`)).toEqual(["import-supabase-admin"]);
     expect(kinds("const m = await import(`@/lib/platform/db`);")).toEqual(["import-platform-db"]);
+  });
+
+  test("vi.mock / vi.doMock / vi.importActual de un módulo vigilado cuentan como referencia", () => {
+    expect(kinds(`vi.mock("@/lib/supabase/admin", () => ({}));`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`vi.doMock("@/lib/platform/db", () => ({}));`)).toEqual(["import-platform-db"]);
+    expect(kinds(`const a = await vi.importActual("@/lib/supabase/admin");`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`vi.mock("@/lib/otro", () => ({}));`)).toEqual([]);
   });
 
   test("resuelve rutas relativas, con extensión o /index, al mismo módulo", () => {
@@ -105,6 +134,53 @@ describe("escáner de AST", () => {
     expect(kinds(`Object.prototype.__defineSetter__.call(b, "x", f);`)).toEqual(["legacy-accessor"]);
     expect(kinds(`const k = \`__lookupGetter__\`;`)).toEqual(["legacy-accessor"]);
     expect(kinds(`// __defineGetter__ en un comentario\nconst a = 1;`)).toEqual([]);
+  });
+
+  test("une plantillas con ${literal}: la clave y los módulos armados así también se detectan", () => {
+    expect(kinds("const k = process.env[`SUPABASE_${\"SERVICE_ROLE\"}_KEY`];")).toEqual(["service-key"]);
+    expect(kinds("const k = process.env[`SUPABASE_${\"JWT\"}_${\"SECRET\"}`];")).toEqual(["jwt-secret"]);
+    expect(kinds("const m = require(`@/lib/platform/${\"db\"}`);")).toEqual(["import-platform-db"]);
+    expect(kinds("const m = await import(`@/lib/${\"supabase\"}/${\"admin\"}`);")).toEqual(["import-supabase-admin"]);
+    expect(kinds("import x = require(`@/lib/platform/${\"db\"}`);")).toEqual(["import-platform-db"]);
+    // con una parte dinámica no se puede saber: no es un hallazgo (pero los trozos fijos sí se miran)
+    expect(kinds("const m = require(`@/lib/platform/${name}`);")).toEqual([]);
+    expect(kinds("const k = process.env[`SUPABASE_SERVICE_ROLE_KEY${x}`];")).toEqual(["service-key"]);
+  });
+
+  test("acepta subpaths de @supabase/supabase-js", () => {
+    expect(kinds(`import { createClient } from "@supabase/supabase-js/dist/module/index";`)).toEqual(["raw-createClient"]);
+    expect(kinds(`const { createClient } = require("@supabase/supabase-js/dist/main");`)).toEqual(["raw-createClient"]);
+    expect(kinds(`import type { SupabaseClient } from "@supabase/supabase-js/dist/module/index";`)).toEqual([]);
+    expect(kinds(`import { x } from "@supabase/supabase-jsx";`)).toEqual([]);
+  });
+
+  test("marca a un archivo de la app que importa un módulo *.test.* o testing/", () => {
+    expect(kinds(`import { fake } from "./otro.test";`, "src/lib/x/y.ts")).toEqual(["import-test-module"]);
+    expect(kinds(`import { fake } from "@/lib/tenant/testing/fake-rest";`, "src/lib/x/y.ts")).toEqual(["import-test-module"]);
+    expect(kinds(`import { fake } from "../tenant/testing";`, "src/lib/x/y.ts")).toEqual(["import-test-module"]);
+    expect(kinds(`const m = await import("./y.test.ts");`, "src/lib/x/z.ts")).toEqual(["import-test-module"]);
+    expect(kinds(`import { a } from "./testing-utils";`, "src/lib/x/y.ts")).toEqual([]);
+    // la infraestructura de tests (testing/) puede importar otros módulos de test
+    expect(kinds(`import { a } from "./fake-rest";`, "src/lib/tenant/testing/instrumented.ts")).toEqual([]);
+    expect(kinds(`import { a } from "../testing/fake-rest";`, "src/lib/tenant/testing/instrumented.ts")).toEqual([]);
+  });
+
+  test("tipos de import: typeof import(), import type * as", () => {
+    expect(kinds(`type A = typeof import("@/lib/supabase/admin");`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`type A = import("@/lib/platform/db").X;`)).toEqual(["import-platform-db"]);
+    expect(kinds(`import type * as sb from "@supabase/supabase-js";`)).toEqual([]);
+    expect(kinds(`import * as sb from "@supabase/supabase-js";`)).toEqual(["raw-createClient"]);
+  });
+
+  test("el escáner ya no se excluye: se escanea a sí mismo y solo omite su chequeo de nombres de secretos", () => {
+    expect(usage.some((u) => u.file === "src/lib/platform/ast-scan.ts")).toBe(false); // no usa nada: limpio
+    const self = "src/lib/platform/ast-scan.ts";
+    expect(scanSource(self, `const n = "SUPABASE_SERVICE_ROLE_KEY"; b.__defineGetter__("x", f);`)).toEqual([]);
+    // pero un import prohibido o un createClient dentro del escáner sí se marcan
+    expect(scanSource(self, `import { createClient } from "@supabase/supabase-js";`).map((u) => u.kind)).toEqual(["raw-createClient"]);
+    expect(scanSource(self, `import { createPlatformClient } from "./db";`).map((u) => u.kind)).toEqual(["import-platform-db"]);
+    // y otro archivo con los mismos nombres sí se marca
+    expect(scanSource("src/lib/platform/otro.ts", `const n = "SUPABASE_SERVICE_ROLE_KEY";`).map((u) => u.kind)).toEqual(["service-key"]);
   });
 
   test("devuelve un registro por archivo y tipo, aunque haya varios usos", () => {

@@ -1,10 +1,10 @@
+import type { TenantDb } from "@/lib/tenant/db";
 // Borradores de asociación y link de firma de un solo uso.
 // Solo se guarda el hash SHA-256 del token; el token nunca se loguea.
 import { createHash, randomBytes } from "node:crypto";
 import { normalizeDni } from "@/lib/socios/rules";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: any) => any };
+type Db = Pick<TenantDb, "from">;
 type Draft = Record<string, string>;
 
 const TABLE = "asociacion_borradores";
@@ -101,7 +101,7 @@ export async function loadDraftByToken(
     .maybeSingle();
   if (!row || row.used_at || !row.expires_at) return null;
   if (now.getTime() >= new Date(row.expires_at).getTime()) return null;
-  return { conversationId: row.conversation_id, data: row.data ?? {} };
+  return { conversationId: row.conversation_id, data: (row.data ?? {}) as unknown as Draft };
 }
 
 /**
@@ -123,7 +123,7 @@ export async function claimDraft(
     .select("conversation_id, data")
     .maybeSingle();
   if (error || !row) return null;
-  return { conversationId: row.conversation_id, data: row.data ?? {} };
+  return { conversationId: row.conversation_id, data: (row.data ?? {}) as unknown as Draft };
 }
 
 /** Deshace un claim cuando el lead NO se creó (el link sigue usable). */
