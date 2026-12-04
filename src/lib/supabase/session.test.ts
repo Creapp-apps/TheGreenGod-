@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("server-only", () => ({}));
+
+const TGG = "00000000-0000-4000-8000-000000000001";
+const OTHER = "00000000-0000-4000-8000-000000000002";
+
+type CookieHandler = { getAll: () => { name: string; value: string }[]; setAll: (c: { name: string; value: string; options?: object }[]) => void };
+let cookies: CookieHandler;
+
+const getClaims = vi.fn();
+const refreshSession = vi.fn();
+const signOut = vi.fn();
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: (_url: string, _key: string, opts: { cookies: CookieHandler }) => {
+    cookies = opts.cookies;
+    return { auth: { getClaims, refreshSession, signOut } };
+  },
+}));
+
+const resolveRequestTenant = vi.fn();
+vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));
+
+import { updateSession } from "./session";
+
+const req = (path: string) => new NextRequest(new URL(path, "http://localhost:3000"));
+const claims = (tenantId?: string) => ({ data: { claims: { sub: "u1", app_metadata: tenantId ? { tenant_id: tenantId } : {} } }, error: null });
+const isLoginRedirect = (res: Response) => res.status === 307 && new URL(res.headers.get("location")!).pathname === "/login";
+
+describe("updateSession", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveRequestTenant.mockResolvedValue({ id: TGG, slug: "the-green-god", name: "The Green God" });
+    signOut.mockImplementation(async () => {
+      cookies.setAll([{ name: "sb-auth", value: "", options: { maxAge: 0 } }]);
+      return { error: null };
+    });
+  });
+
+  it("sin sesión en /admin redirige a /login", async () => {
+    getClaims.mockResolvedValue({ data: null, error: null });
+    const res = await updateSession(req("/admin/leads"));
+    expect(isLoginRedirect(res)).toBe(true);
+    expect(refreshSession).not.toHaveBeenCalled();
+  });
+
+  it("con la ONG correcta deja pasar sin refrescar ni cerrar sesión", async () => {
+    getClaims.mockResolvedValue(claims(TGG));
+    const res = await updateSession(req("/admin"));
+    expect(res.status).toBe(200);
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("JWT sin tenant_id: refresca la sesión UNA vez, propaga las cookies nuevas y sigue", async () => {
+    getClaims.mockResolvedValue(claims());
+    refreshSession.mockImplementation(async () => {
+      cookies.setAll([{ name: "sb-auth", value: "nuevo", options: { path: "/" } }]);
+      return { data: { session: { user: { app_metadata: { tenant_id: TGG } } } }, error: null };
+    });
+    const res = await updateSession(req("/admin"));
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(200);
+    expect(res.cookies.get("sb-auth")?.value).toBe("nuevo");
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("JWT sin tenant_id que sigue sin tenant tras refrescar: cierra sesión y redirige a /login", async () => {
+    getClaims.mockResolvedValue(claims());
+    refreshSession.mockResolvedValue({ data: { session: { user: { app_metadata: {} } } }, error: null });
+    const res = await updateSession(req("/admin"));
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(isLoginRedirect(res)).toBe(true);
+    // la cookie borrada por signOut viaja en la redirección
+    expect(res.cookies.get("sb-auth")?.value).toBe("");
+  });
+
+  it("refresco fallido (sin sesión): cierra sesión y redirige a /login", async () => {
+    getClaims.mockResolvedValue(claims());
+    refreshSession.mockResolvedValue({ data: { session: null, user: null }, error: { message: "invalid refresh token" } });
+    const res = await updateSession(req("/admin"));
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(isLoginRedirect(res)).toBe(true);
+  });
+
+  it("tenant_id de otra ONG: cierra sesión local y redirige a /login", async () => {
+    getClaims.mockResolvedValue(claims(OTHER));
+    const res = await updateSession(req("/admin/leads"));
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(isLoginRedirect(res)).toBe(true);
+    expect(refreshSession).not.toHaveBeenCalled();
+  });
+
+  it("refresca, pero el JWT nuevo es de otra ONG: cierra sesión y redirige", async () => {
+    getClaims.mockResolvedValue(claims());
+    refreshSession.mockResolvedValue({ data: { session: { user: { app_metadata: { tenant_id: OTHER } } } }, error: null });
+    const res = await updateSession(req("/admin"));
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(isLoginRedirect(res)).toBe(true);
+  });
+
+  it("bajo /plataforma no chequea la ONG (ni refresca ni resuelve)", async () => {
+    getClaims.mockResolvedValue(claims(OTHER));
+    const res = await updateSession(req("/plataforma/ongs"));
+    expect(res.status).toBe(200);
+    expect(resolveRequestTenant).not.toHaveBeenCalled();
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("/plataformas (otro prefijo) sí chequea la ONG", async () => {
+    getClaims.mockResolvedValue(claims(OTHER));
+    const res = await updateSession(req("/plataformas"));
+    expect(isLoginRedirect(res)).toBe(true);
+  });
+});

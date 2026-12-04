@@ -20,7 +20,6 @@
     "lead_drawer(uuid)",
     "my_doctor_id()",
     "requeue_reminders(uuid,jsonb)",
-    "sole_active_tenant()",
     "tenant_is_active(uuid)",
     "touch_updated_at()"
   ],

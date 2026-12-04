@@ -299,8 +299,8 @@ describe("privilegios de ejecución", () => {
   test.each(["current_tenant_id()", "tenant_is_active(uuid)", "next_tenant_counter(text)", "sole_active_tenant()"])("anon no ejecuta %s", async (sig) => {
     expect(await canExecute("anon", `public.${sig}`)).toBe(false);
   });
-  test("sole_active_tenant(): authenticated y service_role la ejecutan", async () => {
-    expect(await canExecute("authenticated", "public.sole_active_tenant()")).toBe(true);
+  test("sole_active_tenant(): desde 0036 solo service_role (authenticated no; la llama el trigger definer)", async () => {
+    expect(await canExecute("authenticated", "public.sole_active_tenant()")).toBe(false);
     expect(await canExecute("service_role", "public.sole_active_tenant()")).toBe(true);
   });
   test("next_tenant_counter(text): desde 0034 solo service_role (authenticated no)", async () => {

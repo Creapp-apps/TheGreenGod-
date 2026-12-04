@@ -246,9 +246,9 @@ const ACCESS: Record<string, Access> = {
   members: { select: "socios.todos", insert: "socios.editar", update: "socios.editar", delete: null },
   messages: { select: "bandeja", insert: "bandeja", update: null, delete: null },
   org_documents: { select: "ajustes", insert: "ajustes", update: null, delete: "ajustes" },
-  // Refleja la política ACTUAL "profiles: staff lee directorio" (is_staff). La spec §6.2 pide quitarla en una fase
-  // posterior; cuando se quite, esta expectativa pasa a "ajustes" (solo el presidente lee todos los perfiles).
-  profiles: { select: "staff", insert: null, update: null, delete: null },
+  // 0036: se quitó "profiles: staff lee directorio" (spec §6.2). El directorio lo lee el front office (Presidente y
+  // Administración, igual que la bandeja); el resto ve solo su fila (la fila sembrada es la del presidente).
+  profiles: { select: "bandeja", insert: null, update: null, delete: null },
   public_submissions: { select: null, insert: null, update: null, delete: null },
   purchase_items: { select: "finanzas", insert: "finanzas", update: null, delete: null },
   purchases: { select: "finanzas", insert: "finanzas", update: null, delete: null },
@@ -448,7 +448,7 @@ const RPC_CASES: Record<string, (o: Ids, f: Ids) => object[]> = {
   is_admin: () => [{}],
   is_staff: () => [{}],
   my_doctor_id: () => [{}],
-  sole_active_tenant: () => [{}],
+  // sole_active_tenant ya no está: desde 0036 authenticated no la ejecuta (ver directory.db.test.ts)
 };
 
 describe("(d) cada RPC ejecutable por authenticated, con ids de otra ONG", () => {
