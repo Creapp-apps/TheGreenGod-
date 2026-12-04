@@ -78,6 +78,14 @@ begin
   if tg_op = 'UPDATE' and new.slug = old.slug then
     return new;
   end if;
+  -- dos cambios a la vez que tocan el mismo slug se ordenan acá. Se bloquea siempre primero el slug menor,
+  -- para que dos transacciones no se esperen una a la otra (deadlock).
+  if tg_op = 'UPDATE' then
+    perform pg_advisory_xact_lock(hashtext('slug:' || least(old.slug, new.slug)));
+    perform pg_advisory_xact_lock(hashtext('slug:' || greatest(old.slug, new.slug)));
+  else
+    perform pg_advisory_xact_lock(hashtext('slug:' || new.slug));
+  end if;
   -- un slug que otra ONG dejó hace menos de 12 meses no se reasigna
   if exists (
     select 1 from public.tenant_slug_redirects r
@@ -111,8 +119,32 @@ alter table public.tenant_domains
 -- los dominios ya verificados quedan como 'verified' antes de agregar la regla
 update public.tenant_domains set status = 'verified' where verified_at is not null;
 
+-- Antes de las reglas nuevas: ningún dominio existente puede romperlas.
+do $$
+declare
+  bad text;
+begin
+  select string_agg(td.hostname, ', ' order by td.hostname) into bad
+  from public.tenant_domains td where td.is_primary and td.verified_at is null;
+  if bad is not null then
+    raise exception '0038: dominios primarios sin verificar: %', bad;
+  end if;
+  select string_agg(td.hostname, ', ' order by td.hostname) into bad
+  from public.tenant_domains td where td.hostname ~ '[:/\s]' or td.hostname ~ '\.$';
+  if bad is not null then
+    raise exception '0038: hostnames con puerto, barra, espacio o punto final: %', bad;
+  end if;
+end
+$$;
+
 alter table public.tenant_domains add constraint tenant_domains_verified_status_ck
   check ((verified_at is not null) = (status in ('verified', 'misconfigured')));
+-- un dominio sin verificar nunca es el primario (spec §8.6: no activar un dominio sin verificar)
+alter table public.tenant_domains add constraint tenant_domains_primary_verified_ck
+  check (not is_primary or verified_at is not null);
+-- hostname normalizado: sin puerto, sin ruta, sin espacios y sin punto final
+alter table public.tenant_domains add constraint tenant_domains_hostname_ck
+  check (hostname !~ '[:/\s]' and hostname !~ '\.$');
 
 create trigger tenant_domains_touch_updated_at
   before update on public.tenant_domains
@@ -126,17 +158,24 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
+  tid uuid;
   d record;
 begin
-  select td.tenant_id, td.verified_at into d from public.tenant_domains td where td.id = p_domain_id;
+  -- Orden de bloqueo fijo: primero la ONG, después el dominio. Así dos llamadas a la vez para la misma ONG
+  -- se ordenan en la fila de la ONG y no se bloquean una a la otra (deadlock).
+  select td.tenant_id into tid from public.tenant_domains td where td.id = p_domain_id;
   if not found then
+    raise exception 'dominio_no_encontrado' using errcode = 'no_data_found';
+  end if;
+  perform 1 from public.tenants t where t.id = tid for update;
+  -- se vuelve a leer el dominio, ya bloqueado: nadie le puede quitar la verificación hasta el final
+  select td.tenant_id, td.verified_at into d from public.tenant_domains td where td.id = p_domain_id for update;
+  if not found or d.tenant_id is distinct from tid then
     raise exception 'dominio_no_encontrado' using errcode = 'no_data_found';
   end if;
   if d.verified_at is null then
     raise exception 'dominio_no_verificado' using errcode = 'check_violation';
   end if;
-  -- dos llamadas a la vez para la misma ONG se ordenan acá
-  perform 1 from public.tenants t where t.id = d.tenant_id for update;
   update public.tenant_domains set is_primary = false
   where tenant_id = d.tenant_id and is_primary and id <> p_domain_id;
   update public.tenant_domains set is_primary = true where id = p_domain_id and not is_primary;

@@ -267,6 +267,12 @@ begin
   if bad is null then raise notice 'PASS  ningún dominio primario sin verificar';
   else raise notice 'FAIL  dominios primarios sin verificar: %', bad; fails := fails + 1; end if;
 
+  select count(*) into n from pg_constraint
+  where conrelid = 'public.tenant_domains'::regclass and convalidated
+    and conname in ('tenant_domains_verified_status_ck', 'tenant_domains_primary_verified_ck', 'tenant_domains_hostname_ck');
+  if n = 3 then raise notice 'PASS  3 checks de tenant_domains (estado, primario verificado, hostname) validados';
+  else raise notice 'FAIL  checks de tenant_domains validados: % de 3', n; fails := fails + 1; end if;
+
   -- ---------- resultado ----------
   if fails = 0 then
     raise notice 'RESULTADO: PASS (0 FAIL)';

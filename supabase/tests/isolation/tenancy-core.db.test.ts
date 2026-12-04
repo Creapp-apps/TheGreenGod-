@@ -62,11 +62,12 @@ describe("tenants", () => {
     } finally {
       await db.query("rollback");
     }
+    // desde 0038 un primario tiene que estar verificado (tenant_domains_primary_verified_ck)
     await db.query("begin");
     try {
-      await db.query("insert into public.tenant_domains (tenant_id, hostname, kind, is_primary) values ($1, 'a1.test', 'custom', true)", [TENANTS.A.id]);
+      await db.query("insert into public.tenant_domains (tenant_id, hostname, kind, is_primary, status, verified_at) values ($1, 'a1.test', 'custom', true, 'verified', now())", [TENANTS.A.id]);
       await expect(
-        db.query("insert into public.tenant_domains (tenant_id, hostname, kind, is_primary) values ($1, 'a2.test', 'custom', true)", [TENANTS.A.id]),
+        db.query("insert into public.tenant_domains (tenant_id, hostname, kind, is_primary, status, verified_at) values ($1, 'a2.test', 'custom', true, 'verified', now())", [TENANTS.A.id]),
       ).rejects.toThrow(/duplicate|unique/i);
     } finally {
       await db.query("rollback");

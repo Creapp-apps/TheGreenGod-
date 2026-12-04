@@ -190,6 +190,55 @@ describe("tenant_domains: estado", () => {
   });
 });
 
+describe("tenant_domains: primario verificado y hostname", () => {
+  const ins = (hostname: string, isPrimary: boolean, verified: boolean) =>
+    db.query(
+      "insert into public.tenant_domains (tenant_id, hostname, kind, status, verified_at, is_primary) values ($1, $2, 'custom', $3, $4, $5) returning id",
+      [TENANTS.A.id, hostname, verified ? "verified" : "pending", verified ? new Date() : null, isPrimary],
+    );
+
+  test("insert de un primario sin verificar → error", async () => {
+    await inTx(async () => {
+      await expect(ins("p1.example.test", true, false)).rejects.toThrow(/tenant_domains_primary_verified_ck/);
+    });
+  });
+
+  test("update a primario de un dominio sin verificar → error", async () => {
+    await inTx(async () => {
+      const id = (await ins("p2.example.test", false, false)).rows[0].id;
+      await expect(db.query("update public.tenant_domains set is_primary = true where id = $1", [id])).rejects.toThrow(
+        /tenant_domains_primary_verified_ck/,
+      );
+    });
+  });
+
+  test("quitarle la verificación a un primario sin sacarle is_primary → error", async () => {
+    await inTx(async () => {
+      const id = (await ins("p3.example.test", true, true)).rows[0].id;
+      await expect(
+        db.query("update public.tenant_domains set verified_at = null, status = 'pending' where id = $1", [id]),
+      ).rejects.toThrow(/tenant_domains_primary_verified_ck/);
+    });
+  });
+
+  test("caso feliz: primario verificado; y se le puede quitar la verificación si deja de ser primario", async () => {
+    await inTx(async () => {
+      const id = (await ins("p4.example.test", true, true)).rows[0].id;
+      expect(await primaries(TENANTS.A.id)).toEqual(["p4.example.test"]);
+      await db.query("update public.tenant_domains set verified_at = null, status = 'pending', is_primary = false where id = $1", [id]);
+    });
+  });
+
+  test.each(["a.example.test:3000", "a.example.test/x", "a .example.test", "a.example.test.", "a.example.test\t"])(
+    "hostname inválido %j → error",
+    async (h) => {
+      await inTx(async () => {
+        await expect(ins(h, false, false)).rejects.toThrow(/tenant_domains_hostname_ck/);
+      });
+    },
+  );
+});
+
 describe("set_primary_domain", () => {
   test("un solo primario y no acepta dominios sin verificar", async () => {
     await inTx(async () => {

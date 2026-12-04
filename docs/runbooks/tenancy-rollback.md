@@ -154,7 +154,7 @@ Qué **no** se revierte:
 | Qué | Por qué | Qué hacer |
 |---|---|---|
 | Redirecciones de slugs viejos (`tenant_slug_redirects`) | La tabla se borra. Los enlaces con el slug viejo dejan de redirigir, y el bloqueo de 12 meses desaparece. | Si importa, exportá la tabla antes de correr el bloque. |
-| Estado de los dominios (`status`, `dns_records`, `verify_token_hash`, `last_checked_at`, `updated_at`) | Las columnas se borran. `verified_at` e `is_primary` quedan como estaban. | Nada: con 0038 aplicada de nuevo, el estado se vuelve a calcular al verificar. |
+| Estado de los dominios (`status`, `dns_records`, `verify_token_hash`, `last_checked_at`, `updated_at`) | Las columnas se borran. `verified_at` e `is_primary` quedan como estaban. También se borran los checks de 0038 (primario verificado y formato de `hostname`). | Nada: con 0038 aplicada de nuevo, el estado se vuelve a calcular al verificar. |
 
 El check de slug vuelve al de 0035, que es más permisivo (acepta `--` y slugs reservados): ningún slug existente lo rompe.
 
@@ -163,6 +163,8 @@ El check de slug vuelve al de 0035, que es más permisivo (acepta `--` y slugs r
 begin;
 drop function public.set_primary_domain(uuid);
 drop trigger tenant_domains_touch_updated_at on public.tenant_domains;
+alter table public.tenant_domains drop constraint tenant_domains_hostname_ck;
+alter table public.tenant_domains drop constraint tenant_domains_primary_verified_ck;
 alter table public.tenant_domains drop constraint tenant_domains_verified_status_ck;
 alter table public.tenant_domains
   drop column status,
