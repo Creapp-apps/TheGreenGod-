@@ -6,6 +6,11 @@ export type RestResult = { status: number; rows: unknown[]; error?: string };
 export interface Rest {
   select(table: string, query?: string): Promise<RestResult>;
   insert(table: string, row: object): Promise<RestResult>;
+  /**
+   * Insert con `Prefer: return=minimal` (como supabase-js sin `.select()`): sin RETURNING, PostgREST no aplica la
+   * política de SELECT a la fila nueva, así que solo el WITH CHECK de la RLS puede rechazarla.
+   */
+  insertMinimal(table: string, row: object): Promise<RestResult>;
   /** Igual que supabase-js `.upsert(row, { onConflict })`: sin `onConflict` PostgREST usa la clave primaria. */
   upsert(table: string, row: object, onConflict?: string): Promise<RestResult>;
   update(table: string, match: string, patch: object): Promise<RestResult>;
@@ -57,6 +62,7 @@ function client(token: string | null, apikey: string): Rest {
   return {
     select: (table, query) => call("GET", `${table}${q(query)}`),
     insert: (table, row) => call("POST", table, row),
+    insertMinimal: (table, row) => call("POST", table, row, "return=minimal"),
     upsert: (table, row, onConflict) =>
       call(
         "POST",

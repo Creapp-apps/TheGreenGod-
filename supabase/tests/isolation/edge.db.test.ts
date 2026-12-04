@@ -18,6 +18,8 @@ const A = TENANTS.A.id;
 const B = TENANTS.B.id;
 const C = TENANTS.C.id;
 const idOf = (k: TenantKey, t: string) => seeded.rowIds[k][t];
+/** Tablas sin política para authenticated (solo las usa el servidor): el presidente no las lee. */
+const SERVER_ONLY_TABLES = ["asociacion_borradores", "public_submissions"];
 const tenantsIn = (r: RestResult) => [...new Set(r.rows.map((x) => (x as { tenant_id?: string }).tenant_id))];
 
 function report(fails: string[]) {
@@ -73,7 +75,12 @@ describe("filtros, orden y paginación que intentan ampliar", () => {
       for (const [who, api] of Object.entries(apis)) {
         for (const q of queries) {
           const r = await api.select(t, q);
+          if (r.status !== 200) fails.push(`${t} ${who} ${q}: status ${r.status} ${r.error ?? ""}`);
           if (tenantsIn(r).some((x) => x !== A)) fails.push(`${t} ${who} ${q}: ${tenantsIn(r)}`);
+          // control positivo: las consultas de orden/paginación e in.(A,B,C) sí traen filas propias
+          // (salvo el presidente en las tablas solo-servidor, que no lee por política de rol)
+          const mustSee = who === "tenant_service" || !SERVER_ONLY_TABLES.includes(t);
+          if ((q.includes("order=") || q.includes("in.(")) && mustSee && r.rows.length === 0) fails.push(`${t} ${who} ${q}: 0 filas propias`);
           if (q.includes("neq") || q.includes("not.") || q.includes("is.null")) {
             if (r.rows.length) fails.push(`${t} ${who} ${q}: ${r.rows.length} filas`);
           }
