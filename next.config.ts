@@ -33,9 +33,13 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "no-store" },
     ];
+    // Panel de plataforma (superadmin, spec §21 P3): no se indexa ni se guarda en caché.
+    const platform = [...noLeak, { key: "X-Robots-Tag", value: "noindex, nofollow" }];
     return [
       { source: "/recuperar", headers: noLeak },
       { source: "/invitacion/:token*", headers: noLeak },
+      { source: "/plataforma", headers: platform },
+      { source: "/plataforma/:path*", headers: platform },
     ];
   },
   async redirects() {

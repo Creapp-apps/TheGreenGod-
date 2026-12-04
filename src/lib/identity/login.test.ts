@@ -8,7 +8,11 @@ const ALIAS = "u_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee@t-111111112222.id.miong.in
 const DUMMY = "u_00000000-0000-4000-8000-000000000000@t-111111112222.id.miong.invalid";
 
 const rpc = vi.fn();
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
+const adminMaybeSingle = vi.fn();
+const adminEq = vi.fn(() => ({ maybeSingle: adminMaybeSingle }));
+const adminSelect = vi.fn(() => ({ eq: adminEq }));
+const adminFrom = vi.fn(() => ({ select: adminSelect }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc, from: adminFrom }) }));
 
 const signInWithPassword = vi.fn();
 const signOut = vi.fn();
@@ -179,6 +183,61 @@ describe("authenticate", () => {
     const logged = JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls);
     expect(logged).not.toContain("miong.invalid");
     expect(logged).not.toContain("a@b.com");
+  });
+});
+
+describe("authenticate: tenant _platform (superadmin)", () => {
+  const P = "00000000-0000-4000-8000-0000000000ff";
+  const input = { email: "root@b.com", password: "pw", ip: "1.2.3.4", tenantId: P };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    checkThrottle.mockResolvedValue({ allowed: true });
+    rpc.mockResolvedValue({ data: ALIAS, error: null });
+    signOut.mockResolvedValue({ error: null });
+    adminMaybeSingle.mockResolvedValue({ data: { role: "owner" }, error: null });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(failTiming, "sleep").mockResolvedValue(undefined);
+    vi.spyOn(failTiming, "jitter").mockReturnValue(0);
+  });
+
+  it("con fila en platform_admins entra sin mirar profiles (el superadmin no tiene perfil)", async () => {
+    okSignIn(P);
+    await expect(authenticate(input)).resolves.toEqual({ ok: true });
+    expect(adminFrom).toHaveBeenCalledWith("platform_admins");
+    expect(adminEq).toHaveBeenCalledWith("auth_user_id", "uid-1");
+    expect(from).not.toHaveBeenCalled();
+    expect(checkThrottle).toHaveBeenCalledWith(P, "root@b.com", "1.2.3.4");
+    expect(recordSuccess).toHaveBeenCalledWith(P, "root@b.com", "1.2.3.4");
+  });
+
+  it("sin fila en platform_admins: cierra la sesión y devuelve credenciales", async () => {
+    okSignIn(P);
+    adminMaybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(authenticate(input)).resolves.toEqual({ ok: false, error: "credenciales" });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(recordFailure).toHaveBeenCalledWith(P, "root@b.com", "1.2.3.4");
+  });
+
+  it("error al consultar platform_admins: cierra la sesión y devuelve credenciales", async () => {
+    okSignIn(P);
+    adminMaybeSingle.mockResolvedValue({ data: null, error: { code: "XX000" } });
+    await expect(authenticate(input)).resolves.toEqual({ ok: false, error: "credenciales" });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
+  it("un usuario de una ONG no entra por el login de plataforma (su JWT no es de _platform)", async () => {
+    okSignIn(T);
+    await expect(authenticate(input)).resolves.toEqual({ ok: false, error: "credenciales" });
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("el login de una ONG no consulta platform_admins", async () => {
+    okSignIn(T);
+    maybeSingle.mockResolvedValue({ data: { active: true }, error: null });
+    await expect(authenticate({ ...input, tenantId: T })).resolves.toEqual({ ok: true });
+    expect(adminFrom).not.toHaveBeenCalled();
   });
 });
 

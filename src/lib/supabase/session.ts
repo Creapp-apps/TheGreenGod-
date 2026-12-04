@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { resolveRequestTenant } from "@/lib/tenant/resolve";
 
 const PLATFORM_PREFIX = "/plataforma";
-const PROTECTED_PREFIXES = ["/admin", PLATFORM_PREFIX];
+const PLATFORM_LOGIN = "/plataforma/login";
 
 /**
  * Caché en memoria de la ONG que resuelve el proxy (solo este camino; el resto sigue llamando a
@@ -42,7 +42,9 @@ const tenantOf = (appMetadata: unknown): string | null => {
  * - Con sesión pero sin `app_metadata.tenant_id` (JWT emitido antes de la Fase 2): refresca la sesión UNA vez;
  *   si sigue sin ONG, cierra la sesión local y manda a /login.
  * - Con la ONG de otra organización (≠ la ONG de la request): cierra la sesión local y manda a /login.
- * - Bajo /plataforma no se chequea la ONG (lo maneja el panel de plataforma con `_platform`).
+ * - Bajo /plataforma no se chequea la ONG (lo hace requirePlatformAdmin con `_platform`, más platform_admins y MFA).
+ *   Sin sesión: a /plataforma/login (que no está protegido). Una sesión de `_platform` que entra a /admin se
+ *   cierra, como cualquier sesión de otra ONG.
  *
  * El proxy de Next 16 corre en Node.js y su capa admite `server-only`, así que usa resolveRequestTenant()
  * (Fase 2: TGG fija; la Fase 3 la resuelve por Host), con caché de PROXY_TENANT_TTL_MS. Solo se consulta si hay
@@ -96,7 +98,9 @@ export async function updateSession(request: NextRequest) {
   const claims = data?.claims ?? null;
 
   if (!claims) {
-    return PROTECTED_PREFIXES.some((p) => underPrefix(path, p)) ? toLogin() : response;
+    // Bajo /plataforma, el login es el de plataforma, y ese login no está protegido (sin loop).
+    if (underPrefix(path, PLATFORM_PREFIX)) return path === PLATFORM_LOGIN ? response : redirectTo(PLATFORM_LOGIN);
+    return underPrefix(path, "/admin") ? toLogin() : response;
   }
 
   if (underPrefix(path, PLATFORM_PREFIX)) return response;

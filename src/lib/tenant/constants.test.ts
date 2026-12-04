@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { assertTenantPath, DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG, isTenantPath, tenantPath } from "./constants";
+import { readFileSync } from "node:fs";
+import { assertTenantPath, DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG, isTenantPath, PLATFORM_TENANT_ID, tenantPath } from "./constants";
 
 const TGG = "00000000-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -8,6 +9,13 @@ describe("constantes de tenant", () => {
   test("The Green God es la ONG n.º 1", () => {
     expect(DEFAULT_TENANT_ID).toBe(TGG);
     expect(DEFAULT_TENANT_SLUG).toBe("the-green-god");
+  });
+
+  test("PLATFORM_TENANT_ID es el uuid del tenant técnico `_platform` de la migración 0035", () => {
+    const sql = readFileSync(new URL("../../../supabase/migrations/0035_identity.sql", import.meta.url), "utf8");
+    const m = sql.match(/values \('([0-9a-f-]{36})', '_platform'/);
+    expect(m?.[1]).toBe("00000000-0000-4000-8000-0000000000ff");
+    expect(PLATFORM_TENANT_ID).toBe(m?.[1]);
   });
 });
 

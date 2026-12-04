@@ -3,6 +3,7 @@ import { validatePassword } from "@/lib/auth/password-rules";
 import { getMailer } from "@/lib/mail/mailer";
 import { resetEmail } from "@/lib/mail/templates";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { isAlias } from "./alias";
 import { normalizeEmail } from "./email";
 import { checkThrottle, recordFailure } from "./throttle";
@@ -83,13 +84,18 @@ export async function voidPendingTokens(db: Db, tenantId: string, userId: string
  * perfil activo en esa ONG, no estar baneado en Auth y tener esa ONG en app_metadata.
  */
 async function isActiveMember(db: Db, tenantId: string, userId: string): Promise<boolean> {
+  // El superadmin (tenant `_platform`) no tiene perfil (0037): en su lugar se exige su fila en platform_admins.
+  const platform = tenantId === PLATFORM_TENANT_ID;
   const [tu, profile, auth] = await Promise.all([
     db.from("tenant_users").select("disabled_at").eq("tenant_id", tenantId).eq("auth_user_id", userId).maybeSingle(),
-    db.from("profiles").select("active").eq("id", userId).eq("tenant_id", tenantId).maybeSingle(),
+    platform
+      ? db.from("platform_admins").select("role").eq("auth_user_id", userId).maybeSingle()
+      : db.from("profiles").select("active").eq("id", userId).eq("tenant_id", tenantId).maybeSingle(),
     db.auth.admin.getUserById(userId),
   ]);
   if (tu.error || !tu.data || (tu.data as { disabled_at: string | null }).disabled_at) return false;
-  if (profile.error || (profile.data as { active?: boolean } | null)?.active !== true) return false;
+  if (profile.error || !profile.data) return false;
+  if (!platform && (profile.data as { active?: boolean }).active !== true) return false;
   const user = auth.data?.user;
   if (auth.error || !user || user.app_metadata?.tenant_id !== tenantId) return false;
   const bannedUntil = (user as { banned_until?: string | null }).banned_until;

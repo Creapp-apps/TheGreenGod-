@@ -8,7 +8,8 @@ import { hashToken } from "@/lib/identity/tokens";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANT_KEYS, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
-import { localEnv, restAs, serviceRest, signTenantServiceJwt } from "./rest";
+import { localEnv, restAs, serviceRest, signJwt, signTenantServiceJwt } from "./rest";
+import { SEEDED_TABLES } from "./seed-catalog";
 
 // Task 3 de la Fase 2 (migración 0035): tablas de identidad por ONG, tenant `_platform`, backfill de alias,
 // RLS de tenant_users y funciones de plataforma (tenant_user_for_login, login_throttle_hit).
@@ -673,6 +674,88 @@ describe("con las ONG de prueba sembradas", () => {
         const { rows } = await db.query("select used_at from public.password_resets where token_hash = $1", [hashToken(token)]);
         expect(rows[0].used_at).toBeNull();
       });
+    });
+  });
+
+  describe("superadmin en _platform (Task 11, migración 0037)", () => {
+    /** Corre `fn` como `authenticated` con esos claims, en una transacción que se revierte. */
+    const asClaims = <T>(claims: object, fn: () => Promise<T>) =>
+      inTx(async () => {
+        await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+        await db.query("set local role authenticated");
+        return fn();
+      });
+    const platformClaims = (sub: string) => ({ role: "authenticated", sub, app_metadata: { tenant_id: PLATFORM_TENANT } });
+
+    test("valid_app_tenant rechaza el tenant _platform y sigue aceptando una ONG activa", async () => {
+      const v = async (tid: string) =>
+        (await db.query("select public.valid_app_tenant(jsonb_build_object('tenant_id', $1::text)) as t", [tid])).rows[0].t;
+      expect(await v(PLATFORM_TENANT)).toBeNull();
+      expect(await v(TGG)).toBe(TGG);
+    });
+
+    test("un usuario creado con app_metadata.tenant_id = _platform NO recibe perfil (ni al crearlo ni al fijar el tenant)", async () => {
+      const created = await admin.auth.admin.createUser({
+        email: "iso-platform-noprofile@isolation.invalid",
+        password: PASS,
+        email_confirm: true,
+        app_metadata: { tenant_id: PLATFORM_TENANT },
+      });
+      const later = await admin.auth.admin.createUser({ email: "iso-platform-later@isolation.invalid", password: PASS, email_confirm: true });
+      if (created.error || !created.data.user || later.error || !later.data.user) throw new Error("createUser falló");
+      try {
+        // camino del UPDATE posterior (handle_user_tenant_set)
+        const upd = await admin.auth.admin.updateUserById(later.data.user.id, { app_metadata: { tenant_id: PLATFORM_TENANT } });
+        expect(upd.error).toBeNull();
+        const { rows } = await db.query("select id from public.profiles where id = any($1)", [[created.data.user.id, later.data.user.id]]);
+        expect(rows).toEqual([]);
+      } finally {
+        await admin.auth.admin.deleteUser(created.data.user.id);
+        await admin.auth.admin.deleteUser(later.data.user.id);
+      }
+    });
+
+    test("`authenticated` de una ONG no lee platform_admins aunque tenga filas (SQL y API REST)", async () => {
+      await inTx(async () => {
+        await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'owner')", [uid("A", "paciente")]);
+        await db.query("select set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({ role: "authenticated", sub: uid("A", "presidente"), app_metadata: { tenant_id: TENANTS.A.id } }),
+        ]);
+        await db.query("set local role authenticated");
+        expect(await pgCode(db.query("select * from public.platform_admins"))).toBe("42501");
+      });
+      const r = await asUser(seeded, "A", "presidente").select("platform_admins");
+      expect([401, 403]).toContain(r.status);
+    });
+
+    test("con un JWT de _platform, current_tenant_id() es _platform y no ve ninguna fila de las ONG", async () => {
+      const fails: string[] = [];
+      await asClaims(platformClaims(uid("A", "paciente")), async () => {
+        const { rows } = await db.query("select public.current_tenant_id() as t, public.current_app_role() as r");
+        expect(rows[0]).toEqual({ t: PLATFORM_TENANT, r: null });
+        for (const table of [...SEEDED_TABLES, "tenant_users"]) {
+          await db.query("savepoint s");
+          try {
+            const { rows: c } = await db.query(`select count(*)::int as n from public.${table}`);
+            if (c[0].n !== 0) fails.push(`${table}: ${c[0].n} filas`);
+          } catch (e) {
+            // sin permiso de select también es "no ve nada"
+            if ((e as { code?: string }).code !== "42501") fails.push(`${table}: ${(e as Error).message}`);
+          }
+          await db.query("rollback to savepoint s");
+        }
+        expect(await pgCode(db.query("select * from public.platform_admins"))).toBe("42501");
+      });
+      expect(fails, fails.join("\n")).toEqual([]);
+    });
+
+    test("por la API REST, un JWT de _platform no ve filas de las ONG ni de platform_admins", async () => {
+      const api = restAs(signJwt(platformClaims(uid("A", "paciente")), 600));
+      for (const table of ["contacts", "leads", "profiles", "tenant_users", "members"]) {
+        const r = await api.select(table);
+        expect(r.rows, table).toEqual([]);
+      }
+      expect([401, 403]).toContain((await api.select("platform_admins")).status);
     });
   });
 

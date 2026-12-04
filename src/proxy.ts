@@ -7,7 +7,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Solo /admin: refresca sesión, exige la ONG de la request y protege el back-office.
-  // /plataforma/:path* se agrega con el panel de plataforma (Task 11); updateSession ya omite el chequeo de ONG ahí.
-  matcher: ["/admin", "/admin/:path*"],
+  // /admin: refresca sesión, exige la ONG de la request y protege el back-office.
+  // /plataforma: refresca la sesión y exige que haya una (salvo /plataforma/login); sin chequeo de ONG.
+  // El permiso real del panel de plataforma (tenant `_platform`, platform_admins y MFA) lo exige requirePlatformAdmin.
+  matcher: ["/admin", "/admin/:path*", "/plataforma", "/plataforma/:path*"],
 };

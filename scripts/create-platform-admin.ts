@@ -1,0 +1,82 @@
+// Alta de un superadmin del panel de plataforma (tenant `_platform`, spec §7.4).
+//
+// Uso:
+//   pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted]
+//
+// Credenciales: SUPABASE_URL (o NEXT_PUBLIC_SUPABASE_URL) y SUPABASE_SERVICE_ROLE_KEY del entorno. Si no están,
+// se toman del Supabase local (`supabase status -o env`). No lee .env.local (apunta al proyecto hospedado).
+// Se niega a correr contra una URL que no sea local (127.0.0.1, localhost o [::1]) salvo con --yes-hosted.
+// El enlace de invitación usa SITE_URL (por defecto http://localhost:3000).
+//
+// Qué crea: usuario de Auth con alias en `_platform` (app_metadata.tenant_id = _platform, sin perfil: 0037), su fila
+// en tenant_users, su fila en platform_admins y una invitación (24 h). Imprime el enlace /invitacion/<token>.
+// La invitación se consume contra la ONG del token (consumeToken mira password_resets.tenant_id, no la ONG de la
+// request): en la Fase 2 el enlace se abre en el sitio de siempre; la Fase 3 la sirve por el host de plataforma.
+// Después de elegir la contraseña, el superadmin entra por /plataforma/login y enrola el TOTP.
+import { execSync } from "node:child_process";
+import { createClient } from "@supabase/supabase-js";
+import { assertLocalSupabaseUrl, createPlatformAdmin } from "../src/lib/platform/create-admin";
+
+function localStatus(): Record<string, string> {
+  try {
+    const out = execSync("pnpm exec supabase status -o env 2>/dev/null", { encoding: "utf8" });
+    return Object.fromEntries(
+      out
+        .split("\n")
+        .map((l) => l.match(/^(\w+)="?(.*?)"?$/))
+        .filter((m): m is RegExpMatchArray => m !== null)
+        .map((m) => [m[1], m[2]]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const yesHosted = args.includes("--yes-hosted");
+  const [email, role] = args.filter((a) => !a.startsWith("--"));
+  if (!email || !role) {
+    console.error("Uso: pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted]");
+    process.exit(2);
+  }
+
+  let url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    const st = localStatus();
+    url ??= st.API_URL;
+    key ??= st.SERVICE_ROLE_KEY;
+  }
+  if (!url || !key) {
+    console.error("Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY (o un Supabase local corriendo: pnpm db:start).");
+    process.exit(2);
+  }
+  try {
+    assertLocalSupabaseUrl(url, yesHosted);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const baseUrl = (process.env.SITE_URL ?? "").trim() || "http://localhost:3000";
+  const r = await createPlatformAdmin(db, { email, role, baseUrl });
+  if (!r.ok) {
+    const msg: Record<typeof r.error, string> = {
+      email_invalido: "El email no es válido.",
+      rol_invalido: "El rol tiene que ser owner, support o readonly.",
+      ya_existe: "Ese email ya es superadmin.",
+      error: "No se pudo crear el superadmin (se deshizo lo que se había creado).",
+    };
+    console.error(msg[r.error]);
+    process.exit(1);
+  }
+  console.log(`Superadmin creado (${role}). Enlace de invitación (vence en 24 h, un solo uso):`);
+  console.log(r.inviteLink);
+}
+
+main().catch((e) => {
+  console.error("Error inesperado:", (e as Error).message);
+  process.exit(1);
+});

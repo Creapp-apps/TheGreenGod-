@@ -275,6 +275,35 @@ describe("requestReset", () => {
   });
 });
 
+describe("consumeToken: superadmin (tenant _platform, sin perfil)", () => {
+  const P = "00000000-0000-4000-8000-0000000000ff";
+  const seedAdmin = (role: string | null) => {
+    h.users.push({ id: "u-root", password: "vieja", app_metadata: { tenant_id: P }, banned_until: null });
+    table("tenant_users").push({ auth_user_id: "u-root", tenant_id: P, login_email: "root@x.com", alias_email: "a", disabled_at: null });
+    if (role) table("platform_admins").push({ auth_user_id: "u-root", role });
+  };
+
+  test("con fila en platform_admins la invitación funciona aunque no tenga perfil", async () => {
+    seedAdmin("owner");
+    const t = seedToken(P, "u-root", { kind: "invite" });
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: true });
+    expect(h.users.find((u) => u.id === "u-root")!.password).toBe(NEW_PW);
+  });
+
+  test("sin fila en platform_admins → `invalido`", async () => {
+    seedAdmin(null);
+    const t = seedToken(P, "u-root", { kind: "invite" });
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+  });
+
+  test("un perfil en _platform no alcanza: hace falta la fila en platform_admins", async () => {
+    seedAdmin(null);
+    table("profiles").push({ id: "u-root", tenant_id: P, active: true });
+    const t = seedToken(P, "u-root", { kind: "invite" });
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+  });
+});
+
 describe("consumeToken", () => {
   test("cambia la contraseña y marca el token usado; usado dos veces → el segundo `invalido`", async () => {
     const t = seedToken(A, "u-ana");

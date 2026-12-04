@@ -114,6 +114,28 @@ describe("updateSession", () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  it("sin sesión bajo /plataforma redirige a /plataforma/login (no a /login)", async () => {
+    getClaims.mockResolvedValue({ data: null, error: null });
+    for (const path of ["/plataforma", "/plataforma/mfa", "/plataforma/ongs/x"]) {
+      const res = await updateSession(req(path));
+      expect(res.status, path).toBe(307);
+      expect(new URL(res.headers.get("location")!).pathname, path).toBe("/plataforma/login");
+    }
+  });
+
+  it("sin sesión, /plataforma/login pasa (no hay loop)", async () => {
+    getClaims.mockResolvedValue({ data: null, error: null });
+    const res = await updateSession(req("/plataforma/login"));
+    expect(res.status).toBe(200);
+  });
+
+  it("una sesión de _platform que entra a /admin se cierra (no es la ONG de la request)", async () => {
+    getClaims.mockResolvedValue(claims("00000000-0000-4000-8000-0000000000ff"));
+    const res = await updateSession(req("/admin"));
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(isLoginRedirect(res)).toBe(true);
+  });
+
   it("/plataformas (otro prefijo) sí chequea la ONG", async () => {
     getClaims.mockResolvedValue(claims(OTHER));
     const res = await updateSession(req("/plataformas"));

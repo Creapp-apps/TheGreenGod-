@@ -1,0 +1,29 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import nextConfig from "../../../next.config";
+import { config as proxyConfig } from "../../proxy";
+
+describe("panel de plataforma: cabeceras y proxy", () => {
+  it("/plataforma/:path* lleva X-Robots-Tag noindex, nofollow y Cache-Control no-store", async () => {
+    const list = (await nextConfig.headers?.()) ?? [];
+    for (const source of ["/plataforma", "/plataforma/:path*"]) {
+      const rule = list.find((r) => r.source === source);
+      expect(rule, source).toBeTruthy();
+      const h = Object.fromEntries(rule!.headers.map((x) => [x.key, x.value]));
+      expect(h["X-Robots-Tag"]).toBe("noindex, nofollow");
+      expect(h["Cache-Control"]).toBe("no-store");
+      expect(h["Referrer-Policy"]).toBe("no-referrer");
+    }
+  });
+
+  it("las cabeceras de los enlaces de un solo uso siguen igual", async () => {
+    const list = (await nextConfig.headers?.()) ?? [];
+    expect(list.map((r) => r.source)).toEqual(expect.arrayContaining(["/recuperar", "/invitacion/:token*"]));
+  });
+
+  it("el proxy cubre /admin y /plataforma", () => {
+    expect(proxyConfig.matcher).toEqual(["/admin", "/admin/:path*", "/plataforma", "/plataforma/:path*"]);
+  });
+});

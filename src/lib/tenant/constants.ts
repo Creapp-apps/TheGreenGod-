@@ -2,6 +2,8 @@
 // En la Fase 1 el servidor usa esta ONG; la Fase 3 la reemplaza por la ONG resuelta en cada request.
 export const DEFAULT_TENANT_ID = "00000000-0000-4000-8000-000000000001";
 export const DEFAULT_TENANT_SLUG = "the-green-god";
+// Tenant técnico `_platform` (migración 0035): ahí viven los superadmins. No es una ONG ni tiene datos de ONG.
+export const PLATFORM_TENANT_ID = "00000000-0000-4000-8000-0000000000ff";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Cada segmento: solo letras, números, punto, guion y guion bajo (sin `%`, espacios ni barras invertidas),

@@ -2,6 +2,7 @@ import "server-only";
 import { isIP } from "node:net";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
+import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { resolveRequestTenant } from "@/lib/tenant/resolve";
 import { buildAlias } from "./alias";
 import { normalizeEmail } from "./email";
@@ -70,7 +71,11 @@ async function attempt(input: { email: string; password: string; ip: string; ten
     // Un éxito contra el alias ficticio no debería pasar nunca; si pasa, igual se rechaza.
     // §8.5 f: la sesión tiene que ser de esta ONG.
     let accepted = Boolean(alias) && data.user.app_metadata?.tenant_id === tenantId;
-    if (accepted) {
+    if (accepted && tenantId === PLATFORM_TENANT_ID) {
+      // Superadmin (tenant `_platform`): no tiene perfil (0037). Entra solo si tiene fila en platform_admins,
+      // que solo lee service_role. El MFA lo exige después el panel (requirePlatformAdmin).
+      accepted = await isPlatformAdmin(data.user.id);
+    } else if (accepted) {
       // Perfil inactivo -> no entra. RLS deja leer el perfil propio con la sesión recién abierta.
       const { data: profile } = await supabase.from("profiles").select("active").eq("id", data.user.id).maybeSingle();
       accepted = profile?.active === true;
@@ -98,6 +103,20 @@ export async function closeLocalSession(supabase: { auth: { signOut: (o: { scope
   } catch {
     console.error("[login] signOut local lanzó");
   }
+}
+
+/** ¿El usuario tiene fila en platform_admins? Un error de base cuenta como "no". */
+async function isPlatformAdmin(userId: string): Promise<boolean> {
+  const { data, error } = await createAdminClient()
+    .from("platform_admins")
+    .select("role")
+    .eq("auth_user_id", userId)
+    .maybeSingle();
+  if (error) {
+    console.error("[login] platform_admins falló", { code: error.code });
+    return false;
+  }
+  return Boolean(data);
 }
 
 /** Alias del usuario activo de esa ONG, o null. Un error de base se trata como "no existe". */
