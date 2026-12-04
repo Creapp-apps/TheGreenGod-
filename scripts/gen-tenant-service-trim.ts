@@ -1,9 +1,15 @@
-// Genera supabase/migrations/0040_tenant_service_trim.sql a partir de supabase/tests/isolation/tenant-service-grants.json
-// (Fase 3, Task 19; spec §6.3). La migración NO se edita a mano: se cambia el JSON y se vuelve a generar.
+// Genera las migraciones de permisos de tenant_service a partir de supabase/tests/isolation/tenant-service-grants.json
+// (Fase 3, Task 19; Fase 4, Task 1; spec §6.3). Las migraciones NO se editan a mano: se cambia el JSON y se regenera.
+//   - 0040_tenant_service_trim.sql: la primera (Fase 3). Quedó fija: se genera desde tenant-service-grants.0040.json
+//     (copia del JSON de la Fase 3) con renderTenantServiceTrim; usage-scan.test.ts verifica que coincida.
+//   - LATEST_GENERATED (hoy 0043): regeneración completa e idempotente desde el JSON actual (renderTenantServiceRegen).
+//     Cuando el código usa una tabla u operación nueva por getTenantDb: se actualiza el JSON, se genera una migración
+//     nueva con --out y se sube LATEST_GENERATED.
 //
 // Uso:
-//   pnpm exec tsx scripts/gen-tenant-service-trim.ts          # escribe la migración
-//   pnpm exec tsx scripts/gen-tenant-service-trim.ts --check  # falla si la migración no coincide con el JSON
+//   pnpm exec tsx scripts/gen-tenant-service-trim.ts --out 0043_tenant_service_modules.sql  # escribe esa migración
+//   pnpm exec tsx scripts/gen-tenant-service-trim.ts                                         # escribe LATEST_GENERATED
+//   pnpm exec tsx scripts/gen-tenant-service-trim.ts --check  # falla si LATEST_GENERATED no coincide con el JSON
 //
 // El JSON dice, por tabla, qué privilegios necesita el rol tenant_service. Sale de scanTenantDbUsage
 // (src/lib/tenant/usage-scan.ts) y se revisa a mano; src/lib/tenant/usage-scan.test.ts exige que lo que usa
@@ -18,7 +24,12 @@ const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const GRANTS_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.json");
-export const MIGRATION_PATH = path.join(ROOT, "supabase/migrations/0040_tenant_service_trim.sql");
+export const GRANTS_0040_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0040.json");
+export const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
+export const MIGRATION_PATH = path.join(MIGRATIONS_DIR, "0040_tenant_service_trim.sql");
+/** Última migración generada desde el JSON actual: la que valida --check. */
+export const LATEST_GENERATED = "0043_tenant_service_modules.sql";
+const MIGRATION_FILE = /^(\d{4})_[a-z0-9_]+\.sql$/;
 
 const COND = "tenant_id = (select public.current_tenant_id())";
 
@@ -94,19 +105,117 @@ export function renderTenantServiceTrim(input: unknown): string {
   return lines.join("\n");
 }
 
+/**
+ * Cuerpo de una regeneración completa: borra TODA política tenant_service_* (y tenant_service_all) de public, le
+ * quita a tenant_service todo privilegio sobre tablas y vistas de public, y vuelve a crear GRANT y políticas por
+ * comando según `grants`. Idempotente: correrlo dos veces deja lo mismo. Sin begin/commit.
+ */
+export function renderRegenBody(input: unknown): string[] {
+  const grants = validateGrants(input);
+  const lines: string[] = [
+    "-- ---------- 1. sin políticas ni privilegios de tenant_service en public ----------",
+    "do $$",
+    "declare",
+    "  r record;",
+    "begin",
+    "  for r in",
+    "    select tablename, policyname from pg_policies",
+    "    where schemaname = 'public'",
+    "      and policyname in ('tenant_service_all', 'tenant_service_select', 'tenant_service_insert', 'tenant_service_update', 'tenant_service_delete')",
+    "  loop",
+    "    execute format('drop policy %I on public.%I', r.policyname, r.tablename);",
+    "  end loop;",
+    "  for r in",
+    "    select c.relname from pg_class c",
+    "    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')",
+    "  loop",
+    "    execute format('revoke all on public.%I from tenant_service', r.relname);",
+    "  end loop;",
+    "end",
+    "$$;",
+    "",
+    "-- ---------- 2. por tabla: solo los comandos que usa el código ----------",
+  ];
+  for (const t of Object.keys(grants).sort()) {
+    const ops = OPS.filter((o) => grants[t].includes(o));
+    lines.push("", `-- ${t}: ${ops.join(", ")}`, `grant ${ops.join(", ")} on public.${t} to tenant_service;`);
+    for (const o of ops) lines.push(policy(t, o));
+  }
+  return lines;
+}
+
+/** Número de una migración (`0043_x.sql` → "0043"). Lanza si el nombre no tiene la forma NNNN_nombre.sql. */
+export function migrationVersion(file: string): string {
+  const m = MIGRATION_FILE.exec(file);
+  if (!m) throw new Error(`nombre de migración inválido: ${file} (se espera NNNN_nombre.sql)`);
+  return m[1];
+}
+
+/** Texto completo de una migración de regeneración (`file` = nombre del archivo, va en el encabezado). */
+export function renderTenantServiceRegen(input: unknown, file: string): string {
+  const v = migrationVersion(file);
+  return [
+    `-- ${v}: permisos de tenant_service regenerados desde el código (spec §6.3 y §12.2).`,
+    "--",
+    "-- GENERADA por scripts/gen-tenant-service-trim.ts a partir de supabase/tests/isolation/tenant-service-grants.json.",
+    "-- No se edita a mano: se cambia el JSON y se vuelve a generar (usage-scan.test.ts y `--check` verifican que coincidan).",
+    "--",
+    "-- Regeneración completa e idempotente: borra todas las políticas tenant_service_* de public y todo privilegio de",
+    "-- tenant_service sobre tablas y vistas de public, y vuelve a dar por tabla solo los comandos del JSON, con una",
+    "-- política permisiva por comando acotada a la ONG del token (SELECT y DELETE `using`, INSERT `with check`, UPDATE",
+    "-- los dos). La política restrictiva tenant_isolation, EXECUTE de funciones y storage no cambian.",
+    "--",
+    `-- Reversa: bloque \`rollback-${v}\` en docs/runbooks/tenancy-rollback.md.`,
+    "",
+    "begin;",
+    "",
+    ...renderRegenBody(input),
+    "",
+    "commit;",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Bloque de reversa de una regeneración: vuelve a los permisos de `previous` (el JSON de la migración anterior) y borra
+ * la fila de la migración en supabase_migrations. Es el texto del bloque `rollback-NNNN` del runbook (un test lo compara).
+ */
+export function renderTenantServiceRollback(previous: unknown, file: string, previousLabel: string): string {
+  const v = migrationVersion(file);
+  return [
+    `-- Reversa ${v}: tenant_service vuelve a los permisos de ${previousLabel} (regeneración completa, idempotente).`,
+    "begin;",
+    ...renderRegenBody(previous),
+    "",
+    `delete from supabase_migrations.schema_migrations where version = '${v}';`,
+    "commit;",
+  ].join("\n");
+}
+
 function main(): void {
-  const sql = renderTenantServiceTrim(JSON.parse(readFileSync(GRANTS_PATH, "utf8")));
-  if (process.argv.includes("--check")) {
-    const current = readFileSync(MIGRATION_PATH, "utf8");
-    if (current !== sql) {
-      console.error("0040 no coincide con tenant-service-grants.json: correr scripts/gen-tenant-service-trim.ts");
+  const grants = JSON.parse(readFileSync(GRANTS_PATH, "utf8"));
+  const argv = process.argv.slice(2);
+  if (argv.includes("--check")) {
+    const file = path.join(MIGRATIONS_DIR, LATEST_GENERATED);
+    if (readFileSync(file, "utf8") !== renderTenantServiceRegen(grants, LATEST_GENERATED)) {
+      console.error(`${LATEST_GENERATED} no coincide con tenant-service-grants.json: correr scripts/gen-tenant-service-trim.ts --out ${LATEST_GENERATED}`);
       process.exit(1);
     }
-    console.log("0040 coincide con el JSON");
+    if (readFileSync(MIGRATION_PATH, "utf8") !== renderTenantServiceTrim(JSON.parse(readFileSync(GRANTS_0040_PATH, "utf8")))) {
+      console.error("0040 no coincide con tenant-service-grants.0040.json: 0040 quedó fija, no se edita");
+      process.exit(1);
+    }
+    console.log(`${LATEST_GENERATED} coincide con el JSON (y 0040 con tenant-service-grants.0040.json)`);
     return;
   }
-  writeFileSync(MIGRATION_PATH, sql);
-  console.log(`escrito ${path.relative(ROOT, MIGRATION_PATH)}`);
+  const i = argv.indexOf("--out");
+  const out = i >= 0 ? argv[i + 1] : LATEST_GENERATED;
+  if (!out || path.basename(out) !== out) throw new Error("--out recibe solo el nombre del archivo (NNNN_nombre.sql), sin carpeta");
+  if (out === path.basename(MIGRATION_PATH)) throw new Error("0040 quedó fija: no se regenera con --out");
+  const file = path.join(MIGRATIONS_DIR, out);
+  writeFileSync(file, renderTenantServiceRegen(grants, out));
+  console.log(`escrito ${path.relative(ROOT, file)}`);
+  if (out !== LATEST_GENERATED) console.log(`ojo: LATEST_GENERATED sigue en ${LATEST_GENERATED}; subilo a ${out} para que --check lo valide`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

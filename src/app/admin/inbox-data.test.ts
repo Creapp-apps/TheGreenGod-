@@ -20,13 +20,9 @@ function builder(table: string) {
   return b;
 }
 
-vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({})) }));
-vi.mock("@/lib/supabase/server", () => ({
-  createServerClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: h.userId ? { id: h.userId } : null } }) },
-    from: (t: string) => builder(t),
-  }),
-}));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({ id: h.userId, tenantId: "00000000-0000-4000-8000-0000000000aa" })) }));
+// la bandeja lee por getTenantDb con la ONG de la sesión (0043)
+vi.mock("@/lib/tenant/db", () => ({ getTenantDb: () => ({ from: (t: string) => builder(t) }) }));
 
 import { requirePermission } from "@/lib/auth/roles";
 import { getInbox } from "./inbox-data";

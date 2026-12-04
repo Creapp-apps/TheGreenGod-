@@ -206,7 +206,7 @@ describe("meta: la guardia se pone roja ante una migración futura incompleta (t
     expect(nuevas).toContain("stale_execute_allowlist:public.is_staff()@authenticated");
   });
 
-  // tenant_service contra tenant-service-grants.json (0040): case_events solo tiene insert; contacts no tiene delete.
+  // tenant_service contra tenant-service-grants.json (0043): case_events no tiene delete; contacts no tiene delete.
   test.each([
     ["DELETE de más en una tabla donde solo inserta", "grant delete on public.case_events to tenant_service", "unexpected_tenant_service_grant:public.case_events:delete"],
     [
@@ -215,13 +215,45 @@ describe("meta: la guardia se pone roja ante una migración futura incompleta (t
          using (tenant_id = (select public.current_tenant_id())) with check (tenant_id = (select public.current_tenant_id()))`,
       "unexpected_tenant_service_grant:public.contacts:policy tenant_service_all",
     ],
-    ["SELECT en una tabla sin uso (finance_categories)", "grant select on public.finance_categories to tenant_service", "unexpected_tenant_service_grant:public.finance_categories:select"],
+    ["INSERT en una tabla que el código solo lee (finance_categories)", "grant insert on public.finance_categories to tenant_service", "unexpected_tenant_service_grant:public.finance_categories:insert"],
     ["SELECT en una vista", "grant select on public.supply_stock to tenant_service", "unexpected_tenant_service_grant:public.supply_stock:select"],
     ["TRUNCATE (saltea la RLS)", "grant truncate on public.contacts to tenant_service", "unexpected_tenant_service_grant:public.contacts:truncate/references/trigger"],
     ["quitar un GRANT que el código usa", "revoke insert on public.case_events from tenant_service", "missing_tenant_service_grant:public.case_events:insert"],
     ["borrar la política de un comando que el código usa", "drop policy tenant_service_update on public.contacts", "missing_tenant_service_grant:public.contacts:update"],
   ])("tenant_service: %s → la guardia lo reporta", async (_n, sql, gap) => {
     expect(await inTx(sql, newGaps)).toContain(gap);
+  });
+
+  test("tenant_service_update e insert exigen WITH CHECK de ONG", async () => {
+    const COND = "tenant_id = (select public.current_tenant_id())";
+    // update con USING de ONG pero WITH CHECK (true): permitiría mover una fila propia a otra ONG
+    const upd = await inTx(
+      `drop policy tenant_service_update on public.contacts;
+       create policy tenant_service_update on public.contacts as permissive for update to tenant_service using (${COND}) with check (true);`,
+      newGaps,
+    );
+    expect(upd).toContain("missing_tenant_service_grant:public.contacts:update");
+    // update con WITH CHECK de otra cosa que la ONG del token (contiene tenant_id pero no la acota)
+    const loose = await inTx(
+      `drop policy tenant_service_update on public.contacts;
+       create policy tenant_service_update on public.contacts as permissive for update to tenant_service using (${COND}) with check (tenant_id is not null);`,
+      newGaps,
+    );
+    expect(loose).toContain("missing_tenant_service_grant:public.contacts:update");
+    // insert con WITH CHECK (true)
+    const ins = await inTx(
+      `drop policy tenant_service_insert on public.contacts;
+       create policy tenant_service_insert on public.contacts as permissive for insert to tenant_service with check (true);`,
+      newGaps,
+    );
+    expect(ins).toContain("missing_tenant_service_grant:public.contacts:insert");
+    // control: la política como la escribe el generador no se reporta
+    const ok = await inTx(
+      `drop policy tenant_service_update on public.contacts;
+       create policy tenant_service_update on public.contacts as permissive for update to tenant_service using (${COND}) with check (${COND});`,
+      newGaps,
+    );
+    expect(ok).toEqual([]);
   });
 
   test("una función nueva sin grants no queda ejecutable por authenticated (default privileges de 0034)", async () => {

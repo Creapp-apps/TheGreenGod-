@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase/server";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
+import { getTenantDb } from "@/lib/tenant/db";
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { getClubTz } from "@/lib/time/zone";
@@ -55,13 +56,12 @@ export type PendingEventRow = CaseEventRow & {
   case: { id: string; status: CaseStatus; contact: { display_name: string | null } | null } | null;
 };
 
-async function getUser() {
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
-}
+// Lecturas y escrituras de tablas: getTenantDb con la ONG de la sesión verificada. tenant_service no mira el rol,
+// así que el permiso y el alcance del médico se chequean en código ANTES de tocar la base (antes también los
+// frenaba la RLS de 0025/0029). Las RPC create_case, advance_case y requeue_reminders siguen con el cliente de
+// sesión: chequean el rol con current_app_role() (auth.uid()) y tenant_service no tiene usuario
+// (SESSION_RPC_EXCEPTIONS en src/lib/platform/allowlist.ts).
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 
 const blank = (v: string | null | undefined) =>
   v === undefined ? undefined : v === null || v.trim() === "" ? null : v.trim();
@@ -86,13 +86,12 @@ export async function createCase(input: {
   appointmentId?: string | null;
   notes?: string | null;
 }): Promise<{ ok: boolean; caseId?: string; error?: string }> {
-  await requirePermission("expedientes.todos");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const me = await requirePermission("expedientes.todos");
+  const db = getTenantDb(me.tenantId);
 
   let contactId = input.contact.contactId;
   if (!contactId) {
-    const resolved = await resolveContactId(supabase, {
+    const resolved = await resolveContactId(db, {
       email: input.contact.email?.trim() || null,
       phone: input.contact.phone?.trim() || null,
       display: input.contact.display_name?.trim() || "Sin nombre",
@@ -103,14 +102,14 @@ export async function createCase(input: {
     contactId = resolved.contactId;
   }
 
-  const { data, error } = await supabase.rpc("create_case", {
+  const { data, error } = await (await createServerClient()).rpc("create_case", {
     p_case: {
       contact_id: contactId,
       member_id: input.memberId ?? null,
       doctor_id: input.doctorId ?? null,
       appointment_id: input.appointmentId ?? null,
       notes: blank(input.notes) ?? null,
-      created_by: user.id,
+      created_by: me.id,
     },
     p_event: { message: caseEventMessage("nuevo") },
   });
@@ -129,26 +128,25 @@ export async function createCase(input: {
 /** Alcance sobre Expedientes: "all" (gestión), la ficha del médico (solo los suyos) o null. */
 async function casesScope() {
   const profile = await requireAnyPermission("expedientes.todos", "expedientes.propios");
-  return scopeDoctorId(profile, "expedientes");
+  return { scope: scopeDoctorId(profile, "expedientes"), db: getTenantDb(profile.tenantId) };
 }
 
 export async function advanceCaseStatus(
   caseId: string,
   event: CaseEvent,
 ): Promise<{ ok: boolean; error?: string }> {
-  const scope = await casesScope();
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { scope, db } = await casesScope();
+  if (scope === null) return NOT_FOUND;
 
-  const { data, error: selErr } = await supabase
+  const { data, error: selErr } = await db
     .from("reprocann_cases")
     .select("status,approved_at,doctor_id")
     .eq("id", caseId)
     .maybeSingle();
   if (selErr) return { ok: false, error: "error" };
   const row = data as { status: CaseStatus; approved_at: string | null; doctor_id: string | null } | null;
-  if (!row) return { ok: false, error: "no_encontrado" };
-  if (!allowsDoctor(scope, row.doctor_id ?? "")) return { ok: false, error: "no_autorizado" };
+  // fuera del alcance del médico = no existe para él (mismo código que un id de otra ONG)
+  if (!row || !allowsDoctor(scope, row.doctor_id ?? "")) return NOT_FOUND;
 
   let next: CaseStatus;
   try {
@@ -179,7 +177,7 @@ export async function advanceCaseStatus(
     }
   }
 
-  const { error } = await supabase.rpc("advance_case", {
+  const { error } = await (await createServerClient()).rpc("advance_case", {
     p_case_id: caseId,
     p_new_status: next,
     p_approved_at: approvedAt,
@@ -206,15 +204,8 @@ export async function updateCaseDetails(
     rejection_reason?: string | null;
   },
 ): Promise<{ ok: boolean; error?: string }> {
-  const scope = await casesScope();
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  if (scope !== "all") {
-    const { data: own } = await supabase.from("reprocann_cases").select("doctor_id").eq("id", caseId).maybeSingle();
-    if (!own || !allowsDoctor(scope, (own as { doctor_id: string | null }).doctor_id ?? "")) {
-      return { ok: false, error: "no_autorizado" };
-    }
-  }
+  const { scope, db } = await casesScope();
+  if (scope === null) return NOT_FOUND;
 
   const url = blank(patch.credential_url);
   if (url && !isSafeHttpUrl(url)) return { ok: false, error: "url_invalida" };
@@ -231,9 +222,9 @@ export async function updateCaseDetails(
   for (const [k, v] of Object.entries(fields)) if (v !== undefined) update[k] = v;
   if (Object.keys(update).length === 0) return { ok: true };
 
-  const { data, error: selErr } = await supabase
+  const { data, error: selErr } = await db
     .from("reprocann_cases")
-    .select("status,approved_at,expires_at")
+    .select("status,approved_at,expires_at,doctor_id")
     .eq("id", caseId)
     .maybeSingle();
   if (selErr) return { ok: false, error: "error" };
@@ -241,13 +232,16 @@ export async function updateCaseDetails(
     status: CaseStatus;
     approved_at: string | null;
     expires_at: string | null;
+    doctor_id: string | null;
   } | null;
-  if (!cur) return { ok: false, error: "no_encontrado" };
+  // fuera del alcance del médico = no existe para él (mismo código que un id de otra ONG)
+  if (!cur || !allowsDoctor(scope, cur.doctor_id ?? "")) return NOT_FOUND;
 
-  const { error } = await supabase
-    .from("reprocann_cases")
-    .update(update)
-    .eq("id", caseId);
+  // Solo columnas de `fields` (nunca contact/member/doctor/appointment/status: con tenant_service el trigger
+  // guard_medico_case_update no ve el rol). El médico escribe solo si el expediente sigue siendo suyo.
+  let upd = db.from("reprocann_cases").update(update as never).eq("id", caseId);
+  if (scope !== "all") upd = upd.eq("doctor_id", scope);
+  const { error } = await upd;
   if (error) return { ok: false, error: "error" };
 
   const datesChanged =
@@ -256,7 +250,7 @@ export async function updateCaseDetails(
   if (cur.status === "aprobado" && datesChanged) {
     const expiresAt =
       "expires_at" in update ? (update.expires_at as string | null) : cur.expires_at;
-    const { error: rqErr } = await supabase.rpc("requeue_reminders", {
+    const { error: rqErr } = await (await createServerClient()).rpc("requeue_reminders", {
       p_case_id: caseId,
       p_events: expiresAt ? reminderEvents(expiresAt) : [],
     });
@@ -277,11 +271,9 @@ export async function listCases(filter?: {
   q?: string;
   expiringBefore?: string;
 }): Promise<CaseRow[]> {
-  const scope = await casesScope();
+  const { scope, db } = await casesScope();
   if (scope === null) return [];
-  const { supabase, user } = await getUser();
-  if (!user) return [];
-  let query = supabase
+  let query = db
     .from("reprocann_cases")
     .select(
       "id,contact_id,member_id,doctor_id,status,approved_at,expires_at,created_at,contact:contacts(display_name,phone,email)",
@@ -308,10 +300,9 @@ export async function listCases(filter?: {
 }
 
 export async function getCase(id: string): Promise<CaseDetail | null> {
-  const scope = await casesScope();
-  const { supabase, user } = await getUser();
-  if (!user) return null;
-  const { data } = await supabase
+  const { scope, db } = await casesScope();
+  if (scope === null) return null;
+  const { data } = await db
     .from("reprocann_cases")
     .select(
       "*,contact:contacts(id,display_name,phone,email),member:members(id,first_name,last_name),doctor:doctors(id,full_name),appointment:appointments(id,starts_at)",
@@ -320,7 +311,7 @@ export async function getCase(id: string): Promise<CaseDetail | null> {
     .maybeSingle();
   if (!data) return null;
   if (!allowsDoctor(scope, (data as { doctor_id: string | null }).doctor_id ?? "")) return null;
-  const { data: events } = await supabase
+  const { data: events } = await db
     .from("case_events")
     .select("*")
     .eq("case_id", id)
@@ -334,10 +325,9 @@ export async function getCase(id: string): Promise<CaseDetail | null> {
 export async function listPendingEvents(filter?: {
   dueBefore?: string;
 }): Promise<PendingEventRow[]> {
-  if ((await casesScope()) !== "all") return [];
-  const { supabase, user } = await getUser();
-  if (!user) return [];
-  let query = supabase
+  const { scope, db } = await casesScope();
+  if (scope !== "all") return [];
+  let query = db
     .from("case_events")
     .select("*,case:reprocann_cases(id,status,contact:contacts(display_name))")
     .eq("status", "pendiente")

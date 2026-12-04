@@ -117,7 +117,7 @@ describe("0040: tenant_service tiene solo lo que usa el código", () => {
 
   test("ejemplos explícitos: DELETE donde solo se inserta o se lee → permiso denegado", async () => {
     const api = restAs(signTenantServiceJwt(TENANTS.A.id, 600));
-    expect(GRANTS.case_events).toEqual(["insert"]);
+    expect(GRANTS.case_events).toEqual(["select", "insert"]); // 0043: getCase y listPendingEvents leen eventos
     expect(GRANTS.contacts).not.toContain("delete");
     for (const t of ["case_events", "contacts", "finance_movements"]) {
       const r = await api.remove(t, `${pkOf[t]}=eq.${seeded.rowIds.A[t]}`);

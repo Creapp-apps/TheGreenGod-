@@ -22,3 +22,22 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
 ];
 
 export const PENDING_MIGRATION: readonly { file: string; task: number }[] = [];
+
+/**
+ * RPC que siguen por el cliente de sesión (`@/lib/supabase/server`) en los módulos que pasaron a getTenantDb en la
+ * migración 0043 (Fase 4, Task 1). Clave = archivo. Esas funciones chequean el rol con current_app_role() /
+ * can_finance() y escriben created_by = auth.uid(): necesitan el usuario de la sesión, y tenant_service no tiene
+ * usuario. En esos archivos el cliente de sesión SOLO puede llamar a estas RPC (ni `.from`, ni `.auth`, ni pasarlo a
+ * otra función): lo verifica src/lib/tenant/session-client-scan.test.ts. Un archivo de la lista de módulos migrados
+ * que no está acá no puede usar el cliente de sesión para nada.
+ */
+export const SESSION_RPC_EXCEPTIONS: Readonly<Record<string, { rpcs: readonly string[]; reason: string }>> = {
+  "src/app/admin/expedientes/actions.ts": {
+    rpcs: ["create_case", "advance_case", "requeue_reminders"],
+    reason: "chequean el rol con current_app_role() (auth.uid()) y advance_case marca app.advance_case para el trigger del médico; tenant_service no tiene usuario",
+  },
+  "src/app/admin/finanzas/actions.ts": {
+    rpcs: ["finance_transfer", "finance_register_member_payment"],
+    reason: "chequean can_finance() y escriben created_by = auth.uid() en los movimientos; tenant_service no tiene usuario",
+  },
+};

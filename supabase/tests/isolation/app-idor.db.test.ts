@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { importedNames, inventoryProblems, isMigratedFile, listAppEntrypoints, reasonProblems, type AppEntrypoint } from "./app-inventory";
-import { createHarness, HOSTILE_MODES, isDenied, type Harness } from "./app-harness";
+import { createHarness, expectAnyDenial, HOSTILE_MODES, isDenied, type Harness } from "./app-harness";
 import { cleanupTenants, seedTenants, type Seeded } from "./fixtures";
-import { cleanupIdorFixtures, IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING, seedPublicFixtures } from "./idor-cases";
+import { cleanupIdorFixtures, IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING, ROLE_DENIAL_CASES, seedPublicFixtures } from "./idor-cases";
 
 // Task 10 de la Fase 3 (spec §12.5): IDOR de TODA la app con inventario generado. El inventario de Server Actions
 // y route handlers sale del árbol de src/ leído con el parser de TypeScript (nunca a mano): una action o ruta nueva
@@ -329,4 +329,55 @@ describe("IDOR contra la base local (sesión real: Presidente de A)", () => {
       }, T);
     }
   }
+});
+
+// Task 1 de la F4 (0043): dispensario, finanzas, expedientes, bandeja y conversión van por getTenantDb, y tenant_service
+// no mira el rol. El permiso que antes también frenaba la RLS (can_front_office, can_finance, alcance del médico) ahora
+// lo frena solo el código: con cada rol, todo caso que la matriz de permissions.ts le niega tiene que rechazar sobre
+// filas de A, y la huella de A no cambia. Corre en el plan del entorno (TENANT_DB_MODE=filter → plan B).
+describe("roles distintos de Presidente: el permiso lo frena el código, no la RLS", () => {
+  let seeded: Seeded;
+
+  beforeAll(async () => {
+    seeded = await seedTenants();
+  }, T);
+  afterAll(async () => {
+    await cleanupTenants();
+  }, T);
+
+  describe.each(["tesoreria", "medico", "administracion"] as const)("rol %s de A", (role) => {
+    let h: Harness;
+
+    beforeAll(async () => {
+      h = await createHarness(seeded, { tenant: "A", role });
+      // el médico tiene ficha (el médico sembrado de A); el expediente sembrado de A no es suyo (doctor_id nulo)
+      if (role === "medico") await h.db.query("update public.profiles set doctor_id = $1 where id = $2", [seeded.rowIds.A.doctors, h.userId]);
+    }, T);
+    afterAll(async () => {
+      if (role === "medico") await h?.db.query("update public.profiles set doctor_id = null where id = $1", [h.userId]);
+      await h?.close();
+    }, T);
+
+    const denied = ROLE_DENIAL_CASES.filter((c) => c.deniedTo(role));
+
+    test("hay casos para este rol y un control positivo (una lectura permitida sí devuelve datos)", async () => {
+      expect(denied.length).toBeGreaterThan(0);
+      const allowed: Record<typeof role, () => Promise<unknown>> = {
+        tesoreria: async () => (await import("@/app/admin/finanzas/actions")).listAccounts(),
+        medico: async () => (await import("@/app/admin/expedientes/actions")).listCases(),
+        administracion: async () => (await import("@/app/admin/dispensario/actions")).listStrainOptions(),
+      };
+      const out = await h.invoke(allowed[role]);
+      expect(out.kind, JSON.stringify(out)).toBe("value");
+      expect(isDenied(out)).toBe(false);
+      expect(Array.isArray((out as { value: unknown }).value)).toBe(true);
+    }, T);
+
+    test.each(denied.map((c) => [c.id, c] as const))("%s → rechazado y la fila de A intacta", async (_id, c) => {
+      const before = await h.fingerprint("A");
+      const out = await h.invoke(() => c.run(h));
+      (c.expectDenied ?? expectAnyDenial)(out);
+      expect(await h.fingerprint("A")).toBe(before);
+    }, T);
+  });
 });

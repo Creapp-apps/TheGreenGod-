@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { buildAlias } from "@/lib/identity/alias";
 import type { Harness, Outcome } from "./app-harness";
-import { drainAfter, expectNoEncontrado, spoofBody } from "./app-harness";
+import { drainAfter, expectNoEncontrado, isDenied, spoofBody } from "./app-harness";
+import { can, canAny, type Permission, type Role } from "@/lib/auth/permissions";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { ROLE_KEYS, SEED_PASSWORD, seedEmail, type Seeded } from "./fixtures";
 import { localEnv } from "./rest";
@@ -1263,14 +1264,15 @@ Object.assign(IDOR_CASES, {
       // email de un usuario de B y datos de B en el form: en la plataforma solo se busca en `_platform`
       f.set("email", seedEmail("B", "presidente"));
       for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);
-      const onA = await h.invoke(() => requestPlatformPasswordReset(undefined, f));
-      const onPlatform = await h.withRequest("platform-host", () => h.invoke(() => requestPlatformPasswordReset(undefined, f)));
-      await drainAfter();
-      // el pedido real corrió en `_platform` (sumó su fila de throttle); se borra solo la de este email y la '*' de la IP
-      // (nunca las mfa:*:* ni otras de `_platform`) para que la huella de `_platform` no cambie
-      const throttle = await rowsOf(h, "select login_email from public.login_throttle where tenant_id = $1 and login_email = $2", [PLATFORM_TENANT_ID, seedEmail("B", "presidente")]);
-      await dropPlatformThrottle(h, [seedEmail("B", "presidente")]);
-      return { onA, onPlatform, throttle };
+      // el pedido real corre en `_platform` (suma su fila de throttle): se borra solo la de este email y la '*' de la IP
+      // vuelve a como estaba antes (nunca se borran las mfa:*:* ni otras filas de `_platform`): su huella no cambia
+      return withPlatformThrottleRestored(h, [seedEmail("B", "presidente")], async () => {
+        const onA = await h.invoke(() => requestPlatformPasswordReset(undefined, f));
+        const onPlatform = await h.withRequest("platform-host", () => h.invoke(() => requestPlatformPasswordReset(undefined, f)));
+        await drainAfter();
+        const throttle = await rowsOf(h, "select login_email from public.login_throttle where tenant_id = $1 and login_email = $2", [PLATFORM_TENANT_ID, seedEmail("B", "presidente")]);
+        return { onA, onPlatform, throttle };
+      });
     }),
     assertScopedToA: async (h) => {
       const r = last.prec as { onA: Outcome; onPlatform: Outcome; throttle: { login_email: string }[] };
@@ -1285,11 +1287,12 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
-// ─── Cierre del inventario (Task 24): lo que quedaba con el cliente de sesión (RLS), el login y los route handlers ──
-// Estas actions siguen con `createServerClient()` (la RLS de Postgres acota por la ONG del JWT): ahí el permiso de rol
-// y la ONG salen de la sesión, y un id ajeno no existe. Pasarlas a getTenantDb pide un GRANT nuevo de tenant_service
-// (escrituras de dispensations, finanzas, expedientes por RPC), es decir una migración; no es parte de esta tarea.
-// El caso corre igual con la sesión real de A: ids de B, C y `_platform` → denegado, y la huella de las tres no cambia.
+// ─── Cierre del inventario (Task 24 de la F3) y módulos de 0043 (Task 1 de la F4) ──────────────────────────────────
+// Dispensario, finanzas, expedientes, bandeja y conversión pasaron a getTenantDb con la ONG de la sesión verificada
+// (migración 0043). Solo las RPC que necesitan auth.uid() siguen con el cliente de sesión (SESSION_RPC_EXCEPTIONS).
+// El caso corre con la sesión real de A: ids de B, C y `_platform` → denegado, y la huella de las tres no cambia. Con
+// TENANT_DB_MODE=filter el mismo caso prueba el plan B (filtro inyectado). ROLE_DENIAL_CASES (abajo) prueba que el
+// permiso de rol que antes también frenaba la RLS ahora lo frena el código.
 
 const DISP = "src/app/admin/dispensario/actions.ts";
 const EXP = "src/app/admin/expedientes/actions.ts";
@@ -1384,7 +1387,7 @@ Object.assign(IDOR_CASES, {
     kind: "by-id",
     run: async (_h, id) => (await disp()).voidDispensation(id, "anulada por IDOR"),
     foreignIds: foreignOf("dispensations"),
-    expectDenied: expectJson({ ok: false, error: "no_encontrada" }),
+    expectDenied: expectNoEncontrado,
   },
 
   // ── Expedientes ──
@@ -1651,16 +1654,18 @@ Object.assign(IDOR_CASES, {
       const { platformSignIn } = await import("@/app/plataforma/login/actions");
       const emails = [seedEmail("B", "presidente"), seedEmail("A", "presidente")];
       const outs: Outcome[] = [];
-      await h.withRequest("anonymous", async () => {
-        for (const email of emails) {
-          const f = new FormData();
-          f.set("email", email);
-          f.set("password", SEED_PASSWORD);
-          outs.push(await h.invoke(() => platformSignIn(undefined, f)));
-        }
-      });
-      // el intento fallido corrió en `_platform` (sumó su fila de throttle): se borra solo la de estos emails para no mover su huella
-      await dropPlatformThrottle(h, emails);
+      // el intento fallido corre en `_platform` (suma su fila de throttle): se borra solo la de estos emails y la '*'
+      // de la IP vuelve a como estaba, para no mover su huella
+      await withPlatformThrottleRestored(h, emails, () =>
+        h.withRequest("anonymous", async () => {
+          for (const email of emails) {
+            const f = new FormData();
+            f.set("email", email);
+            f.set("password", SEED_PASSWORD);
+            outs.push(await h.invoke(() => platformSignIn(undefined, f)));
+          }
+        }),
+      );
       return outs;
     }),
     assertScopedToA: async () => {
@@ -1747,9 +1752,28 @@ async function withLoginUser<T>(h: Harness, fn: (u: { id: string; email: string 
     await admin.auth.admin.deleteUser(id);
   }
 }
-/** Las filas de límite de intentos que dejó un pedido en `_platform` para esos emails (la de cada email y la '*' de la IP): no las mfa:*:*. */
-const dropPlatformThrottle = (h: Harness, emails: string[]) =>
-  h.db.query("delete from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0' and login_email = any($2::text[])", [PLATFORM_TENANT_ID, [...emails.map((e) => e.toLowerCase()), "*"]]);
+/**
+ * Corre `fn` (que pega contra el límite de intentos de `_platform` desde la IP del arnés, 0.0.0.0) y después deja
+ * `login_throttle` de `_platform` como estaba, pero SOLO en las filas de esos emails y en la '*' de esa IP: vuelven a su
+ * valor de antes (o se borran si no existían). Ninguna otra fila de `_platform` se toca (ni las mfa:*:*).
+ */
+async function withPlatformThrottleRestored<T>(h: Harness, emails: string[], fn: () => Promise<T>): Promise<T> {
+  // solo estas claves (los emails del caso y la '*' de la IP del arnés); se guardan antes y se devuelven tal cual
+  const keys = [...emails.map((e) => e.toLowerCase()), "*"];
+  const SCOPE = "from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0' and login_email = any($2::text[])";
+  const before = await rowsOf(h, `select * ${SCOPE}`, [PLATFORM_TENANT_ID, keys]);
+  try {
+    return await fn();
+  } finally {
+    await h.db.query(`delete ${SCOPE}`, [PLATFORM_TENANT_ID, keys]);
+    for (const r of before) {
+      await h.db.query(
+        "insert into public.login_throttle (tenant_id, login_email, ip, failures, window_start, last_failure_at, locked_until) values ($1, $2, $3, $4, $5, $6, $7)",
+        [r.tenant_id, r.login_email, r.ip, r.failures, r.window_start, r.last_failure_at, r.locked_until],
+      );
+    }
+  }
+}
 
 /** Crea un expediente de A con el id ajeno como contacto, socio, médico y turno, uno por vez (con un contacto fresco de A). */
 async function createCaseWith(h: Harness, id: string): Promise<unknown[]> {
@@ -1769,6 +1793,71 @@ function expectNotOk(n: number) {
     if (!v || v.length !== n || v.some((x) => x.ok)) fail("se esperaba { ok: false } en cada intento con el id ajeno", o);
   };
 }
+
+/**
+ * Casos por rol (Task 1 de la F4): con getTenantDb, tenant_service no mira el rol, así que el permiso que antes también
+ * frenaba la RLS de `authenticated` (0025/0029) ahora lo frena SOLO el código. Cada caso corre con la sesión de A y
+ * filas de A, con un rol al que la matriz de permissions.ts se lo niega (`deniedTo`): tiene que rechazar
+ * (expectAnyDenial, salvo `expectDenied` propio) y la huella de A no cambia. El médico tiene ficha (la de A) pero el
+ * expediente sembrado no es suyo: para él es "no encontrado".
+ */
+export type RoleDenialCase = {
+  id: string;
+  deniedTo: (role: Role) => boolean;
+  run: (h: Harness) => Promise<unknown>;
+  expectDenied?: (o: Outcome) => void;
+};
+const nullOrDenied = (o: Outcome) => {
+  if (!isDenied(o) && !(o.kind === "value" && o.value === null)) fail("se esperaba null o una denegación", o);
+};
+const own = (h: Harness, t: string) => h.seeded.rowIds.A[t];
+const not = (p: Permission) => (r: Role) => !can(r, p);
+const notAny = (...ps: Permission[]) => (r: Role) => !canAny(r, ps);
+export const ROLE_DENIAL_CASES: readonly RoleDenialCase[] = [
+  // dispensario: Presidente y Administración
+  { id: `${DISP}#searchMembers`, deniedTo: not("dispensario"), run: async () => (await disp()).searchMembers("Socio") },
+  { id: `${DISP}#getMemberSummary`, deniedTo: not("dispensario"), run: async (h) => (await disp()).getMemberSummary(own(h, "members")) },
+  { id: `${DISP}#listStrainOptions`, deniedTo: not("dispensario"), run: async () => (await disp()).listStrainOptions() },
+  { id: `${DISP}#listDispensations`, deniedTo: not("dispensario"), run: async () => (await disp()).listDispensations() },
+  {
+    id: `${DISP}#createDispensation`,
+    deniedTo: not("dispensario"),
+    run: async (h) => (await disp()).createDispensation({ member_id: own(h, "members"), strain_id: null, custom_name: "Rol IDOR", product: "Flor", quantity: 1, unit: "g", notes: null }),
+  },
+  { id: `${DISP}#voidDispensation`, deniedTo: not("dispensario"), run: async (h) => (await disp()).voidDispensation(own(h, "dispensations"), "anulada por rol sin permiso") },
+  // finanzas: Presidente y Tesorería
+  { id: `${FIN}#getCaja`, deniedTo: not("finanzas"), run: async () => (await fin()).getCaja() },
+  { id: `${FIN}#listAccounts`, deniedTo: not("finanzas"), run: async () => (await fin()).listAccounts() },
+  { id: `${FIN}#listCuotas`, deniedTo: not("finanzas"), run: async () => (await fin()).listCuotas() },
+  {
+    id: `${FIN}#createMovement`,
+    deniedTo: not("finanzas"),
+    run: async (h) => (await fin()).createMovement({ account_id: own(h, "finance_accounts"), category_id: own(h, "finance_categories"), kind: "ingreso", amount: "10", occurred_on: today() }),
+  },
+  {
+    id: `${FIN}#createTransfer`,
+    deniedTo: not("finanzas"),
+    run: async (h) => (await fin()).createTransfer({ from: own(h, "finance_accounts"), to: own(h, "finance_accounts"), amount: "5", occurred_on: today() }),
+  },
+  {
+    id: `${FIN}#registerPayment`,
+    deniedTo: not("finanzas"),
+    run: async (h) => (await fin()).registerPayment({ member_id: own(h, "members"), account_id: own(h, "finance_accounts"), period: "2031-03", amount: "5", paid_on: today() }),
+  },
+  // expedientes: gestión (Presidente y Administración); el médico solo los de su ficha
+  { id: `${EXP}#createCase`, deniedTo: not("expedientes.todos"), run: async (h) => (await exps()).createCase({ contact: { contactId: own(h, "contacts") } }) },
+  { id: `${EXP}#listCases`, deniedTo: notAny("expedientes.todos", "expedientes.propios"), run: async () => (await exps()).listCases() },
+  { id: `${EXP}#listPendingEvents`, deniedTo: notAny("expedientes.todos", "expedientes.propios"), run: async () => (await exps()).listPendingEvents() },
+  { id: `${EXP}#getCase`, deniedTo: not("expedientes.todos"), run: async (h) => (await exps()).getCase(own(h, "reprocann_cases")), expectDenied: nullOrDenied },
+  { id: `${EXP}#advanceCaseStatus`, deniedTo: not("expedientes.todos"), run: async (h) => (await exps()).advanceCaseStatus(own(h, "reprocann_cases"), "avanzar") },
+  { id: `${EXP}#updateCaseDetails`, deniedTo: not("expedientes.todos"), run: async (h) => (await exps()).updateCaseDetails(own(h, "reprocann_cases"), { notes: "pisado por rol" }) },
+  // bandeja y conversión de leads: Presidente y Administración
+  { id: "src/app/admin/inbox-data.ts#getInbox", deniedTo: not("bandeja"), run: async () => (await import("@/app/admin/inbox-data")).getInbox({ page: 1 }) },
+  { id: `${CONVERT}#convertLeadToMember`, deniedTo: not("socios.editar"), run: async (h) => (await convert()).convertLeadToMember(own(h, "leads"), { first_name: "Rol", last_name: "SinPermiso", dni: "40999888" }) },
+  { id: `${CONVERT}#getConvertPrefill`, deniedTo: not("socios.editar"), run: async (h) => (await convert()).getConvertPrefill(own(h, "leads")), expectDenied: (o) => {
+    if (!isDenied(o)) fail("getConvertPrefill: un rol sin socios.editar debe ser rechazado", o);
+  } },
+];
 
 /** Entrypoints sin caso todavía: ninguno. La Task 24 cerró el inventario; un entrypoint nuevo exige su caso. */
 export const IDOR_PENDING: Record<string, number> = {};

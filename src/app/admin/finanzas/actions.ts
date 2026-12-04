@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
+import { getTenantDb } from "@/lib/tenant/db";
 import {
   feeStatus,
   financeErrorMessage,
@@ -14,11 +14,21 @@ import {
   type FeeStatus,
 } from "@/lib/finanzas/rules";
 
-// Las tablas de finanzas todavía no están en database.types.ts (se genera desde la base):
-// se usa un cliente sin tipos. Todo el módulo es solo admin (y RLS lo exige igual).
-async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
+// Todo el módulo pide el permiso `finanzas` (Presidente y Tesorería) ANTES de tocar la base: getTenantDb no mira
+// el rol (antes también lo frenaba la RLS con can_finance()). Las tablas van por getTenantDb con la ONG de la sesión
+// verificada. Las RPC finance_transfer y finance_register_member_payment siguen con el cliente de sesión: validan
+// can_finance() y created_by = auth.uid(), y tenant_service no tiene usuario (SESSION_RPC_EXCEPTIONS en
+// src/lib/platform/allowlist.ts).
+async function db() {
   const me = await requirePermission("finanzas");
-  return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
+  return { supabase: getTenantDb(me.tenantId), userId: me.id };
+}
+
+/** Saldo por caja: saldo inicial + ingresos − egresos (lo mismo que la vista finance_account_balances, que tenant_service no lee). */
+function balanceOf(opening: number | string | null, movements: { kind: string; amount: number | string }[] | null): number {
+  let cents = Math.round(Number(opening ?? 0) * 100);
+  for (const m of movements ?? []) cents += (m.kind === "ingreso" ? 1 : -1) * Math.round(Number(m.amount) * 100);
+  return cents / 100;
 }
 
 type Result = { ok: boolean; error?: string };
@@ -56,7 +66,7 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   if (f.to && isIsoDate(f.to)) q = q.lte("occurred_on", f.to);
 
   const [bal, cats, mov] = await Promise.all([
-    supabase.from("finance_account_balances").select("id,name,kind,balance").order("name"),
+    supabase.from("finance_accounts").select("id,name,kind,opening_balance,finance_movements(kind,amount)").order("name"),
     supabase.from("finance_categories").select("id,name,kind,system,active").order("name"),
     q,
   ]);
@@ -72,7 +82,9 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   const rows = (mov.data ?? []) as Row[];
 
   return {
-    accounts: ((bal.data ?? []) as { id: string; name: string; kind: string; balance: number | string }[]).map((a) => ({ ...a, balance: Number(a.balance) })),
+    accounts: ((bal.data ?? []) as unknown as { id: string; name: string; kind: string; opening_balance: number | string | null; finance_movements: { kind: string; amount: number | string }[] | null }[]).map(
+      (a) => ({ id: a.id, name: a.name, kind: a.kind, balance: balanceOf(a.opening_balance, a.finance_movements) }),
+    ),
     categories: (cats.data ?? []) as Category[],
     movements: rows.slice(0, LIMIT).map((r) => {
       const m = one(r.member);
@@ -134,13 +146,13 @@ export async function createMovement(input: MovementInput): Promise<Result> {
 export type TransferInput = { from: string; to: string; amount: string; occurred_on: string; description?: string };
 
 export async function createTransfer(input: TransferInput): Promise<Result> {
-  const { supabase } = await db();
+  await db();
   const amount = parseAmount(input.amount);
   if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
   if (!UUID.test(input.from) || !UUID.test(input.to)) return { ok: false, error: "Elegí las dos cajas." };
   if (!isIsoDate(input.occurred_on)) return { ok: false, error: "Elegí una fecha." };
 
-  const { error } = await supabase.rpc("finance_transfer", {
+  const { error } = await (await createServerClient()).rpc("finance_transfer", {
     p_from: input.from,
     p_to: input.to,
     p_amount: amount,
@@ -202,7 +214,7 @@ export async function listCuotas(period?: string): Promise<{ period: string; row
 export type PaymentInput = { member_id: string; period: string; account_id: string; amount: string; paid_on: string; note?: string };
 
 export async function registerPayment(input: PaymentInput): Promise<Result> {
-  const { supabase } = await db();
+  await db();
   const amount = parseAmount(input.amount);
   if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
   if (!UUID.test(input.member_id)) return { ok: false, error: "Socio inválido." };
@@ -210,7 +222,7 @@ export async function registerPayment(input: PaymentInput): Promise<Result> {
   if (!isPeriod(input.period)) return { ok: false, error: "El período no es válido." };
   if (!isIsoDate(input.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
 
-  const { error } = await supabase.rpc("finance_register_member_payment", {
+  const { error } = await (await createServerClient()).rpc("finance_register_member_payment", {
     p_member_id: input.member_id,
     p_period: input.period,
     p_account: input.account_id,

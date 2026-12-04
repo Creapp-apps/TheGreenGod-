@@ -8,6 +8,7 @@ import { patientContactIds } from "@/lib/auth/patients";
 import { normalizeDni } from "@/lib/socios/rules";
 import {
   memberErrorCode,
+  pickMemberInput,
   resolveContactId,
   splitInput,
 } from "@/lib/socios/contacts";
@@ -78,17 +79,6 @@ export type MemberDetail = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
-const MEMBER_INPUT_KEYS = [
-  "first_name", "last_name", "dni", "birth_date", "address", "province", "phone", "email", "display_name",
-  "fee_amount", "fee_period", "next_due_date", "cultivation_active", "notes",
-] as const;
-
-/** Solo las columnas de MemberInput: un cuerpo con tenant_id/status/contact_id/source_lead_id no llega a la base. */
-function pickMemberInput(input: Partial<MemberInput>): Partial<MemberInput> {
-  const out: Record<string, unknown> = {};
-  for (const k of MEMBER_INPUT_KEYS) if (k in input) out[k] = (input as Record<string, unknown>)[k];
-  return out as Partial<MemberInput>;
-}
 
 export async function createMember(
   input: MemberInput,

@@ -9,7 +9,8 @@ import type { Client } from "pg";
 //   valida que el prefijo sea la ONG ni mira buckets.public (los públicos se leen sin RLS).
 // - Privilegios: no se controlan grants de columna, secuencias ni los de `authenticated` sobre tablas. Sí se controla
 //   EXECUTE de funciones de public para `authenticated` y `tenant_service` contra exec.allowlist.json, y los
-//   privilegios y políticas de `tenant_service` sobre tablas y vistas de public contra tenant-service-grants.json.
+//   privilegios y políticas de `tenant_service` sobre tablas y vistas de public contra tenant-service-grants.json
+//   (USING y WITH CHECK de cada política tienen que ser exactamente la condición de ONG del token).
 // - Funciones definer: no se verifica que "verifiquen la ONG" en su cuerpo (spec §12.2), solo parámetros
 //   de tenant y search_path. (btree_gist vive en `extensions` desde 0029: sus funciones ya no cuentan en anon_privilege.)
 
@@ -108,6 +109,8 @@ type PolicyRow = { tablename: string; policyname: string; permissive: string; cm
 
 const norm = (e: string | null) => (e ?? "").replace(/[\s()]/g, "").toLowerCase();
 const isTrivial = (e: string | null) => e === null || /^(true|1=1|(select)?auth\.uid(asuid)?isnotnull)$/.test(norm(e));
+/** Exactamente `tenant_id = (select current_tenant_id())`: la condición de ONG del token que escribe el generador de 0040/0043. */
+const isTenantCond = (e: string | null) => e !== null && /^tenant_id=select(public\.)?current_tenant_id(ascurrent_tenant_id)?$/.test(norm(e));
 
 /** tenant_isolation válida: restrictiva, FOR ALL, aplica a authenticated, y ambas condiciones usan tenant_id. */
 function isValidIsolationPolicy(p: PolicyRow): boolean {
@@ -214,9 +217,11 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     for (const f of allowed) if (!now.includes(f)) add("stale_execute_allowlist", `public.${f}@${role}`);
   }
 
-  // tenant_service: privilegios y políticas iguales a tenant-service-grants.json (0040). Por tabla o vista de public
-  // y comando: GRANT del comando ⇔ está en el JSON ⇔ hay una política permisiva `tenant_service_<cmd>` de ese
-  // comando, acotada por tenant_id. Cualquier otra política para tenant_service (p. ej. FOR ALL) también se reporta.
+  // tenant_service: privilegios y políticas iguales a tenant-service-grants.json (0040/0043). Por tabla o vista de
+  // public y comando: GRANT del comando ⇔ está en el JSON ⇔ hay una política permisiva `tenant_service_<cmd>` de ese
+  // comando, acotada a la ONG del token en TODAS sus condiciones: USING en select/update/delete y WITH CHECK en
+  // insert/update (un update con USING de ONG y WITH CHECK (true) dejaría mover filas a otra ONG). Cualquier otra
+  // política para tenant_service (p. ej. FOR ALL) también se reporta.
   const tsGrants = loadTenantServiceGrants();
   const rels = await db.query<{ name: string; s: boolean; i: boolean; u: boolean; d: boolean; other: boolean }>(`
     select c.relname as name,
@@ -236,8 +241,8 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
           p.policyname === `tenant_service_${op}` &&
           p.permissive === "PERMISSIVE" &&
           p.cmd === op.toUpperCase() &&
-          /tenant_id/.test(`${p.qual ?? ""} ${p.with_check ?? ""}`) &&
-          !(op === "insert" ? isTrivial(p.with_check) : isTrivial(p.qual)),
+          (op === "insert" ? p.qual === null : isTenantCond(p.qual)) &&
+          (op === "insert" || op === "update" ? isTenantCond(p.with_check) : p.with_check === null),
       );
       if (has[op] && !want.has(op)) add("unexpected_tenant_service_grant", `public.${r.name}:${op}`);
       if (want.has(op) && (!has[op] || !pol)) add("missing_tenant_service_grant", `public.${r.name}:${op}`);

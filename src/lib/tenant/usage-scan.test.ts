@@ -1,7 +1,16 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { MIGRATION_PATH, renderTenantServiceTrim, validateGrants } from "../../../scripts/gen-tenant-service-trim";
+import {
+  GRANTS_0040_PATH,
+  LATEST_GENERATED,
+  MIGRATION_PATH,
+  MIGRATIONS_DIR,
+  renderTenantServiceRegen,
+  renderTenantServiceRollback,
+  renderTenantServiceTrim,
+  validateGrants,
+} from "../../../scripts/gen-tenant-service-trim";
 import { TENANT_TABLES } from "./db";
 import { embeddedTables, scanTenantDbUsage } from "./usage-scan";
 
@@ -15,7 +24,7 @@ const T = 120_000;
 let cache: Record<string, string[]> | undefined;
 const used = () => (cache ??= scanTenantDbUsage(["src"]));
 
-describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0040)", () => {
+describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0040/0043)", () => {
   test("lo que usa el código ⊆ tenant-service-grants.json (si alguien agrega un update nuevo, falla)", () => {
     const g = granted();
     const missing: string[] = [];
@@ -35,8 +44,31 @@ describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0
     expect(Object.keys(g).filter((t) => !(TENANT_TABLES as readonly string[]).includes(t))).toEqual([]);
   });
 
-  test("0040 está generada a partir del JSON (regenerar da el mismo archivo)", () => {
-    expect(readFileSync(MIGRATION_PATH, "utf8")).toBe(renderTenantServiceTrim(granted()));
+  test("0040 quedó fija: coincide con tenant-service-grants.0040.json (el JSON de la Fase 3)", () => {
+    expect(readFileSync(MIGRATION_PATH, "utf8")).toBe(renderTenantServiceTrim(JSON.parse(readFileSync(GRANTS_0040_PATH, "utf8"))));
+  });
+
+  test("la última migración generada (LATEST_GENERATED) sale del JSON actual y es la más nueva que toca tenant_service", () => {
+    expect(LATEST_GENERATED).toBe("0043_tenant_service_modules.sql");
+    expect(readFileSync(path.join(MIGRATIONS_DIR, LATEST_GENERATED), "utf8")).toBe(renderTenantServiceRegen(granted(), LATEST_GENERATED));
+    // ninguna migración posterior cambia políticas o privilegios de tenant_service por fuera del generador
+    const later = readdirSync(MIGRATIONS_DIR).filter((f) => f > LATEST_GENERATED && /tenant_service/.test(readFileSync(path.join(MIGRATIONS_DIR, f), "utf8")));
+    expect(later).toEqual([]);
+  });
+
+  test("la regeneración es completa: borra toda política tenant_service_* y todo privilegio antes de volver a dar", () => {
+    const sql = renderTenantServiceRegen({ case_events: ["insert"] }, "0099_x.sql");
+    expect(sql).toContain("'tenant_service_all', 'tenant_service_select', 'tenant_service_insert', 'tenant_service_update', 'tenant_service_delete'");
+    expect(sql).toContain("execute format('revoke all on public.%I from tenant_service', r.relname);");
+    expect(sql).toContain("bloque `rollback-0099`");
+    expect(() => renderTenantServiceRegen({}, "0099-x.sql")).toThrow(/nombre de migración inválido/);
+  });
+
+  test("el bloque rollback-0043 del runbook vuelve a los permisos de 0040 (generado, igual al del generador)", () => {
+    const runbook = readFileSync(path.resolve("docs/runbooks/tenancy-rollback.md"), "utf8");
+    const m = /```sql rollback-0043\n([\s\S]*?)\n```/.exec(runbook);
+    expect(m, "falta el bloque rollback-0043").not.toBeNull();
+    expect(m![1]).toBe(renderTenantServiceRollback(JSON.parse(readFileSync(GRANTS_0040_PATH, "utf8")), LATEST_GENERATED, "0040"));
   });
 
   test("el generador rechaza comandos desconocidos, nombres raros y listas vacías", () => {
@@ -57,6 +89,34 @@ describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0
 });
 
 describe("scanTenantDbUsage (con archivos de prueba)", () => {
+  test("db['from'] y db[variable] son error", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+    const os = await import("node:os");
+    const dir = mkdtempSync(path.join(os.tmpdir(), "usage-scan-br-"));
+    try {
+      mkdirSync(path.join(dir, "src/lib/tenant"), { recursive: true });
+      mkdirSync(path.join(dir, "src/app"), { recursive: true });
+      writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, moduleResolution: "bundler", module: "esnext", target: "ES2022", baseUrl: ".", paths: { "@/*": ["./src/*"] } } }));
+      writeFileSync(
+        path.join(dir, "src/lib/tenant/db.ts"),
+        `type Q = { select(c?: string): Q; insert(v: unknown): Q };
+         export interface TenantDb { readonly tenantId: string; from(table: string): Q }
+         export declare function getTenantDb(id: string): TenantDb;`,
+      );
+      // llamada directa por corchetes, sin comando encadenado: igual se marca, con el archivo y la línea
+      writeFileSync(path.join(dir, "src/app/br.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\nexport const q = db["from"]("leads");\n`);
+      expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/acceso a `from`[\s\S]*src\/app\/br\.ts:3/);
+      // clave en una variable de tipo string (puede ser "from"): también
+      writeFileSync(path.join(dir, "src/app/br.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\n// @ts-expect-error índice libre\nexport const k = (key: string) => db[key]("leads");\n`);
+      expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/acceso a `from`[\s\S]*src\/app\/br\.ts:4/);
+      // y si se lo disfraza con un cast para indexarlo, el TenantDb pierde su tipo: también es error
+      writeFileSync(path.join(dir, "src/app/br.ts"), `import { getTenantDb } from "@/lib/tenant/db";\nconst db = getTenantDb("x");\nexport const k = (key: string) => (db as unknown as Record<string, (t: string) => unknown>)[key]("leads");\n`);
+      expect(() => scanTenantDbUsage(["src"], dir)).toThrow(/pierde su tipo[\s\S]*src\/app\/br\.ts:3/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, T);
+
   test("embeddedTables lee embebidos con alias, hints y anidados, y no cuenta agregados", () => {
     expect(embeddedTables("id, actor:profiles!lead_events_actor_id_fkey(full_name)")).toEqual(["profiles"]);
     expect(embeddedTables("id,items:purchase_items(quantity,supply:supplies(name))")).toEqual(["purchase_items", "supplies"]);

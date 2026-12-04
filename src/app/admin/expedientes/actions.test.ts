@@ -7,16 +7,25 @@ const results = vi.hoisted(
   () => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>),
 );
 
-const roleState = vi.hoisted(() => ({ profile: { role: "presidente", doctor_id: null as string | null, active: true } }));
+const TENANT = "00000000-0000-4000-8000-0000000000aa";
+const roleState = vi.hoisted(() => ({ profile: { id: "u1", tenantId: "00000000-0000-4000-8000-0000000000aa", role: "presidente", doctor_id: null as string | null, active: true } }));
 vi.mock("@/lib/auth/roles", () => ({
-  requirePermission: vi.fn(async () => ({})),
+  requirePermission: vi.fn(async () => ({ id: "u1", tenantId: "00000000-0000-4000-8000-0000000000aa" })),
   requireAnyPermission: vi.fn(async () => roleState.profile),
+}));
+// tablas por getTenantDb (0043) y RPC por el cliente de sesión: el mismo cliente falso registra las dos cosas
+const tenantIds = vi.hoisted(() => [] as string[]);
+vi.mock("@/lib/tenant/db", () => ({
+  getTenantDb: (id: string) => {
+    tenantIds.push(id);
+    return fake.client();
+  },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/time/zone", () => ({ getClubTz: async () => "America/Argentina/Buenos_Aires" }));
-vi.mock("@/lib/supabase/server", () => ({
-  createServerClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => fake.client() }));
+const fake = vi.hoisted(() => ({
+  client: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
       const r = results[`rpc.${fn}`] ?? results["rpc"] ?? {};
@@ -61,6 +70,7 @@ const ops = (table: string, op: string) => calls.filter((c) => c.table === table
 beforeEach(() => {
   calls.length = 0;
   rpcCalls.length = 0;
+  tenantIds.length = 0;
   for (const k of Object.keys(results)) delete results[k];
 });
 
@@ -82,6 +92,8 @@ describe("createCase", () => {
     expect(rpcCalls[0].args.p_event).toHaveProperty("message");
     expect(ops("reprocann_cases", "insert")).toHaveLength(0);
     expect(ops("case_events", "insert")).toHaveLength(0);
+    // el contacto se resolvió/leyó por getTenantDb con la ONG de la sesión
+    expect(tenantIds.every((t) => t === TENANT)).toBe(true);
   });
 });
 
@@ -176,10 +188,10 @@ describe("updateCaseDetails", () => {
 
 describe("Médico: solo sus expedientes", () => {
   const medico = (doctor_id: string | null) => {
-    roleState.profile = { role: "medico", doctor_id, active: true };
+    roleState.profile = { ...roleState.profile, role: "medico", doctor_id };
   };
   afterEach(() => {
-    roleState.profile = { role: "presidente", doctor_id: null, active: true };
+    roleState.profile = { ...roleState.profile, role: "presidente", doctor_id: null };
   });
 
   test("listCases filtra por su ficha", async () => {
@@ -201,14 +213,21 @@ describe("Médico: solo sus expedientes", () => {
   test("no avanza el expediente de otro médico", async () => {
     medico("d1");
     results["reprocann_cases.select"] = { data: { status: "en_evaluacion", approved_at: null, doctor_id: "d2" } };
-    expect(await advanceCaseStatus("k1", "avanzar")).toEqual({ ok: false, error: "no_autorizado" });
+    // fuera de su alcance = no existe para él (mismo código que un id de otra ONG)
+    expect(await advanceCaseStatus("k1", "avanzar")).toEqual({ ok: false, error: "no_encontrado" });
     expect(rpcCalls).toHaveLength(0);
   });
   test("no edita el expediente de otro médico", async () => {
     medico("d1");
     results["reprocann_cases.select"] = { data: { doctor_id: "d2" } };
-    expect(await updateCaseDetails("k1", { notes: "x" })).toEqual({ ok: false, error: "no_autorizado" });
+    expect(await updateCaseDetails("k1", { notes: "x" })).toEqual({ ok: false, error: "no_encontrado" });
     expect(ops("reprocann_cases", "update")).toHaveLength(0);
+  });
+  test("edita el suyo y el update también filtra por su ficha (si cambió de médico en el medio, no escribe)", async () => {
+    medico("d1");
+    results["reprocann_cases.select"] = { data: { status: "nuevo", approved_at: null, expires_at: null, doctor_id: "d1" } };
+    expect(await updateCaseDetails("k1", { notes: "x" })).toEqual({ ok: true });
+    expect(ops("reprocann_cases", "update")[0].filters).toContainEqual(["eq", "doctor_id", "d1"]);
   });
   test("sí avanza el suyo", async () => {
     medico("d1");
