@@ -8,7 +8,23 @@ const state = vi.hoisted(() => ({
   extraColumnsMissing: false,
   transientError: false,
   redirected: null as string | null,
+  // ONG del pedido (getTenant). "throw" simula un request sin header firmado (fuera del matcher del proxy).
+  tenant: "00000000-0000-4000-8000-000000000001" as string | "throw",
 }));
+
+const signOut = vi.fn(async (o?: unknown) => ({ error: null, o }));
+const profilesQuery = vi.fn();
+
+vi.mock("@/lib/tenant/current", () => {
+  class TenantResolutionError extends Error {}
+  return {
+    TenantResolutionError,
+    getTenant: async () => {
+      if (state.tenant === "throw") throw new TenantResolutionError("sin header firmado");
+      return { id: state.tenant, slug: "x", name: "X", host: "x.test" };
+    },
+  };
+});
 
 vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), cache: <T,>(f: T) => f }));
 vi.mock("next/navigation", () => ({
@@ -19,8 +35,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
-    auth: { getClaims: async () => ({ data: state.sub ? { claims: { sub: state.sub, email: state.email, app_metadata: state.appMeta } } : null }) },
-    from: () => {
+    auth: { signOut: (o: unknown) => signOut(o), getClaims: async () => ({ data: state.sub ? { claims: { sub: state.sub, email: state.email, app_metadata: state.appMeta } } : null }) },
+    from: (t: string) => {
+      profilesQuery(t);
       let cols = "";
       const b: Record<string, unknown> = {};
       b.select = (c: string) => {
@@ -52,6 +69,9 @@ beforeEach(() => {
   state.extraColumnsMissing = false;
   state.transientError = false;
   state.redirected = null;
+  state.tenant = "00000000-0000-4000-8000-000000000001";
+  signOut.mockClear();
+  profilesQuery.mockClear();
 });
 
 const prof = (over: Record<string, unknown>) => ({ id: "u1", full_name: "Ana", doctor_id: null, active: true, ...over });
@@ -80,15 +100,83 @@ describe("ONG del perfil (claims.app_metadata.tenant_id)", () => {
     state.profile = prof({ role: "presidente" });
     expect(await getSessionProfile()).toMatchObject({ tenantId: "00000000-0000-4000-8000-000000000001" });
   });
-  test("sin tenant_id, o si no es un uuid, no hay perfil (nunca se asume la ONG por defecto)", async () => {
+  test("sin tenant_id, o si no es un uuid: sesión local cerrada y a /login (nunca se asume la ONG por defecto)", async () => {
     state.profile = prof({ role: "presidente" });
-    state.appMeta = undefined;
-    expect(await getSessionProfile()).toBeNull();
-    state.appMeta = {};
-    expect(await getSessionProfile()).toBeNull();
-    state.appMeta = { tenant_id: "no-es-uuid" };
-    expect(await getSessionProfile()).toBeNull();
+    for (const meta of [undefined, {}, { tenant_id: "no-es-uuid" }]) {
+      state.appMeta = meta as Record<string, unknown> | undefined;
+      signOut.mockClear();
+      await expect(getSessionProfile()).rejects.toThrow("REDIRECT:/login");
+      expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    }
+    await expect(requirePermission("roles")).rejects.toThrow("REDIRECT:/login");
+    expect(profilesQuery).not.toHaveBeenCalled();
+  });
+});
+
+const A = "00000000-0000-4000-8000-00000000000a";
+const B = "00000000-0000-4000-8000-00000000000b";
+const PLATFORM = "00000000-0000-4000-8000-0000000000ff";
+
+describe("puerta F3: la ONG del JWT tiene que ser la del pedido (route handlers y Server Actions fuera del matcher)", () => {
+  test("JWT de A con ONG del pedido B → signOut local y redirect /login, sin leer profiles", async () => {
+    state.appMeta = { tenant_id: A };
+    state.tenant = B;
+    state.profile = prof({ role: "presidente" });
+    await expect(getSessionProfile()).rejects.toThrow("REDIRECT:/login");
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(profilesQuery).not.toHaveBeenCalled();
+    await expect(requirePermission("roles")).rejects.toThrow("REDIRECT:/login");
+    await expect(requireUser()).rejects.toThrow("REDIRECT:/login");
+  });
+  test("comparación sin importar mayúsculas del uuid", async () => {
+    state.appMeta = { tenant_id: A.toUpperCase() };
+    state.tenant = A;
+    state.profile = prof({ role: "presidente" });
+    expect(await getSessionProfile()).toMatchObject({ tenantId: A });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+  test("misma ONG: perfil normal y sin signOut", async () => {
+    state.appMeta = { tenant_id: A };
+    state.tenant = A;
+    state.profile = prof({ role: "presidente" });
+    expect(await getSessionProfile()).toMatchObject({ role: "presidente", tenantId: A });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+  test("getTenant lanza (sin header firmado) → /acceso-denegado sin signOut ni consulta", async () => {
+    state.tenant = "throw";
+    state.profile = prof({ role: "presidente" });
+    await expect(getSessionProfile()).rejects.toThrow("REDIRECT:/acceso-denegado");
     await expect(requirePermission("roles")).rejects.toThrow("REDIRECT:/acceso-denegado");
+    await expect(requireStaff()).rejects.toThrow("REDIRECT:/acceso-denegado");
+    expect(signOut).not.toHaveBeenCalled();
+    expect(profilesQuery).not.toHaveBeenCalled();
+  });
+  test("sesión de _platform en host de ONG → denegada y sesión local cerrada", async () => {
+    state.appMeta = { tenant_id: PLATFORM };
+    state.tenant = A;
+    await expect(requireUser()).rejects.toThrow("REDIRECT:/login");
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+  test("sesión de ONG en el host de plataforma → denegada y sesión local cerrada", async () => {
+    state.appMeta = { tenant_id: A };
+    state.tenant = PLATFORM;
+    await expect(getSessionProfile()).rejects.toThrow("REDIRECT:/login");
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(profilesQuery).not.toHaveBeenCalled();
+  });
+  test("sesión de _platform en el host de plataforma: no hay perfil de ONG (no lee profiles)", async () => {
+    state.appMeta = { tenant_id: PLATFORM };
+    state.tenant = PLATFORM;
+    state.profile = prof({ role: "presidente" });
+    expect(await getSessionProfile()).toBeNull();
+    expect(profilesQuery).not.toHaveBeenCalled();
+    await expect(requireStaff()).rejects.toThrow("REDIRECT:/acceso-denegado");
+  });
+  test("sin sesión: /login sin consultar la ONG ni cerrar nada", async () => {
+    state.sub = null;
+    state.tenant = "throw";
+    await expect(requireUser()).rejects.toThrow("REDIRECT:/login");
+    expect(signOut).not.toHaveBeenCalled();
   });
 });
 

@@ -3,13 +3,17 @@ import { notFound, redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { getTenant } from "@/lib/tenant/current";
 
 /**
  * Acceso al panel de plataforma (superadmin, spec §7.4 y §21 P3). Tres condiciones:
  * 1) sesión del tenant técnico `_platform` (app_metadata.tenant_id);
  * 2) fila en platform_admins (solo la lee service_role: el cliente de plataforma, filtrando por auth_user_id);
  * 3) MFA: nivel de aseguramiento `aal2`.
- * Sin sesión, con la sesión de una ONG o sin fila: a /plataforma/login, sin decir por qué. Sin aal2: a /plataforma/mfa.
+ * Además (Fase 3) el pedido tiene que venir del host de plataforma: `getTenant().id === PLATFORM_TENANT_ID`.
+ * Una sesión de `_platform` presentada en el host de una ONG no entra, aunque tenga fila y aal2.
+ * Sin sesión, con la sesión de una ONG, fuera del host de plataforma, sin ONG del pedido (getTenant lanza)
+ * o sin fila: a /plataforma/login, sin decir por qué. Sin aal2: a /plataforma/mfa.
  */
 
 export type PlatformRole = "owner" | "support" | "readonly";
@@ -20,8 +24,19 @@ export const PLATFORM_MFA_PATH = "/plataforma/mfa";
 
 type Supabase = Awaited<ReturnType<typeof createServerClient>>;
 
-/** Sesión de `_platform` con fila en platform_admins, o redirige a /plataforma/login. */
+/** ¿El pedido viene del host de plataforma? Si no se puede saber (sin header firmado), no. */
+async function isPlatformRequest(): Promise<boolean> {
+  try {
+    return (await getTenant()).id === PLATFORM_TENANT_ID;
+  } catch {
+    return false;
+  }
+}
+
+/** Sesión de `_platform` en el host de plataforma con fila en platform_admins, o redirige a /plataforma/login. */
 async function platformUser(supabase: Supabase): Promise<{ id: string; role: PlatformRole }> {
+  // redirect fuera del try/catch (node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md).
+  if (!(await isPlatformRequest())) redirect(PLATFORM_LOGIN_PATH);
   const {
     data: { user },
   } = await supabase.auth.getUser();

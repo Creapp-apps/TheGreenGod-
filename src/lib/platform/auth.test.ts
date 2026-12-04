@@ -5,6 +5,18 @@ vi.mock("server-only", () => ({}));
 const P = "00000000-0000-4000-8000-0000000000ff";
 const TGG = "00000000-0000-4000-8000-000000000001";
 
+// ONG del pedido (getTenant). "throw": request sin header firmado.
+let requestTenant: string = P;
+vi.mock("@/lib/tenant/current", () => ({
+  getTenant: async () => {
+    if (requestTenant === "throw") throw new Error("sin header firmado");
+    return { id: requestTenant, slug: "x", name: "X", host: "x.test" };
+  },
+}));
+beforeEach(() => {
+  requestTenant = P;
+});
+
 const getUser = vi.fn();
 const getAAL = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
@@ -88,6 +100,18 @@ describe("requirePlatformAdmin", () => {
     await expect(requirePlatformAdmin()).rejects.toThrow("REDIRECT:/plataforma/mfa");
   });
 
+  it("sesión _platform en host de ONG → /plataforma/login aunque tenga aal2 y fila en platform_admins", async () => {
+    requestTenant = TGG;
+    await expect(requirePlatformAdmin()).rejects.toThrow("REDIRECT:/plataforma/login");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("sin ONG del pedido (getTenant lanza): /plataforma/login, sin consultar platform_admins", async () => {
+    requestTenant = "throw";
+    await expect(requirePlatformAdmin()).rejects.toThrow("REDIRECT:/plataforma/login");
+    expect(from).not.toHaveBeenCalled();
+  });
+
   it("superadmin con aal2: acceso, devuelve id y rol", async () => {
     await expect(requirePlatformAdmin()).resolves.toEqual({ id: "admin-1", role: "owner" });
     expect(redirect).not.toHaveBeenCalled();
@@ -118,6 +142,12 @@ describe("requirePlatformSession (pantalla de MFA)", () => {
 
   it("usuario de una ONG: a /plataforma/login", async () => {
     getUser.mockResolvedValue(user(TGG));
+    await expect(requirePlatformSession()).rejects.toThrow("REDIRECT:/plataforma/login");
+  });
+
+  it("sesión _platform en host de ONG: a /plataforma/login", async () => {
+    requestTenant = TGG;
+    getAAL.mockResolvedValue(aal("aal1", "aal2"));
     await expect(requirePlatformSession()).rejects.toThrow("REDIRECT:/plataforma/login");
   });
 });
