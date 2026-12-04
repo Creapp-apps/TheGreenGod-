@@ -15,7 +15,8 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:types": "supabase gen types typescript > src/types/database.types.ts",
-    "test:db": "vitest run -c vitest.db.config.ts"
+    "test:db": "vitest run -c vitest.db.config.ts",
+    "e2e:f3": "scripts/e2e-f3.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

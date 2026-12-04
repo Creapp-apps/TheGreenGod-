@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# E2E de MiONG Fase 3 contra el servidor REAL (`next start`): ruteo por Host, sesión entre ONG, caché A/B,
+# spoofing y webhook/cron. En primer plano: compila en .next-e2e (no toca el .next del `next dev`), levanta
+# el servidor en 127.0.0.1:$E2E_PORT, corre vitest (tests/e2e) y MATA el servidor siempre. Dos pasadas: TENANT_DB_MODE=jwt y filter.
+# Requisitos: Supabase LOCAL arriba (`pnpm db:start`). Se niega a correr contra una base que no sea local.
+# Uso: pnpm e2e:f3 [--keep-build]  (conserva .next-e2e y lo reutiliza en la próxima corrida; sin flag se borra al terminar)     (E2E_PORT=3219 por defecto; E2E_MODES="jwt filter")
+set -u
+cd "$(dirname "$0")/.."
+PORT="${E2E_PORT:-3219}"
+MODES="${E2E_MODES:-jwt filter}"
+export NEXT_DIST_DIR=.next-e2e
+
+eval "$(pnpm exec supabase status -o env 2>/dev/null | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY|JWT_SECRET)=')"
+case "${API_URL:-}" in
+  http://127.0.0.1:*|http://localhost:*) ;;
+  *) echo "E2E: Supabase local no disponible o API_URL no es local (${API_URL:-vacía}). ¿Corriste pnpm db:start?"; exit 2 ;;
+esac
+# Todo por entorno del proceso (gana sobre .env.local, que apunta al proyecto hospedado: no se lee ni se edita).
+export NEXT_PUBLIC_SUPABASE_URL="$API_URL" NEXT_PUBLIC_SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" SUPABASE_JWT_SECRET="$JWT_SECRET"
+export MIONG_ROOT_DOMAIN=localhost PLATFORM_HOST=plataforma.localhost RATE_LIMIT_PEPPER=e2e
+export TENANT_HEADER_SECRET="$(openssl rand -base64 48)"
+export CRON_SECRET="e2e-cron-$(openssl rand -hex 12)" META_APP_SECRET="e2e-meta-$(openssl rand -hex 12)" META_VERIFY_TOKEN="e2e-verify-$(openssl rand -hex 6)"
+export META_GRAPH_TOKEN= WHATSAPP_PHONE_NUMBER_ID= IG_USER_ID= PAGE_ID= RESEND_API_KEY= AI_GATEWAY_API_KEY=
+unset DEV_TENANT_SLUG # NODE_ENV=production en `next start`: sin ONG por defecto
+export E2E_BASE_URL="http://127.0.0.1:$PORT" E2E_PLATFORM_HOST=plataforma.localhost
+
+if lsof -i ":$PORT" >/dev/null 2>&1; then echo "E2E: el puerto $PORT está ocupado (E2E_PORT=otro)."; exit 2; fi
+
+LOGS="$(mktemp -d)"
+SERVER=""
+stop_server() {
+  if [ -n "$SERVER" ]; then
+    kill "$SERVER" 2>/dev/null
+    for _ in $(seq 1 20); do kill -0 "$SERVER" 2>/dev/null || break; sleep 0.25; done
+    kill -9 "$SERVER" 2>/dev/null
+    wait "$SERVER" 2>/dev/null
+    SERVER=""
+  fi
+  # next start deja un hijo: se libera el puerto por si quedó
+  for p in $(lsof -ti ":$PORT" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done
+}
+KEEP=0; [ "${1:-}" = "--no-build" ] && KEEP=1; [ "${1:-}" = "--keep-build" ] && KEEP=1
+TSCONFIG_CLEAN=0; git diff --quiet -- tsconfig.json && TSCONFIG_CLEAN=1
+cleanup() { stop_server; [ "$TSCONFIG_CLEAN" = 1 ] && git checkout -- tsconfig.json 2>/dev/null; [ "$KEEP" = 1 ] || rm -rf .next-e2e; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+if [ "${1:-}" != "--no-build" ] && [ ! -f .next-e2e/BUILD_ID ]; then
+  echo "# build (.next-e2e)"
+  TENANT_DB_MODE=filter pnpm exec next build >$LOGS/e2e-f3-build.log 2>&1 || { tail -30 $LOGS/e2e-f3-build.log; echo "FALLÓ el build"; exit 1; }
+fi
+
+FAIL=0
+for MODE in $MODES; do
+  echo "# ===== TENANT_DB_MODE=$MODE ====="
+  TENANT_DB_MODE="$MODE" pnpm exec next start -p "$PORT" >$LOGS/e2e-f3-server-"$MODE".log 2>&1 &
+  SERVER=$!
+  READY=0
+  for _ in $(seq 1 60); do curl -s -o /dev/null -H "Host: listo.invalid" "$E2E_BASE_URL/" && { READY=1; break; }; sleep 0.5; done
+  if [ "$READY" != 1 ]; then echo "FALLÓ: el servidor no levantó (log: $LOGS/e2e-f3-server-$MODE.log)"; FAIL=1; stop_server; break; fi
+  E2E_DB_MODE="$MODE" pnpm exec vitest run -c vitest.e2e.config.ts || FAIL=1
+  stop_server
+done
+[ "$FAIL" = 0 ] && echo "E2E F3: OK (modos: $MODES)" || echo "E2E F3: FALLÓ"
+exit "$FAIL"
