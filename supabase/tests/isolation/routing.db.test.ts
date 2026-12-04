@@ -1,10 +1,17 @@
+import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { createHostCache } from "@/lib/tenant/host-cache";
+import type { HostConfig } from "@/lib/tenant/host";
+import { resolveHost } from "@/lib/tenant/lookup";
+import type { Database } from "@/types/database.types";
 import { RESERVED_SLUGS } from "@/lib/tenant/slugs";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey, PLATFORM_TABLES } from "./guard";
-import { restAs, signTenantServiceJwt, type RestResult } from "./rest";
+import { localEnv, restAs, signTenantServiceJwt, type RestResult } from "./rest";
+
+vi.mock("server-only", () => ({})); // lookup.ts es server-only; acá corre en Node
 
 // Task 2 de la Fase 3 (migración 0038): slugs válidos, redirecciones de slug (12 meses) y estado de dominios.
 
@@ -323,5 +330,50 @@ describe("permisos", () => {
     expect(rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
     const keys = (await collectIsolationGaps(db)).map(gapKey);
     expect(keys.filter((k) => /tenant_slug_redirects|set_primary_domain|is_reserved_slug|tenants_slug_change/.test(k))).toEqual([]);
+  });
+});
+
+describe("resolveHost (Task 3)", () => {
+  const cfg: HostConfig = { rootDomain: "miong.com.ar", platformHost: "app.miong.com.ar", devTenantSlug: null, production: true };
+  const resolve = (host: string) => {
+    const env = localEnv();
+    const client = createClient<Database>(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    // caché propia por llamada: cada caso consulta la base de verdad
+    return resolveHost(host, cfg, { cache: createHostCache({ ttlMs: 30_000, negativeTtlMs: 5_000, maxEntries: 10 }), client });
+  };
+  const hosts = ["b-propio.resolve.test", "b-pendiente.resolve.test", "c-propio.resolve.test"];
+
+  beforeAll(async () => {
+    await addDomain(TENANTS.B.id, hosts[0], true);
+    await addDomain(TENANTS.B.id, hosts[1], false);
+    await addDomain(TENANTS.C.id, hosts[2], true);
+  }, T);
+  afterAll(async () => {
+    await db.query("delete from public.tenant_domains where hostname = any($1)", [hosts]);
+    await db.query("delete from public.tenant_slug_redirects where old_slug = 'ong-vieja'");
+  }, T);
+
+  test("subdominio de A → A; dominio propio verificado de B → B", async () => {
+    await expect(resolve("ong-a.miong.com.ar")).resolves.toMatchObject({ kind: "tenant", tenant: { id: TENANTS.A.id, slug: "ong-a" } });
+    await expect(resolve(hosts[0])).resolves.toMatchObject({ kind: "tenant", tenant: { id: TENANTS.B.id, host: hosts[0] } });
+  });
+
+  test("dominio propio sin verificar → not_found", async () => {
+    await expect(resolve(hosts[1])).resolves.toEqual({ kind: "not_found" });
+  });
+
+  test("ONG C (suspendida) → not_found por subdominio y por dominio", async () => {
+    await expect(resolve("ong-c.miong.com.ar")).resolves.toEqual({ kind: "not_found" });
+    await expect(resolve(hosts[2])).resolves.toEqual({ kind: "not_found" });
+  });
+
+  test("slug viejo → redirect al slug actual (sin path: lo agrega el proxy)", async () => {
+    await db.query("insert into public.tenant_slug_redirects (old_slug, tenant_id) values ('ong-vieja', $1)", [TENANTS.A.id]);
+    await expect(resolve("ong-vieja.miong.com.ar")).resolves.toEqual({ kind: "redirect", location: "https://ong-a.miong.com.ar" });
+  });
+
+  test("host del tenant _platform por subdominio → not_found", async () => {
+    const { rows } = await db.query("select slug from public.tenants where id = $1", [PLATFORM_TENANT]);
+    await expect(resolve(`${rows[0].slug}.miong.com.ar`)).resolves.toEqual({ kind: "not_found" });
   });
 });

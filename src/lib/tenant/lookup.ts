@@ -1,0 +1,76 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { Database } from "@/types/database.types";
+import { PLATFORM_TENANT_ID } from "./constants";
+import { classifyHost, normalizeHost, type HostConfig } from "./host";
+import { hostCache, type HostCache, type HostResolution } from "./host-cache";
+
+export type { HostResolution, ResolvedTenant } from "./host-cache";
+
+type TenantRow = { id: string; slug: string; name: string; status: string };
+// Supabase tipa los joins como objeto o arreglo según la relación: se normaliza.
+const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
+
+/**
+ * Resuelve el Host de un request a una ONG, la plataforma, una redirección de slug viejo o not_found.
+ * Falla cerrado: un error de la base LANZA (nunca cae a otra ONG) y no se guarda en caché.
+ * Devuelve la redirección sin path ni query: los agrega el proxy.
+ */
+export async function resolveHost(
+  rawHost: string | null,
+  cfg: HostConfig,
+  deps: { cache?: HostCache; client?: SupabaseClient<Database> } = {},
+): Promise<HostResolution> {
+  const host = normalizeHost(rawHost);
+  const cls = classifyHost(rawHost, cfg);
+  if (!host || cls.kind === "unknown") return { kind: "not_found" };
+  if (cls.kind === "platform") return { kind: "platform", host };
+
+  const cache = deps.cache ?? hostCache;
+  const hit = cache.get(host);
+  if (hit) return hit;
+
+  const client = deps.client ?? (createAdminClient() as unknown as SupabaseClient<Database>);
+  const result = cls.kind === "custom" ? await byCustomDomain(client, cls.hostname, host) : await bySlug(client, cls.slug, host, cfg);
+  cache.set(host, result);
+  return result;
+}
+
+async function byCustomDomain(client: SupabaseClient<Database>, hostname: string, host: string): Promise<HostResolution> {
+  const { data, error } = await client
+    .from("tenant_domains")
+    .select("hostname, tenants!inner(id, slug, name, status)")
+    .eq("hostname", hostname)
+    .not("verified_at", "is", null)
+    .eq("tenants.status", "active")
+    .maybeSingle();
+  if (error) throw new Error(`resolveHost: ${error.message}`);
+  const t = one((data as { tenants?: TenantRow | TenantRow[] } | null)?.tenants);
+  if (!t || t.status !== "active" || t.id === PLATFORM_TENANT_ID) return { kind: "not_found" };
+  return { kind: "tenant", tenant: { id: t.id, slug: t.slug, name: t.name, host } };
+}
+
+async function bySlug(client: SupabaseClient<Database>, slug: string, host: string, cfg: HostConfig): Promise<HostResolution> {
+  const { data, error } = await client
+    .from("tenants")
+    .select("id, slug, name, status")
+    .eq("slug", slug)
+    .eq("status", "active")
+    .neq("id", PLATFORM_TENANT_ID)
+    .maybeSingle();
+  if (error) throw new Error(`resolveHost: ${error.message}`);
+  if (data) return { kind: "tenant", tenant: { id: data.id, slug: data.slug, name: data.name, host } };
+
+  // Slug viejo: redirige al slug actual de esa ONG, solo si sigue activa.
+  const red = await client
+    .from("tenant_slug_redirects")
+    .select("tenant_id, tenants!inner(slug, status)")
+    .eq("old_slug", slug)
+    .maybeSingle();
+  if (red.error) throw new Error(`resolveHost: ${red.error.message}`);
+  const t = one((red.data as { tenants?: Pick<TenantRow, "slug" | "status"> | Pick<TenantRow, "slug" | "status">[] } | null)?.tenants);
+  const tenantId = (red.data as { tenant_id?: string } | null)?.tenant_id;
+  if (!t || t.status !== "active" || tenantId === PLATFORM_TENANT_ID) return { kind: "not_found" };
+  return { kind: "redirect", location: `https://${t.slug}.${cfg.rootDomain}` };
+}
