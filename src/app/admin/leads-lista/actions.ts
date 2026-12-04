@@ -1,16 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { requirePermission, requireUser } from "@/lib/auth/roles";
+import { requirePermission } from "@/lib/auth/roles";
 import { can, normalizeRole } from "@/lib/auth/permissions";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { canSetLeadStatus } from "@/lib/leads/status";
 import { leadEditSchema, type LeadEditInput } from "@/lib/leads/edit";
 import type { LeadFilters } from "@/lib/leads/filters";
 
 const PAGE_SIZE = 25 as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 
 export type LeadRow = {
   id: string;
@@ -76,8 +76,8 @@ export async function getLeads(filters: LeadFilters): Promise<{
   page: number;
   pageSize: 25;
 }> {
-  await requirePermission("bandeja");
-  const supabase = await createServerClient();
+  const { tenantId, id: sessionUserId } = await requirePermission("bandeja");
+  const supabase = getTenantDb(tenantId);
 
   const q = filters.q?.replace(/[,()%*"\\_]/g, " ").trim();
   // !inner solo con búsqueda: filtra los leads padre (y el count) por el contacto.
@@ -99,10 +99,7 @@ export async function getLeads(filters: LeadFilters): Promise<{
   if (filters.assigned === "none") {
     query = query.is("assigned_to", null);
   } else if (filters.assigned === "me") {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    query = query.eq("assigned_to", user?.id ?? "");
+    query = query.eq("assigned_to", sessionUserId);
   } else if (filters.assigned) {
     query = query.eq("assigned_to", filters.assigned);
   }
@@ -140,7 +137,7 @@ export async function getLeads(filters: LeadFilters): Promise<{
   return { rows, total: count ?? 0, page: filters.page, pageSize: PAGE_SIZE };
 }
 
-type Supabase = Awaited<ReturnType<typeof createServerClient>>;
+type Supabase = TenantDb;
 type AssignableUsers = { id: string; full_name: string | null }[];
 
 async function fetchAssignableUsers(supabase: Supabase): Promise<AssignableUsers> {
@@ -206,40 +203,35 @@ async function fetchLeadDetail(
 }
 
 export async function getAssignableUsers(): Promise<AssignableUsers> {
-  await requirePermission("bandeja");
-  return fetchAssignableUsers(await createServerClient());
+  const { tenantId } = await requirePermission("bandeja");
+  return fetchAssignableUsers(getTenantDb(tenantId));
 }
 
 export async function getLeadDetail(
   leadId: string,
 ): Promise<LeadDetail | null> {
-  await requirePermission("bandeja");
-  return fetchLeadDetail(await createServerClient(), leadId);
+  const { tenantId } = await requirePermission("bandeja");
+  if (!UUID.test(leadId)) return null;
+  return fetchLeadDetail(getTenantDb(tenantId), leadId);
 }
 
-/** Detalle + usuarios asignables en UNA sola ida y vuelta a la base (RPC lead_drawer).
- *  Los Server Actions se ejecutan de a uno y cada consulta a Supabase cuesta ~300 ms,
- *  así que se evita encadenar auth + perfil + lead + eventos + consentimientos. */
+/** Detalle del lead + usuarios asignables, los dos de la ONG de la sesión (en paralelo). */
 export async function getLeadDrawerData(
   leadId: string,
 ): Promise<{ detail: LeadDetail | null; users: AssignableUsers }> {
-  await requirePermission("bandeja");
-  const supabase = await createServerClient();
-  const { data, error } = await supabase.rpc("lead_drawer", { p_lead_id: leadId });
-  if (error) {
-    console.error("[leads-lista] lead_drawer falló", { leadId, error });
-    throw new Error("lead_drawer_failed");
-  }
-  const res = (data ?? null) as { detail: LeadDetail | null; users: AssignableUsers } | null;
-  // null = sin perfil de staff: mismo comportamiento que requirePermission (acceso denegado).
-  if (!res) redirect("/acceso-denegado");
-  return { detail: res.detail ?? null, users: res.users ?? [] };
+  const { tenantId } = await requirePermission("bandeja");
+  const db = getTenantDb(tenantId);
+  const [detail, users] = await Promise.all([
+    UUID.test(leadId) ? fetchLeadDetail(db, leadId) : Promise.resolve(null),
+    fetchAssignableUsers(db),
+  ]);
+  return { detail, users };
 }
 
 type MutationResult = { ok: boolean; error?: string };
 
 async function recordEvent(
-  supabase: Awaited<ReturnType<typeof createServerClient>>,
+  supabase: TenantDb,
   event: {
     lead_id: string;
     actor_id: string;
@@ -247,7 +239,7 @@ async function recordEvent(
     data: Record<string, unknown>;
   },
 ): Promise<boolean> {
-  const { error } = await supabase.from("lead_events").insert(event);
+  const { error } = await supabase.from("lead_events").insert(event as never);
   if (error) {
     console.error("[leads-lista] lead_events insert falló", {
       kind: event.kind,
@@ -258,28 +250,23 @@ async function recordEvent(
   return !error;
 }
 
-/** actor_id siempre sale de la sesión, nunca de un argumento del cliente. */
-async function sessionActorId(
-  supabase: Awaited<ReturnType<typeof createServerClient>>,
-): Promise<string | null> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user?.id ?? null;
-}
-
 export async function assignLead(
   leadId: string,
   userId: string | null,
 ): Promise<MutationResult> {
-  await requirePermission("bandeja");
-  const supabase = await createServerClient();
-  const actorId = await sessionActorId(supabase);
-  if (!actorId) return { ok: false, error: "sin_sesion" };
+  const { tenantId, id: actorId } = await requirePermission("bandeja");
+  if (!UUID.test(leadId)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
+  // El lead tiene que ser de la ONG de la sesión ANTES de cualquier escritura.
+  const { data: own } = await supabase.from("leads").select("id").eq("id", leadId).maybeSingle();
+  if (!own) return NOT_FOUND;
 
   if (userId) {
     // Solo se asigna a quien opera la bandeja.
-    const { data: target } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+    // `profiles` por getTenantDb: un usuario de otra ONG no existe acá y da `destino_invalido`.
+    const { data: target } = UUID.test(userId)
+      ? await supabase.from("profiles").select("role").eq("id", userId).maybeSingle()
+      : { data: null };
     if (!can(normalizeRole((target as { role: string } | null)?.role), "bandeja")) {
       return { ok: false, error: "destino_invalido" };
     }
@@ -310,10 +297,9 @@ export async function setLeadStatus(
   leadId: string,
   status: string,
 ): Promise<MutationResult> {
-  await requirePermission("bandeja");
-  const supabase = await createServerClient();
-  const actorId = await sessionActorId(supabase);
-  if (!actorId) return { ok: false, error: "sin_sesion" };
+  const { tenantId, id: actorId } = await requirePermission("bandeja");
+  if (!UUID.test(leadId)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
 
   const { data: lead, error: readError } = await supabase
     .from("leads")
@@ -322,7 +308,7 @@ export async function setLeadStatus(
     .maybeSingle();
   if (readError)
     console.error("[leads-lista] setLeadStatus lectura falló", { leadId, readError });
-  if (readError || !lead) return { ok: false, error: "lead_no_encontrado" };
+  if (readError || !lead) return NOT_FOUND;
 
   // Guard server-side: no se confía en la UI.
   if (!canSetLeadStatus(lead.status, status, { converted: !!lead.converted_member_id }))
@@ -352,12 +338,13 @@ export async function addLeadNote(
   leadId: string,
   text: string,
 ): Promise<MutationResult> {
-  await requirePermission("bandeja");
+  const { tenantId, id: actorId } = await requirePermission("bandeja");
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: "texto_vacio" };
-  const supabase = await createServerClient();
-  const actorId = await sessionActorId(supabase);
-  if (!actorId) return { ok: false, error: "sin_sesion" };
+  if (!UUID.test(leadId)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
+  const { data: own } = await supabase.from("leads").select("id").eq("id", leadId).maybeSingle();
+  if (!own) return NOT_FOUND;
 
   const ok = await recordEvent(supabase, {
     lead_id: leadId,
@@ -375,7 +362,8 @@ export async function updateLead(
   leadId: string,
   input: LeadEditInput,
 ): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
-  await requirePermission("bandeja");
+  const { tenantId } = await requirePermission("bandeja");
+  if (!UUID.test(leadId)) return NOT_FOUND;
   const parsed = leadEditSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -387,13 +375,13 @@ export async function updateLead(
   }
   const { display_name, phone, email, ...leadFields } = parsed.data;
 
-  const supabase = await createServerClient();
+  const supabase = getTenantDb(tenantId);
   const { data: lead, error: readError } = await supabase
     .from("leads")
     .select("contact_id")
     .eq("id", leadId)
     .maybeSingle();
-  if (readError || !lead) return { ok: false, error: "lead_no_encontrado" };
+  if (readError || !lead) return NOT_FOUND;
 
   if (lead.contact_id) {
     const { error } = await supabase
@@ -416,19 +404,19 @@ export async function updateLead(
 
 /** Elimina un lead (y su historial, por cascada). Solo admin. Los leads ya convertidos a socio no se borran. */
 export async function deleteLead(leadId: string): Promise<MutationResult> {
-  await requirePermission("eliminar");
-  const supabase = await createServerClient();
-  const { data: lead, error: readError } = await supabase
+  const { tenantId } = await requirePermission("eliminar");
+  if (!UUID.test(leadId)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  const { data: lead, error: readError } = await db
     .from("leads")
     .select("id,converted_member_id")
     .eq("id", leadId)
     .maybeSingle();
-  if (readError || !lead) return { ok: false, error: "lead_no_encontrado" };
+  if (readError || !lead) return NOT_FOUND;
   if (lead.converted_member_id)
     return { ok: false, error: "Este lead ya fue convertido a socio: no se puede eliminar." };
 
-  // Sin policy de DELETE para authenticated: el borrado va por service_role.
-  const { data, error } = await createAdminClient().from("leads").delete().eq("id", leadId).select("id");
+  const { data, error } = await db.from("leads").delete().eq("id", leadId).select("id");
   if (error || !data || data.length === 0) {
     console.error("[leads-lista] deleteLead falló", { leadId, error });
     return { ok: false, error: "No se pudo eliminar el lead." };

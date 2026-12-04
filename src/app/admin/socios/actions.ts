@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { scopeDoctorId } from "@/lib/auth/scope";
 import { patientContactIds } from "@/lib/auth/patients";
@@ -77,20 +76,26 @@ export type MemberDetail = {
   lead: { id: string } | null;
 };
 
-async function getUser() {
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
+const MEMBER_INPUT_KEYS = [
+  "first_name", "last_name", "dni", "birth_date", "address", "province", "phone", "email", "display_name",
+  "fee_amount", "fee_period", "next_due_date", "cultivation_active", "notes",
+] as const;
+
+/** Solo las columnas de MemberInput: un cuerpo con tenant_id/status/contact_id/source_lead_id no llega a la base. */
+function pickMemberInput(input: Partial<MemberInput>): Partial<MemberInput> {
+  const out: Record<string, unknown> = {};
+  for (const k of MEMBER_INPUT_KEYS) if (k in input) out[k] = (input as Record<string, unknown>)[k];
+  return out as Partial<MemberInput>;
 }
 
 export async function createMember(
   input: MemberInput,
 ): Promise<{ ok: boolean; memberId?: string; error?: string }> {
-  await requirePermission("socios.editar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("socios.editar");
+  const supabase = getTenantDb(tenantId);
+  input = pickMemberInput(input) as MemberInput;
 
   const { contact: contactData, member: memberData } = splitInput(input);
   const email = input.email?.trim() || null;
@@ -120,7 +125,7 @@ export async function createMember(
 
   const { data, error } = await supabase
     .from("members")
-    .insert({ ...memberData, contact_id: contactId, origin: "directa" })
+    .insert({ ...memberData, contact_id: contactId, origin: "directa" } as never)
     .select("id")
     .single();
   if (error) {
@@ -134,34 +139,25 @@ export async function updateMember(
   memberId: string,
   input: Partial<MemberInput>,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("socios.editar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(memberId)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
 
-  const { contact, member } = splitInput(input);
+  // El socio tiene que ser de la ONG de la sesión ANTES de escribir nada (socio ni contacto).
+  const { data: own } = await supabase.from("members").select("id,contact_id").eq("id", memberId).maybeSingle();
+  if (!own) return NOT_FOUND;
+
+  const { contact, member } = splitInput(pickMemberInput(input));
 
   if (Object.keys(member).length) {
-    const { error } = await supabase
-      .from("members")
-      .update(member)
-      .eq("id", memberId);
+    const { error } = await supabase.from("members").update(member as never).eq("id", memberId);
     if (error) {
       return { ok: false, error: memberErrorCode(error) };
     }
   }
 
   if (Object.keys(contact).length) {
-    const { data: m } = await supabase
-      .from("members")
-      .select("contact_id")
-      .eq("id", memberId)
-      .maybeSingle();
-    const contactId = (m as { contact_id: string } | null)?.contact_id;
-    if (!contactId) return { ok: false, error: "no_encontrado" };
-    const { error } = await supabase
-      .from("contacts")
-      .update(contact)
-      .eq("id", contactId);
+    const { error } = await supabase.from("contacts").update(contact as never).eq("id", own.contact_id);
     if (error) return { ok: false, error: "contacto_error" };
   }
 
@@ -174,10 +170,9 @@ export async function setMemberStatus(
   memberId: string,
   status: MemberStatus,
 ): Promise<void> {
-  await requirePermission("socios.editar");
-  const { supabase, user } = await getUser();
-  if (!user) return;
-  await supabase.from("members").update({ status }).eq("id", memberId);
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(memberId) || (status !== "activo" && status !== "inactivo")) return;
+  await getTenantDb(tenantId).from("members").update({ status }).eq("id", memberId);
   revalidatePath("/admin/socios");
   revalidatePath(`/admin/socios/${memberId}`);
 }
@@ -191,10 +186,10 @@ export async function listMembers(filter?: {
   q?: string;
 }): Promise<MemberRow[]> {
   // Médico: solo sus pacientes. Tesorería: lectura de todos.
-  const scope = scopeDoctorId(await requireAnyPermission("socios.todos", "socios.propios"), "socios");
+  const profile = await requireAnyPermission("socios.todos", "socios.propios");
+  const scope = scopeDoctorId(profile, "socios");
   if (scope === null) return [];
-  const { supabase, user } = await getUser();
-  if (!user) return [];
+  const supabase = getTenantDb(profile.tenantId);
   let ownContacts: string[] | null = null;
   if (scope !== "all") {
     ownContacts = [...(await patientContactIds(supabase as never, scope))];
@@ -232,10 +227,11 @@ export async function listMembers(filter?: {
 export async function getMember(
   memberId: string,
 ): Promise<MemberDetail | null> {
-  const scope = scopeDoctorId(await requireAnyPermission("socios.todos", "socios.propios"), "socios");
+  const profile = await requireAnyPermission("socios.todos", "socios.propios");
+  const scope = scopeDoctorId(profile, "socios");
   if (scope === null) return null;
-  const { supabase, user } = await getUser();
-  if (!user) return null;
+  if (!UUID.test(memberId)) return null;
+  const supabase = getTenantDb(profile.tenantId);
   const { data } = await supabase
     .from("members")
     .select("*,contact:contacts(id,display_name,phone,email)")
@@ -256,10 +252,14 @@ export async function getMember(
 export async function deleteMember(
   memberId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("eliminar");
-  const admin = createAdminClient();
-  const count = async (table: string) => {
-    const { count: n } = await admin
+  const { tenantId } = await requirePermission("eliminar");
+  if (!UUID.test(memberId)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  // Un socio de otra ONG no existe para esta sesión: ni se cuentan sus movimientos ni se borra.
+  const { data: own } = await db.from("members").select("id").eq("id", memberId).maybeSingle();
+  if (!own) return NOT_FOUND;
+  const count = async (table: "dispensations" | "member_payments" | "finance_movements") => {
+    const { count: n } = await db
       .from(table)
       .select("id", { count: "exact", head: true })
       .eq("member_id", memberId);
@@ -271,7 +271,7 @@ export async function deleteMember(
     count("finance_movements"),
   ]);
   if (disp + pays + movs > 0) return { ok: false, error: "con_historial" };
-  const { data, error } = await admin
+  const { data, error } = await db
     .from("members")
     .delete()
     .eq("id", memberId)

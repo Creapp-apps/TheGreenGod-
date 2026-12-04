@@ -1,12 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 type Call = [string, unknown[]];
 const h = vi.hoisted(() => ({
   calls: [] as [string, unknown[]][],
   tables: [] as string[],
   results: {} as Record<string, unknown>,
-  userId: "u1" as string | null,
-  rpc: { data: null, error: null } as { data: unknown; error: unknown },
 }));
 
 function builder(table: string) {
@@ -14,10 +12,10 @@ function builder(table: string) {
   let mode = "";
   const result = () =>
     h.results[`${table}.${mode}`] ?? h.results[table] ?? { data: [], error: null, count: 0 };
-  for (const m of ["select", "eq", "is", "or", "order", "range", "update", "insert", "in"]) {
+  for (const m of ["select", "eq", "is", "or", "order", "range", "update", "insert", "delete", "in"]) {
     b[m] = (...args: unknown[]) => {
       h.calls.push([`${table}.${m}`, args]);
-      if (m === "update" || m === "insert") mode = m;
+      if (m === "update" || m === "insert" || m === "delete") mode = m;
       return b;
     };
   }
@@ -27,39 +25,36 @@ function builder(table: string) {
 }
 
 vi.mock("server-only", () => ({}));
-const adminDelete = vi.hoisted(() => ({ result: { data: [{ id: "l1" }], error: null } as { data: unknown; error: unknown }, calls: 0 }));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      delete: () => ({
-        eq: () => ({ select: async () => { adminDelete.calls++; return adminDelete.result; } }),
-      }),
-    }),
-  }),
-}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const L1 = "33333333-3333-4333-8333-333333333331";
+const P9 = "44444444-4444-4444-8444-444444444449";
+const roleState = vi.hoisted(() => ({ deny: false, perms: [] as string[], dbIds: [] as string[], fake: null as unknown }));
 vi.mock("@/lib/auth/roles", () => ({
-  requirePermission: vi.fn(async () => ({})),
-  requireUser: vi.fn(async () => ({ id: "u1", email: null })),
-}));
-const redirectMock = vi.hoisted(() => vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }));
-vi.mock("next/navigation", () => ({ redirect: redirectMock }));
-vi.mock("@/lib/supabase/server", () => ({
-  createServerClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: h.userId ? { id: h.userId } : null } }) },
-    rpc: async (fn: string, args: unknown) => {
-      h.calls.push([`rpc.${fn}`, [args]]);
-      return h.rpc;
-    },
-    from: (t: string) => {
-      h.tables.push(t);
-      return builder(t);
-    },
+  requirePermission: vi.fn(async (p: string) => {
+    roleState.perms.push(p);
+    if (roleState.deny) throw new Error("NEXT_REDIRECT");
+    return { id: "u1", tenantId: "11111111-1111-4111-8111-111111111111", role: "presidente", active: true };
   }),
+}));
+vi.mock("@/lib/tenant/db", async (orig) => ({
+  ...(await orig<object>()),
+  getTenantDb: (id: string) => {
+    roleState.dbIds.push(id);
+    return roleState.fake ?? {
+      from: (t: string) => {
+        h.tables.push(t);
+        return builder(t);
+      },
+    };
+  },
 }));
 
 import { requirePermission } from "@/lib/auth/roles";
 import { revalidatePath } from "next/cache";
+import { assertAllScoped, type RecordedRequest } from "@/lib/tenant/testing/instrumented";
+import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
 import { addLeadNote, assignLead, getAssignableUsers, getLeadDetail, deleteLead, getLeadDrawerData, getLeads, setLeadStatus, updateLead } from "./actions";
 
 const find = (name: string) => h.calls.filter((c: Call) => c[0] === name);
@@ -69,7 +64,6 @@ describe("getLeads", () => {
     h.calls.length = 0;
     h.tables.length = 0;
     h.results = { leads: { data: [], error: null, count: 0 } };
-    h.userId = "u1";
   });
 
   test("requiere rol agente, count exact, sin notes, orden estable", async () => {
@@ -129,7 +123,7 @@ describe("getLeads", () => {
   test("mapea a LeadRow con fallbacks null", async () => {
     h.results.leads = {
       data: [
-        { id: "l1", status: "nuevo", classification: null, channel_source: null, created_at: "t", contacts: null, assignee: null, converted_member_id: null },
+        { id: L1, status: "nuevo", classification: null, channel_source: null, created_at: "t", contacts: null, assignee: null, converted_member_id: null },
       ],
       error: null,
       count: 51,
@@ -137,7 +131,7 @@ describe("getLeads", () => {
     const res = await getLeads({ page: 1 });
     expect(res.total).toBe(51);
     expect(res.rows[0]).toEqual({
-      id: "l1", status: "nuevo", classification: null, channel_source: null,
+      id: L1, status: "nuevo", classification: null, channel_source: null,
       created_at: "t", contact: null, assignee: null, converted_member_id: null,
     });
   });
@@ -148,7 +142,7 @@ describe("getLeads contacto poblado", () => {
     const contacts = { display_name: "Ana", phone: "1", email: "a@b.c" };
     h.calls.length = 0;
     h.results = {
-      leads: { data: [{ id: "l1", status: "nuevo", created_at: "t", contacts, assignee: { id: "p1", full_name: "Seba" }, converted_member_id: null }], error: null, count: 1 },
+      leads: { data: [{ id: L1, status: "nuevo", created_at: "t", contacts, assignee: { id: "p1", full_name: "Seba" }, converted_member_id: null }], error: null, count: 1 },
     };
     const res = await getLeads({ page: 1 });
     expect(res.rows[0].contact).toEqual(contacts);
@@ -187,17 +181,17 @@ describe("getLeadDetail", () => {
     h.calls.length = 0;
     h.tables.length = 0;
     h.results = {
-      leads: { data: { id: "l1", status: "nuevo", contact_id: "c1", notes: "DNI 1", contact: { display_name: "Ana", phone: null, email: null } }, error: null },
+      leads: { data: { id: L1, status: "nuevo", contact_id: "c1", notes: "DNI 1", contact: { display_name: "Ana", phone: null, email: null } }, error: null },
       consents: { data: [{ kind: "datos", accepted_at: "t" }], error: null },
       lead_events: { data: [{ kind: "nota", data: {}, created_at: "t", actor: { full_name: "Seba" } }], error: null },
     };
   });
   test("trae lead + consents + lead_events", async () => {
-    const d = await getLeadDetail("l1");
+    const d = await getLeadDetail(L1);
     expect(requirePermission).toHaveBeenCalledWith("bandeja");
     expect(h.tables).toEqual(expect.arrayContaining(["leads", "consents", "lead_events"]));
     expect(find("consents.eq")[0][1]).toEqual(["contact_id", "c1"]);
-    expect(find("lead_events.eq")[0][1]).toEqual(["lead_id", "l1"]);
+    expect(find("lead_events.eq")[0][1]).toEqual(["lead_id", L1]);
     expect(find("lead_events.order")[0][1]).toEqual(["created_at", { ascending: true }]);
     expect(d?.consents).toHaveLength(1);
     expect(d?.events[0].actor?.full_name).toBe("Seba");
@@ -208,8 +202,8 @@ describe("getLeadDetail", () => {
     expect(await getLeadDetail("x")).toBeNull();
   });
   test("sin contact_id no consulta consents", async () => {
-    h.results.leads = { data: { id: "l1", status: "nuevo", contact_id: null, notes: null, contact: null }, error: null };
-    const d = await getLeadDetail("l1");
+    h.results.leads = { data: { id: L1, status: "nuevo", contact_id: null, notes: null, contact: null }, error: null };
+    const d = await getLeadDetail(L1);
     expect(h.tables).not.toContain("consents");
     expect(d?.consents).toEqual([]);
   });
@@ -219,7 +213,6 @@ describe("mutaciones", () => {
   beforeEach(() => {
     h.calls.length = 0;
     h.tables.length = 0;
-    h.userId = "u1";
     h.results = {};
     vi.mocked(revalidatePath).mockClear();
   });
@@ -229,44 +222,44 @@ describe("mutaciones", () => {
   describe("assignLead", () => {
     test("no se asigna a quien no opera la bandeja (médico, tesorería, inexistente)", async () => {
       h.results["profiles"] = { data: { role: "medico" }, error: null };
-      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
-      expect(await assignLead("l1", "p9")).toEqual({ ok: false, error: "destino_invalido" });
+      h.results["leads.update"] = { data: [{ id: L1 }], error: null };
+      expect(await assignLead(L1, P9)).toEqual({ ok: false, error: "destino_invalido" });
       expect(updates()).toHaveLength(0);
       h.results["profiles"] = { data: null, error: null };
-      expect((await assignLead("l1", "p9")).ok).toBe(false);
+      expect((await assignLead(L1, P9)).ok).toBe(false);
     });
     test("ok: update + evento con actor de sesion", async () => {
       h.results["profiles"] = { data: { role: "administracion" }, error: null };
-      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
-      const res = await assignLead("l1", "p9");
+      h.results["leads.update"] = { data: [{ id: L1 }], error: null };
+      const res = await assignLead(L1, P9);
       expect(requirePermission).toHaveBeenCalledWith("bandeja");
       expect(res).toEqual({ ok: true });
-      expect(updates()[0][1]).toEqual([{ assigned_to: "p9" }]);
+      expect(updates()[0][1]).toEqual([{ assigned_to: P9 }]);
       expect(inserts()[0][1]).toEqual([
-        { lead_id: "l1", actor_id: "u1", kind: "asignacion", data: { assigned_to: "p9" } },
+        { lead_id: L1, actor_id: "u1", kind: "asignacion", data: { assigned_to: P9 } },
       ]);
       expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
     });
     test("0 filas -> error sin evento", async () => {
       h.results["profiles"] = { data: { role: "administracion" }, error: null };
       h.results["leads.update"] = { data: [], error: null };
-      const res = await assignLead("l1", "p9");
+      const res = await assignLead(L1, P9);
       expect(res.ok).toBe(false);
       expect(res.error).toBeTruthy();
       expect(inserts()).toHaveLength(0);
     });
     test("userId null desasigna", async () => {
-      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
-      await assignLead("l1", null);
+      h.results["leads.update"] = { data: [{ id: L1 }], error: null };
+      await assignLead(L1, null);
       expect(updates()[0][1]).toEqual([{ assigned_to: null }]);
       expect(inserts()[0][1][0]).toMatchObject({ data: { assigned_to: null } });
     });
-    test("sin sesion -> error sin update", async () => {
+    test("lead de otra ONG (no aparece para la sesión) -> no_encontrado sin update ni evento", async () => {
       h.results["profiles"] = { data: { role: "administracion" }, error: null };
-      h.userId = null;
-      const res = await assignLead("l1", "p9");
-      expect(res.ok).toBe(false);
+      h.results["leads"] = { data: null, error: null };
+      expect(await assignLead(L1, P9)).toEqual({ ok: false, error: "no_encontrado" });
       expect(updates()).toHaveLength(0);
+      expect(inserts()).toHaveLength(0);
     });
   });
 
@@ -279,7 +272,7 @@ describe("mutaciones", () => {
       "rechaza %s sin update ni evento",
       async (st) => {
         h.results.leads = lead();
-        const res = await setLeadStatus("l1", st);
+        const res = await setLeadStatus(L1, st);
         expect(res).toEqual({ ok: false, error: "status_invalido" });
         expect(updates()).toHaveLength(0);
         expect(inserts()).toHaveLength(0);
@@ -287,32 +280,32 @@ describe("mutaciones", () => {
     );
     test("rechaza lead convertido", async () => {
       h.results.leads = lead({ converted_member_id: "m1" });
-      const res = await setLeadStatus("l1", "en_seguimiento");
+      const res = await setLeadStatus(L1, "en_seguimiento");
       expect(res).toEqual({ ok: false, error: "status_invalido" });
       expect(updates()).toHaveLength(0);
       expect(inserts()).toHaveLength(0);
     });
     test("lead inexistente -> error", async () => {
       h.results.leads = { data: null, error: null };
-      const res = await setLeadStatus("l1", "en_seguimiento");
+      const res = await setLeadStatus(L1, "en_seguimiento");
       expect(res.ok).toBe(false);
       expect(updates()).toHaveLength(0);
     });
     test("movimiento valido actualiza y loguea from/to", async () => {
       h.results.leads = lead();
-      h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
-      const res = await setLeadStatus("l1", "en_seguimiento");
+      h.results["leads.update"] = { data: [{ id: L1 }], error: null };
+      const res = await setLeadStatus(L1, "en_seguimiento");
       expect(res).toEqual({ ok: true });
       expect(updates()[0][1]).toEqual([{ status: "en_seguimiento" }]);
       expect(inserts()[0][1]).toEqual([
-        { lead_id: "l1", actor_id: "u1", kind: "status", data: { from: "nuevo", to: "en_seguimiento" } },
+        { lead_id: L1, actor_id: "u1", kind: "status", data: { from: "nuevo", to: "en_seguimiento" } },
       ]);
       expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
     });
     test("update con 0 filas -> error sin evento", async () => {
       h.results.leads = lead();
       h.results["leads.update"] = { data: [], error: null };
-      const res = await setLeadStatus("l1", "en_seguimiento");
+      const res = await setLeadStatus(L1, "en_seguimiento");
       expect(res.ok).toBe(false);
       expect(inserts()).toHaveLength(0);
     });
@@ -320,15 +313,15 @@ describe("mutaciones", () => {
 
   describe("addLeadNote", () => {
     test.each(["", "   \n "])("texto vacio %j -> texto_vacio", async (t) => {
-      const res = await addLeadNote("l1", t);
+      const res = await addLeadNote(L1, t);
       expect(res).toEqual({ ok: false, error: "texto_vacio" });
       expect(inserts()).toHaveLength(0);
     });
     test("ok inserta nota (trim) y no toca leads.notes", async () => {
-      const res = await addLeadNote("l1", "  hola  ");
+      const res = await addLeadNote(L1, "  hola  ");
       expect(res).toEqual({ ok: true });
       expect(inserts()[0][1]).toEqual([
-        { lead_id: "l1", actor_id: "u1", kind: "nota", data: { text: "hola" } },
+        { lead_id: L1, actor_id: "u1", kind: "nota", data: { text: "hola" } },
       ]);
       expect(updates()).toHaveLength(0);
       expect(revalidatePath).toHaveBeenCalledWith("/admin/leads");
@@ -336,7 +329,7 @@ describe("mutaciones", () => {
     test("error de insert -> ok false", async () => {
       h.results["lead_events.insert"] = { data: null, error: { message: "x" } };
       const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const res = await addLeadNote("l1", "hola");
+      const res = await addLeadNote(L1, "hola");
       expect(res.ok).toBe(false);
       spy.mockRestore();
     });
@@ -346,30 +339,24 @@ describe("mutaciones", () => {
 describe("getLeadDrawerData", () => {
   beforeEach(() => {
     h.calls.length = 0;
-    redirectMock.mockClear();
-  });
-  test("trae detalle y usuarios con UNA sola llamada rpc (sin consultas a tablas)", async () => {
     h.tables.length = 0;
-    h.rpc = { data: { detail: { id: "l1" }, users: [{ id: "u1", full_name: "Ana" }] }, error: null };
-    const r = await getLeadDrawerData("l1");
-    expect(r.detail).toEqual({ id: "l1" });
-    expect(r.users).toHaveLength(1);
-    expect(h.calls.filter(([n]) => n.startsWith("rpc."))).toEqual([["rpc.lead_drawer", [{ p_lead_id: "l1" }]]]);
-    expect(h.tables).toEqual([]);
+    h.results = {
+      leads: { data: { id: L1, status: "nuevo", contact_id: null, contact: null, assignee: null }, error: null },
+      lead_events: { data: [], error: null },
+      profiles: { data: [{ id: "u1", full_name: "Ana" }], error: null },
+    };
   });
-  test("lead inexistente: detail null", async () => {
-    h.rpc = { data: { detail: null, users: [] }, error: null };
+  test("trae detalle y usuarios de la ONG de la sesión, sin rpc", async () => {
+    const r = await getLeadDrawerData(L1);
+    expect(r.detail).toMatchObject({ id: L1 });
+    expect(r.users).toEqual([{ id: "u1", full_name: "Ana" }]);
+    expect(h.tables).toEqual(expect.arrayContaining(["leads", "lead_events", "profiles"]));
+    expect(h.calls.some(([n]) => n.startsWith("rpc."))).toBe(false);
+  });
+  test("lead inexistente o id no uuid: detail null", async () => {
+    h.results.leads = { data: null, error: null };
+    expect((await getLeadDrawerData(L1)).detail).toBeNull();
     expect((await getLeadDrawerData("x")).detail).toBeNull();
-  });
-  test("sin perfil de staff (rpc null): acceso denegado", async () => {
-    h.rpc = { data: null, error: null };
-    await expect(getLeadDrawerData("l1")).rejects.toThrow("REDIRECT:/acceso-denegado");
-  });
-  test("error de la rpc: lanza", async () => {
-    h.rpc = { data: null, error: { message: "boom" } };
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(getLeadDrawerData("l1")).rejects.toThrow("lead_drawer_failed");
-    spy.mockRestore();
   });
 });
 
@@ -379,18 +366,18 @@ describe("updateLead", () => {
     h.tables.length = 0;
     h.results = {
       leads: { data: { contact_id: "c1" }, error: null },
-      "leads.update": { data: [{ id: "l1" }], error: null },
+      "leads.update": { data: [{ id: L1 }], error: null },
       "contacts.update": { data: null, error: null },
     };
   });
   test("datos inválidos: no escribe", async () => {
-    const r = await updateLead("l1", { email: "mal" });
+    const r = await updateLead(L1, { email: "mal" });
     expect(r).toMatchObject({ ok: false, error: "datos_invalidos" });
     expect(r.fieldErrors?.email).toBeTruthy();
     expect(h.tables).toEqual([]);
   });
   test("actualiza contacto y lead", async () => {
-    const r = await updateLead("l1", { display_name: " Ana ", phone: "", dni: "30111222", edad: "34" });
+    const r = await updateLead(L1, { display_name: " Ana ", phone: "", dni: "30111222", edad: "34" });
     expect(r).toEqual({ ok: true });
     expect(find("contacts.update")[0][1]).toEqual([{ display_name: "Ana", phone: null, email: null }]);
     const upd = find("leads.update")[0][1][0] as Record<string, unknown>;
@@ -402,27 +389,97 @@ describe("updateLead", () => {
 describe("deleteLead", () => {
   beforeEach(() => {
     h.calls.length = 0;
-    adminDelete.calls = 0;
-    adminDelete.result = { data: [{ id: "l1" }], error: null };
+    h.results = {};
   });
+  const deletes = () => find("leads.delete");
   test("exige rol admin", async () => {
-    h.results = { leads: { data: { id: "l1", converted_member_id: null }, error: null } };
-    await deleteLead("l1");
+    h.results = { leads: { data: { id: L1, converted_member_id: null }, error: null } };
+    await deleteLead(L1);
     expect(requirePermission).toHaveBeenCalledWith("eliminar");
   });
   test("no borra leads ya convertidos a socio", async () => {
-    h.results = { leads: { data: { id: "l1", converted_member_id: "m1" }, error: null } };
-    const r = await deleteLead("l1");
+    h.results = { leads: { data: { id: L1, converted_member_id: "m1" }, error: null } };
+    const r = await deleteLead(L1);
     expect(r.ok).toBe(false);
-    expect(adminDelete.calls).toBe(0);
+    expect(deletes()).toHaveLength(0);
   });
-  test("borra con service_role", async () => {
-    h.results = { leads: { data: { id: "l1", converted_member_id: null }, error: null } };
-    expect(await deleteLead("l1")).toEqual({ ok: true });
-    expect(adminDelete.calls).toBe(1);
+  test("borra por getTenantDb de la ONG de la sesión", async () => {
+    roleState.dbIds.length = 0;
+    h.results = {
+      leads: { data: { id: L1, converted_member_id: null }, error: null },
+      "leads.delete": { data: [{ id: L1 }], error: null },
+    };
+    expect(await deleteLead(L1)).toEqual({ ok: true });
+    expect(deletes()).toHaveLength(1);
+    expect(new Set(roleState.dbIds)).toEqual(new Set([A]));
   });
-  test("lead inexistente", async () => {
+  test("lead inexistente o id no uuid -> no_encontrado", async () => {
     h.results = { leads: { data: null, error: null } };
-    expect(await deleteLead("x")).toEqual({ ok: false, error: "lead_no_encontrado" });
+    expect(await deleteLead(L1)).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await deleteLead("x")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(deletes()).toHaveLength(0);
+  });
+});
+
+describe("aislamiento por ONG (getTenantDb real en modo filter sobre un fetch simulado)", () => {
+  let requests: RecordedRequest[];
+  let exists: boolean;
+  beforeEach(() => {
+    roleState.deny = false;
+    roleState.perms = [];
+    roleState.dbIds = [];
+    exists = true;
+    const f = fakeRestTenantDb(A, (table, method) => {
+      if (!exists) return [];
+      if (table === "leads") return method === "GET" ? [{ id: L1, status: "nuevo", converted_member_id: null, contact_id: null }] : [{ id: L1 }];
+      if (table === "profiles") return [{ id: P9, role: "administracion", full_name: "Ana" }];
+      return [];
+    });
+    roleState.fake = f.db;
+    requests = f.requests;
+  });
+  afterAll(() => {
+    roleState.fake = null;
+  });
+
+  test("todas las actions quedan acotadas a A y solo piden getTenantDb(A)", async () => {
+    await getLeads({ page: 1 });
+    await getAssignableUsers();
+    await getLeadDetail(L1);
+    await getLeadDrawerData(L1);
+    await assignLead(L1, P9);
+    await setLeadStatus(L1, "en_seguimiento");
+    await addLeadNote(L1, "nota");
+    await updateLead(L1, { display_name: "Ana", tenant_id: B } as never);
+    await deleteLead(L1);
+    assertAllScoped(requests, A);
+    expect(new Set(roleState.dbIds)).toEqual(new Set([A]));
+    for (const r of requests.filter((x) => x.method === "POST" || x.method === "PATCH")) expect(JSON.stringify(r.body)).not.toContain(B);
+  });
+
+  test("lead de B (no existe en A): no_encontrado, sin escrituras", async () => {
+    exists = false;
+    expect(await assignLead(L1, null)).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await setLeadStatus(L1, "en_seguimiento")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await addLeadNote(L1, "x")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await updateLead(L1, { display_name: "x" })).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await deleteLead(L1)).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await getLeadDetail(L1)).toBeNull();
+    expect(requests.filter((r) => r.method !== "GET")).toEqual([]);
+    assertAllScoped(requests, A);
+  });
+
+  test("usuario destino de otra ONG -> destino_invalido sin update", async () => {
+    const f = fakeRestTenantDb(A, (table) => (table === "leads" ? [{ id: L1 }] : []));
+    roleState.fake = f.db;
+    expect(await assignLead(L1, P9)).toEqual({ ok: false, error: "destino_invalido" });
+    expect(f.requests.filter((r) => r.method !== "GET")).toEqual([]);
+  });
+
+  test("la sesión sin permiso se corta antes de pedir datos", async () => {
+    roleState.deny = true;
+    await expect(deleteLead(L1)).rejects.toThrow("NEXT_REDIRECT");
+    expect(roleState.dbIds).toEqual([]);
+    expect(requests).toEqual([]);
   });
 });
