@@ -29,6 +29,10 @@ No se corrió `scripts/verify-tenant-migration.sql` completo en el hospedado com
 
 ## Lo que falta
 
+**Riesgo vivo:** el hospedado ya tiene 0001–0042 aplicadas pero Vercel corre el código viejo. La 0041 retiró el fallback de `tenant_id`, así que los inserts del código viejo **fallan** hasta desplegar la rama. Opciones: desplegar la rama pronto o pausar el proyecto en Vercel.
+
+Gates de deploy: correr `scripts/verify-tenant-migration.sql` contra el hospedado (`psql "$DATABASE_URL"`); configurar Auth a mano y crear el superadmin real con TOTP en la misma sesión; variables solo en Production; en Preview/staging probar 404 de host desconocido (`curl -sS -m 10 -o /dev/null -w '%{http_code} %{time_total}\n' -H "Host: inventado.miong.com.ar" <deployment>`, 404 rápido), `/admin` con `private, no-store` y `Vary` a través de la CDN (los Preview tienen `NODE_ENV=production` y `*.vercel.app` da 404/503: esperado).
+
 El código desplegado en Vercel **sigue siendo el viejo**: la app en producción puede fallar contra el esquema nuevo (0041 retira el fallback y la 0035 cambió el email de Auth por alias) hasta que se despliegue la rama. **No usar el Instant Rollback** (ver `despliegue-fase-1.md`, sección "Fase 3").
 
 - [ ] **Verificar HS256 con `tenant_service`** contra el PostgREST hospedado antes de poner `TENANT_DB_MODE=jwt` (`despliegue-fase-1.md`, "Plan A o plan B"). Hasta entonces, `filter`.

@@ -202,7 +202,12 @@ La 0041 **retira el fallback** que completaba `tenant_id` en los inserts del có
 - Se arregla **hacia adelante** con el código de la Fase 3, o
 - se revierte la base con `rollback-0042` y `rollback-0041` de `tenancy-rollback.md` **junto con** el código anterior (bloques en orden, 0042 primero).
 
-El código de la Fase 3 funciona con o sin el fallback. Por eso la 0041 es la que cierra la puerta de vuelta; las 0038–0040 y 0042 se pueden revertir sin tocar el código nuevo (0042 solo si el superadmin no necesita verificar TOTP: ver su bloque).
+El código de la Fase 3 funciona con o sin el fallback. Por eso la 0041 es la que cierra la puerta de vuelta; la reversa de las demás **no es libre**:
+
+- **0038: se revierte SOLO junto con el código anterior.** El código de la Fase 3 la necesita: `src/lib/tenant/lookup.ts` filtra por `tenant_domains.status` y lee `tenant_slug_redirects`, y `domains/service.ts` usa `set_primary_domain`, todo creado por la 0038. Con la 0038 revertida y el código nuevo arriba, los dominios propios y los slugs desconocidos responden 503 (en vez de 404).
+- **0040:** se puede revertir sola (devuelve permisos a `tenant_service`; el código nuevo sigue andando igual, en `jwt` y en `filter`).
+- **0039:** sola solo con `TENANT_DB_MODE=filter` (en `jwt`, `getTenantStorage` falla sin ella).
+- **0042:** sola solo si nadie necesita verificar TOTP: `/plataforma/mfa` llama a sus funciones y falla sin ellas.
 
 ### Reversa
 
@@ -210,7 +215,13 @@ El código de la Fase 3 funciona con o sin el fallback. Por eso la 0041 es la qu
 
 ### No arrancar `next start` con bind restringido
 
-No uses `next start -H 127.0.0.1` ni un `HOSTNAME` restringido a loopback detrás de un proxy propio. El 404 uniforme (host desconocido, ONG suspendida, dominio sin verificar) se reescribe a `/_not-found` **por el Host del pedido**, y con el servidor atado a loopback ese GET se **cuelga**. En Vercel no aplica (no controlás el bind); si algún día se autoaloja, escuchar en `0.0.0.0` y filtrar por firewall.
+No uses `next start -H 127.0.0.1` ni un `HOSTNAME` restringido a loopback detrás de un proxy propio. El 404 uniforme (host desconocido, ONG suspendida, dominio sin verificar) se reescribe a `/_not-found` **por el Host del pedido**, y con el servidor atado a loopback ese GET se **cuelga**. Que en Vercel no pase **no está probado** (el 404 es un `NextResponse.rewrite("/_not-found")` en `src/proxy.ts`; el E2E solo corrió sin `-H`): **verificar en un Preview**. Si se autoaloja, escuchar en `0.0.0.0` y filtrar por firewall.
+
+**Gate de deploy:** contra el deployment (Preview o staging) tiene que dar un 404 rápido, sin timeout:
+
+```bash
+curl -sS -m 10 -o /dev/null -w '%{http_code} %{time_total}\n' -H "Host: inventado.miong.com.ar" <deployment>
+```
 
 ### Lo que NO es de este despliegue
 

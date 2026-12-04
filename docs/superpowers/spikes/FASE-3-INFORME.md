@@ -4,7 +4,7 @@ Rama `feat/miong-fase-0` (la misma de las Fases 0 a 2: un solo PR final). Base d
 
 ## En una línea
 
-Cada pedido se resuelve a **una ONG por su Host** (subdominio `slug.miong.com.ar`, dominio propio verificado o host de plataforma) con un header firmado por el proxy, y **ningún archivo de la aplicación habla con la base ni con el storage sin pasar por `getTenantDb` / `getTenantStorage`** (más el cliente de plataforma, en una lista blanca verificada por AST). `tenant_service` quedó recortado a lo que el código usa y se retiró el fallback de ONG única. Con esto, para **local**, se levanta el bloqueo "ninguna segunda ONG hasta la Fase 3" (bloqueos 7 de la Fase 1 y 6 de la Fase 2); en el **hospedado sigue vigente hasta que se despliegue el código** y se cumplan los pasos de abajo.
+Cada pedido se resuelve a **una ONG por su Host** (subdominio `slug.miong.com.ar`, dominio propio verificado o host de plataforma) con un header firmado por el proxy, y **el acceso del servidor a la base y al storage pasa por `getTenantDb` / `getTenantStorage`** (más el cliente de plataforma, en una lista blanca verificada por AST), salvo los módulos con cliente de sesión + RLS (dispensario, finanzas salvo insumos, expedientes, bandeja, convert; diferido a F4, requiere migración 0043). `tenant_service` quedó recortado a lo que el código usa y se retiró el fallback de ONG única. Con esto, para **local**, se levanta el bloqueo "ninguna segunda ONG hasta la Fase 3" (bloqueos 7 de la Fase 1 y 6 de la Fase 2); en el **hospedado sigue vigente hasta que se despliegue el código** y se cumplan los pasos de abajo.
 
 ## Migraciones nuevas
 
@@ -194,6 +194,17 @@ Revisiones: todas las tareas con review quedaron aprobadas (con 1 ronda de fixes
 8. **No `next start -H 127.0.0.1`** (los 404 se cuelgan).
 9. **Ninguna segunda ONG real en un entorno compartido hasta la Fase 7** (piloto); en el hospedado, mientras no se despliegue y se cumplan 1 a 6, el bloqueo "ninguna segunda fila en `tenants`" sigue (`select count(*) from tenants where id not in (…0001, …00ff)` = 0). Para **local**, el bloqueo queda **levantado**: el aislamiento está probado con ONG A y B.
 10. Siguen vigentes los de las Fases 1 y 2 que no se cumplieron: ensayo sobre una copia real, backups de Supabase (Free no tiene), `.env.local` apunta al hospedado.
+
+## Riesgo vivo: base nueva con código viejo
+
+El hospedado ya tiene 0001–0042 aplicadas, pero **Vercel corre el código viejo**. La 0041 retiró el fallback, así que los inserts del código viejo fallan hasta desplegar la rama. Opciones: desplegar la rama pronto, o pausar el proyecto en Vercel mientras tanto. Detalle en `estado-hospedado.md`.
+
+## Gates de deploy
+
+- [ ] Correr `scripts/verify-tenant-migration.sql` contra el hospedado (`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < …`): `RESULTADO: PASS`.
+- [ ] Config de Auth a mano y superadmin real con TOTP enrolado en la misma sesión.
+- [ ] Variables de entorno de dominios solo en Production.
+- [ ] En Preview/staging: 404 de host desconocido (`curl -sS -m 10 … -H "Host: inventado.miong.com.ar"`: 404 rápido, sin timeout), `/admin` con `private, no-store` y `Vary` a través de la CDN. Ojo: los Preview tienen `NODE_ENV=production` y `*.vercel.app` da 404/503: es lo esperado (no es host de ONG).
 
 ## Pasos manuales (checklist)
 
