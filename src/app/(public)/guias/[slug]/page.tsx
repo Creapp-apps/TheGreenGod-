@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { GUIAS, getGuide } from "@/lib/publico/guias";
+import { getGuide } from "@/lib/publico/guias";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { GuideView } from "@/components/publico/guias/guide-view";
 
 type Props = { params: Promise<{ slug: string }> };
 
-export function generateStaticParams() {
-  return GUIAS.map((g) => ({ slug: g.slug }));
-}
+// Sin generateStaticParams: la página lee la portada de la ONG del Host (getLandingMedia), así que no se prerenderiza
+// (spec §6.5; la dinámica la fija el layout de (public)).
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const g = getGuide((await params).slug);

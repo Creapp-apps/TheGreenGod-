@@ -10,6 +10,8 @@ const supabaseHost = (() => {
 })();
 
 const nextConfig: NextConfig = {
+  // Solo para scripts/verify-cache-headers.sh: compila en otra carpeta y no pisa el .next del `next dev` del usuario.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   // Probar desde el celular en la red local (dev): sin esto Next bloquea los recursos de desarrollo.
   allowedDevOrigins: ["192.168.*.*"],
   // Archivos que se suben desde el panel (comprobantes de compras y documentos de la ONG: hasta 10 MB).

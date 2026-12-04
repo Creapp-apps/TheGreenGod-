@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -207,6 +209,28 @@ describe("proxy: cabeceras de caché", () => {
     expect(home.headers.get("cache-control")).toBeNull();
   });
 
+  test("cada ruta de primer nivel de src/app está clasificada: privada (no-store) o pública (Vary: Host)", async () => {
+    const appDir = path.join(process.cwd(), "src/app");
+    const dirs = (d: string) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    const PRIVATE = new Set(["admin", "plataforma", "login", "recuperar", "invitacion", "acceso-denegado"]);
+    const NOT_PROXIED_OR_DEV = new Set(["api", "ui-mobile"]); // api: cron/webhooks/badges sin Host; ui-mobile: galería de desarrollo
+    const groups = dirs(appDir).filter((n) => n.startsWith("("));
+    const publicRoutes = groups.flatMap((g) => dirs(path.join(appDir, g)));
+    const privateRoutes = dirs(appDir).filter((n) => !n.startsWith("(") && !NOT_PROXIED_OR_DEV.has(n));
+    // una ruta nueva de primer nivel fuera de (public) tiene que declararse privada acá y en el proxy
+    expect(privateRoutes.sort()).toEqual([...PRIVATE].sort());
+    for (const r of privateRoutes) {
+      const host = r === "plataforma" ? "app.miong.com.ar" : "ong-a.miong.com.ar";
+      const res = await proxy(req(`https://${host}/${r}`));
+      expect(res.headers.get("cache-control"), r).toBe("private, no-store");
+    }
+    for (const r of publicRoutes) {
+      const res = await proxy(req(`https://ong-a.miong.com.ar/${r}`));
+      expect(res.headers.get("vary") ?? "", r).toMatch(/\bHost\b/i);
+      expect(res.headers.get("cache-control"), r).toBeNull();
+    }
+  });
+
   test("Vary: Host se agrega sin pisar el Vary que ya traía la respuesta", async () => {
     updateSession.mockImplementation(async () => {
       const r = NextResponse.next();
@@ -269,6 +293,6 @@ describe("proxy: rutas técnicas y configuración", () => {
   });
 
   test("matcher negativo de proxy.md", () => {
-    expect(config.matcher).toEqual(["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml)$).*)"]);
+    expect(config.matcher).toEqual(["/((?!_next/static|_next/image|favicon\\.ico$|landing/|logo-[\\w-]+\\.png$).*)"]);
   });
 });
