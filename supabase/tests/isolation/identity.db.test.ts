@@ -10,6 +10,7 @@ import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANT_KEYS,
 import { collectIsolationGaps, gapKey } from "./guard";
 import { localEnv, restAs, serviceRest, signJwt, signTenantServiceJwt } from "./rest";
 import { SEEDED_TABLES } from "./seed-catalog";
+import { totp } from "./totp";
 
 // Task 3 de la Fase 2 (migración 0035): tablas de identidad por ONG, tenant `_platform`, backfill de alias,
 // RLS de tenant_users y funciones de plataforma (tenant_user_for_login, login_throttle_hit).
@@ -747,6 +748,51 @@ describe("con las ONG de prueba sembradas", () => {
         expect(await pgCode(db.query("select * from public.platform_admins"))).toBe("42501");
       });
       expect(fails, fails.join("\n")).toEqual([]);
+    });
+
+    test("TOTP de prueba: vector de RFC 6238 (SHA1, T=59 s)", () => {
+      // secreto ASCII "12345678901234567890" en base32; RFC 6238 da 94287082 (8 dígitos) → 287082 con 6
+      expect(totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000)).toBe("287082");
+    });
+
+    test("con un factor TOTP verificado, una sesión nueva solo con contraseña (aal1) no enrola otro factor ni borra el verificado", async () => {
+      const email = "iso-platform-mfa@isolation.invalid";
+      const { data, error } = await admin.auth.admin.createUser({
+        email,
+        password: PASS,
+        email_confirm: true,
+        app_metadata: { tenant_id: PLATFORM_TENANT },
+      });
+      if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
+      try {
+        // 1) primera sesión: enrolar y verificar (queda aal2)
+        const first = anonClient();
+        expect((await first.auth.signInWithPassword({ email, password: PASS })).error).toBeNull();
+        const en = await first.auth.mfa.enroll({ factorType: "totp", friendlyName: "iso-1" });
+        if (en.error || !en.data) throw new Error(`enroll: ${en.error?.message}`);
+        const ver = await first.auth.mfa.challengeAndVerify({ factorId: en.data.id, code: totp(en.data.totp.secret) });
+        expect(ver.error).toBeNull();
+        expect((await first.auth.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel).toBe("aal2");
+
+        // 2) sesión NUEVA solo con contraseña: aal1, con aal2 disponible
+        const second = anonClient();
+        expect((await second.auth.signInWithPassword({ email, password: PASS })).error).toBeNull();
+        const aal = (await second.auth.mfa.getAuthenticatorAssuranceLevel()).data;
+        expect([aal?.currentLevel, aal?.nextLevel]).toEqual(["aal1", "aal2"]);
+
+        const en2 = await second.auth.mfa.enroll({ factorType: "totp", friendlyName: "iso-2" });
+        expect(en2.error, "aal1 pudo enrolar un segundo factor").not.toBeNull();
+        expect(en2.error?.code).toBe("insufficient_aal");
+        const un = await second.auth.mfa.unenroll({ factorId: en.data.id });
+        expect(un.error, "aal1 pudo borrar el factor verificado").not.toBeNull();
+        expect(un.error?.code).toBe("insufficient_aal");
+
+        // el factor verificado sigue ahí y es el único
+        const { data: f } = await admin.auth.admin.mfa.listFactors({ userId: data.user.id });
+        expect(f?.factors.map((x) => [x.id, x.status])).toEqual([[en.data.id, "verified"]]);
+      } finally {
+        await admin.auth.admin.deleteUser(data.user.id);
+      }
     });
 
     test("por la API REST, un JWT de _platform no ve filas de las ONG ni de platform_admins", async () => {

@@ -95,3 +95,20 @@ export function assertLocalSupabaseUrl(url: string, yesHosted: boolean): void {
     );
   }
 }
+
+/**
+ * Base del enlace de invitación. Local: SITE_URL o http://localhost:3000. Con `yesHosted` (proyecto hospedado) exige
+ * SITE_URL con https: un enlace a localhost o por http no le sirve a nadie (o expone el token en texto plano).
+ */
+export function inviteBaseUrl(siteUrl: string | undefined, yesHosted: boolean): string {
+  const raw = (siteUrl ?? "").trim().replace(/\/+$/, "");
+  if (!yesHosted) return raw || "http://localhost:3000";
+  let ok = false;
+  try {
+    ok = new URL(raw).protocol === "https:";
+  } catch {
+    ok = false;
+  }
+  if (!ok) throw new Error("Con --yes-hosted hace falta SITE_URL con https (la URL pública donde se abre la invitación).");
+  return raw;
+}

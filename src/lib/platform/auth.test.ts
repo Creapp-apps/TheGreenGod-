@@ -20,9 +20,12 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from }) }))
 const redirect = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);
 });
-vi.mock("next/navigation", () => ({ redirect: (p: string) => redirect(p) }));
+const notFound = vi.fn(() => {
+  throw new Error("NOT_FOUND");
+});
+vi.mock("next/navigation", () => ({ redirect: (p: string) => redirect(p), notFound: () => notFound() }));
 
-import { requirePlatformAdmin, requirePlatformSession } from "./auth";
+import { requirePlatformAdmin, requirePlatformRole, requirePlatformSession } from "./auth";
 
 const user = (tenantId: string | undefined, id = "admin-1") => ({
   data: { user: { id, app_metadata: tenantId ? { tenant_id: tenantId } : {} } },
@@ -116,5 +119,31 @@ describe("requirePlatformSession (pantalla de MFA)", () => {
   it("usuario de una ONG: a /plataforma/login", async () => {
     getUser.mockResolvedValue(user(TGG));
     await expect(requirePlatformSession()).rejects.toThrow("REDIRECT:/plataforma/login");
+  });
+});
+
+describe("requirePlatformRole", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUser.mockResolvedValue(user(P));
+    getAAL.mockResolvedValue(aal("aal2"));
+  });
+
+  it("rol en la lista: devuelve id y rol", async () => {
+    maybeSingle.mockResolvedValue({ data: { role: "support" }, error: null });
+    await expect(requirePlatformRole("owner", "support")).resolves.toEqual({ id: "admin-1", role: "support" });
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it("rol fuera de la lista (readonly en una acción de owner): 404, sin redirigir", async () => {
+    maybeSingle.mockResolvedValue({ data: { role: "readonly" }, error: null });
+    await expect(requirePlatformRole("owner")).rejects.toThrow("NOT_FOUND");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("primero exige todo lo de requirePlatformAdmin (aal1 → /plataforma/mfa)", async () => {
+    maybeSingle.mockResolvedValue({ data: { role: "owner" }, error: null });
+    getAAL.mockResolvedValue(aal("aal1", "aal2"));
+    await expect(requirePlatformRole("owner")).rejects.toThrow("REDIRECT:/plataforma/mfa");
   });
 });

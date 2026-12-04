@@ -1,5 +1,5 @@
 import "server-only";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
@@ -50,6 +50,17 @@ export async function requirePlatformAdmin(): Promise<{ id: string; role: Platfo
   const admin = await platformUser(supabase);
   const { currentLevel } = await assurance(supabase);
   if (currentLevel !== "aal2") redirect(PLATFORM_MFA_PATH);
+  return admin;
+}
+
+/**
+ * Exige superadmin con MFA (requirePlatformAdmin) y además uno de los roles dados. Si el rol no está en la lista,
+ * responde 404 (notFound): no redirige al panel (podría hacer un loop) ni dice qué rol hace falta.
+ * Ejemplo: `await requirePlatformRole("owner")` en una acción que solo puede hacer el dueño.
+ */
+export async function requirePlatformRole(...roles: PlatformRole[]): Promise<{ id: string; role: PlatformRole }> {
+  const admin = await requirePlatformAdmin();
+  if (!roles.includes(admin.role)) notFound();
   return admin;
 }
 

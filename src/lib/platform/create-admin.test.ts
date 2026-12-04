@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../identity/tokens";
-import { assertLocalSupabaseUrl, createPlatformAdmin } from "./create-admin";
+import { assertLocalSupabaseUrl, createPlatformAdmin, inviteBaseUrl } from "./create-admin";
 
 const P = "00000000-0000-4000-8000-0000000000ff";
 
@@ -94,5 +94,21 @@ describe("assertLocalSupabaseUrl", () => {
 
   it("con --yes-hosted acepta una URL hospedada (https)", () => {
     expect(() => assertLocalSupabaseUrl("https://abc.supabase.co", true)).not.toThrow();
+  });
+});
+
+describe("inviteBaseUrl", () => {
+  it("local: SITE_URL o, si falta, http://localhost:3000", () => {
+    expect(inviteBaseUrl(undefined, false)).toBe("http://localhost:3000");
+    expect(inviteBaseUrl("  ", false)).toBe("http://localhost:3000");
+    expect(inviteBaseUrl("http://localhost:3123/", false)).toBe("http://localhost:3123");
+  });
+
+  it("con --yes-hosted exige SITE_URL https", () => {
+    expect(() => inviteBaseUrl(undefined, true)).toThrow();
+    expect(() => inviteBaseUrl("", true)).toThrow();
+    expect(() => inviteBaseUrl("http://plataforma.example", true)).toThrow();
+    expect(() => inviteBaseUrl("no-es-url", true)).toThrow();
+    expect(inviteBaseUrl("https://plataforma.example/", true)).toBe("https://plataforma.example");
   });
 });

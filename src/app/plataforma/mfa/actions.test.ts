@@ -22,7 +22,7 @@ const redirect = vi.fn((path: string) => {
 vi.mock("next/navigation", () => ({ redirect: (p: string) => redirect(p) }));
 
 import { prepareMfa } from "@/lib/platform/mfa";
-import { verifyMfa } from "./actions";
+import { startEnroll, verifyMfa } from "./actions";
 
 const factor = (id: string, status: "verified" | "unverified", factor_type = "totp") => ({ id, status, factor_type });
 const factors = (all: ReturnType<typeof factor>[]) => ({
@@ -37,9 +37,36 @@ function form(factorId: string, code: string) {
   return f;
 }
 
-describe("prepareMfa", () => {
+describe("prepareMfa (GET de la pantalla: solo lee, no crea ni borra factores)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("con un factor TOTP verificado: pide el código (verify)", async () => {
+    listFactors.mockResolvedValue(factors([factor(F1, "verified")]));
+    await expect(prepareMfa()).resolves.toEqual({ mode: "verify", factorId: F1 });
+  });
+
+  it("sin factor verificado (aunque haya uno sin verificar): enroll, sin tocar los factores", async () => {
+    listFactors.mockResolvedValue(factors([factor(F1, "unverified")]));
+    await expect(prepareMfa()).resolves.toEqual({ mode: "enroll" });
+    listFactors.mockResolvedValue(factors([]));
+    await expect(prepareMfa()).resolves.toEqual({ mode: "enroll" });
+    expect(enroll).not.toHaveBeenCalled();
+    expect(unenroll).not.toHaveBeenCalled();
+  });
+
+  it("error al listar: modo error", async () => {
+    listFactors.mockResolvedValue({ data: null, error: { message: "x" } });
+    await expect(prepareMfa()).resolves.toEqual({ mode: "error" });
+  });
+});
+
+describe("startEnroll (botón \"Generar código QR\")", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requirePlatformSession.mockResolvedValue({ id: "admin-1", role: "owner", currentLevel: "aal1", nextLevel: "aal1" });
     unenroll.mockResolvedValue({ data: {}, error: null });
     enroll.mockResolvedValue({
       data: { id: F2, type: "totp", totp: { qr_code: "data:image/svg+xml;utf-8,<svg/>", secret: "SECRETO", uri: "otpauth://x" } },
@@ -48,30 +75,33 @@ describe("prepareMfa", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  it("con un factor TOTP verificado: pide el código (verify), sin enrolar", async () => {
-    listFactors.mockResolvedValue(factors([factor(F1, "verified")]));
-    await expect(prepareMfa()).resolves.toEqual({ mode: "verify", factorId: F1 });
+  it("exige la sesión de superadmin", async () => {
+    requirePlatformSession.mockRejectedValue(new Error("REDIRECT:/plataforma/login"));
+    await expect(startEnroll()).rejects.toThrow("REDIRECT:/plataforma/login");
     expect(enroll).not.toHaveBeenCalled();
   });
 
-  it("sin factor verificado: borra los TOTP sin verificar y enrola uno nuevo con QR y secreto", async () => {
+  it("borra los TOTP sin verificar que quedaron y enrola uno nuevo: devuelve QR y clave", async () => {
     listFactors.mockResolvedValue(factors([factor(F1, "unverified")]));
-    await expect(prepareMfa()).resolves.toEqual({
-      mode: "enroll",
-      factorId: F2,
-      qrCode: "data:image/svg+xml;utf-8,<svg/>",
-      secret: "SECRETO",
-    });
+    await expect(startEnroll()).resolves.toEqual({ factorId: F2, qrCode: "data:image/svg+xml;utf-8,<svg/>", secret: "SECRETO" });
     expect(unenroll).toHaveBeenCalledWith({ factorId: F1 });
     expect(enroll).toHaveBeenCalledWith(expect.objectContaining({ factorType: "totp" }));
   });
 
-  it("error al listar o al enrolar: modo error", async () => {
+  it("si ya hay un factor verificado, no enrola otro", async () => {
+    listFactors.mockResolvedValue(factors([factor(F1, "verified")]));
+    const r = await startEnroll();
+    expect(r).toEqual({ error: expect.any(String) });
+    expect(enroll).not.toHaveBeenCalled();
+    expect(unenroll).not.toHaveBeenCalled();
+  });
+
+  it("error al listar o al enrolar: mensaje de error", async () => {
     listFactors.mockResolvedValue({ data: null, error: { message: "x" } });
-    await expect(prepareMfa()).resolves.toEqual({ mode: "error" });
+    expect(await startEnroll()).toEqual({ error: expect.any(String) });
     listFactors.mockResolvedValue(factors([]));
     enroll.mockResolvedValue({ data: null, error: { message: "x" } });
-    await expect(prepareMfa()).resolves.toEqual({ mode: "error" });
+    expect(await startEnroll()).toEqual({ error: expect.any(String) });
   });
 });
 

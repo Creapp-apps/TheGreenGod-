@@ -6,7 +6,7 @@
 // Credenciales: SUPABASE_URL (o NEXT_PUBLIC_SUPABASE_URL) y SUPABASE_SERVICE_ROLE_KEY del entorno. Si no están,
 // se toman del Supabase local (`supabase status -o env`). No lee .env.local (apunta al proyecto hospedado).
 // Se niega a correr contra una URL que no sea local (127.0.0.1, localhost o [::1]) salvo con --yes-hosted.
-// El enlace de invitación usa SITE_URL (por defecto http://localhost:3000).
+// El enlace de invitación usa SITE_URL (por defecto http://localhost:3000). Con --yes-hosted, SITE_URL https es obligatoria.
 //
 // Qué crea: usuario de Auth con alias en `_platform` (app_metadata.tenant_id = _platform, sin perfil: 0037), su fila
 // en tenant_users, su fila en platform_admins y una invitación (24 h). Imprime el enlace /invitacion/<token>.
@@ -15,7 +15,7 @@
 // Después de elegir la contraseña, el superadmin entra por /plataforma/login y enrola el TOTP.
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { assertLocalSupabaseUrl, createPlatformAdmin } from "../src/lib/platform/create-admin";
+import { assertLocalSupabaseUrl, createPlatformAdmin, inviteBaseUrl } from "../src/lib/platform/create-admin";
 
 function localStatus(): Record<string, string> {
   try {
@@ -52,15 +52,16 @@ async function main() {
     console.error("Faltan SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY (o un Supabase local corriendo: pnpm db:start).");
     process.exit(2);
   }
+  let baseUrl: string;
   try {
     assertLocalSupabaseUrl(url, yesHosted);
+    baseUrl = inviteBaseUrl(process.env.SITE_URL, yesHosted);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(2);
   }
 
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-  const baseUrl = (process.env.SITE_URL ?? "").trim() || "http://localhost:3000";
   const r = await createPlatformAdmin(db, { email, role, baseUrl });
   if (!r.ok) {
     const msg: Record<typeof r.error, string> = {
