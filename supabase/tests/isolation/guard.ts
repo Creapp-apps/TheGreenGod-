@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Client } from "pg";
 
 // Guardia de completitud de aislamiento multi-tenant (spec §12.2). Consulta el catálogo de la base
@@ -6,7 +7,8 @@ import type { Client } from "pg";
 // Limitaciones conocidas (declaradas, no ocultas):
 // - Storage: la cobertura de un bucket es por coincidencia de texto (id del bucket + foldername); no
 //   valida que el prefijo sea la ONG ni mira buckets.public (los públicos se leen sin RLS).
-// - Privilegios: no se controlan grants de columna, secuencias ni los de `authenticated`.
+// - Privilegios: no se controlan grants de columna, secuencias ni los de `authenticated` sobre tablas. Sí se controla
+//   EXECUTE de funciones de public para `authenticated` y `tenant_service` contra exec.allowlist.json.
 // - Funciones definer: no se verifica que "verifiquen la ONG" en su cuerpo (spec §12.2), solo parámetros
 //   de tenant y search_path. (btree_gist vive en `extensions` desde 0029: sus funciones ya no cuentan en anon_privilege.)
 
@@ -20,7 +22,9 @@ export type GapKind =
   | "definer_takes_tenant_param"
   | "bucket_no_prefix_policy"
   | "anon_privilege"
-  | "view_bypasses_rls";
+  | "view_bypasses_rls"
+  | "unexpected_execute"
+  | "stale_execute_allowlist";
 
 export type Gap = { kind: GapKind; object: string };
 
@@ -31,6 +35,32 @@ export const PLATFORM_TABLES: readonly string[] = ["tenants", "tenant_domains", 
 
 /** Funciones definer con parámetro de tenant aceptadas: solo devuelven un booleano de estado de la ONG (no leen datos de negocio). */
 export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = ["tenant_is_active(uuid)"];
+
+/** Roles cuyo EXECUTE sobre funciones de public se compara con la lista permitida. */
+export const EXEC_ROLES = ["authenticated", "tenant_service"] as const;
+export type ExecAllowlist = Record<(typeof EXEC_ROLES)[number], string[]>;
+const EXEC_ALLOWLIST_PATH = new URL("./exec.allowlist.json", import.meta.url);
+
+/**
+ * Lista permitida (versionada) de funciones de public que cada rol puede ejecutar, como `nombre(tipo,tipo)`.
+ * Agrandarla o achicarla exige editar el archivo a mano: la guardia reporta las dos diferencias.
+ */
+export function loadExecAllowlist(): ExecAllowlist {
+  return JSON.parse(readFileSync(EXEC_ALLOWLIST_PATH, "utf8"));
+}
+
+/** Funciones de public que `role` puede ejecutar hoy, como `nombre(tipo,tipo)`. */
+export async function executableFunctions(db: Client, role: string): Promise<string[]> {
+  const { rows } = await db.query<{ sig: string }>(
+    `select p.proname || '(' || coalesce((select string_agg(format_type(t.oid, null), ',' order by t.n)
+                                          from unnest(p.proargtypes::oid[]) with ordinality as t(oid, n)), '') || ')' as sig
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and has_function_privilege($1, p.oid, 'execute')
+     order by 1`,
+    [role],
+  );
+  return rows.map((r) => r.sig);
+}
 
 type PolicyRow = { tablename: string; policyname: string; permissive: string; cmd: string; roles: string[]; qual: string | null; with_check: string | null };
 
@@ -132,6 +162,15 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     select distinct routine_name from information_schema.routine_privileges
     where routine_schema = 'public' and grantee in ('anon', 'PUBLIC')`);
   for (const g of grants.rows) add("anon_privilege", `public.${g.name}`);
+
+  // EXECUTE de authenticated / tenant_service: igual a la lista permitida, ni más ni menos.
+  const allow = loadExecAllowlist();
+  for (const role of EXEC_ROLES) {
+    const now = await executableFunctions(db, role);
+    const allowed = new Set(allow[role] ?? []);
+    for (const f of now) if (!allowed.has(f)) add("unexpected_execute", `public.${f}@${role}`);
+    for (const f of allowed) if (!now.includes(f)) add("stale_execute_allowlist", `public.${f}@${role}`);
+  }
 
   return [...gaps.values()].sort((a, b) => gapKey(a).localeCompare(gapKey(b)));
 }

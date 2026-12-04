@@ -187,6 +187,30 @@ describe("meta: la guardia se pone roja ante una migración futura incompleta (t
     for (const k of kinds) expect(nuevas).toContain(`${k}:public.zz_future`);
   });
 
+  test("función nueva con EXECUTE para authenticated fuera de la lista permitida → unexpected_execute", async () => {
+    const nuevas = await inTx(
+      `create function public.zz_future_fn(p_x int) returns int language sql set search_path = public as $$ select 1 $$;
+       grant execute on function public.zz_future_fn(int) to authenticated;`,
+      newGaps,
+    );
+    expect(nuevas).toContain("unexpected_execute:public.zz_future_fn(integer)@authenticated");
+  });
+
+  test("EXECUTE nuevo para tenant_service sobre una función existente → unexpected_execute", async () => {
+    const nuevas = await inTx("grant execute on function public.is_staff() to tenant_service", newGaps);
+    expect(nuevas).toContain("unexpected_execute:public.is_staff()@tenant_service");
+  });
+
+  test("quitar un EXECUTE de la lista permitida también se reporta (stale_execute_allowlist)", async () => {
+    const nuevas = await inTx("revoke execute on function public.is_staff() from authenticated", newGaps);
+    expect(nuevas).toContain("stale_execute_allowlist:public.is_staff()@authenticated");
+  });
+
+  test("una función nueva sin grants no queda ejecutable por authenticated (default privileges de 0034)", async () => {
+    const nuevas = await inTx("create function public.zz_future_fn() returns int language sql set search_path = public as $$ select 1 $$", newGaps);
+    expect(nuevas.filter((k) => k.includes("zz_future_fn"))).toEqual([]);
+  });
+
   test("después del rollback la guardia vuelve a verde (no quedó nada)", async () => {
     expect(await newGaps()).toEqual([]);
   });
