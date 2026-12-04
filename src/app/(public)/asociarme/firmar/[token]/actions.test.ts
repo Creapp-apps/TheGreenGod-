@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 type Row = {
+  tenant_id?: string;
   conversation_id: string;
   token_hash: string | null;
   used_at: string | null;
@@ -18,8 +19,14 @@ const st = vi.hoisted(() => ({
   org: { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as Record<string, unknown>,
 }));
 
-function makeClient() {
+const A_ID = "11111111-1111-4111-8111-111111111111";
+const B_ID = "22222222-2222-4222-8222-222222222222";
+
+// Emula a getTenantDb: toda consulta a asociacion_borradores ve solo las filas de la ONG del cliente.
+function makeClient(tenantId: string = A_ID) {
   return {
+    tenantId,
+    mode: "filter",
     from: (table: string) => {
       let op = "select";
       let patch: Record<string, unknown> = {};
@@ -36,7 +43,7 @@ function makeClient() {
         patch = p;
         return b;
       };
-      const preds: ((r: Row) => boolean)[] = [];
+      const preds: ((r: Row) => boolean)[] = [(r) => (r.tenant_id ?? A_ID) === tenantId];
       b.eq = (k: string, v: unknown) => {
         filters[k] = v;
         preds.push((r) => (r as Record<string, unknown>)[k] === v);
@@ -60,7 +67,7 @@ function makeClient() {
             for (const r of hit) Object.assign(r, patch);
             return { data: hit[0] ? { conversation_id: hit[0].conversation_id, data: hit[0].data } : null, error: null };
           }
-          return { data: st.rows.find((r) => r.token_hash === filters.token_hash) ?? null, error: null };
+          return { data: st.rows.find((r) => r.token_hash === filters.token_hash && preds.every((p) => p(r))) ?? null, error: null };
         }
         if (table === "conversations" && op === "update") {
           if (st.convUpdateFails) throw new Error("boom");
@@ -82,7 +89,8 @@ function makeClient() {
 }
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient() }));
+vi.mock("@/lib/tenant/current", async () => (await import("@/lib/tenant/testing/request-ctx")).currentMock);
+vi.mock("@/lib/tenant/db", async (orig) => (await import("@/lib/tenant/testing/request-ctx")).dbMock(await orig()));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4" }),
 }));
@@ -96,6 +104,8 @@ vi.mock("@/lib/asociacion/confirmacion", () => ({
 vi.mock("@/lib/publico/rate-limit", () => ({ rateLimit: async () => st.limited }));
 
 import { createHash } from "node:crypto";
+import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
+import { reqCtx, resetReqCtx } from "@/lib/tenant/testing/request-ctx";
 import { previewByToken, submitByToken } from "./actions";
 
 const TOKEN = "tok_valido_0123456789abcdefghij";
@@ -120,6 +130,7 @@ const row = (over: Partial<Row> = {}): Row => ({
 const leads = () => st.inserts.filter((i) => i.table === "leads");
 
 beforeEach(() => {
+  resetReqCtx(makeClient(A_ID) as never, A_ID);
   conf.fn.mockClear();
   conf.throws = false;
   st.rows = [row()];
@@ -291,5 +302,43 @@ describe("mensaje de cierre por WhatsApp", () => {
     conf.throws = true;
     expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(true);
     spy.mockRestore();
+  });
+});
+
+describe("ONG del Host", () => {
+  test("token de un borrador de B usado en el host de A → no encontrado y sin escribir", async () => {
+    st.rows = [row({ tenant_id: B_ID })];
+    expect(await previewByToken(TOKEN)).toEqual({ ok: false });
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false });
+    expect(st.rows[0].used_at).toBeNull(); // el claim no lo tocó
+    expect(st.rows[0].token_hash).toBe(h(TOKEN));
+    expect(st.inserts).toHaveLength(0);
+    expect(st.convUpdates).toHaveLength(0);
+    expect(conf.fn).not.toHaveBeenCalled();
+    expect(new Set(reqCtx.dbIds)).toEqual(new Set([A_ID]));
+  });
+
+  test("el mismo token en el host de B sí lo encuentra (la ONG sale del Host)", async () => {
+    st.rows = [row({ tenant_id: B_ID })];
+    resetReqCtx(makeClient(B_ID) as never, B_ID);
+    expect((await previewByToken(TOKEN)).ok).toBe(true);
+  });
+
+  test("todas las consultas de previewByToken/submitByToken llevan la ONG del Host", async () => {
+    for (const run of [() => previewByToken(TOKEN), () => submitByToken(TOKEN, FIRMA)]) {
+      const { db, requests } = instrumentedTenantDb(A_ID);
+      resetReqCtx(db, A_ID);
+      await run();
+      assertAllScoped(requests, A_ID);
+    }
+  });
+
+  test("sin ONG firmada → lanza y no toca la base", async () => {
+    const { db, requests } = instrumentedTenantDb(A_ID);
+    resetReqCtx(db, A_ID);
+    reqCtx.noTenant = true;
+    await expect(previewByToken(TOKEN)).rejects.toMatchObject({ name: "TenantResolutionError" });
+    await expect(submitByToken(TOKEN, FIRMA)).rejects.toMatchObject({ name: "TenantResolutionError" });
+    expect(requests).toHaveLength(0);
   });
 });

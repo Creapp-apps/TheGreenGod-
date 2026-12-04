@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { LinkCodeGate } from "@/components/publico/turnos/link-code-gate";
-import { getPublicDoctors } from "@/app/(public)/actions";
-import { getClubTz } from "@/lib/time/zone";
+import { getPublicBookingSetup } from "@/app/(public)/actions";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { ScrollReveal } from "@/components/publico/landing/scroll-reveal";
@@ -17,7 +16,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function TurnosPage() {
-  const [doctors, tz, media, { v: copy }] = await Promise.all([getPublicDoctors(), getClubTz(), getLandingMedia(), getSiteCopy()]);
+  const [{ doctors, tz }, media, { v: copy }] = await Promise.all([getPublicBookingSetup(), getLandingMedia(), getSiteCopy()]);
   return (
     <div className="flex-1 bg-pub-night text-pub-on-night">
       <PageHero

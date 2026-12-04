@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { inventoryProblems, listAppEntrypoints, type AppEntrypoint } from "./app-inventory";
 import { createHarness, HOSTILE_MODES, isDenied, type Harness } from "./app-harness";
 import { cleanupTenants, seedTenants, type Seeded } from "./fixtures";
-import { IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING } from "./idor-cases";
+import { IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING, seedPublicFixtures } from "./idor-cases";
 
 // Task 10 de la Fase 3 (spec §12.5): IDOR de TODA la app con inventario generado. El inventario de Server Actions
 // y route handlers sale del árbol de src/ leído con el parser de TypeScript (nunca a mano): una action o ruta nueva
@@ -164,6 +164,8 @@ describe("IDOR contra la base local (sesión real: Presidente de A)", () => {
   beforeAll(async () => {
     seeded = await seedTenants();
     h = await createHarness(seeded, { tenant: "A", role: "presidente" });
+    // organización y borrador con link de firma de A y B: antes de las huellas, así nada del caso las mueve
+    await seedPublicFixtures(h);
   }, T);
 
   afterAll(async () => {

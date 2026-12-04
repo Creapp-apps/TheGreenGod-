@@ -1,6 +1,7 @@
 "use server";
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { requestTenantDb } from "@/lib/tenant/request-db";
+import type { TenantDb } from "@/lib/tenant/db";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
 import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schemas";
@@ -13,7 +14,7 @@ import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submi
 // Nunca se loguea el token, el borrador ni el diagnóstico.
 // Todos los fallos del token (desconocido, vencido, usado, malformado) son indistinguibles.
 
-type Db = ReturnType<typeof createAdminClient>;
+type Db = TenantDb;
 
 /** Valida el borrador; si un token válido trae un borrador inválido deja una marca sin datos. */
 function toDatos(data: Record<string, string>): AsociacionDatosInput | null {
@@ -31,7 +32,7 @@ async function draftToDatos(db: Db, token: string) {
 
 export async function previewByToken(token: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
   if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
-  const db = createAdminClient();
+  const db = await requestTenantDb();
   const r = await draftToDatos(db, token);
   if (!r || r === "invalid") return { ok: false };
   const built = buildDeclaracionJurada(toPatient(r.datos), await loadOrg(db), new Date());
@@ -50,7 +51,7 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
   const f = asociacionSchema.shape.firma.safeParse(firma);
   if (!f.success) return { ok: false, error: "datos_invalidos" };
 
-  const db = createAdminClient();
+  const db = await requestTenantDb();
   const claim = await claimDraft(db, token);
   if (!claim) return { ok: false };
 

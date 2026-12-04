@@ -3,6 +3,7 @@
 // o en IDOR_CASES (con su caso) o en IDOR_PENDING (con la tarea del plan de la Fase 3 que lo cubre).
 // Cada tarea que migra un módulo (Tasks 11–18, 22, 23) saca sus filas de IDOR_PENDING, agrega sus casos a
 // IDOR_CASES y sube IDOR_CURRENT_TASK. La Task 24 deja IDOR_PENDING vacío.
+import { createHash } from "node:crypto";
 import type { Harness, Outcome } from "./app-harness";
 import { expectNoEncontrado, spoofBody } from "./app-harness";
 import { ROLE_KEYS, type Seeded } from "./fixtures";
@@ -31,7 +32,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 10;
+export const IDOR_CURRENT_TASK = 12;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -84,22 +85,211 @@ export const IDOR_CASES: Record<string, IdorCase> = {
   },
 };
 
+
+// ─── Sitio público (Task 12): sin sesión de ONG; la ONG sale del Host firmado ───────────────────────────────────
+// Ninguna recibe un id de otra ONG por parámetro, así que son `no-id`: el arnés las corre en `normal` y en
+// `spoof-client` (headers x-forwarded-host/forwarded y cookies de B) y verifica la huella de B, C y `_platform`.
+// Cada caso, además, mete tenant_id/slug/x-tenant-id de B en el cuerpo y comprueba que el efecto quedó en A.
+
+const PUB = "src/app/(public)/actions.ts";
+const FIRMAR = "src/app/(public)/asociarme/firmar/[token]/actions.ts";
+const pub = () => import("@/app/(public)/actions");
+const firmar = () => import("@/app/(public)/asociarme/firmar/[token]/actions");
+
+/** Fixtures del sitio público que arma app-idor.db.test.ts ANTES de tomar las huellas (ver seedPublicFixtures). */
+export const PUBLIC_TOKEN_A = "idor-token-borrador-de-A-0123456789";
+export const PUBLIC_TOKEN_B = "idor-token-borrador-de-B-0123456789";
+const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+const ORG_A = { legal_name: "Asociación IDOR A", cuit: "20-12345678-6" };
+const ORG_B = { legal_name: "Asociación IDOR B", cuit: "20-12345678-6" };
+const DNI_A = "30333444";
+const DNI_B = "30111222";
+const FIRMA =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+const draftData = (dni: string) => ({
+  nombre: "Ana", apellido: "García", edad: "34", telefono: "5491155550000", email: "ana@x.com",
+  dni, codigo_vinculacion: "geQaSJR596596", numero_tramite: "123456", domicilio: "Av. Siempreviva 742",
+  localidad: "Olivos", provincia: "Buenos Aires", medico_tratante: "Dra. Prueba", medico_matricula: "12345",
+  diagnostico: "Dolor crónico", fecha_nacimiento: "1992-01-01",
+});
+
+/** Siembra la organización de A y B (razones sociales distintas) y un borrador con link de firma en cada una. */
+export async function seedPublicFixtures(h: Harness): Promise<void> {
+  const { ORG_SETTINGS_KEY } = await import("@/lib/org/settings");
+  for (const [k, org] of [["A", ORG_A], ["B", ORG_B]] as const) {
+    await h.db.query(
+      `insert into public.business_settings (tenant_id, key, value) values ($1, $2, $3::jsonb)
+       on conflict (tenant_id, key) do update set value = excluded.value`,
+      [h.tenantIdOf(k), ORG_SETTINGS_KEY, JSON.stringify(org)],
+    );
+  }
+  for (const [k, token, dni] of [["A", PUBLIC_TOKEN_A, DNI_A], ["B", PUBLIC_TOKEN_B, DNI_B]] as const) {
+    const r = await h.db.query(
+      `update public.asociacion_borradores set token_hash = $2, expires_at = now() + interval '1 day', used_at = null, data = $3::jsonb
+        where tenant_id = $1`,
+      [h.tenantIdOf(k), sha(token), JSON.stringify(draftData(dni))],
+    );
+    if (r.rowCount !== 1) throw new Error(`seedPublicFixtures: sin borrador sembrado para ${k}`);
+  }
+}
+
+const rowsOf = async (h: Harness, sql: string, params: unknown[]) => (await h.db.query(sql, params)).rows as Record<string, unknown>[];
+const fail = (msg: string, v?: unknown): never => {
+  throw new Error(v === undefined ? msg : `${msg}: ${JSON.stringify(v)}`);
+};
+/** Resultado de la última corrida de cada caso (el arnés descarta el valor de `run`). */
+const last: Record<string, unknown> = {};
+const run = (id: string, fn: (h: Harness) => Promise<unknown>) => async (h: Harness) => (last[id] = await fn(h));
+const doc = (h: Harness, k: "A" | "B" | "C") => h.seeded.rowIds[k].doctors;
+const nextMondayNoonUtc = () => {
+  // lunes 09:00 ART (12:00Z), al menos 3 días adelante: cae dentro de la disponibilidad sembrada (lunes 09-12)
+  const d = new Date(Date.now() + 3 * 86_400_000);
+  d.setUTCHours(12, 0, 0, 0);
+  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString();
+};
+
+const doctorsOf = async (h: Harness, tenant: "A" | "B" | "C") =>
+  (await rowsOf(h, "select id from public.doctors where tenant_id = $1", [h.tenantIdOf(tenant)])).map((r) => String(r.id)).sort();
+const expectOnlyADoctors = async (h: Harness, id: string, doctors: unknown) => {
+  const got = (doctors as { id: string }[]).map((d) => d.id).sort();
+  if (got.length === 0) fail(`${id}: A tiene un médico sembrado y no se devolvió ninguno`);
+  if (JSON.stringify(got) !== JSON.stringify(await doctorsOf(h, "A"))) fail(`${id}: no son exactamente los médicos de A`, got);
+};
+
+/** Dónde quedó cada fila con ese valor: debe estar solo en A. */
+async function onlyInA(h: Harness, table: string, col: string, value: string, label: string): Promise<void> {
+  const rows = await rowsOf(h, `select tenant_id from public.${table} where ${col} = $1`, [value]);
+  if (rows.length === 0) fail(`${label}: no quedó ninguna fila en ${table}`);
+  const other = rows.filter((r) => r.tenant_id !== h.tenantId);
+  if (other.length) fail(`${label}: filas de ${table} en otra ONG`, other);
+}
+
+const noRows = async (h: Harness, sql: string, params: unknown[], label: string) => {
+  const rows = await rowsOf(h, sql, params);
+  if (rows.length) fail(label, rows);
+};
+
+const asocInput = (dni: string) => ({
+  ...draftData(dni), edad: "34", telefono: "+5491155550000", consentimiento: true, firma: FIRMA,
+});
+const lead = (h: Harness, over: Record<string, unknown>) => ({ ...spoofB(h), ...over });
+
+Object.assign(IDOR_CASES, {
+  [`${PUB}#getPublicDoctors`]: {
+    kind: "no-id",
+    run: run("pd", async () => (await pub()).getPublicDoctors()),
+    assertScopedToA: (h) => expectOnlyADoctors(h, "getPublicDoctors", last.pd),
+  },
+  [`${PUB}#getPublicBookingSetup`]: {
+    kind: "no-id",
+    run: run("pbs", async () => (await pub()).getPublicBookingSetup()),
+    assertScopedToA: (h) => expectOnlyADoctors(h, "getPublicBookingSetup", (last.pbs as { doctors: unknown }).doctors),
+  },
+  [`${PUB}#getPublicAvailability`]: {
+    kind: "no-id",
+    // el id del médico de B/C llega en el parámetro (es lo único que un cliente controla): en el Host de A no existe
+    run: run("pa", async (h) => {
+      const a = await pub();
+      const today = new Date().toISOString().slice(0, 10);
+      const to = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const [b, c] = await Promise.all([
+        a.getPublicAvailability(doc(h, "B"), { from: today, to }),
+        a.getPublicAvailability(doc(h, "C"), { from: today, to }),
+      ]);
+      const own = await a.getPublicAvailability(doc(h, "A"), { from: today, to });
+      return { b, c, own };
+    }),
+    assertScopedToA: async () => {
+      const r = last.pa as { b: unknown[]; c: unknown[]; own: unknown[] };
+      if (r.b.length || r.c.length) fail("getPublicAvailability: devolvió horarios de un médico de otra ONG", r);
+      if (r.own.length === 0) fail("getPublicAvailability: control positivo: el médico de A debería tener horarios");
+    },
+  },
+  [`${PUB}#previewDeclaracion`]: {
+    kind: "no-id",
+    run: run("pv", async (h) => {
+      const datos: Record<string, unknown> = { ...asocInput(DNI_A), ...spoofB(h) };
+      delete datos.firma; // el paso de vista previa no lleva firma
+      return (await pub()).previewDeclaracion(datos);
+    }),
+    assertScopedToA: async () => {
+      const r = last.pv as { ok: boolean; doc?: { paragraphs: string[] } };
+      const text = JSON.stringify(r);
+      if (!r.ok) fail("previewDeclaracion: control positivo: con la organización de A debería armar el documento", r);
+      if (!text.includes(ORG_A.legal_name)) fail("previewDeclaracion: no usa la organización de A");
+      if (text.includes(ORG_B.legal_name)) fail("previewDeclaracion: muestra la organización de B");
+    },
+  },
+  [`${PUB}#submitLead`]: {
+    kind: "no-id",
+    run: run("sl", async (h) => (await pub()).submitLead(lead(h, { nombre: "Lead IDOR", email: "lead-idor@isolation.invalid", consentimiento: true }))),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.sl) !== JSON.stringify({ ok: true })) fail("submitLead", last.sl);
+      await onlyInA(h, "contacts", "email", "lead-idor@isolation.invalid", "submitLead");
+      const leads = await rowsOf(h, "select l.tenant_id from public.leads l join public.contacts c on c.id = l.contact_id where c.email = $1", ["lead-idor@isolation.invalid"]);
+      if (leads.length === 0 || leads.some((r) => r.tenant_id !== h.tenantId)) fail("submitLead: el lead no quedó solo en A", leads);
+    },
+  },
+  [`${PUB}#submitAsociacion`]: {
+    kind: "no-id",
+    run: run("sa", async (h) => (await pub()).submitAsociacion(lead(h, asocInput("30555666")))),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.sa) !== JSON.stringify({ ok: true })) fail("submitAsociacion", last.sa);
+      await onlyInA(h, "leads", "dni", "30555666", "submitAsociacion");
+      const [l] = await rowsOf(h, "select dj_texto from public.leads where dni = $1", ["30555666"]);
+      if (!String(l.dj_texto).includes(ORG_A.legal_name) || String(l.dj_texto).includes(ORG_B.legal_name)) fail("submitAsociacion: la declaración no usa la organización de A");
+    },
+  },
+  [`${PUB}#publicBookAppointment`]: {
+    kind: "no-id",
+    run: run("pb", async (h) => {
+      const a = await pub();
+      const base = { nombre: "Turno IDOR", dni: "30777888", codigoVinculacion: "AB12CD34EF567", telefono: "+5491155551234", email: "turno-idor@isolation.invalid", consentimiento: true, durationMin: 20, startsAt: nextMondayNoonUtc() };
+      // médico de B en el Host de A: no existe (otro teléfono: el límite por identidad es de 3 por hora); después, el de A: queda el turno en A
+      const foreign = await a.publicBookAppointment(lead(h, { ...base, telefono: "+5491155559999", doctorId: doc(h, "B") }));
+      const own = await a.publicBookAppointment(lead(h, { ...base, doctorId: doc(h, "A") }));
+      return { foreign, own };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.pb as { foreign: unknown; own: { ok: boolean; error?: string } };
+      if (JSON.stringify(r.foreign) !== JSON.stringify({ ok: false, error: "slot_invalido" })) fail("publicBookAppointment: el médico de B no debería existir en A", r.foreign);
+      // en la 2ª corrida (spoof-client) el horario ya lo ocupó la 1ª; el turno de A se verifica abajo
+      if (!r.own.ok && r.own.error !== "slot_ocupado" && r.own.error !== "slot_invalido") fail("publicBookAppointment: control positivo", r.own);
+      await onlyInA(h, "contacts", "email", "turno-idor@isolation.invalid", "publicBookAppointment");
+      const appts = await rowsOf(h, "select a.tenant_id, a.doctor_id from public.appointments a join public.contacts c on c.id = a.contact_id where c.email = $1", ["turno-idor@isolation.invalid"]);
+      if (appts.length === 0 || appts.some((x) => x.tenant_id !== h.tenantId || x.doctor_id !== doc(h, "A"))) fail("publicBookAppointment: el turno no quedó solo en A con el médico de A", appts);
+    },
+  },
+  [`${FIRMAR}#previewByToken`]: {
+    kind: "no-id",
+    run: run("pt", async () => {
+      const f = await firmar();
+      return { foreign: await f.previewByToken(PUBLIC_TOKEN_B), own: await f.previewByToken(PUBLIC_TOKEN_A) };
+    }),
+    assertScopedToA: async () => {
+      const r = last.pt as { foreign: unknown; own: { ok: boolean } };
+      if (JSON.stringify(r.foreign) !== JSON.stringify({ ok: false })) fail("previewByToken: el token de un borrador de B no debe resolver en A", r.foreign);
+      if (!r.own.ok || JSON.stringify(r.own).includes(ORG_B.legal_name)) fail("previewByToken: control positivo con el token de A", r.own);
+    },
+  },
+  [`${FIRMAR}#submitByToken`]: {
+    kind: "no-id",
+    run: run("st", async () => (await firmar()).submitByToken(PUBLIC_TOKEN_B, FIRMA)),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.st) !== JSON.stringify({ ok: false })) fail("submitByToken: el token de un borrador de B no debe resolver en A", last.st);
+      // el claim no lo tocó y no se creó ningún lead con sus datos, ni en A ni en B
+      await noRows(h, "select id from public.leads where dni = $1", [DNI_B], "submitByToken: se creó un lead con los datos del borrador de B");
+      await noRows(h, "select id from public.asociacion_borradores where tenant_id = $1 and used_at is not null", [h.tenantIdOf("B")], "submitByToken: se reclamó el borrador de B");
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
  * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
  */
 export const IDOR_PENDING: Record<string, number> = {
-  // src/app/(public)/actions.ts
-  "src/app/(public)/actions.ts#getPublicAvailability": 12,
-  "src/app/(public)/actions.ts#getPublicBookingSetup": 12,
-  "src/app/(public)/actions.ts#getPublicDoctors": 12,
-  "src/app/(public)/actions.ts#previewDeclaracion": 12,
-  "src/app/(public)/actions.ts#publicBookAppointment": 12,
-  "src/app/(public)/actions.ts#submitAsociacion": 12,
-  "src/app/(public)/actions.ts#submitLead": 12,
-  // src/app/(public)/asociarme/firmar/[token]/actions.ts
-  "src/app/(public)/asociarme/firmar/[token]/actions.ts#previewByToken": 12,
-  "src/app/(public)/asociarme/firmar/[token]/actions.ts#submitByToken": 12,
   // src/app/admin/actions.ts
   "src/app/admin/actions.ts#assignConversation": 16,
   "src/app/admin/actions.ts#getConversationMessages": 16,

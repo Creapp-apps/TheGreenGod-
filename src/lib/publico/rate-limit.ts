@@ -1,18 +1,22 @@
 import "server-only";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { requestTenantDb } from "@/lib/tenant/request-db";
 import { isRateLimited } from "./anti-abuso";
 
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const IP_LIMIT = 10;
 const IDENTITY_LIMIT = 3;
 
-/** true = limitado. Si no, registra el intento en public_submissions. */
+/**
+ * true = limitado. Si no, registra el intento en public_submissions.
+ * El conteo es POR ONG: la ONG sale del Host firmado (getTenantDb agrega `tenant_id` a cada consulta e insert),
+ * así que los envíos a una ONG no bloquean a otra. Sin ONG resuelta lanza (no cae a un contador global).
+ */
 export async function rateLimit(
   kind: string,
   ipHash: string | null,
   identityHash: string | null,
 ): Promise<boolean> {
-  const db = createAdminClient();
+  const db = await requestTenantDb();
   const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
   const count = async (col: "ip_hash" | "identity_hash", val: string) => {
     const { count: n } = await db

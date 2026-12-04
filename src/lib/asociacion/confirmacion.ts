@@ -7,7 +7,7 @@ import { sendMessage } from "@/lib/meta/send";
 import type { Channel } from "@/lib/meta/types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: string) => any };
+type Db = { from: (t: any) => any };
 
 // Meta rechaza texto libre pasadas 24 h del último mensaje del paciente: dejamos 1 h de margen.
 export const VENTANA_MS = 23 * 3600_000;

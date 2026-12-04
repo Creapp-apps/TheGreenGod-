@@ -39,7 +39,8 @@ function makeDb() {
 
 vi.mock("server-only", () => ({}));
 
-import { bookAppointmentCore, listAvailableDays } from "./public-booking";
+import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
+import { bookAppointmentCore, listAvailableDays, listBookableDoctors, listSlotsInRange, loadClubTz } from "./public-booking";
 
 const AV = [{ weekday: 1, start_time: "09:00:00", end_time: "10:00:00", slot_minutes: 20 }];
 const OK_START = "2099-11-30T12:00:00.000Z"; // lunes 09:00 ART
@@ -117,5 +118,21 @@ describe("listAvailableDays", () => {
     expect(days[0].label).toBe("Lun 30/11");
     expect(days[0].count).toBe(2);
     expect(days.map((d) => d.dayKey)).toEqual([...days.map((d) => d.dayKey)].sort());
+  });
+});
+
+describe("con el TenantDb de la ONG (getTenantDb)", () => {
+  const A = "11111111-1111-4111-8111-111111111111";
+  const rangeA = { from: "2099-11-30", to: "2099-12-01" };
+
+  test.each([
+    ["listBookableDoctors", (db: never) => listBookableDoctors(db)],
+    ["loadClubTz", (db: never) => loadClubTz(db)],
+    ["listSlotsInRange", (db: never) => listSlotsInRange(db, "d1", rangeA, "America/Argentina/Buenos_Aires")],
+    ["bookAppointmentCore", (db: never) => bookAppointmentCore(db, input())],
+  ])("%s: cada consulta lleva tenant_id de la ONG", async (_n, run) => {
+    const { db, requests } = instrumentedTenantDb(A);
+    await run(db as never);
+    assertAllScoped(requests, A);
   });
 });

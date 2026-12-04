@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { normalizeDni } from "@/lib/socios/rules";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: string) => any };
+type Db = { from: (t: any) => any };
 type Draft = Record<string, string>;
 
 const TABLE = "asociacion_borradores";

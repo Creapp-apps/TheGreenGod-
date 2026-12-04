@@ -35,7 +35,7 @@ export function splitInput(input: Record<string, unknown>) {
 }
 
 type Db = {
-  from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  from: (t: any) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
 };
 
 /** Reusa un contacto por email/phone o lo crea. */
