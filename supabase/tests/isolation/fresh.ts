@@ -16,6 +16,21 @@ export type SchemaInfo = {
   uniques: Record<string, string[][]>;
 };
 
+/**
+ * Columna de la clave primaria sin contar tenant_id: `id` en casi todas, `key` en business_settings
+ * (pk tenant_id, key) y `auth_user_id` en tenant_users.
+ */
+export async function pkColumn(db: Client, table: string): Promise<string> {
+  const { rows } = await db.query<{ col: string }>(
+    `select a.attname::text col from pg_index x
+       join pg_attribute a on a.attrelid = x.indrelid and a.attnum = any(x.indkey)
+      where x.indrelid = $1::regclass and x.indisprimary and a.attname <> 'tenant_id'`,
+    [`public.${table}`],
+  );
+  if (rows.length !== 1) throw new Error(`${table}: pk sin una única columna fuera de tenant_id`);
+  return rows[0].col;
+}
+
 export async function loadSchemaInfo(db: Client, tables: string[]): Promise<SchemaInfo> {
   const info: SchemaInfo = { pk: {}, cols: {}, uniques: {} };
   for (const t of tables) {
@@ -25,7 +40,7 @@ export async function loadSchemaInfo(db: Client, tables: string[]): Promise<Sche
     );
     info.cols[t] = {};
     for (const c of cols) info.cols[t][c.name] = { type: c.type, enumVals: null, checked: false, fkParent: null };
-    info.pk[t] = info.cols[t].id ? "id" : "key";
+    info.pk[t] = await pkColumn(db, t);
     const { rows: checks } = await db.query<{ col: string; def: string }>(
       `select a.attname col, pg_get_constraintdef(k.oid) def from pg_constraint k
        join pg_attribute a on a.attrelid = k.conrelid and a.attnum = any(k.conkey)
@@ -52,7 +67,10 @@ export async function loadSchemaInfo(db: Client, tables: string[]): Promise<Sche
        from pg_index x where x.indrelid = $1::regclass and x.indisunique and not x.indisprimary`,
       [`public.${t}`],
     );
-    info.uniques[t] = idx.map((r) => r.cols.filter((c) => c !== "tenant_id")).filter((c) => c.length && !(c.length === 1 && c[0] === "id"));
+    // sin las que se reducen a la pk: (tenant_id, id) o (tenant_id, auth_user_id) ya son nuevas en cada fila fresca
+    info.uniques[t] = idx
+      .map((r) => r.cols.filter((c) => c !== "tenant_id"))
+      .filter((c) => c.length && !(c.length === 1 && c[0] === info.pk[t]));
   }
   return info;
 }
@@ -80,7 +98,7 @@ export class Fresh {
   async row(tenantId: string, t: string, taken: Set<string> = new Set()): Promise<Record<string, unknown>> {
     const row = { ...(await this.seedRow(tenantId, t)) };
     const pk = this.info.pk[t];
-    row[pk] = pk === "id" ? randomUUID() : `fresh_${hex()}`;
+    row[pk] = pk === "key" ? `fresh_${hex()}` : randomUUID();
     row.tenant_id = tenantId;
     delete row.ticket_number; // lo asigna el trigger por ONG
     if (t === "profiles") {
@@ -89,6 +107,10 @@ export class Fresh {
       row.id = await this.authUserWithoutProfile();
       row.role = "paciente";
       row.doctor_id = null;
+    }
+    if (t === "tenant_users") {
+      // Explícito: tenant_users.auth_user_id (pk) es FK a auth.users → una cuenta real nueva, sin perfil.
+      row.auth_user_id = await this.authUserWithoutProfile();
     }
     if (t === "appointments") {
       // Explícito: appointments_no_overlap (exclusión por médico y horario) → un horario libre al azar.

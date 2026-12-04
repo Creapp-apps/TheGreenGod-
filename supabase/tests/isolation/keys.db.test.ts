@@ -3,6 +3,7 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, onlyTgg, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { PLATFORM_TABLES } from "./guard";
 import { serviceRest } from "./rest";
 
 // Task 4 (migración 0028): unicidades por ONG, FK compuestas (tenant_id, id) y tickets numerados por ONG.
@@ -95,7 +96,9 @@ describe("(a) unicidades por ONG", () => {
     expect(rows[0].def).toBe("PRIMARY KEY (tenant_id, key)");
   });
 
-  test("ninguna unicidad de tabla de tenant es global (salvo la PK por id)", async () => {
+  // tenant_users (0035): auth_user_id y alias_email son globales a propósito. Cada usuario de Auth pertenece a una sola
+  // ONG y el alias lleva la ONG adentro (u_<uuid>@t-<ONG>...); la unicidad por ONG es (tenant_id, login_email).
+  test("ninguna unicidad de tabla de tenant es global (salvo la PK por id y las de identidad de tenant_users)", async () => {
     const { rows } = await db.query<{ tbl: string; idx: string; def: string }>(`
       select c.relname as tbl, ic.relname as idx, pg_get_indexdef(i.indexrelid) as def
       from pg_index i
@@ -103,10 +106,12 @@ describe("(a) unicidades por ONG", () => {
       join pg_class ic on ic.oid = i.indexrelid
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and i.indisunique
-        and c.relname not in ('tenants', 'tenant_domains', 'tenant_counters')
+        and c.relname <> all($1::text[])
+        and ic.relname not in ('tenant_users_pkey', 'tenant_users_alias_email_key')
         and not (i.indisprimary and i.indnatts = 1
                  and (select attname from pg_attribute where attrelid = c.oid and attnum = i.indkey[0]) = 'id')
-        and not exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum = any(i.indkey))`);
+        and not exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum = any(i.indkey))`,
+      [PLATFORM_TABLES]);
     expect(rows).toEqual([]);
   });
 
@@ -158,11 +163,13 @@ describe("(b) FK compuestas", () => {
     expect(rows).toEqual([]);
   });
 
+  // sin las tablas de plataforma: password_resets (0035) ata su token a tenant_users(tenant_id, auth_user_id)
   test("son 47 FK compuestas (tenant_id, col) -> (tenant_id, id); profiles.id -> auth.users intacta", async () => {
     const { rows } = await db.query<{ def: string }>(`
       select pg_get_constraintdef(k.oid) as def from pg_constraint k
       join pg_class c on c.oid = k.conrelid join pg_namespace n on n.oid = c.relnamespace
-      where k.contype = 'f' and n.nspname = 'public' and array_length(k.conkey, 1) = 2`);
+      where k.contype = 'f' and n.nspname = 'public' and array_length(k.conkey, 1) = 2 and c.relname <> all($1::text[])`,
+      [PLATFORM_TABLES]);
     expect(rows).toHaveLength(47);
     for (const r of rows) expect(r.def).toMatch(/^FOREIGN KEY \(tenant_id, \w+\) REFERENCES \w+\(tenant_id, id\)/);
     const p = await db.query("select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'profiles_id_fkey'");

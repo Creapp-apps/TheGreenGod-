@@ -2,6 +2,8 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, insertCatalog, ROLE_KEYS, seedEmail, seedTenants, TENANT_KEYS, TENANTS, type Seeded } from "./fixtures";
+import { pkColumn } from "./fresh";
+import { PLATFORM_TABLES } from "./guard";
 import { restAs, serviceRest, signTenantServiceJwt } from "./rest";
 import { SEEDED_TABLES } from "./seed-catalog";
 
@@ -38,9 +40,9 @@ describe("catálogo de siembra", () => {
     await db.end();
   });
 
-  test("SEED_ORDER cubre todas las tablas de public salvo tenants, tenant_domains y tenant_counters", async () => {
+  test("SEED_ORDER cubre todas las tablas de public salvo las de plataforma", async () => {
     const { rows } = await db.query<{ tablename: string }>("select tablename from pg_tables where schemaname='public'");
-    const expected = rows.map((r) => r.tablename).filter((t) => !["tenants", "tenant_domains", "tenant_counters"].includes(t)).sort();
+    const expected = rows.map((r) => r.tablename).filter((t) => !PLATFORM_TABLES.includes(t)).sort();
     expect([...SEEDED_TABLES].sort()).toEqual(expected);
   });
 
@@ -127,7 +129,7 @@ describe("siembra de 3 ONG", () => {
         for (const table of SEEDED_TABLES) {
           const id = s.rowIds[t][table];
           expect(id, `${t}:${table}`).toBeTruthy();
-          const col = table === "business_settings" ? "key" : "id";
+          const col = await pkColumn(db, table);
           const { rows } = await db.query(`select tenant_id from public.${table} where ${col} = $1`, [id]);
           expect(rows, `${t}:${table}`).toEqual([{ tenant_id: TENANTS[t].id }]);
         }

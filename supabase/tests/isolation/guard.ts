@@ -30,11 +30,30 @@ export type Gap = { kind: GapKind; object: string };
 
 export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
 
-/** Tablas de plataforma que no llevan tenant_id (spec §5.1). Deben tener RLS forzada y ningún grant a anon/authenticated (lo verifica tenancy-core.db.test.ts). */
-export const PLATFORM_TABLES: readonly string[] = ["tenants", "tenant_domains", "tenant_counters"];
+/**
+ * Tablas de plataforma (spec §5.1): solo las usan postgres y service_role. Deben tener RLS forzada y ningún grant a
+ * anon/authenticated/tenant_service (lo verifican tenancy-core.db.test.ts y, para las de 0035, identity.db.test.ts).
+ * password_resets y login_throttle llevan tenant_id como dato, pero no son tablas de la ONG: nadie de la ONG las lee.
+ */
+export const PLATFORM_TABLES: readonly string[] = [
+  "tenants",
+  "tenant_domains",
+  "tenant_counters",
+  "platform_admins",
+  "password_resets",
+  "login_throttle",
+];
 
-/** Funciones definer con parámetro de tenant aceptadas: solo devuelven un booleano de estado de la ONG (no leen datos de negocio). */
-export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = ["tenant_is_active(uuid)"];
+/**
+ * Funciones definer con parámetro de tenant aceptadas. tenant_is_active solo devuelve un booleano de estado de la ONG.
+ * tenant_user_for_login y login_throttle_hit (0035) son de plataforma: solo service_role las ejecuta (identity.db.test.ts
+ * lo verifica) y el servidor les pasa la ONG que resolvió del pedido, nunca una que elija el usuario.
+ */
+export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
+  "tenant_is_active(uuid)",
+  "tenant_user_for_login(uuid, text)",
+  "login_throttle_hit(uuid, text, inet)",
+];
 
 /** Roles cuyo EXECUTE sobre funciones de public se compara con la lista permitida. */
 export const EXEC_ROLES = ["authenticated", "tenant_service"] as const;

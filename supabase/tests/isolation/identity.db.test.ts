@@ -1,0 +1,383 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { buildAlias } from "@/lib/identity/alias";
+import { getDb } from "./db";
+import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANT_KEYS, TENANTS, type Seeded } from "./fixtures";
+import { collectIsolationGaps, gapKey } from "./guard";
+import { localEnv, restAs, serviceRest, signTenantServiceJwt } from "./rest";
+
+// Task 3 de la Fase 2 (migración 0035): tablas de identidad por ONG, tenant `_platform`, backfill de alias,
+// RLS de tenant_users y funciones de plataforma (tenant_user_for_login, login_throttle_hit).
+
+const TGG = "00000000-0000-4000-8000-000000000001";
+const PLATFORM_TENANT = "00000000-0000-4000-8000-0000000000ff";
+const PLATFORM_ONLY = ["password_resets", "login_throttle", "platform_admins"];
+const PASS = "Iso-Identity-Pass-2030!";
+
+let db: Client;
+let admin: SupabaseClient;
+
+const anonClient = () => {
+  const env = localEnv();
+  return createClient(env.API_URL, env.ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+};
+
+/** Corre `fn` dentro de una transacción que siempre se revierte. */
+async function inTx<T>(fn: () => Promise<T>): Promise<T> {
+  await db.query("begin");
+  try {
+    return await fn();
+  } finally {
+    await db.query("rollback");
+  }
+}
+
+/** Código de error de Postgres que lanza `p` (o null si no falla). */
+async function pgCode(p: Promise<unknown>): Promise<string | null> {
+  try {
+    await p;
+    return null;
+  } catch (e) {
+    return (e as { code?: string }).code ?? "sin-codigo";
+  }
+}
+
+beforeAll(async () => {
+  db = await getDb();
+  const env = localEnv();
+  admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+});
+
+afterAll(async () => {
+  await db.end();
+  await cleanupTenants();
+});
+
+describe("tenant _platform", () => {
+  test("existe con uuid fijo, slug _platform y activa", async () => {
+    const { rows } = await db.query("select slug, status from public.tenants where id = $1", [PLATFORM_TENANT]);
+    expect(rows).toEqual([{ slug: "_platform", status: "active" }]);
+  });
+
+  test("no rompe el fallback: con TGG y _platform vivas, sole_active_tenant() sigue siendo TGG", async () => {
+    await inTx(async () => {
+      await db.query("update public.tenants set status = 'cancelled' where id not in ($1, $2)", [TGG, PLATFORM_TENANT]);
+      const { rows } = await db.query("select public.sole_active_tenant() as t");
+      expect(rows[0].t).toBe(TGG);
+    });
+  });
+});
+
+describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () => {
+  test("tras db:reset, todo usuario con perfil tiene fila en tenant_users y su email es el alias", async () => {
+    const { rows } = await db.query(
+      `select u.id, u.email, tu.alias_email from auth.users u
+         join public.profiles p on p.id = u.id
+         left join public.tenant_users tu on tu.auth_user_id = u.id
+        where tu.auth_user_id is null or u.email is distinct from tu.alias_email`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  test("usuario previo (GoTrue): queda con alias, conserva la contraseña y entra solo con el alias", async () => {
+    const realEmail = "Iso-Legacy-Identity@Isolation.Invalid";
+    const { data, error } = await admin.auth.admin.createUser({
+      email: realEmail,
+      password: PASS,
+      email_confirm: true,
+      app_metadata: { tenant_id: TGG },
+    });
+    if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
+    const id = data.user.id;
+    // usuario sin perfil (sin app_metadata): el backfill no lo toca
+    const orphan = await admin.auth.admin.createUser({ email: "iso-z-identity-orphan@isolation.invalid", password: PASS, email_confirm: true });
+    if (orphan.error || !orphan.data.user) throw new Error(`createUser orphan: ${orphan.error?.message}`);
+    const orphanId = orphan.data.user.id;
+    try {
+      const before = (await db.query("select encrypted_password from auth.users where id = $1", [id])).rows[0];
+      const { rows: n } = await db.query("select public.backfill_tenant_users() as n");
+      expect(n[0].n).toBeGreaterThanOrEqual(1);
+
+      const alias = buildAlias(TGG, id);
+      const { rows: tu } = await db.query("select tenant_id, login_email, alias_email from public.tenant_users where auth_user_id = $1", [id]);
+      expect(tu).toEqual([{ tenant_id: TGG, login_email: realEmail.toLowerCase(), alias_email: alias }]);
+      const { rows: u } = await db.query(
+        "select email, encrypted_password, raw_user_meta_data ->> 'email' as meta_email from auth.users where id = $1",
+        [id],
+      );
+      expect(u[0].email).toBe(alias);
+      expect(u[0].encrypted_password).toBe(before.encrypted_password);
+      const { rows: idn } = await db.query(
+        "select provider_id, identity_data ->> 'email' as email from auth.identities where user_id = $1 and provider = 'email'",
+        [id],
+      );
+      expect(idn).toEqual([{ provider_id: alias, email: alias }]);
+
+      // el usuario sin perfil sigue igual
+      const { rows: o } = await db.query(
+        "select u.email, (select count(*)::int from public.tenant_users where auth_user_id = u.id) as n from auth.users u where id = $1",
+        [orphanId],
+      );
+      expect(o).toEqual([{ email: "iso-z-identity-orphan@isolation.invalid", n: 0 }]);
+
+      // idempotente
+      expect((await db.query("select public.backfill_tenant_users() as n")).rows[0].n).toBe(0);
+
+      const ok = await anonClient().auth.signInWithPassword({ email: alias, password: PASS });
+      expect(ok.error).toBeNull();
+      expect(ok.data.user?.id).toBe(id);
+      const old = await anonClient().auth.signInWithPassword({ email: realEmail, password: PASS });
+      expect(old.error).not.toBeNull();
+    } finally {
+      await admin.auth.admin.deleteUser(id);
+      await admin.auth.admin.deleteUser(orphanId);
+    }
+  });
+
+  test("backfill_tenant_users no la ejecutan authenticated, anon ni tenant_service", async () => {
+    for (const role of ["anon", "authenticated", "tenant_service"]) {
+      await inTx(async () => {
+        await db.query(`set local role ${role}`);
+        expect(await pgCode(db.query("select public.backfill_tenant_users()")), role).toBe("42501");
+      });
+    }
+  });
+});
+
+describe("con las ONG de prueba sembradas", () => {
+  let seeded: Seeded;
+  const uid = (k: "A" | "B" | "C", r: (typeof ROLE_KEYS)[number]) => seeded.users[`${k}:${r}`].id;
+  const addTenantUser = (k: "A" | "B" | "C", r: (typeof ROLE_KEYS)[number], loginEmail: string) =>
+    db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, $3, $4)", [
+      uid(k, r),
+      TENANTS[k].id,
+      loginEmail,
+      buildAlias(TENANTS[k].id, uid(k, r)),
+    ]);
+
+  beforeAll(async () => {
+    seeded = await seedTenants();
+    // una fila de tenant_users por usuario sembrado (el catálogo ya trae la del presidente)
+    for (const k of TENANT_KEYS) {
+      for (const r of ROLE_KEYS) {
+        const { rows } = await db.query("select 1 from public.tenant_users where auth_user_id = $1", [uid(k, r)]);
+        if (!rows.length) await addTenantUser(k, r, seedEmail(k, r));
+      }
+    }
+  }, 120_000);
+
+  describe("(b) unicidad de login_email por ONG", () => {
+    test("el mismo login_email en dos ONG convive; repetido en la misma ONG falla con 23505", async () => {
+      await inTx(async () => {
+        await db.query("delete from public.tenant_users where auth_user_id = any($1)", [[uid("A", "paciente"), uid("B", "paciente"), uid("A", "medico")]]);
+        await addTenantUser("A", "paciente", "mismo@ong.test");
+        await addTenantUser("B", "paciente", "mismo@ong.test");
+        await db.query("savepoint s");
+        expect(await pgCode(addTenantUser("A", "medico", "mismo@ong.test"))).toBe("23505");
+        await db.query("rollback to savepoint s");
+      });
+    });
+
+    test("alias_email es único en toda la base", async () => {
+      await inTx(async () => {
+        await db.query("delete from public.tenant_users where auth_user_id = $1", [uid("A", "medico")]);
+        const taken = (await db.query("select alias_email from public.tenant_users where auth_user_id = $1", [uid("B", "medico")])).rows[0].alias_email;
+        expect(
+          await pgCode(
+            db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, 'x@ong.test', $3)", [
+              uid("A", "medico"),
+              TENANTS.A.id,
+              taken,
+            ]),
+          ),
+        ).toBe("23505");
+      });
+    });
+  });
+
+  describe("(c) tablas de plataforma", () => {
+    test.each(PLATFORM_ONLY)("anon, authenticated y tenant_service no leen %s", async (table) => {
+      for (const role of ["anon", "authenticated", "tenant_service"]) {
+        await inTx(async () => {
+          await db.query(`set local role ${role}`);
+          expect(await pgCode(db.query(`select * from public.${table}`)), `${role} ${table}`).toBe("42501");
+        });
+      }
+    });
+
+    test.each(PLATFORM_ONLY)("por la API REST, %s se rechaza para el presidente y para tenant_service", async (table) => {
+      for (const api of [asUser(seeded, "A", "presidente"), restAs(signTenantServiceJwt(TENANTS.A.id, 600)), restAs(null)]) {
+        const r = await api.select(table);
+        expect([401, 403], `${table} ${r.status} ${r.error}`).toContain(r.status);
+      }
+    });
+
+    test("RLS habilitada y forzada en las tablas de identidad", async () => {
+      const { rows } = await db.query(
+        "select relname, relrowsecurity, relforcerowsecurity from pg_class where relnamespace = 'public'::regnamespace and relname = any($1) order by 1",
+        [[...PLATFORM_ONLY, "tenant_users"]],
+      );
+      expect(rows).toHaveLength(4);
+      for (const r of rows) expect([r.relname, r.relrowsecurity, r.relforcerowsecurity]).toEqual([r.relname, true, true]);
+    });
+
+    test("platform_admins: role restringido a owner, support, readonly", async () => {
+      await inTx(async () => {
+        expect(await pgCode(db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'god')", [uid("A", "paciente")]))).toBe("23514");
+      });
+    });
+
+    test("password_resets: kind restringido y token_hash único", async () => {
+      await inTx(async () => {
+        const ins = (kind: string, hash: string) =>
+          db.query(
+            "insert into public.password_resets (tenant_id, auth_user_id, kind, token_hash, expires_at) values ($1, $2, $3, $4, now() + interval '1 hour')",
+            [TENANTS.A.id, uid("A", "paciente"), kind, hash],
+          );
+        await ins("invite", "h1");
+        await db.query("savepoint s");
+        expect(await pgCode(ins("reset", "h1"))).toBe("23505");
+        await db.query("rollback to savepoint s");
+        expect(await pgCode(ins("otro", "h2"))).toBe("23514");
+      });
+    });
+  });
+
+  describe("(d) tenant_users aislada por ONG", () => {
+    test("cada actor lee solo su ONG: el presidente ve las filas de su ONG; el resto de los roles, ninguna", async () => {
+      const fails: string[] = [];
+      for (const k of TENANT_KEYS) {
+        for (const r of ROLE_KEYS) {
+          const res = await asUser(seeded, k, r).select("tenant_users", "select=auth_user_id,tenant_id,login_email");
+          const tenants = new Set((res.rows as { tenant_id: string }[]).map((x) => x.tenant_id));
+          // C está suspendida: nadie de C lee nada
+          const expectRows = r === "presidente" && k !== "C";
+          if (res.status !== 200) fails.push(`${k}:${r} status ${res.status} ${res.error}`);
+          if (expectRows && (res.rows.length !== ROLE_KEYS.length || [...tenants].some((t) => t !== TENANTS[k].id))) {
+            fails.push(`${k}:${r} esperaba ${ROLE_KEYS.length} filas de su ONG, vio ${res.rows.length} (${[...tenants]})`);
+          }
+          if (!expectRows && res.rows.length) fails.push(`${k}:${r} no debería ver filas, vio ${res.rows.length}`);
+          for (const other of TENANT_KEYS.filter((x) => x !== k)) {
+            const byId = await asUser(seeded, k, r).select("tenant_users", `auth_user_id=eq.${uid(other, "presidente")}`);
+            if (byId.rows.length) fails.push(`${k}:${r} ve la fila del presidente de ${other}`);
+          }
+        }
+      }
+      expect(fails, fails.join("\n")).toEqual([]);
+    });
+
+    test("nadie de la ONG escribe tenant_users por la API (ni el presidente)", async () => {
+      const fails: string[] = [];
+      for (const r of ROLE_KEYS) {
+        const api = asUser(seeded, "A", r);
+        const up = await api.update("tenant_users", `auth_user_id=eq.${uid("A", "paciente")}`, { login_email: "otro@ong.test" });
+        if (up.rows.length) fails.push(`${r} actualizó`);
+        const del = await api.remove("tenant_users", `auth_user_id=eq.${uid("A", "paciente")}`);
+        if (del.rows.length) fails.push(`${r} borró`);
+      }
+      const { rows } = await db.query("select login_email from public.tenant_users where auth_user_id = $1", [uid("A", "paciente")]);
+      expect(rows).toEqual([{ login_email: seedEmail("A", "paciente") }]);
+      expect(fails).toEqual([]);
+    });
+
+    test("tenant_service lee solo las filas de su ONG y no escribe", async () => {
+      const api = restAs(signTenantServiceJwt(TENANTS.A.id, 600));
+      const sel = await api.select("tenant_users", "select=tenant_id");
+      expect(sel.status).toBe(200);
+      expect(new Set((sel.rows as { tenant_id: string }[]).map((x) => x.tenant_id))).toEqual(new Set([TENANTS.A.id]));
+      const up = await api.update("tenant_users", `auth_user_id=eq.${uid("A", "paciente")}`, { login_email: "otro@ong.test" });
+      expect(up.rows.length).toBe(0);
+    });
+  });
+
+  describe("(e) login_email en minúsculas", () => {
+    test("un login_email con mayúsculas viola el check (23514)", async () => {
+      await inTx(async () => {
+        await db.query("delete from public.tenant_users where auth_user_id = $1", [uid("A", "paciente")]);
+        expect(await pgCode(addTenantUser("A", "paciente", "Mayus@Ong.test"))).toBe("23514");
+      });
+    });
+  });
+
+  describe("tenant_user_for_login", () => {
+    test("service_role recibe el alias de la ONG pedida; con otra ONG o email desconocido, null", async () => {
+      const svc = serviceRest();
+      const ok = await svc.rpc("tenant_user_for_login", { p_tenant: TENANTS.A.id, p_email: seedEmail("A", "medico") });
+      expect(ok.status).toBe(200);
+      expect(ok.rows).toEqual([buildAlias(TENANTS.A.id, uid("A", "medico"))]);
+      const other = await svc.rpc("tenant_user_for_login", { p_tenant: TENANTS.B.id, p_email: seedEmail("A", "medico") });
+      // null escalar: el cliente de prueba lo devuelve como lista vacía
+      expect([other.status, other.rows]).toEqual([200, []]);
+      const none = await svc.rpc("tenant_user_for_login", { p_tenant: TENANTS.A.id, p_email: "nadie@ong.test" });
+      expect([none.status, none.rows]).toEqual([200, []]);
+    });
+
+    test("un usuario desactivado (disabled_at) no devuelve alias", async () => {
+      await inTx(async () => {
+        await db.query("update public.tenant_users set disabled_at = now() where auth_user_id = $1", [uid("A", "medico")]);
+        const { rows } = await db.query("select public.tenant_user_for_login($1, $2) as a", [TENANTS.A.id, seedEmail("A", "medico")]);
+        expect(rows[0].a).toBeNull();
+      });
+    });
+
+    test("authenticated, anon y tenant_service no la ejecutan", async () => {
+      for (const role of ["anon", "authenticated", "tenant_service"]) {
+        await inTx(async () => {
+          await db.query(`set local role ${role}`);
+          expect(await pgCode(db.query("select public.tenant_user_for_login($1, $2)", [TENANTS.A.id, "x@y.z"])), role).toBe("42501");
+        });
+      }
+      const r = await asUser(seeded, "A", "presidente").rpc("tenant_user_for_login", { p_tenant: TENANTS.A.id, p_email: seedEmail("A", "medico") });
+      expect([401, 403, 404]).toContain(r.status);
+    });
+  });
+
+  describe("login_throttle_hit", () => {
+    test("cuenta fallos por (ONG, email, IP): el 5.º bloquea; otra IP u otra ONG no se ve afectada", async () => {
+      await inTx(async () => {
+        const hit = async (tenant: string, email: string, ip: string) =>
+          (await db.query("select public.login_throttle_hit($1, $2, $3::inet) as t", [tenant, email, ip])).rows[0].t as Date | null;
+        for (let i = 0; i < 4; i++) expect(await hit(TENANTS.A.id, "x@ong.test", "10.0.0.1"), `fallo ${i + 1}`).toBeNull();
+        const locked = await hit(TENANTS.A.id, "x@ong.test", "10.0.0.1");
+        expect(locked).toBeInstanceOf(Date);
+        expect(locked!.getTime()).toBeGreaterThan(Date.now());
+        expect(await hit(TENANTS.A.id, "x@ong.test", "10.0.0.2")).toBeNull();
+        expect(await hit(TENANTS.B.id, "x@ong.test", "10.0.0.1")).toBeNull();
+        const { rows } = await db.query("select failures from public.login_throttle where tenant_id = $1 and login_email = 'x@ong.test' and ip = '10.0.0.1'", [
+          TENANTS.A.id,
+        ]);
+        expect(rows).toEqual([{ failures: 5 }]);
+      });
+    });
+
+    test("el email se guarda en minúsculas", async () => {
+      await inTx(async () => {
+        await db.query("select public.login_throttle_hit($1, 'MAYUS@Ong.Test', '10.0.0.9'::inet)", [TENANTS.A.id]);
+        const { rows } = await db.query("select login_email from public.login_throttle where tenant_id = $1 and ip = '10.0.0.9'", [TENANTS.A.id]);
+        expect(rows).toEqual([{ login_email: "mayus@ong.test" }]);
+      });
+    });
+
+    test("solo service_role la ejecuta", async () => {
+      for (const role of ["anon", "authenticated", "tenant_service"]) {
+        await inTx(async () => {
+          await db.query(`set local role ${role}`);
+          expect(await pgCode(db.query("select public.login_throttle_hit($1, 'x@y.z', '10.0.0.1'::inet)", [TENANTS.A.id])), role).toBe("42501");
+        });
+      }
+      await inTx(async () => {
+        await db.query("set local role service_role");
+        expect(await pgCode(db.query("select public.login_throttle_hit($1, 'x@y.z', '10.0.0.1'::inet)", [TENANTS.A.id]))).toBeNull();
+      });
+    });
+  });
+
+  test("la guardia no reporta nada de los objetos nuevos", async () => {
+    const keys = (await collectIsolationGaps(db)).map(gapKey);
+    const mine = keys.filter((k) =>
+      /tenant_users|platform_admins|password_resets|login_throttle|tenant_user_for_login|backfill_tenant_users/.test(k),
+    );
+    expect(mine).toEqual([]);
+  });
+});

@@ -82,7 +82,7 @@ export async function insertCatalog(
       `insert into public.${e.table} (${keys.map((k) => `"${k}"`).join(",")}) values (${keys.map((_, i) => `$${i + 1}`).join(",")})`,
       keys.map((k) => row[k]),
     );
-    if (e.key === undefined) rowIds[e.table] = String(row.id ?? row.key);
+    if (e.key === undefined) rowIds[e.table] = String(row.id ?? row.key ?? row.auth_user_id);
   }
   return rowIds;
 }

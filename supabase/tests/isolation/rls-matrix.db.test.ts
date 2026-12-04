@@ -4,6 +4,7 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { can, type Permission } from "@/lib/auth/permissions";
 import { getDb } from "./db";
+import { pkColumn } from "./fresh";
 import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANTS, type RoleKey, type Seeded, type TenantKey } from "./fixtures";
 import { collectIsolationGaps, PLATFORM_TABLES } from "./guard";
 import { localEnv, restAs, serviceRest, signJwt, signTenantServiceJwt, type RestResult } from "./rest";
@@ -30,8 +31,7 @@ beforeAll(async () => {
   const { rows } = await db.query<{ tablename: string }>("select tablename from pg_tables where schemaname='public' order by 1");
   tables = rows.map((r) => r.tablename).filter((t) => !PLATFORM_TABLES.includes(t));
   for (const t of tables) {
-    const { rows: cols } = await db.query("select 1 from information_schema.columns where table_schema='public' and table_name=$1 and column_name='id'", [t]);
-    pkOf[t] = cols.length ? "id" : "key";
+    pkOf[t] = await pkColumn(db, t);
   }
   seeded = await seedTenants();
 }, T);
@@ -52,7 +52,7 @@ async function rowJson(t: string, id: string): Promise<Record<string, unknown> |
 /** Copia de la fila sembrada de una ONG con clave nueva (para intentar insertarla). */
 async function cloneRow(k: TenantKey, t: string): Promise<Record<string, unknown>> {
   const row = { ...(await rowJson(t, idOf(k, t))) };
-  row[pkOf[t]] = pkOf[t] === "id" ? randomUUID() : `probe_${randomUUID()}`;
+  row[pkOf[t]] = pkOf[t] === "key" ? `probe_${randomUUID()}` : randomUUID();
   return row;
 }
 

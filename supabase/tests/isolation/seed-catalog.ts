@@ -1,3 +1,4 @@
+import { buildAlias } from "@/lib/identity/alias";
 import type { RoleKey } from "./fixtures";
 
 export type SeedCtx = {
@@ -20,6 +21,14 @@ const sfx = (c: SeedCtx) => c.tenantId.slice(0, 8);
  */
 export const SEED_ORDER: SeedEntry[] = [
   { table: "profiles", build: (c) => ({ id: c.users.presidente }) },
+  {
+    table: "tenant_users",
+    build: (c) => ({
+      auth_user_id: c.users.presidente,
+      login_email: `presidente-${sfx(c)}@ong.test`,
+      alias_email: buildAlias(c.tenantId, c.users.presidente),
+    }),
+  },
   { table: "contacts", build: (c) => ({ id: c.ids.contacts, display_name: `Contacto ${sfx(c)}` }) },
   { table: "leads", build: (c) => ({ id: c.ids.leads, contact_id: c.ids.contacts }) },
   { table: "doctors", build: (c) => ({ id: c.ids.doctors, full_name: `Dra. ${sfx(c)}` }) },

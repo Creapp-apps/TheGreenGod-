@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { can, PERMISSIONS, ROLES, type Permission } from "@/lib/auth/permissions";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, ROLE_KEYS, seedTenants, TENANT_KEYS, TENANTS, type RoleKey, type Seeded, type TenantKey } from "./fixtures";
-import { Fresh, loadSchemaInfo } from "./fresh";
+import { Fresh, loadSchemaInfo, pkColumn } from "./fresh";
 import { PLATFORM_TABLES } from "./guard";
 import { restAs, signJwt, signTenantServiceJwt, type Rest, type RestResult } from "./rest";
 
@@ -35,8 +35,7 @@ beforeAll(async () => {
   db = await getDb();
   tables = await tenantTables(db);
   for (const t of tables) {
-    const { rows } = await db.query("select 1 from information_schema.columns where table_schema='public' and table_name=$1 and column_name='id'", [t]);
-    pkOf[t] = rows.length ? "id" : "key";
+    pkOf[t] = await pkColumn(db, t);
   }
   seeded = await seedTenants();
   const keyOf = (id: string) => TENANT_KEYS.find((k) => tid(k) === id)!;
@@ -191,11 +190,13 @@ describe("(b) cruces entre ONG: A→B, A→C, B→A, B→C, C→A, C→B × 5 ro
     const landedOf = async (t: string, rows: Record<string, unknown>[]) =>
       (await Promise.all(rows.map((r) => rowJson(t, String(r[pkOf[t]]))))).filter(Boolean).length;
     for (const t of tables) {
-      // control positivo: tenant_service de A inserta un lote de 2 filas frescas de A
+      // control positivo: tenant_service de A inserta un lote de 2 filas frescas de A (salvo donde solo lee)
       const taken = new Set<string>();
       const own = [await freshRow("A", t, undefined, taken), await freshRow("A", t, undefined, taken)];
       const ok = await restAs(signTenantServiceJwt(tid("A"), 600)).insert(t, own);
-      if (ok.status !== 201 || (await landedOf(t, own)) !== 2) fails.push(`${t} control positivo: ${ok.status} ${ok.error ?? ""}`);
+      if (TENANT_SERVICE_READ_ONLY.includes(t)) {
+        if (!rlsDenied(ok) || (await landedOf(t, own))) fails.push(`${t} tenant_service (solo lectura) insertó: ${ok.status} ${ok.error ?? ""}`);
+      } else if (ok.status !== 201 || (await landedOf(t, own)) !== 2) fails.push(`${t} control positivo: ${ok.status} ${ok.error ?? ""}`);
       await fresh.remove(t, own.map((r) => String(r[pkOf[t]])));
       for (const a of actors().filter((x) => x.tenant === "A")) {
         const batch = [await freshRow("A", t, a.userId), await freshRow("B", t, a.userId)];
@@ -256,7 +257,12 @@ const ACCESS: Record<string, Access> = {
   strains: { select: "catalogo", insert: "catalogo", update: "catalogo", delete: null },
   suppliers: { select: "finanzas", insert: "finanzas", update: "finanzas", delete: null },
   supplies: { select: "finanzas", insert: "finanzas", update: "finanzas", delete: null },
+  // 0035: solo el Presidente lee los usuarios de su ONG; las altas y cambios los hace el servidor (service_role).
+  tenant_users: { select: "roles", insert: null, update: null, delete: null },
 };
+
+/** Tablas que tenant_service solo lee en su ONG (sin INSERT/UPDATE): las escribe solo el servidor. */
+const TENANT_SERVICE_READ_ONLY = ["tenant_users"];
 
 /** Tablas del catálogo sin expectativa: una tabla nueva obliga a declarar quién la usa. */
 const missingAccess = (catalog: string[]) => catalog.filter((t) => !(t in ACCESS));
@@ -326,7 +332,7 @@ describe("(a) dentro de la propia ONG: resultado según permissions.ts (A y B)",
     report(fails);
   }, T);
 
-  test("tenant_service lee, inserta y actualiza en su ONG (A y B)", async () => {
+  test("tenant_service lee, inserta y actualiza en su ONG (A y B); en tenant_users solo lee", async () => {
     const fails: string[] = [];
     for (const k of ["A", "B"] as const) {
       const api = restAs(signTenantServiceJwt(tid(k), 600));
@@ -334,6 +340,14 @@ describe("(a) dentro de la propia ONG: resultado según permissions.ts (A y B)",
         // control: la fila existe y tenant_service la ve; un UPDATE con 0 filas no cuenta como éxito
         const sel = await api.select(t, match(t, idOf(k, t)));
         if (sel.rows.length !== 1) fails.push(`${k} ${t} select: ${sel.rows.length}`);
+        if (TENANT_SERVICE_READ_ONLY.includes(t)) {
+          const up = await api.update(t, match(t, idOf(k, t)), { tenant_id: tid(k) });
+          if (up.rows.length || !rlsDenied(up)) fails.push(`${k} ${t} (solo lectura) update: ${up.status} ${up.rows.length}`);
+          const row = await freshRow(k, t);
+          const ins = await api.insert(t, row);
+          if (!rlsDenied(ins) || (await rowJson(t, String(row[pkOf[t]])))) fails.push(`${k} ${t} (solo lectura) insert: ${ins.status}`);
+          continue;
+        }
         const up = await api.update(t, match(t, idOf(k, t)), { tenant_id: tid(k) });
         // única excepción: finance_movements y compras rechazan todo UPDATE por su trigger de inmutabilidad (no la RLS)
         const immutable = /no se editan ni se borran/.test(up.error ?? "");

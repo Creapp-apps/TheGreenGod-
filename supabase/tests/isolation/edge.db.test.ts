@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
+import { pkColumn } from "./fresh";
 import { asUser, cleanupTenants, ROLE_KEYS, seedTenants, TENANTS, type Seeded, type TenantKey } from "./fixtures";
 import { PLATFORM_TABLES } from "./guard";
 import { localEnv, restAs, serviceRest, signTenantServiceJwt, type RestResult } from "./rest";
@@ -31,8 +32,7 @@ beforeAll(async () => {
   const { rows } = await db.query<{ tablename: string }>("select tablename from pg_tables where schemaname='public' order by 1");
   tables = rows.map((r) => r.tablename).filter((t) => !PLATFORM_TABLES.includes(t));
   for (const t of tables) {
-    const { rows: c } = await db.query("select 1 from information_schema.columns where table_schema='public' and table_name=$1 and column_name='id'", [t]);
-    pkOf[t] = c.length ? "id" : "key";
+    pkOf[t] = await pkColumn(db, t);
   }
   seeded = await seedTenants();
 }, T);
@@ -146,7 +146,7 @@ describe("tenant_id inmutable aun sin RLS", () => {
     for (const t of tables) {
       const ids = [idOf("A", t)];
       const row = { ...(await rowJson(t, idOf("A", t))) };
-      row[pkOf[t]] = pkOf[t] === "id" ? randomUUID() : `fresh_${randomUUID()}`;
+      row[pkOf[t]] = pkOf[t] === "key" ? `fresh_${randomUUID()}` : randomUUID();
       delete row.ticket_number;
       const cols = Object.keys(row);
       try {

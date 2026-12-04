@@ -2,12 +2,11 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
 import { cleanupTenants, onlyTgg, seedTenants, TENANTS, type Seeded } from "./fixtures";
-import { collectIsolationGaps, gapKey } from "./guard";
+import { collectIsolationGaps, gapKey, PLATFORM_TABLES } from "./guard";
 import { serviceRest } from "./rest";
 import baseline from "./gaps.baseline.json";
 
 const TGG = "00000000-0000-4000-8000-000000000001";
-const PLATFORM = ["tenants", "tenant_domains", "tenant_counters"];
 
 let db: Client;
 let seeded: Seeded;
@@ -16,7 +15,7 @@ let tables: string[];
 beforeAll(async () => {
   db = await getDb();
   const { rows } = await db.query<{ tablename: string }>("select tablename from pg_tables where schemaname='public' order by 1");
-  tables = rows.map((r) => r.tablename).filter((t) => !PLATFORM.includes(t));
+  tables = rows.map((r) => r.tablename).filter((t) => !PLATFORM_TABLES.includes(t));
   seeded = await seedTenants();
 }, 120_000);
 
@@ -26,8 +25,8 @@ afterAll(async () => {
 });
 
 describe("tenant_id en el catálogo", () => {
-  test("son 29 tablas", () => {
-    expect(tables).toHaveLength(29);
+  test("son 30 tablas (29 de la Fase 1 + tenant_users de 0035)", () => {
+    expect(tables).toHaveLength(30);
   });
 
   test("(a) toda tabla tiene tenant_id uuid not null con default y FK a tenants", async () => {
