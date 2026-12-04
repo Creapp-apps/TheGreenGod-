@@ -1,14 +1,9 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createPlatformClient } from "@/lib/platform/db";
 
-// Cliente admin: saltea RLS con service_role.
-// SOLO server-side (Route Handlers, Server Actions). NUNCA importar desde el cliente.
-export function createAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url) throw new Error("Falta NEXT_PUBLIC_SUPABASE_URL");
-  if (!serviceKey) throw new Error("Falta SUPABASE_SERVICE_ROLE_KEY");
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
+// TEMPORAL: alias de createPlatformClient para los consumidores que todavía no migraron
+// (PENDING_MIGRATION en src/lib/platform/allowlist.ts). La Task 18 borra este archivo.
+// Se devuelve sin el tipo Database, como antes: tiparlo rompe consumidores que corrige cada
+// tarea de migración al pasarse a getTenantDb o a createPlatformClient.
+export const createAdminClient = (): SupabaseClient => createPlatformClient() as unknown as SupabaseClient;

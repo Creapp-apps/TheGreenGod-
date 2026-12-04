@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createPlatformClient } from "@/lib/platform/db";
 import type { Database } from "@/types/database.types";
 import { PLATFORM_TENANT_ID } from "./constants";
 import { classifyHost, normalizeHost, type HostConfig } from "./host";
@@ -31,7 +31,7 @@ export async function resolveHost(
   const hit = cache.get(host);
   if (hit) return hit;
 
-  const client = deps.client ?? (createAdminClient() as unknown as SupabaseClient<Database>);
+  const client = deps.client ?? createPlatformClient();
   const { result, tenantId } =
     cls.kind === "custom" ? { result: await byCustomDomain(client, cls.hostname, host), tenantId: undefined } : await bySlug(client, cls.slug, host, cfg);
   cache.set(host, result, tenantId);

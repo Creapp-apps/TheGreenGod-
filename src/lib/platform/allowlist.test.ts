@@ -1,0 +1,102 @@
+import { describe, expect, test } from "vitest";
+import { PENDING_MIGRATION, PLATFORM_DB_ALLOWLIST } from "./allowlist";
+import { scanServiceRoleUsage, scanSource } from "./ast-scan";
+
+// Escaneo real del repo (src/ y scripts/), relativo a la raíz donde corre vitest.
+const usage = scanServiceRoleUsage(["src", "scripts"]);
+const allowed = new Set([
+  ...PLATFORM_DB_ALLOWLIST.map((a) => a.file),
+  ...PENDING_MIGRATION.map((p) => p.file),
+  // Fábrica vieja: re-exporta createPlatformClient hasta la Task 18, que la borra.
+  "src/lib/supabase/admin.ts",
+]);
+
+describe("lista blanca de service_role (§6.3.3)", () => {
+  test("ningún archivo fuera de la lista blanca usa service_role", () => {
+    expect(usage.filter((u) => !allowed.has(u.file))).toEqual([]);
+  });
+
+  test("la lista blanca coincide exactamente con el inventario (sin entradas muertas)", () => {
+    const used = new Set(usage.map((u) => u.file));
+    expect([...allowed].filter((f) => !used.has(f))).toEqual([]);
+  });
+
+  test("ningún archivo aparece a la vez en la lista blanca y en pendientes, ni repetido", () => {
+    const files = [...PLATFORM_DB_ALLOWLIST.map((a) => a.file), ...PENDING_MIGRATION.map((p) => p.file)];
+    expect(files.length).toBe(new Set(files).size);
+  });
+
+  test("cada pendiente apunta a una tarea de migración de la Fase 3 (11–18)", () => {
+    expect(PENDING_MIGRATION.filter((p) => p.task < 11 || p.task > 18)).toEqual([]);
+  });
+
+  test("SUPABASE_SERVICE_ROLE_KEY solo aparece en platform/db.ts; SUPABASE_JWT_SECRET solo en tenant/db.ts y tenant/storage.ts", () => {
+    // El script de CLI no puede importar "server-only": lee la clave por su cuenta (inventario fila 4).
+    const keyOk = new Set(["src/lib/platform/db.ts", "scripts/create-platform-admin.ts"]);
+    const jwtOk = new Set(["src/lib/tenant/db.ts", "src/lib/tenant/storage.ts"]);
+    expect(usage.filter((u) => u.kind === "service-key" && !keyOk.has(u.file))).toEqual([]);
+    expect(usage.filter((u) => u.kind === "jwt-secret" && !jwtOk.has(u.file))).toEqual([]);
+    expect(usage.some((u) => u.kind === "service-key" && u.file === "src/lib/platform/db.ts")).toBe(true);
+  });
+});
+
+describe("escáner de AST", () => {
+  const kinds = (code: string, file = "src/app/nuevo.ts") => scanSource(file, code).map((u) => u.kind);
+
+  test("el escáner detecta un import nuevo (fixture en memoria)", () => {
+    expect(kinds(`import { createAdminClient } from "@/lib/supabase/admin";`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`import { createPlatformClient } from "@/lib/platform/db";`)).toEqual(["import-platform-db"]);
+  });
+
+  test("detecta alias, type-only, side-effect, re-exports, require e import() dinámicos", () => {
+    expect(kinds(`import { createAdminClient as db } from "@/lib/supabase/admin";`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`import type { createAdminClient } from "@/lib/supabase/admin";`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`import * as adm from "@/lib/platform/db";`)).toEqual(["import-platform-db"]);
+    expect(kinds(`import "@/lib/platform/db";`)).toEqual(["import-platform-db"]);
+    expect(kinds(`export { createPlatformClient as x } from "@/lib/platform/db";`)).toEqual(["import-platform-db"]);
+    expect(kinds(`export * from "@/lib/supabase/admin";`)).toEqual(["import-supabase-admin"]);
+    expect(kinds(`const m = require("@/lib/supabase/admin");`)).toEqual(["import-supabase-admin"]);
+    expect(kinds("const m = await import(`@/lib/platform/db`);")).toEqual(["import-platform-db"]);
+  });
+
+  test("resuelve rutas relativas, con extensión o /index, al mismo módulo", () => {
+    expect(kinds(`import { createPlatformClient } from "./db";`, "src/lib/platform/otro.ts")).toEqual(["import-platform-db"]);
+    expect(kinds(`import { createAdminClient } from "../supabase/admin.ts";`, "src/lib/x/y.ts")).toEqual(["import-supabase-admin"]);
+    expect(kinds(`import { createAdminClient } from "../src/lib/supabase/admin";`, "scripts/a.ts")).toEqual(["import-supabase-admin"]);
+    expect(kinds(`import { x } from "./dbx";`, "src/lib/platform/otro.ts")).toEqual([]);
+  });
+
+  test("el escáner detecta createClient de supabase-js con la clave de servicio armada por concatenación", () => {
+    const code = [
+      `import { createClient as mk } from "@supabase/supabase-js";`,
+      `const k = process.env["SUPABASE_" + "SERVICE_ROLE" + \`_KEY\`];`,
+      `export const c = mk("http://x", k!);`,
+    ].join("\n");
+    expect(kinds(code).sort()).toEqual(["raw-createClient", "service-key"]);
+  });
+
+  test("createClient por namespace, require, import() o re-export también es cliente crudo", () => {
+    expect(kinds(`import * as sb from "@supabase/supabase-js";`)).toEqual(["raw-createClient"]);
+    expect(kinds(`const { createClient } = require("@supabase/supabase-js");`)).toEqual(["raw-createClient"]);
+    expect(kinds(`const sb = await import("@supabase/supabase-js");`)).toEqual(["raw-createClient"]);
+    expect(kinds(`export { createClient } from "@supabase/supabase-js";`)).toEqual(["raw-createClient"]);
+  });
+
+  test("los tipos de supabase-js no cuentan como cliente crudo", () => {
+    expect(kinds(`import type { SupabaseClient } from "@supabase/supabase-js";`)).toEqual([]);
+    expect(kinds(`import { type SupabaseClient } from "@supabase/supabase-js";`)).toEqual([]);
+    expect(kinds(`export type { SupabaseClient } from "@supabase/supabase-js";`)).toEqual([]);
+  });
+
+  test("la clave se detecta por process.env, destructuring o literal; los comentarios no cuentan", () => {
+    expect(kinds(`const k = process.env.SUPABASE_SERVICE_ROLE_KEY;`)).toEqual(["service-key"]);
+    expect(kinds(`const { SUPABASE_JWT_SECRET: s } = process.env;`)).toEqual(["jwt-secret"]);
+    expect(kinds(`const n = "SUPABASE_JWT_SECRET";`)).toEqual(["jwt-secret"]);
+    expect(kinds(`// usa SUPABASE_SERVICE_ROLE_KEY en otro lado\nconst a = 1;`)).toEqual([]);
+  });
+
+  test("devuelve un registro por archivo y tipo, aunque haya varios usos", () => {
+    const code = `const a = process.env.SUPABASE_SERVICE_ROLE_KEY; const b = "SUPABASE_SERVICE_ROLE_KEY";`;
+    expect(kinds(code)).toEqual(["service-key"]);
+  });
+});
