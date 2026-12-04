@@ -22,7 +22,7 @@ vi.mock("@supabase/ssr", () => ({
 const resolveRequestTenant = vi.fn();
 vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));
 
-import { updateSession } from "./session";
+import { resetProxyTenantCache, updateSession } from "./session";
 
 const req = (path: string) => new NextRequest(new URL(path, "http://localhost:3000"));
 const claims = (tenantId?: string) => ({ data: { claims: { sub: "u1", app_metadata: tenantId ? { tenant_id: tenantId } : {} } }, error: null });
@@ -31,6 +31,8 @@ const isLoginRedirect = (res: Response) => res.status === 307 && new URL(res.hea
 describe("updateSession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
+    resetProxyTenantCache();
     resolveRequestTenant.mockResolvedValue({ id: TGG, slug: "the-green-god", name: "The Green God" });
     signOut.mockImplementation(async () => {
       cookies.setAll([{ name: "sb-auth", value: "", options: { maxAge: 0 } }]);
@@ -84,6 +86,7 @@ describe("updateSession", () => {
     expect(refreshSession).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(isLoginRedirect(res)).toBe(true);
+    expect(res.cookies.get("sb-auth")?.value).toBe("");
   });
 
   it("tenant_id de otra ONG: cierra sesión local y redirige a /login", async () => {
@@ -115,5 +118,40 @@ describe("updateSession", () => {
     getClaims.mockResolvedValue(claims(OTHER));
     const res = await updateSession(req("/plataformas"));
     expect(isLoginRedirect(res)).toBe(true);
+  });
+
+  it("si no se puede resolver la ONG: 307 a /acceso-denegado, sin cerrar sesión y sin lanzar", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    getClaims.mockResolvedValue(claims(TGG));
+    resolveRequestTenant.mockRejectedValue(new Error("resolveRequestTenant: la ONG no está activa (suspended)"));
+    const res = await updateSession(req("/admin"));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/acceso-denegado");
+    expect(signOut).not.toHaveBeenCalled();
+    // log con texto fijo: sin el mensaje del error ni datos del usuario
+    expect(err).toHaveBeenCalledWith("[proxy] no se pudo resolver la ONG de la request");
+    err.mockRestore();
+  });
+
+  it("caché de la ONG: la segunda request dentro del TTL no consulta; vencido, sí", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+    getClaims.mockResolvedValue(claims(TGG));
+    await updateSession(req("/admin"));
+    await updateSession(req("/admin/leads"));
+    expect(resolveRequestTenant).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date("2030-01-01T00:00:31Z"));
+    await updateSession(req("/admin"));
+    expect(resolveRequestTenant).toHaveBeenCalledTimes(2);
+  });
+
+  it("caché: un error no se guarda (la request siguiente vuelve a consultar)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getClaims.mockResolvedValue(claims(TGG));
+    resolveRequestTenant.mockRejectedValueOnce(new Error("db caída"));
+    await updateSession(req("/admin"));
+    const res = await updateSession(req("/admin"));
+    expect(resolveRequestTenant).toHaveBeenCalledTimes(2);
+    expect(res.status).toBe(200);
   });
 });

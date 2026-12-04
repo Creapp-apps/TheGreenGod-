@@ -5,6 +5,30 @@ import { resolveRequestTenant } from "@/lib/tenant/resolve";
 const PLATFORM_PREFIX = "/plataforma";
 const PROTECTED_PREFIXES = ["/admin", PLATFORM_PREFIX];
 
+/**
+ * Caché en memoria de la ONG que resuelve el proxy (solo este camino; el resto sigue llamando a
+ * resolveRequestTenant() sin caché). Evita una consulta a `tenants` por request del panel.
+ * Costo: una suspensión de la ONG se aplica en el proxy con hasta PROXY_TENANT_TTL_MS de retraso
+ * (la RLS la aplica al instante: current_tenant_id() devuelve null si la ONG no está activa).
+ * Solo se guardan éxitos; un error no se cachea. La Fase 3 lo reemplaza por la resolución por Host.
+ */
+export const PROXY_TENANT_TTL_MS = 30_000;
+let proxyTenant: { id: string; expiresAt: number } | null = null;
+
+/** Solo para tests. */
+export function resetProxyTenantCache() {
+  proxyTenant = null;
+}
+
+async function proxyTenantId(): Promise<string> {
+  const now = Date.now();
+  if (proxyTenant && proxyTenant.expiresAt > now) return proxyTenant.id;
+  // resolveRequestTenant lanza si la ONG no existe o no está `active`: lo que se guarda es siempre una ONG activa
+  const { id } = await resolveRequestTenant();
+  proxyTenant = { id, expiresAt: now + PROXY_TENANT_TTL_MS };
+  return id;
+}
+
 const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 const tenantOf = (appMetadata: unknown): string | null => {
@@ -21,7 +45,8 @@ const tenantOf = (appMetadata: unknown): string | null => {
  * - Bajo /plataforma no se chequea la ONG (lo maneja el panel de plataforma con `_platform`).
  *
  * El proxy de Next 16 corre en Node.js y su capa admite `server-only`, así que usa resolveRequestTenant()
- * (Fase 2: TGG fija; la Fase 3 la resuelve por Host). Solo se consulta si hay sesión fuera de /plataforma.
+ * (Fase 2: TGG fija; la Fase 3 la resuelve por Host), con caché de PROXY_TENANT_TTL_MS. Solo se consulta si hay
+ * sesión fuera de /plataforma. Si no se puede resolver la ONG: 307 a /acceso-denegado sin cerrar sesión.
  */
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -49,15 +74,16 @@ export async function updateSession(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
 
-  // Redirección a /login que conserva las cookies que Supabase haya escrito (refresco o borrado de sesión).
-  const toLogin = () => {
+  // Redirección que conserva las cookies que Supabase haya escrito (refresco o borrado de sesión).
+  const redirectTo = (pathname: string) => {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    url.pathname = pathname;
     url.search = "";
     const redirect = NextResponse.redirect(url);
     response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
     return redirect;
   };
+  const toLogin = () => redirectTo("/login");
   const dropSession = async () => {
     await supabase.auth.signOut({ scope: "local" });
     return toLogin();
@@ -83,8 +109,16 @@ export async function updateSession(request: NextRequest) {
     if (!tenantId) return dropSession();
   }
 
-  const tenant = await resolveRequestTenant();
-  if (tenantId !== tenant.id) return dropSession();
+  let requestTenantId: string;
+  try {
+    requestTenantId = await proxyTenantId();
+  } catch {
+    // ONG suspendida, inexistente o base caída: no se deja pasar, pero tampoco se cierra la sesión (no es culpa
+    // del usuario) ni se devuelve 500. /acceso-denegado no está en el matcher: sin loop. Log fijo, sin PII.
+    console.error("[proxy] no se pudo resolver la ONG de la request");
+    return redirectTo("/acceso-denegado");
+  }
+  if (tenantId !== requestTenantId) return dropSession();
 
   return response;
 }
