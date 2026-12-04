@@ -177,7 +177,7 @@ password_resets, login_throttle   -- recuperación y anti-fuerza-bruta por (tena
 1. Agregar `tenant_id uuid not null references tenants(id)` (con el procedimiento expandir/contraer de §14). Valor por defecto para insertar desde sesión autenticada: `current_tenant_id()`; **inmutable** (trigger `forbid_tenant_change`).
 2. Reemplazar toda unicidad global por unicidad **por ONG**: `(tenant_id, dni)` parcial, `(tenant_id, name)`, `(tenant_id, slug)`, `(tenant_id, channel, external_id)`, `(tenant_id, file_path)`, etc.
 3. `business_settings`: PK pasa a `(tenant_id, key)`.
-4. `dispensation_ticket_seq` global → numeración por ONG con `tenant_counters` (función `next_ticket_number(tenant)` atómica) y `unique (tenant_id, ticket_number)`.
+4. `dispensation_ticket_seq` global → numeración por ONG con `tenant_counters` y `unique (tenant_id, ticket_number)`. *(Fase 1: lo hace el trigger `assign_ticket_number()`, sin parámetros, con la ONG de la fila; la clave `'ticket'` queda reservada para él, 0033. La secuencia vieja queda sin uso hasta borrarla en la Fase 7.)*
 5. `reprocann_cases_one_active`: índice único parcial ya es por `contact_id`; como el contacto es de un tenant, queda correcto, pero se reescribe `(tenant_id, contact_id)` por claridad.
 6. `profiles`: agrega `tenant_id`; `id` sigue siendo `auth.users.id`. Una `profiles` por usuario/ONG (consistente con A1).
 7. Índices: todo índice existente se revisa para que `tenant_id` sea la **primera** columna cuando la consulta típica filtra por ONG. Nuevo índice `(tenant_id, …)` para cada FK usada en joins.
@@ -193,10 +193,11 @@ Una fila de la ONG A **no puede referenciar** una fila de la ONG B aunque un bug
 ## 6. Contrato de aislamiento (el corazón del diseño)
 
 ### 6.1 Cómo se conoce el tenant en la base
-- Cada usuario de Supabase Auth pertenece a **una** ONG (A1). El `tenant_id` va en `app_metadata` del usuario (solo escribible con service_role) y se copia al JWT mediante un **Custom Access Token Hook** de Supabase (`auth.jwt() -> 'app_metadata' ->> 'tenant_id'`). El cliente no puede modificarlo.
-- Función `public.current_tenant_id() returns uuid` — `stable`, `security invoker`, lee solo el claim del JWT. Se usa siempre como `(select public.current_tenant_id())` en políticas para que el planificador la evalúe una vez por consulta, no por fila.
+- Cada usuario de Supabase Auth pertenece a **una** ONG (A1). El `tenant_id` va en `app_metadata` del usuario (solo escribible con service_role). **No hace falta Custom Access Token Hook** (spike S2): Supabase ya copia `app_metadata` al JWT y el cliente no puede modificarlo.
+- Alta de perfil (Fase 1, 0027/0032): GoTrue (`admin.createUser`) inserta el usuario **sin** `app_metadata` y lo escribe en un `UPDATE` posterior. Por eso el perfil lo crea el trigger `on_auth_user_tenant_set` cuando aparece un `tenant_id` válido (ONG `active` o `provisioning`); `handle_new_user` lo crea solo si el tenant ya viene en el insert. **Sin fallback** a una ONG por defecto: sin tenant válido no hay perfil (falla cerrada). Cambiar el tenant de un usuario con perfil falla.
+- Función `public.current_tenant_id() returns uuid` — `stable`, `security invoker`, lee solo el claim del JWT, **directo de `request.jwt.claims`** (no llama a `auth.jwt()`: el rol `tenant_service` no tiene acceso al esquema `auth`). Para `tenant_service` usa el claim de primer nivel `tenant_id`; para el resto, `app_metadata.tenant_id`; nunca `user_metadata`. Se usa siempre como `(select public.current_tenant_id())` en políticas para que el planificador la evalúe una vez por consulta, no por fila.
 - Si el JWT no trae `tenant_id` válido y activo, `current_tenant_id()` devuelve `null` y **ninguna política permite nada** (falla cerrada).
-- Una ONG `suspended`/`cancelled` hace que `current_tenant_id()` devuelva `null` (consulta a `tenants.status` mediante una función `security definer` con caché por transacción) → corte inmediato de acceso aunque haya tokens vivos.
+- Una ONG `suspended`/`cancelled` hace que `current_tenant_id()` devuelva `null` (consulta a `tenants.status` mediante una función `security definer`; la caché por transacción quedó pendiente) → corte inmediato de acceso aunque haya tokens vivos.
 
 ### 6.2 Políticas
 Para **cada** tabla de tenant, en una migración generada (no escrita a mano) a partir de la lista de tablas:
@@ -209,16 +210,17 @@ alter table public.<t> force row level security;
 create policy tenant_isolation on public.<t>
   as restrictive
   for all
-  to authenticated
+  to public            -- Fase 1: todos los roles (authenticated y tenant_service); service_role y postgres tienen bypassrls
   using      (tenant_id = (select public.current_tenant_id()))
   with check (tenant_id = (select public.current_tenant_id()));
 ```
 
 - Las políticas **permisivas** por rol existentes se conservan; las funciones de rol (`current_app_role()`, `can_*`, `is_my_patient`) se reescriben para que **también** exijan `profiles.tenant_id = current_tenant_id()` (defensa doble).
 - `anon` y `public`: `revoke all` sobre todo `public.*` y las funciones; `alter default privileges` para que lo nuevo nazca revocado. El sitio público **no** habla con la base como `anon`: lo hace el servidor con el cliente atado a la ONG (§6.3).
-- `profiles: staff lee directorio` y `business_settings … using (true)` se eliminan (quedan cubiertas por la restrictiva + política de rol).
+- `profiles: staff lee directorio` y `business_settings … using (true)` se eliminan (quedan cubiertas por la restrictiva + política de rol). *(Pendiente al cerrar la Fase 1: `staff lee directorio` y `public_read_published_strains` siguen; la restrictiva ya las acota a la ONG.)*
 - `security definer` / RPC: **ninguna** acepta `tenant_id` por parámetro; lo toman de `current_tenant_id()`. Todas fijan `set search_path = public, pg_temp`. Las que insertan en varias tablas validan pertenencia de cada id recibido a la ONG actual. Lista a reescribir: `advance_case`, `create_case`, `requeue_reminders`, `lead_drawer`, `finance_transfer`, `finance_register_member_payment`, `finance_register_purchase`, `next_ticket_number` (nueva) y los triggers `guard_*`.
 - Trigger `forbid_tenant_change` en toda tabla: `UPDATE` que cambie `tenant_id` → error.
+- *(Fase 1, 0029)* `tenant_service`: rol `nologin noinherit nobypassrls`, con `select/insert/update/delete` (sin `TRUNCATE`) y una política permisiva `tenant_service_all` acotada a la ONG del token (nunca `using (true)`). Hoy es `FOR ALL` en las 29 tablas: se recorta a lo que necesita cada flujo al implementar `getTenantDb` (§6.3, Fase 3). `btree_gist` se movió al esquema `extensions`. `next_ticket_number` no existe: ver §5.2.4.
 
 ### 6.3 Acceso server-side sin saltarse la RLS (reemplazo de `service_role`)
 Hoy ~12 archivos usan `service_role` y por eso se saltan la RLS. Regla nueva:
@@ -227,6 +229,7 @@ Hoy ~12 archivos usan `service_role` y por eso se saltan la RLS. Regla nueva:
 2. **Todo el resto usa `getTenantDb(tenantId)`** (`src/lib/tenant/db.ts`): devuelve un cliente de Supabase que ejecuta **como un rol de Postgres no privilegiado** (`tenant_service`, sin `bypassrls`) con un JWT de corta vida (≤ 60 s, firmado por el servidor) cuyo claim `tenant_id` es el de la ONG. Así **la misma política restrictiva** protege al servidor y al navegador; no hay una "puerta trasera" con otra lógica.
    - Para el sitio público (visitantes sin cuenta), el servidor usa este mismo cliente: el visitante no tiene credenciales, el servidor actúa con permisos de ONG acotados por las políticas de `tenant_service` (que se definen **más estrechas** que las del staff: solo lo que las acciones públicas necesitan — insertar contacto/lead/consent/turno/borrador/envío público, leer médicos activos y su disponibilidad, leer ajustes públicos).
    - **Spike obligatorio (Fase 0):** confirmar que el proyecto Supabase permite emitir JWT propios con `role = tenant_service` (secreto/clave de firma del proyecto) y que PostgREST aplica ese rol. Si no fuera viable, **plan B (aceptado):** envoltorio `getTenantDb()` que inyecta `tenant_id` en toda lectura/escritura (proxy del query builder tipado) + lint + los mismos tests; en ese caso se documenta que el aislamiento server-side es de aplicación y no de base, y se compensa con tests adicionales (§12.5). Decisión del plan B la toma el responsable del producto.
+   - **Dos implementaciones tras la misma interfaz** (Fase 0, S1; obligatorio por §20 Q-B): `getTenantDb(tenantId)` se diseña con plan A (JWT `tenant_service`) y plan B (envoltorio que inyecta el filtro) intercambiables, hasta confirmar en el proyecto hospedado que acepta tokens HS256 con rol propio. El código que la usa no cambia entre una y otra.
 3. **Lint/CI:** regla ESLint (o test de AST) que falla si `createAdminClient`, `createClient` de `@supabase/supabase-js` con la service key, o `SUPABASE_SERVICE_ROLE_KEY` aparecen fuera de la lista blanca. Test que la lista blanca coincide exactamente con el inventario aprobado.
 4. `tenant_id` **nunca** se acepta de un input del usuario: ni body, ni query, ni header, ni cookie. Solo lo establece el servidor a partir de la ONG resuelta (§8) o del JWT.
 
@@ -234,6 +237,7 @@ Hoy ~12 archivos usan `service_role` y por eso se saltan la RLS. Regla nueva:
 - Todas las rutas empiezan con `<tenant_id>/…`. Políticas sobre `storage.objects` por bucket: `(storage.foldername(name))[1] = current_tenant_id()::text` para operaciones con sesión; el acceso del servidor pasa por `getTenantDb` o URL firmadas generadas para la ONG.
 - Buckets públicos (`landing-media`, `doctor-photos`, `strain-images`): la lectura por URL es pública por definición; se deshabilita el **listado**, y las URL contienen `tenant_id` + nombre de archivo aleatorio (no adivinable). Buckets privados (`finance-receipts`, `org-documents`): solo URL firmadas, de corta vida, emitidas tras verificar pertenencia a la ONG.
 - Migración de archivos existentes de TGG: mover a `<tenant_1>/…` y actualizar todas las columnas que guardan rutas (verificación por conteo y hash, §14).
+- *(Fase 1, 0031)* Convención: `tenantPath(tenantId, path)` → `<tenant_id>/<path>`. Renombrar la fila de `storage.objects` con SQL no mueve el archivo, así que la migración **no** renombra objetos: **aborta** si encuentra objetos sin prefijo de ONG. Los archivos reales se mueven antes con la API de Storage (`docs/runbooks/storage-prefijo-ong.md`). La migración sí reescribe las rutas guardadas en la base y agrega `CHECK` para que cada ruta esté en la carpeta de la ONG de su fila.
 
 ### 6.5 Cachés y renderizado
 - Prohibido contenido por-ONG en renderizado estático compartido: toda página que dependa de la ONG es **dinámica** y su clave de caché incluye `tenant_id`.
@@ -283,10 +287,11 @@ Hoy ~12 archivos usan `service_role` y por eso se saltan la RLS. Regla nueva:
 
 ### 8.2 Implementación
 - `src/proxy.ts` pasa a cubrir **todas** las rutas (excepto estáticos de Next). En cada request: normaliza `Host` (lowercase, sin puerto), resuelve ONG consultando `tenant_domains`/`tenants` (caché en memoria de proceso con TTL corto + invalidación al editar), **borra** cualquier header `x-tenant-*` entrante, y fija `x-tenant-id`/`x-tenant-slug` firmados (HMAC con secreto del servidor) para el resto del request.
-- Rutas internas: la app se reorganiza bajo un segmento dinámico interno (`app/[tenant]/…` o un grupo equivalente según lo que permita Next 16 — leer docs de `proxy`/rewrites). En modo dominio, `ong.org/turnos` se **reescribe** (rewrite, sin cambiar la URL visible) a `/<slug>/turnos`; en modo ruta, `/<slug>/turnos` pasa directo. El código de páginas obtiene la ONG con `getTenant()` (lee y **verifica la firma** del header; nunca confía en la URL).
-- Las páginas que hoy están en `(public)`, `/admin`, `/login`, `/acceso-denegado` pasan a vivir dentro del segmento de ONG. `/api/webhooks/meta`, `/api/cron/*`, `/api/admin/badges` se revisan caso por caso (§10).
+- **Sin segmento `app/[tenant]`** (Fase 0, S5; P7 subdominio): cada ONG tiene su propio host (dominio propio o `slug.miong.com.ar`), así que la ONG sale del `Host` y no de la ruta. Las páginas se quedan donde están. El código de páginas obtiene la ONG con `getTenant()` (lee y **verifica la firma** del header; nunca confía en la URL), en cada Server Component y cada Server Action.
+- Las páginas de `(public)`, `/admin`, `/login`, `/acceso-denegado` no se mueven. `/api/webhooks/meta`, `/api/cron/*`, `/api/admin/badges` se revisan caso por caso (§10).
 
 ### 8.3 `tHref()` y navegación
+**Sin efecto (Fase 0, S5; P7 subdominio):** con un host por ONG los enlaces relativos ya quedan dentro de la ONG; **no** se implementa `tHref()` ni su regla de lint. Texto original, solo como referencia:
 - Helper `tHref(path)` (server y client) devuelve `path` en modo dominio y `/<slug>${path}` en modo ruta. **Todos** los `href`, `router.push/replace`, `redirect()`, `Link`, formularios con `action`, `revalidatePath`, `metadata.alternates`, sitemaps y enlaces dentro de PDFs/mensajes del bot se pasan por él (~74 enlaces + ~30 llamadas de navegación hoy).
 - Regla ESLint personalizada: prohíbe literales `href="/…"` y `redirect("/…")` fuera de `tHref`. Test de humo que recorre las rutas públicas y de panel en ambos modos y falla ante cualquier enlace que salga de la ONG.
 
@@ -327,7 +332,7 @@ Reglas: `^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$`, sin guiones consecutivos, **lis
 ## 10. Integraciones por ONG (D5), bot y crons
 
 ### 10.1 Credenciales
-- `tenant_integrations.secrets_encrypted`: **AES-256-GCM a nivel de aplicación** con una clave maestra de plataforma (`INTEGRATIONS_KEK`, rotable por `key_version`), o Supabase Vault si el spike (Fase 0) demuestra que cumple (preferir lo más simple de auditar). Nunca se devuelven al navegador ni se loguean; la UI muestra solo "conectado/desconectado" y los últimos 4 caracteres.
+- `tenant_integrations.secrets_encrypted`: **AES-256-GCM a nivel de aplicación** (decidido en Fase 0, S3; Vault queda como opción futura). AAD = `"<tenant_id>|<provider>"` (un secreto copiado a otra ONG no descifra). Formato en `bytea`: `iv(12) | tag(16) | ciphertext`. Claves `INTEGRATIONS_KEK_<n>` en variables de entorno de plataforma; `key_version` por fila indica cuál usar; rotar = re-cifrar con la versión nueva. Nunca se devuelven al navegador ni se loguean; la UI muestra solo "conectado/desconectado" y los últimos 4 caracteres.
 - Solo el rol de plataforma lee `secrets_encrypted`. La ONG las carga desde Ajustes (formulario) y el servidor las descifra únicamente en el momento de usarlas.
 
 ### 10.2 Webhook de Meta
@@ -447,11 +452,11 @@ Salida: informe de spikes con decisión de plan A/B de §6.3; migraciones valida
 Salida: suite §12.1–12.4 completa y verde; app actual funcionando sin cambios visibles (en esta fase el tenant se resuelve fijo a la ONG n.º 1); backups y plan de reversa probados.
 
 ### Fase 2 — Identidad por ONG
-`tenant_users`, alias sintético, hook del claim, login por ONG, invitaciones y recuperación propias (con proveedor de correo), throttling, migración de los usuarios existentes de TGG (alias + `tenant_users`), `ajustes/roles` actualizado, superadmin base con MFA.
+`tenant_users`, alias sintético, login por ONG (el claim ya viaja en `app_metadata`: sin hook), invitaciones y recuperación propias (con proveedor de correo), throttling, migración de los usuarios existentes de TGG (alias + `tenant_users`), `ajustes/roles` actualizado, superadmin base con MFA.
 Salida: tests de §12.5 (auth), anti-enumeración, "último presidente" por ONG; los usuarios de TGG inician sesión igual que antes (mismo email y contraseña).
 
 ### Fase 3 — Resolución de ONG, ruteo y acceso server-side
-`proxy` global, reorganización bajo segmento de ONG, `getTenant()` firmado, `tHref()` + lint, dominios propios (alta/verificación/Vercel), modo ruta con cookies por ONG, `getTenantDb` (plan A o B) reemplazando `createAdminClient` en los ~12 archivos, lint de lista blanca, auditoría de cachés.
+`proxy` global por `Host`, `getTenant()` firmado, dominios propios y subdominios (alta/verificación/Vercel), `getTenantDb` (planes A y B tras la misma interfaz) reemplazando `createAdminClient` en los ~12 archivos, lint de lista blanca, auditoría de cachés.
 Salida: suite §12.5–12.7 completa y verde; TGG sirve desde su dominio actual y también por ruta `miong.com.ar/<slug>` en staging.
 
 ### Fase 4 — Marca, tema y documentos
@@ -484,6 +489,8 @@ Principios: **ensayar primero** (copia/branch de la base), **reversible en cada 
 6. **Verificación:** conteos por tabla antes/después; consultas de integridad (huérfanos, FK cruzadas = 0); pruebas funcionales de TGG (agenda, bandeja, expedientes, finanzas, dispensario, sitio público, bot); suite de aislamiento verde.
 7. **Despliegue de la app** versión por versión (cada fase es desplegable sola; la app de la fase N funciona con la base de la fase N).
 8. **Usuarios de TGG:** se les crea alias + `tenant_users` sin cambiar su email ni contraseña (se re-emite el usuario de Auth preservando hash cuando el proveedor lo permite; si no, flujo de "fijá tu contraseña" con aviso previo). Decisión del ejecutor tras el spike; se comunica al cliente.
+*(Fase 1)* Reversa por migración y respaldo/restauración: `docs/runbooks/tenancy-rollback.md` (ensayados con datos). Verificación de integridad: `scripts/verify-tenant-migration.sql`.
+
 9. **Cutover de integraciones:** mover credenciales Meta de variables de entorno a `tenant_integrations`; registrar la nueva URL de webhook por `webhookKey` y conmutar con ambas activas un tiempo; retirar la vieja cuando se confirme tráfico.
 
 ---
@@ -622,4 +629,6 @@ Lista de temas a revisar con un abogado especializado (Argentina). Está redacta
 22. Responsabilidad por contenido que publica cada ONG en su sitio.
 
 ## 23. Estado de las decisiones pendientes
+**Fase 1 terminada (2026-12-03):** migraciones 0026–0033, suite de aislamiento verde, reversa y respaldos ensayados; informe en `docs/superpowers/spikes/FASE-1-INFORME.md`. Pendiente de revisión del responsable.
+
 Cerradas: P1–P10; P3 y P7 confirmadas el 2026-12-03. Abiertas para el responsable: elegir el proveedor de cobro (P1) al diseñar el abono; definir un asesor legal y los entregables de §22.
