@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { jwtTenantId, sameTenant } from "@/lib/tenant/match";
 import { SESSION_COOKIE_OPTIONS } from "./cookie-options";
 
 const PLATFORM_PREFIX = "/plataforma";
@@ -9,11 +10,6 @@ const PLATFORM_LOGIN = "/plataforma/login";
 export type SessionContext = { tenantId: string; platform: boolean };
 
 const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
-
-const tenantOf = (appMetadata: unknown): string | null => {
-  const t = (appMetadata as { tenant_id?: unknown } | null | undefined)?.tenant_id;
-  return typeof t === "string" && t.length > 0 ? t : null;
-};
 
 /**
  * Refresca la sesión de Supabase y protege el panel (spec §8.5 f). Lo llama el proxy con la ONG del Host
@@ -83,15 +79,16 @@ export async function updateSession(request: NextRequest, ctx: SessionContext): 
     return underPrefix(path, "/admin") ? redirectTo("/login") : response;
   }
 
-  let tenantId = tenantOf(claims.app_metadata);
+  // Mismo criterio que auth/roles.ts (tenant/match.ts): uuid en minúsculas; si no es uuid, cuenta como sin ONG.
+  let tenantId = jwtTenantId(claims.app_metadata);
   if (!tenantId) {
     // Sesión previa a la Fase 2: el JWT no trae la ONG. Un solo refresco (setAll propaga las cookies nuevas).
     const { data: refreshed, error } = await supabase.auth.refreshSession();
-    tenantId = error ? null : tenantOf(refreshed?.session?.user?.app_metadata);
+    tenantId = error ? null : jwtTenantId(refreshed?.session?.user?.app_metadata);
     if (!tenantId) return dropSession();
   }
 
-  if (tenantId !== ctx.tenantId) return dropSession();
+  if (!sameTenant(tenantId, ctx.tenantId)) return dropSession();
 
   return response;
 }

@@ -89,6 +89,22 @@ describe("updateSession", () => {
     expect(res.cookies.get("sb-auth")?.value).toBe("");
   });
 
+  it("tenant_id de la misma ONG en mayúsculas: pasa sin cerrar sesión (mismo criterio que roles.ts)", async () => {
+    getClaims.mockResolvedValue(claims(TGG.toUpperCase()));
+    const res = await updateSession(req("/admin"), ONG);
+    expect(res.status).toBe(200);
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("tenant_id que no es uuid: cuenta como sin ONG (refresca y, si sigue igual, cierra sesión)", async () => {
+    getClaims.mockResolvedValue(claims("no-es-uuid"));
+    refreshSession.mockResolvedValue({ data: { session: { user: { app_metadata: { tenant_id: "no-es-uuid" } } } }, error: null });
+    const res = await updateSession(req("/admin"), ONG);
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(isLoginRedirect(res)).toBe(true);
+  });
+
   it("tenant_id de otra ONG: cierra sesión local y redirige a /login", async () => {
     getClaims.mockResolvedValue(claims(OTHER));
     const res = await updateSession(req("/admin/leads"), ONG);

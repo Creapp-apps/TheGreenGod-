@@ -59,7 +59,16 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { canProfile, getSessionProfile, requireAnyPermission, requirePermission, requireStaff, requireUser } from "./roles";
+import {
+  canProfile,
+  getSessionProfile,
+  getVerifiedProfile,
+  getVerifiedSession,
+  requireAnyPermission,
+  requirePermission,
+  requireStaff,
+  requireUser,
+} from "./roles";
 
 beforeEach(() => {
   state.sub = "u1";
@@ -177,6 +186,60 @@ describe("puerta F3: la ONG del JWT tiene que ser la del pedido (route handlers 
     state.tenant = "throw";
     await expect(requireUser()).rejects.toThrow("REDIRECT:/login");
     expect(signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe("getVerifiedSession / getVerifiedProfile (sin redirect, para route handlers)", () => {
+  test("misma ONG: devuelve la sesión y el perfil", async () => {
+    state.appMeta = { tenant_id: A.toUpperCase() };
+    state.tenant = A;
+    state.profile = prof({ role: "presidente" });
+    expect(await getVerifiedSession()).toMatchObject({ id: "u1", tenantId: A });
+    expect(await getVerifiedProfile()).toMatchObject({ role: "presidente", tenantId: A });
+    expect(signOut).not.toHaveBeenCalled();
+  });
+  test("sin sesión → null, sin signOut", async () => {
+    state.sub = null;
+    expect(await getVerifiedSession()).toBeNull();
+    expect(await getVerifiedProfile()).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+  test("JWT de A con host de B → null, signOut local y sin leer profiles", async () => {
+    state.appMeta = { tenant_id: A };
+    state.tenant = B;
+    expect(await getVerifiedSession()).toBeNull();
+    expect(await getVerifiedProfile()).toBeNull();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(profilesQuery).not.toHaveBeenCalled();
+  });
+  test("JWT sin tenant → null y signOut local", async () => {
+    state.appMeta = {};
+    expect(await getVerifiedSession()).toBeNull();
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+  test("_platform en host de ONG y ONG en host de plataforma → null y signOut", async () => {
+    state.appMeta = { tenant_id: PLATFORM };
+    state.tenant = A;
+    expect(await getVerifiedSession()).toBeNull();
+    state.appMeta = { tenant_id: A };
+    state.tenant = PLATFORM;
+    expect(await getVerifiedSession()).toBeNull();
+    expect(signOut).toHaveBeenCalledTimes(2);
+  });
+  test("getTenant lanza → null sin signOut ni consulta", async () => {
+    state.tenant = "throw";
+    expect(await getVerifiedSession()).toBeNull();
+    expect(await getVerifiedProfile()).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(profilesQuery).not.toHaveBeenCalled();
+  });
+  test("_platform en el host de plataforma: sesión sí, perfil de ONG no", async () => {
+    state.appMeta = { tenant_id: PLATFORM };
+    state.tenant = PLATFORM;
+    state.profile = prof({ role: "presidente" });
+    expect(await getVerifiedSession()).toMatchObject({ tenantId: PLATFORM });
+    expect(await getVerifiedProfile()).toBeNull();
+    expect(profilesQuery).not.toHaveBeenCalled();
   });
 });
 

@@ -4,6 +4,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { isAlias } from "@/lib/identity/alias";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getTenant } from "@/lib/tenant/current";
+import { jwtTenantId, sameTenant } from "@/lib/tenant/match";
 import { can, canAny, normalizeRole, type Permission, type Role } from "./permissions";
 
 export type { Role, Permission } from "./permissions";
@@ -22,58 +23,89 @@ export type Profile = {
 export type SessionUser = { id: string; email: string | null; /** ONG de la sesión: siempre igual a la del pedido (getTenant). */ tenantId: string };
 
 const DENIED = "/acceso-denegado";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Resultado de revisar la sesión contra la ONG del pedido. */
+type SessionCheck =
+  | { kind: "ok"; user: SessionUser }
+  /** No hay sesión. */
+  | { kind: "none" }
+  /** No se sabe la ONG del pedido (getTenant lanzó). La sesión no se toca. */
+  | { kind: "no_tenant" }
+  /** La ONG del JWT falta, no es un uuid o es otra. La sesión local ya se cerró. */
+  | { kind: "mismatch" };
 
 /**
- * Devuelve el usuario autenticado o redirige. Puerta de la Fase 3: la ONG del JWT tiene que ser la del pedido.
- * El proxy ya hace esta comparación, pero hay rutas que no pasan por él (archivos con extensión excluidos del
- * matcher, cron, webhooks) y la guía de Next pide verificar dentro de cada Server Function y route handler
- * (node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/proxy.md). Por eso se repite acá.
- * - Sin sesión: /login.
- * - No se sabe la ONG del pedido (getTenant lanza: no hay header firmado): /acceso-denegado, sin cerrar la sesión
- *   (la sesión puede ser válida; lo que falta es el contexto del pedido). Nunca cae a otra ONG.
- * - La ONG del JWT falta, no es un uuid o es otra (incluye `_platform` en un host de ONG y una ONG en el host de
- *   plataforma): `signOut({ scope: "local" })` y /login. Nunca se devuelve un usuario de otra ONG.
- *   Ojo: desde un Server Component el signOut no puede escribir cookies (Next no deja setearlas al renderizar,
+ * Puerta de la Fase 3: la ONG del JWT tiene que ser la del pedido. Única lógica, la usan requireUser
+ * (redirige) y getVerifiedSession (devuelve null). El proxy ya compara, pero hay rutas que no pasan por él
+ * (archivos con extensión excluidos del matcher, cron, webhooks), y la guía de Next pide verificar dentro de
+ * cada Server Function y route handler (node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/proxy.md).
+ * - Si getTenant lanza (no hay header firmado): "no_tenant". No se cierra la sesión: puede ser válida,
+ *   lo que falta es saber de qué ONG es el pedido. Nunca se cae a otra ONG.
+ * - Si la ONG del JWT falta, no es un uuid o es otra (incluye `_platform` en un host de ONG y una ONG en el
+ *   host de plataforma): `signOut({ scope: "local" })` y "mismatch".
+ *   Ojo: desde un Server Component el signOut no puede borrar cookies (Next no deja escribirlas al renderizar,
  *   node_modules/next/dist/docs/01-app/03-api-reference/04-functions/cookies.md; el setAll de server.ts lo ignora).
- *   Igual se redirige, y el proxy limpia la sesión en el próximo request. En route handlers y Server Actions sí se borra.
- * cache(): el layout y la página piden el usuario en el mismo render; se resuelve una sola vez por request.
+ *   El proxy limpia la sesión en el próximo request. En route handlers y Server Actions sí se borra en el momento.
+ * Compara con el mismo criterio que el proxy (tenant/match.ts).
  * Usa getClaims (valida el JWT localmente con claves asimétricas) en vez de getUser, que va a la red cada vez.
- * `redirect` se llama fuera de todo try/catch (lo pide node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md).
+ * cache(): se resuelve una sola vez por request (y el signOut corre una sola vez).
  */
-export const requireUser = cache(async (): Promise<SessionUser> => {
+const checkSession = cache(async (): Promise<SessionCheck> => {
   const supabase = await createServerClient();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
-  if (!claims?.sub) redirect("/login");
+  if (!claims?.sub) return { kind: "none" };
 
-  let requestTenantId: string | null = null;
+  let requestTenantId: string;
   try {
-    requestTenantId = (await getTenant()).id.toLowerCase();
+    requestTenantId = (await getTenant()).id;
   } catch {
     // TenantResolutionError (o falta configuración): se deniega sin dar detalles.
-    requestTenantId = null;
+    return { kind: "no_tenant" };
   }
-  if (!requestTenantId) redirect(DENIED);
 
-  const t = (claims.app_metadata as { tenant_id?: unknown } | undefined)?.tenant_id;
-  const jwtTenantId = typeof t === "string" && UUID.test(t) ? t.toLowerCase() : null;
-  if (jwtTenantId !== requestTenantId) {
+  const tenantId = jwtTenantId(claims.app_metadata);
+  if (!tenantId || !sameTenant(tenantId, requestTenantId)) {
     await supabase.auth.signOut({ scope: "local" });
-    redirect("/login");
+    return { kind: "mismatch" };
   }
 
   return {
-    id: claims.sub,
-    // El email del JWT es el alias de Auth (ver identity/alias.ts): nunca se expone.
-    email: typeof claims.email === "string" && !isAlias(claims.email) ? claims.email : null,
-    tenantId: jwtTenantId,
+    kind: "ok",
+    user: {
+      id: claims.sub,
+      // El email del JWT es el alias de Auth (ver identity/alias.ts): nunca se expone.
+      email: typeof claims.email === "string" && !isAlias(claims.email) ? claims.email : null,
+      tenantId,
+    },
   };
 });
 
+/**
+ * Usuario de la ONG del pedido, o redirige: sin sesión o con la ONG equivocada a /login (en este último caso
+ * después de cerrar la sesión local); sin ONG del pedido a /acceso-denegado. Ver checkSession.
+ * `redirect` va fuera de todo try/catch (node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md).
+ */
+export const requireUser = cache(async (): Promise<SessionUser> => {
+  const check = await checkSession();
+  if (check.kind === "no_tenant") redirect(DENIED);
+  if (check.kind !== "ok") redirect("/login");
+  return check.user;
+});
+
+/**
+ * Como requireUser pero sin redirigir: para route handlers donde un 307 no sirve (por ejemplo, el sondeo de badges).
+ * Devuelve null si no hay sesión, si no se sabe la ONG del pedido o si la ONG del JWT es otra
+ * (en este caso la sesión local ya quedó cerrada). Quien la llama responde 401.
+ */
+export async function getVerifiedSession(): Promise<SessionUser | null> {
+  const check = await checkSession();
+  return check.kind === "ok" ? check.user : null;
+}
+
 type RawProfile = { id: string; role: string; full_name: string | null; doctor_id?: string | null; active?: boolean | null };
 
-// tenantId ya viene verificado por requireUser (JWT = ONG del pedido). El tenant técnico `_platform`
+// tenantId ya viene verificado por checkSession (JWT = ONG del pedido). El tenant técnico `_platform`
 // no es una ONG: ahí no hay perfil de ONG y no se consulta profiles.
 const getProfile = cache(async (userId: string, tenantId: string): Promise<Profile | null> => {
   if (tenantId === PLATFORM_TENANT_ID) return null;
@@ -105,6 +137,12 @@ export function canProfile(profile: Profile | null | undefined, p: Permission): 
 export async function getSessionProfile(): Promise<Profile | null> {
   const user = await requireUser();
   return getProfile(user.id, user.tenantId);
+}
+
+/** Perfil verificado sin redirigir (null si no hay sesión válida para esta ONG). Para route handlers: responder 401. */
+export async function getVerifiedProfile(): Promise<Profile | null> {
+  const user = await getVerifiedSession();
+  return user ? getProfile(user.id, user.tenantId) : null;
 }
 
 /** Cualquier cuenta de staff activa (todo rol salvo Paciente). */
