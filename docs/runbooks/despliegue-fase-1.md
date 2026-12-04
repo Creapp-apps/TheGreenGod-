@@ -83,3 +83,65 @@ Hacé este ensayo en staging. Nunca descubras este problema en producción.
 ## Config de Auth del proyecto hospedado
 
 Signup desactivado, MFA TOTP activado y Confirm email desactivado se replican a mano en el dashboard: ver `auth-config-hospedado.md`.
+
+## Fase 2 (identidad por ONG: 0035, 0036 y 0037)
+
+La Fase 2 se despliega **igual que la Fase 1**: en una ventana de mantenimiento, base y código juntos. La reversa está en `tenancy-rollback.md` (bloques 0037, 0036 y 0035). La lista de pendientes y bloqueos está en `docs/superpowers/spikes/FASE-2-INFORME.md`.
+
+### Por qué base y código van juntos
+
+La 0035 cambia el email de cada usuario en Auth por un **alias** (`u_<id>@t-<…>.id.miong.invalid`). El email real queda guardado en `tenant_users.login_email` y **la contraseña no cambia**. El login nuevo traduce el email real al alias. Por eso:
+
+- **Código viejo con base nueva:** nadie puede entrar (Auth ya no conoce el email real).
+- **Código nuevo con base vieja:** nadie puede entrar (no existe `tenant_users`).
+
+### Antes del día del despliegue
+
+1. Ensayo en staging, de punta a punta (como en la Fase 1).
+2. **Config de Auth a mano** en el proyecto hospedado (`auth-config-hospedado.md`): signup desactivado, TOTP activado, Confirm email desactivado.
+3. **Variables de entorno en Vercel:** `SITE_URL` (base de los enlaces de invitación y recuperación; sin ella, en producción no se arman los enlaces) y `RESEND_API_KEY` con el dominio verificado en Resend. **Sin `RESEND_API_KEY` no sale ningún mail**: la pantalla de Roles muestra el enlace de invitación para copiarlo y mandarlo por otro medio, y "Olvidé mi contraseña" no le llega a nadie.
+4. Avisá a los usuarios: **entran con el mismo email y la misma contraseña de siempre**, pero tienen que volver a iniciar sesión.
+
+### El día del despliegue
+
+1. Cerrá la app y hacé un respaldo (igual que en la Fase 1).
+2. Aplicá **0035, 0036 y 0037 juntas**.
+3. `psql "$DB_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql` → `RESULTADO: PASS (0 FAIL)`. Además, este control tiene que dar `0`:
+
+   ```sql
+   select count(*) from auth.users u join public.profiles p on p.id = u.id
+   left join public.tenant_users tu on tu.auth_user_id = u.id
+   where tu.auth_user_id is null or u.email is distinct from tu.alias_email;
+   ```
+
+4. Publicá el código de la Fase 2.
+5. Prueba rápida: entrar como presidente con el **email real** y la contraseña de siempre; en Ajustes → Roles, ver que la lista muestra emails reales (nunca un `…miong.invalid`); crear un usuario de prueba con invitación y borrarlo.
+6. Crear el superadmin: `scripts/create-platform-admin.ts` (ver el informe de la Fase 2). Al entrar a `/plataforma` le pide registrar el TOTP.
+7. Abrí la app.
+
+### Crear un usuario de una ONG fuera de la app (después de la Fase 2)
+
+El camino de "Crear el primer presidente" de arriba **ya no alcanza**: un usuario de Auth con su email real y sin fila en `tenant_users` no puede entrar. Lo normal es crearlos desde **Ajustes → Roles**. Si hace falta hacerlo a mano (por ejemplo, porque no queda ningún presidente):
+
+1. Crealo con la API admin, como arriba (email real, contraseña y `app_metadata.tenant_id`).
+2. Pasalo a alias desde el editor SQL, en una transacción (lo mismo que hizo la 0035 con los usuarios existentes):
+
+   ```sql
+   begin;
+   with u as (
+     select id, lower(email) as real_email,
+            'u_' || id || '@t-' || left(replace(raw_app_meta_data ->> 'tenant_id', '-', ''), 12) || '.id.miong.invalid' as alias,
+            (raw_app_meta_data ->> 'tenant_id')::uuid as tenant_id
+     from auth.users where email = 'presidente@ejemplo.org'
+   )
+   insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email)
+   select id, tenant_id, real_email, alias from u;
+   update auth.users u set email = tu.alias_email,
+          raw_user_meta_data = coalesce(u.raw_user_meta_data, '{}'::jsonb) || jsonb_build_object('email', tu.alias_email)
+   from public.tenant_users tu where tu.auth_user_id = u.id and u.email = 'presidente@ejemplo.org';
+   update auth.identities i set identity_data = coalesce(i.identity_data, '{}'::jsonb) || jsonb_build_object('email', tu.alias_email)
+   from public.tenant_users tu where tu.auth_user_id = i.user_id and i.provider = 'email' and tu.login_email = 'presidente@ejemplo.org';
+   commit;
+   ```
+
+3. Dale el rol en `profiles`, como arriba.

@@ -1,15 +1,15 @@
-# Reversa de la migración multi-ONG (0026–0034)
+# Reversa de la migración multi-ONG (0026–0037)
 
-Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0034) y qué partes **no** se pueden deshacer.
+Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0034) y de la Fase 2 (0035 a 0037, identidad por ONG), y qué partes **no** se pueden deshacer.
 
 Hay dos caminos:
 
 | Camino | Cuándo usarlo |
 |---|---|
 | **A. Restaurar el respaldo** tomado justo antes de migrar | Es el camino por defecto en producción, y el **único** si ya hay datos de una segunda ONG. Ojo: se pierde todo lo cargado después de migrar. |
-| **B. Reversa por SQL** (los bloques de abajo, de 0034 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
+| **B. Reversa por SQL** (los bloques de abajo, de 0037 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
 
-Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo").
+Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fase 2 se ensayaron el 2026-12-04 (ver "Ensayo de la Fase 2").
 
 ## Antes de empezar (los dos caminos)
 
@@ -29,14 +29,14 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo").
 
 **Condición:** solo filas de The Green God (`00000000-0000-4000-8000-000000000001`). Los bloques 0028 y 0027 lo comprueban y cortan si hay otra ONG.
 
-**Orden:** de la más nueva a la más vieja: 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
+**Orden:** de la más nueva a la más vieja: 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
 
-**Los estados intermedios no son para usar.** Solo hay dos estados seguros: todo aplicado (0034) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
+**Los estados intermedios no son para usar.** Solo hay tres estados seguros: todo aplicado (0037), solo la Fase 1 (0034, con el código de la Fase 1) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
 
 En local, el script hace todo. Las dos acciones modifican la base, así que piden confirmar con `--yes-local`:
 
 ```bash
-scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 9 bloques sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 12 bloques (0037..0026) sobre la base local
 scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local    # ensayo completo con datos (ver "Ensayo")
 bash scripts/test-rollback-guard.sh                            # prueba la guardia "solo local" (no se conecta)
 ```
@@ -65,14 +65,14 @@ En un entorno real, cada bloque se corre a mano con `psql -v ON_ERROR_STOP=1`, r
 
 ### Después de revertir
 
-1. Comprobá que la base quedó en 0025: `select version from supabase_migrations.schema_migrations order by 1 desc limit 1` debe dar `0025`.
+1. Comprobá que la base quedó en 0025 (o en 0034 si solo revertiste la Fase 2): `select version from supabase_migrations.schema_migrations order by 1 desc limit 1` debe dar `0025` (o `0034`).
 2. Compará los conteos por tabla con los guardados en el paso 4 de "Antes de empezar".
 3. Probá a mano: entrar como presidente, ver socios, registrar una dispensa, ver una foto de médico.
 4. Volvé a habilitar el sitio.
 
 ### Volver a aplicar hacia adelante
 
-`supabase migration up` (en local) aplica de nuevo 0026 a 0034 sobre los datos existentes. Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y todos tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token).
+`supabase migration up` (en local) aplica de nuevo 0026 a 0037 sobre los datos existentes (0035 vuelve a pasar a todos los usuarios a alias, sin tocar la contraseña). Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y todos tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token).
 
 ## Ensayo (2026-12-03, Supabase local)
 
@@ -115,9 +115,151 @@ Qué **no** quedó probado:
 - **Restauración sobre el mismo proyecto:** el camino A se ensayó restaurando en una base nueva, no pisando la base del proyecto. En Supabase hospedado eso se hace desde el panel (plan Pro) o en un proyecto nuevo.
 - **Proyecto hospedado:** no se tocó. Tampoco se probó la reversa con datos de una segunda ONG, porque no es posible: los bloques 0028 y 0027 cortan.
 
+## Ensayo de la Fase 2 (2026-12-04, Supabase local)
+
+**1. Cada bloque por separado, con un usuario real de TGG.** Base en 0034 y un usuario creado por GoTrue con su email real y contraseña (como los de producción). Después, `supabase migration up` (0035–0037) y los bloques 0037, 0036 y 0035 uno por uno. El esquema se compara con `supabase db reset --version 00NN`, igual que en la Fase 1.
+
+```text
+antes:      presi-legacy@example.com  provider_id = id del usuario  hash=9e21186c…
+            login con el email real: 200
+con 0035:   u_08ca8f42-…@t-000000000000.id.miong.invalid  hash=9e21186c… (el mismo)
+            login con el alias: 200   login con el email real: 400
+reversa 0037: esquema idéntico a 0036
+reversa 0036: esquema idéntico a 0035
+reversa 0035: esquema idéntico a 0034
+después:    presi-legacy@example.com  meta.email y identities con el email real, provider_id = id  hash=9e21186c…
+            login con el email real: 200   login con el alias: 400
+reaplicar:  supabase migration up → 0037, el usuario vuelve al alias y entra con él (200)
+```
+
+**2. Ensayo completo con datos** (`scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local`, ahora de 0037 a 0026). Con 0035–0037 aplicadas, `verify` da `RESULTADO: PASS (0 FAIL)` y la reversa 0037..0026 deja el esquema idéntico a 0025. La huella de datos de TGG queda igual a la de antes de migrar, incluido `auth.users` (id, email y `app_metadata`). Como en la Fase 1, la única diferencia es `updated_at` en `doctors` y `strains`. Los respaldos pre y post se restauran con conteos y md5 idénticos (30 y 34 tablas).
+
+`scripts/verify-tenant-migration.sql` ahora conoce las tablas de plataforma de 0035 (`platform_admins`, `password_resets`, `login_throttle`) y acepta la unicidad global de `tenant_users.alias_email`.
+
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
+
+Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035.
+
+### Fase 2: antes de revertir 0035
+
+**El código va junto con la base.** Sin 0035 no existe `tenant_users`: el login por ONG, la invitación, la recuperación y `ajustes/roles` de la Fase 2 dejan de andar. Hay que volver a publicar el código de la Fase 1 (el que entra con el email real en Auth) **en la misma ventana**.
+
+Qué hace el bloque 0035 con los usuarios:
+
+- Cada usuario cuyo email en Auth es su alias vuelve a tener su **email real** (`tenant_users.login_email`) en `auth.users.email`, en `raw_user_meta_data.email` y en `auth.identities` (`identity_data.email`; `provider_id` vuelve al id del usuario, como lo guarda GoTrue). **La contraseña no cambia**: entran con su email real y la misma contraseña.
+- Todos tienen que volver a iniciar sesión (el JWT viejo trae el alias como email).
+
+Qué **no** se revierte:
+
+| Qué | Por qué | Qué hacer |
+|---|---|---|
+| Mayúsculas del email original | `login_email` se guardó en minúsculas. | Nada: el login de Supabase no distingue mayúsculas. |
+| Cambio de email pendiente (`email_change`) | 0035 lo vació a propósito (podía pisar el alias). | Si alguien estaba cambiando su email, que lo pida de nuevo. |
+| Invitaciones y enlaces de recuperación sin usar | `password_resets` se borra. | Quien tenía una invitación pendiente no conoce su contraseña (es aleatoria): el Presidente le define una desde el código de la Fase 1. |
+| Superadmins (`platform_admins`) | La tabla se borra; el usuario de Auth queda con `app_metadata.tenant_id` = `_platform`, una ONG que ya no existe. Sin perfil, no entra a nada. | Borrarlo a mano desde el panel de Auth si no se va a volver a aplicar 0035. |
+| Usuarios de una segunda ONG | Dos ONG pueden tener el mismo email real: en Auth no entran los dos. | El bloque corta. Camino A (respaldo). |
+
+### 0037: el tenant `_platform` no recibe perfiles
+
+```sql rollback-0037
+-- Reversa 0037: valid_app_tenant vuelve a la versión de 0032 (acepta cualquier ONG 'active' o 'provisioning',
+-- incluida `_platform`). Los perfiles que 0037 borró en `_platform` no se recuperan (no debía haber ninguno).
+begin;
+create or replace function public.valid_app_tenant(p_meta jsonb) RETURNS uuid
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  raw text := p_meta ->> 'tenant_id';
+  tid uuid;
+begin
+  if raw is not null and raw ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    select t.id into tid from public.tenants t where t.id = raw::uuid and t.status in ('active', 'provisioning');
+  end if;
+  return tid;
+end;
+$$;
+delete from supabase_migrations.schema_migrations where version = '0037';
+commit;
+```
+
+### 0036: directorio de perfiles solo para el front office
+
+```sql rollback-0036
+-- Reversa 0036: vuelve "profiles: staff lee directorio" (todo el equipo lee los perfiles de su ONG) y authenticated
+-- recupera EXECUTE sobre sole_active_tenant().
+begin;
+drop policy "profiles: front office lee directorio" on public.profiles;
+create policy "profiles: staff lee directorio" on public.profiles for select to authenticated using (public.is_staff());
+grant execute on function public.sole_active_tenant() to authenticated;
+delete from supabase_migrations.schema_migrations where version = '0036';
+commit;
+```
+
+### 0035: identidad por ONG (alias, `tenant_users` y tablas de plataforma)
+
+```sql rollback-0035
+-- Reversa 0035: devuelve el email real a Auth (desde tenant_users.login_email; el hash de la contraseña no se toca),
+-- borra las funciones y tablas de identidad, el tenant `_platform`, y deja el check del slug y
+-- sole_active_tenant() como en 0034. Corta si hay usuarios de otra ONG o emails repetidos.
+begin;
+do $$
+begin
+  if exists (select 1 from public.tenant_users
+             where tenant_id not in ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000ff')) then
+    raise exception 'reversa 0035: hay usuarios de otra ONG en tenant_users. Usá el camino A (respaldo).';
+  end if;
+  if exists (select 1 from public.tenant_users group by login_email having count(*) > 1) then
+    raise exception 'reversa 0035: hay emails de ingreso repetidos; en Auth no pueden convivir. Usá el camino A.';
+  end if;
+end $$;
+
+-- 1) email real de vuelta en Auth (solo donde el email sigue siendo el alias)
+update auth.users u
+set email = tu.login_email,
+    raw_user_meta_data =
+      (case when jsonb_typeof(u.raw_user_meta_data) = 'object' then u.raw_user_meta_data else '{}'::jsonb end)
+      || jsonb_build_object('email', tu.login_email),
+    updated_at = now()
+from public.tenant_users tu
+where tu.auth_user_id = u.id and u.email = tu.alias_email;
+
+update auth.identities i
+set provider_id = i.user_id::text,
+    identity_data = coalesce(i.identity_data, '{}'::jsonb) || jsonb_build_object('email', tu.login_email),
+    updated_at = now()
+from public.tenant_users tu
+where i.user_id = tu.auth_user_id and i.provider = 'email';
+
+-- 2) funciones y tablas de identidad (las políticas, índices y triggers caen con cada tabla)
+drop function public.tenant_user_for_login(uuid, text);
+drop function public.login_throttle_hit(uuid, text, inet);
+drop function public.login_throttle_locked_until(uuid, text, inet);
+drop table public.login_throttle;
+drop table public.password_resets;
+drop table public.platform_admins;
+drop table public.tenant_users;
+
+-- 3) tenant técnico `_platform`, check del slug y fallback como en 0034
+delete from public.profiles where tenant_id = '00000000-0000-4000-8000-0000000000ff';
+delete from public.tenant_counters where tenant_id = '00000000-0000-4000-8000-0000000000ff';
+delete from public.tenant_domains where tenant_id = '00000000-0000-4000-8000-0000000000ff';
+delete from public.tenants where id = '00000000-0000-4000-8000-0000000000ff';
+alter table public.tenants drop constraint tenants_slug_check;
+alter table public.tenants add constraint tenants_slug_check check (slug ~ '^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$');
+create or replace function public.sole_active_tenant() RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select t.id from public.tenants t
+  where t.status = 'active'
+    and (select count(*) from public.tenants a where a.status <> 'cancelled') = 1
+$$;
+delete from supabase_migrations.schema_migrations where version = '0035';
+commit;
+```
 
 ### 0034: fallback estricto, `next_tenant_counter` sin API y default privileges
 

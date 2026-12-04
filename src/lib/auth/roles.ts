@@ -33,7 +33,7 @@ export const requireUser = cache(async (): Promise<SessionUser> => {
   const t = (claims.app_metadata as { tenant_id?: unknown } | undefined)?.tenant_id;
   return {
     id: claims.sub,
-    // El email del JWT es el alias de Auth (u_…@…miong.invalid): nunca se expone.
+    // El email del JWT es el alias de Auth (ver identity/alias.ts): nunca se expone.
     email: typeof claims.email === "string" && !isAlias(claims.email) ? claims.email : null,
     tenantId: typeof t === "string" && UUID.test(t) ? t.toLowerCase() : null,
   };

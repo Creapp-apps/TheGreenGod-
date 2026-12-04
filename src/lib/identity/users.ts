@@ -11,7 +11,7 @@ import { createToken, siteBaseUrl, tenantName, voidPendingTokens } from "./reset
 export { siteBaseUrl };
 
 /**
- * Usuarios de una ONG (spec §7.1, §7.3). Auth guarda un alias (`u_<uuid>@t-<short>.id.miong.invalid`); el email
+ * Usuarios de una ONG (spec §7.1, §7.3). Auth guarda un alias (formato en ./alias.ts); el email
  * real vive en `tenant_users.login_email`, que es el que se muestra y al que se mandan los mails.
  * Todas las funciones reciben la ONG explícita y filtran por ella: el cliente admin (service_role) ve todas las ONG.
  * Cliente de plataforma = createAdminClient (acceso de plataforma; la Fase 3 lo reemplaza por getTenantDb).

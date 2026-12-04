@@ -661,6 +661,97 @@ describe("(g) concurrencia entre ONG por la API", () => {
   }, T);
 });
 
+// ------------------------------------------------------------------------------------ (h) tablas de plataforma
+
+/**
+ * Tablas de plataforma (guard.ts PLATFORM_TABLES). Las de identidad (0035) no las toca nadie de la ONG ni
+ * tenant_service ni anon: las usa solo el servidor con service_role. tenants/tenant_domains/tenant_counters se
+ * prueban en tenancy-core.db.test.ts (lectura acotada de la propia ONG).
+ */
+const PLATFORM_ACCESS: Record<string, "sin_acceso" | "tenancy-core"> = {
+  tenants: "tenancy-core",
+  tenant_domains: "tenancy-core",
+  tenant_counters: "tenancy-core",
+  password_resets: "sin_acceso",
+  login_throttle: "sin_acceso",
+  platform_admins: "sin_acceso",
+};
+
+describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, tenant_service ni anon", () => {
+  test("toda tabla de plataforma tiene expectativa declarada", () => {
+    expect([...PLATFORM_TABLES].sort()).toEqual(Object.keys(PLATFORM_ACCESS).sort());
+  });
+
+  test("select, insert, update y delete: 15 usuarios + tenant_service de A/B/C + anon → rechazo o 0 filas, y nada cambia", async () => {
+    const victim = seeded.users["A:paciente"].id;
+    const presA = seeded.users["A:presidente"].id;
+    const resetId = randomUUID();
+    await db.query(
+      "insert into public.password_resets (id, tenant_id, auth_user_id, kind, token_hash, expires_at) values ($1, $2, $3, 'reset', $4, now() + interval '1 hour')",
+      [resetId, tid("A"), presA, `matrix-${resetId}`],
+    );
+    await db.query("insert into public.login_throttle (tenant_id, login_email, ip, failures) values ($1, 'matrix@ong.test', '10.77.0.1', 2)", [tid("A")]);
+    await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'readonly')", [victim]);
+    const sinAcceso = Object.keys(PLATFORM_ACCESS).filter((t) => PLATFORM_ACCESS[t] === "sin_acceso");
+    const snap = async () => {
+      const out: Record<string, string> = {};
+      for (const t of sinAcceso) {
+        const { rows } = await db.query(
+          `select count(*)::int n, md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by to_jsonb(x)::text), '')) h from public.${t} x`,
+        );
+        out[t] = `${rows[0].n}:${rows[0].h}`;
+      }
+      return out;
+    };
+    try {
+      const before = await snap();
+      const fails: string[] = [];
+      const all: { name: string; api: Rest; tenant: TenantKey; userId?: string }[] = [
+        ...actors(),
+        { name: "anon", tenant: "A", api: restAs(null) },
+      ];
+      const attacks: Record<string, { row: (a: (typeof all)[number]) => object; match: string; patch: object }> = {
+        password_resets: {
+          row: (a) => ({ tenant_id: tid(a.tenant), auth_user_id: a.userId ?? presA, kind: "reset", token_hash: `x-${a.name}`, expires_at: "2999-01-01T00:00:00Z" }),
+          match: `id=eq.${resetId}`,
+          patch: { used_at: null, expires_at: "2999-01-01T00:00:00Z" },
+        },
+        login_throttle: {
+          row: (a) => ({ tenant_id: tid(a.tenant), login_email: "x@ong.test", ip: "10.77.0.2" }),
+          match: `tenant_id=eq.${tid("A")}`,
+          patch: { failures: 0, locked_until: null },
+        },
+        platform_admins: {
+          // el ataque que importa: auto-promoverse a superadmin
+          row: (a) => ({ auth_user_id: a.userId ?? victim, role: "owner" }),
+          match: `auth_user_id=eq.${victim}`,
+          patch: { role: "owner" },
+        },
+      };
+      expect(Object.keys(attacks).sort()).toEqual([...sinAcceso].sort());
+      for (const t of sinAcceso) {
+        const atk = attacks[t];
+        for (const a of all) {
+          const sel = await a.api.select(t);
+          if (!deniedOrEmpty(sel)) fails.push(`${a.name} select ${t}: ${sel.status} ${sel.rows.length} filas`);
+          const ins = await a.api.insertMinimal(t, atk.row(a));
+          if (!denied(ins)) fails.push(`${a.name} insert ${t}: ${ins.status}`);
+          const up = await a.api.update(t, atk.match, atk.patch);
+          if (!deniedOrEmpty(up)) fails.push(`${a.name} update ${t}: ${up.status} ${up.rows.length} filas`);
+          const del = await a.api.remove(t, atk.match);
+          if (!deniedOrEmpty(del)) fails.push(`${a.name} delete ${t}: ${del.status} ${del.rows.length} filas`);
+        }
+      }
+      report(fails);
+      expect(await snap()).toEqual(before);
+    } finally {
+      await db.query("delete from public.platform_admins where auth_user_id = $1", [victim]);
+      await db.query("delete from public.login_throttle where login_email = 'matrix@ong.test'");
+      await db.query("delete from public.password_resets where id = $1", [resetId]);
+    }
+  }, T);
+});
+
 // Último bloque del archivo: borra filas sembradas de A cuando la matriz lo permite.
 describe("(a) delete dentro de la propia ONG", () => {
   test("delete de la fila propia (A); presidente al final", async () => {

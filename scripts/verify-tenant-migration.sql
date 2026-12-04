@@ -1,4 +1,4 @@
--- Verificación de integridad de la migración multi-ONG (0026–0034). SOLO LECTURA.
+-- Verificación de integridad de la migración multi-ONG (0026–0037). SOLO LECTURA.
 --
 -- Uso (base local):
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql
@@ -25,7 +25,8 @@ select set_config('verify.expected', '', true);
 do $verify$
 declare
   tgg constant uuid := '00000000-0000-4000-8000-000000000001';
-  platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters'];
+  -- tablas de plataforma (igual que PLATFORM_TABLES en supabase/tests/isolation/guard.ts); las tres últimas son de 0035
+  platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters', 'platform_admins', 'password_resets', 'login_throttle'];
   expected jsonb := nullif(current_setting('verify.expected', true), '')::jsonb;
   fails int := 0;
   n bigint;
@@ -106,7 +107,7 @@ begin
     join pg_attribute ta on ta.attrelid = k.conrelid and ta.attnum = k.conkey[1]
     join pg_attribute ca on ca.attrelid = k.conrelid and ca.attnum = k.conkey[2]
     where k.contype = 'f' and k.connamespace = 'public'::regnamespace and array_length(k.conkey, 1) = 2
-      and ta.attname = 'tenant_id'
+      and ta.attname = 'tenant_id' and k.conrelid::regclass::text <> all (platform)
     order by 1
   loop
     total_fk := total_fk + 1;
@@ -122,7 +123,7 @@ begin
   select count(*) into n
   from pg_constraint k
   where k.contype = 'f' and k.connamespace = 'public'::regnamespace
-    and k.confrelid::regclass::text <> 'tenants'
+    and k.confrelid::regclass::text <> 'tenants' and k.conrelid::regclass::text <> all (platform)
     and exists (select 1 from pg_attribute a where a.attrelid = k.conrelid and a.attname = 'tenant_id' and not a.attisdropped)
     and exists (select 1 from pg_attribute a where a.attrelid = k.confrelid and a.attname = 'tenant_id' and not a.attisdropped);
   if total_fk = n and n > 0 then raise notice 'PASS  % de % FK entre tablas de negocio son compuestas (tenant_id, col)', total_fk, n;
@@ -132,7 +133,8 @@ begin
 
   -- ---------- 4. unicidades por ONG ----------
   -- toda restricción/índice único de una tabla de negocio debe empezar por tenant_id, salvo la PK por id
-  -- (uuid, global por construcción) y profiles.id (= auth.users.id)
+  -- (uuid, global por construcción), profiles.id (= auth.users.id) y tenant_users.alias_email (0035: el alias es
+  -- único en toda la base porque es el email de Auth)
   select string_agg(i.indexrelid::regclass::text, ', ') into bad
   from pg_index i
   join pg_class c on c.oid = i.indrelid
@@ -140,7 +142,8 @@ begin
   where s.nspname = 'public' and i.indisunique and c.relname <> all (platform)
     and not i.indisprimary
     and (select a.attname from pg_attribute a where a.attrelid = i.indrelid and a.attnum = i.indkey[0]) is distinct from 'tenant_id'
-    and i.indexrelid::regclass::text not like '%\_tenant\_id\_id\_key';
+    and i.indexrelid::regclass::text not like '%\_tenant\_id\_id\_key'
+    and i.indexrelid::regclass::text <> 'tenant_users_alias_email_key';
   if bad is null then raise notice 'PASS  todas las unicidades de negocio son por ONG (empiezan por tenant_id)';
   else raise notice 'FAIL  unicidades globales: %', bad; fails := fails + 1; end if;
 
