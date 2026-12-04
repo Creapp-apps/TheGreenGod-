@@ -1,0 +1,216 @@
+import "server-only";
+import { validatePassword } from "@/lib/auth/password-rules";
+import { getMailer } from "@/lib/mail/mailer";
+import { resetEmail } from "@/lib/mail/templates";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isAlias } from "./alias";
+import { normalizeEmail } from "./email";
+import { checkThrottle, recordFailure } from "./throttle";
+import { padSince } from "./timing";
+import { hashToken, newToken, tokenExpiry } from "./tokens";
+
+/**
+ * Enlaces de un solo uso para fijar la contraseña (spec §7.3): invitación (24 h) y recuperación (1 h).
+ * En password_resets se guarda solo el hash SHA-256 del token; el token viaja únicamente en el enlace.
+ * Un enlace nuevo anula los anteriores sin usar del mismo usuario. Nunca se loguea el token ni el email.
+ */
+
+type Db = ReturnType<typeof createAdminClient>;
+type TokenKind = "invite" | "reset";
+
+export type ConsumeResult =
+  | { ok: true }
+  | { ok: false; error: "invalido" | "vencido" | "password_corta" | "password_larga" | "error" };
+
+/** Formato de newToken(): 32 bytes en base64url. Cualquier otra cosa ni se busca. */
+const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** Base de los enlaces: SITE_URL sin barra final; en desarrollo, http://localhost:3000. null si falta en producción. */
+export function siteBaseUrl(): string | null {
+  const raw = (process.env.SITE_URL ?? "").trim().replace(/\/+$/, "");
+  if (raw) return raw;
+  return process.env.NODE_ENV === "production" ? null : "http://localhost:3000";
+}
+
+export async function tenantName(db: Db, tenantId: string): Promise<string> {
+  const { data } = await db.from("tenants").select("name").eq("id", tenantId).maybeSingle();
+  return (data as { name?: string } | null)?.name || "tu ONG";
+}
+
+/** Guarda un enlace nuevo (solo el hash). Devuelve su id y el enlace; null si falla. */
+export async function createToken(
+  db: Db,
+  tenantId: string,
+  userId: string,
+  kind: TokenKind,
+  base: string,
+): Promise<{ id: string; link: string } | null> {
+  const { token, hash } = newToken();
+  const { data, error } = await db
+    .from("password_resets")
+    .insert({
+      tenant_id: tenantId,
+      auth_user_id: userId,
+      kind,
+      token_hash: hash,
+      expires_at: tokenExpiry(kind).toISOString(),
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    console.error("[reset] no se pudo guardar el enlace", { kind, code: error?.code });
+    return null;
+  }
+  return { id: (data as { id: string }).id, link: `${base}/invitacion/${token}` };
+}
+
+/** Anula (used_at = ahora) los enlaces sin usar del usuario, salvo `exceptId`. Devuelve false si falló. */
+export async function voidPendingTokens(db: Db, tenantId: string, userId: string, exceptId?: string): Promise<boolean> {
+  let q = db
+    .from("password_resets")
+    .update({ used_at: new Date().toISOString() })
+    .eq("tenant_id", tenantId)
+    .eq("auth_user_id", userId)
+    .is("used_at", null);
+  if (exceptId) q = q.neq("id", exceptId);
+  const { error } = await q;
+  if (error) console.error("[reset] no se pudieron anular los enlaces anteriores", { code: error.code });
+  return !error;
+}
+
+/**
+ * ¿El usuario puede usar un enlace? Tiene que pertenecer a la ONG (tenant_users, sin disabled_at), tener el
+ * perfil activo en esa ONG, no estar baneado en Auth y tener esa ONG en app_metadata.
+ */
+async function isActiveMember(db: Db, tenantId: string, userId: string): Promise<boolean> {
+  const [tu, profile, auth] = await Promise.all([
+    db.from("tenant_users").select("disabled_at").eq("tenant_id", tenantId).eq("auth_user_id", userId).maybeSingle(),
+    db.from("profiles").select("active").eq("id", userId).eq("tenant_id", tenantId).maybeSingle(),
+    db.auth.admin.getUserById(userId),
+  ]);
+  if (tu.error || !tu.data || (tu.data as { disabled_at: string | null }).disabled_at) return false;
+  if (profile.error || (profile.data as { active?: boolean } | null)?.active !== true) return false;
+  const user = auth.data?.user;
+  if (auth.error || !user || user.app_metadata?.tenant_id !== tenantId) return false;
+  const bannedUntil = (user as { banned_until?: string | null }).banned_until;
+  return !(bannedUntil && new Date(bannedUntil).getTime() > Date.now());
+}
+
+/**
+ * Pedido de recuperación. Siempre resuelve `undefined` y tarda al menos MIN_FAIL_MS + jitter, exista o no el
+ * email: la respuesta no permite saber si hay cuenta. `tenantId` lo resuelve el servidor, nunca el formulario.
+ * Throttle: cada pedido suma un fallo en (ONG, email, IP), así que ~5 pedidos/15 min; bloqueado, no manda nada.
+ */
+export async function requestReset(tenantId: string, rawEmail: string, ip: string): Promise<void> {
+  const t0 = Date.now();
+  try {
+    await issueReset(tenantId, rawEmail, ip);
+  } catch {
+    console.error("[reset] requestReset lanzó");
+  } finally {
+    await padSince(t0);
+  }
+}
+
+async function issueReset(tenantId: string, rawEmail: string, ip: string): Promise<void> {
+  const email = normalizeEmail(rawEmail);
+  // throttle normaliza por su cuenta (y usa un centinela si el formato es inválido)
+  const throttleEmail = email ?? rawEmail;
+  const gate = await checkThrottle(tenantId, throttleEmail, ip);
+  if (!gate.allowed) return;
+  await recordFailure(tenantId, throttleEmail, ip);
+  if (!email || isAlias(email)) return;
+
+  const db = createAdminClient();
+  const { data: tu } = await db
+    .from("tenant_users")
+    .select("auth_user_id, login_email")
+    .eq("tenant_id", tenantId)
+    .eq("login_email", email)
+    .maybeSingle();
+  if (!tu) return;
+  const { auth_user_id: userId, login_email: loginEmail } = tu as { auth_user_id: string; login_email: string };
+  if (isAlias(loginEmail) || !(await isActiveMember(db, tenantId, userId))) return;
+
+  const base = siteBaseUrl();
+  if (!base) {
+    console.error("[reset] falta SITE_URL: no se puede armar el enlace");
+    return;
+  }
+  // Primero el enlace nuevo, después se anulan los demás; si eso falla, se borra el nuevo y no se manda nada.
+  const fresh = await createToken(db, tenantId, userId, "reset", base);
+  if (!fresh) return;
+  if (!(await voidPendingTokens(db, tenantId, userId, fresh.id))) {
+    await db.from("password_resets").delete().eq("id", fresh.id).eq("tenant_id", tenantId);
+    return;
+  }
+
+  const orgName = await tenantName(db, tenantId);
+  try {
+    const mail = resetEmail({ orgName, link: fresh.link, expiresHours: 1 });
+    const { ok } = await getMailer().send({ to: loginEmail, fromName: orgName, ...mail });
+    if (!ok) console.error("[reset] no salió el mail de recuperación");
+  } catch (e) {
+    console.error("[reset] falló el envío del mail de recuperación", { message: (e as Error).message });
+  }
+}
+
+/**
+ * Usa un enlace (invitación o recuperación) para fijar la contraseña. El token queda gastado con un único
+ * update condicional (used_at null y sin vencer): de dos consumos simultáneos, solo uno gana. Si Auth no guarda
+ * la contraseña, el token se libera para reintentar. Cambiar la contraseña con la API admin de GoTrue cierra
+ * todas las sesiones del usuario (borra sus sesiones y refresh tokens; lo verifica identity.db.test.ts).
+ */
+export async function consumeToken(token: string, newPassword: string): Promise<ConsumeResult> {
+  const pw = validatePassword(newPassword);
+  if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
+  if (!TOKEN_RE.test(token)) return { ok: false, error: "invalido" };
+
+  const db = createAdminClient();
+  const hash = hashToken(token);
+  const { data: row, error } = await db
+    .from("password_resets")
+    .select("id, tenant_id, auth_user_id, expires_at, used_at")
+    .eq("token_hash", hash)
+    .maybeSingle();
+  if (error) {
+    console.error("[reset] no se pudo leer el enlace", { code: error.code });
+    return { ok: false, error: "error" };
+  }
+  const r = row as { id: string; tenant_id: string; auth_user_id: string; expires_at: string; used_at: string | null } | null;
+  if (!r || r.used_at) return { ok: false, error: "invalido" };
+  if (new Date(r.expires_at).getTime() <= Date.now()) return { ok: false, error: "vencido" };
+  // El token está atado a (ONG, usuario): el usuario tiene que ser miembro activo de ESA ONG.
+  if (!(await isActiveMember(db, r.tenant_id, r.auth_user_id))) return { ok: false, error: "invalido" };
+
+  const usedAt = new Date().toISOString();
+  const { data: won, error: ue } = await db
+    .from("password_resets")
+    .update({ used_at: usedAt })
+    .eq("id", r.id)
+    .eq("tenant_id", r.tenant_id)
+    .is("used_at", null)
+    .gt("expires_at", usedAt)
+    .select("id");
+  if (ue) {
+    console.error("[reset] no se pudo marcar el enlace", { code: ue.code });
+    return { ok: false, error: "error" };
+  }
+  if (!won || (won as unknown[]).length === 0) return { ok: false, error: "invalido" };
+
+  const { error: pe } = await db.auth.admin.updateUserById(r.auth_user_id, { password: newPassword });
+  if (pe) {
+    console.error("[reset] Auth no guardó la contraseña", { message: pe.message });
+    const { error: re } = await db
+      .from("password_resets")
+      .update({ used_at: null })
+      .eq("id", r.id)
+      .eq("used_at", usedAt);
+    if (re) console.error("[reset] no se pudo liberar el enlace", { code: re.code });
+    return { ok: false, error: "error" };
+  }
+
+  // Los demás enlaces pendientes del usuario (otra invitación o recuperación) dejan de servir.
+  await voidPendingTokens(db, r.tenant_id, r.auth_user_id);
+  return { ok: true };
+}

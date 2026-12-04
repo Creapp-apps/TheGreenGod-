@@ -27,6 +27,17 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Pantallas con enlaces de un solo uso: el token de la URL no se manda como Referer ni queda en caché.
+  async headers() {
+    const noLeak = [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Cache-Control", value: "no-store" },
+    ];
+    return [
+      { source: "/recuperar", headers: noLeak },
+      { source: "/invitacion/:token*", headers: noLeak },
+    ];
+  },
   async redirects() {
     return [
       // El wizard /tramitar-reprocann fue reemplazado por el funnel /asociarme.

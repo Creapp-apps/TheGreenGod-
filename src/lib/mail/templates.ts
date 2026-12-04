@@ -8,7 +8,7 @@ const esc = (s: string) =>
 function build(subject: string, intro: string, cta: string, { orgName, link, expiresHours }: EmailInput): EmailContent {
   // El href solo admite http(s): evita esquemas como javascript: o data:.
   if (!/^https?:\/\//i.test(link)) throw new Error("template: link inválido (solo http/https)");
-  const vence = `El enlace es de un solo uso y vence en ${expiresHours} horas.`;
+  const vence = `El enlace es de un solo uso y vence en ${expiresHours} ${expiresHours === 1 ? "hora" : "horas"}.`;
   const ignorar = "Si no lo esperabas, ignorá este mensaje.";
   return {
     subject,

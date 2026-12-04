@@ -1,5 +1,4 @@
 import "server-only";
-import { randomInt } from "node:crypto";
 import { isIP } from "node:net";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
@@ -7,6 +6,7 @@ import { resolveRequestTenant } from "@/lib/tenant/resolve";
 import { buildAlias } from "./alias";
 import { normalizeEmail } from "./email";
 import { checkThrottle, recordFailure, recordSuccess } from "./throttle";
+import { padSince } from "./timing";
 
 /**
  * Login por ONG (spec §7.2, §8.5 f). El usuario escribe su email real; auth.users guarda un alias por ONG.
@@ -21,15 +21,8 @@ export type AuthResult = { ok: true } | { ok: false; error: "credenciales" | "bl
 const DUMMY_AUTH_UUID = "00000000-0000-4000-8000-000000000000";
 const CREDENCIALES: AuthResult = { ok: false, error: "credenciales" };
 
-/**
- * Tiempo mínimo de un intento fallido (o que lanzó): MIN_FAIL_MS + jitter de 0 a 100 ms. El éxito no se rellena.
- * `sleep` y `jitter` son reemplazables en tests.
- */
-export const MIN_FAIL_MS = 300;
-export const failTiming = {
-  jitter: (): number => randomInt(0, 101),
-  sleep: (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)),
-};
+/** Tiempo mínimo de un intento fallido (o que lanzó), ver timing.ts. El éxito no se rellena. */
+export { MIN_FAIL_MS, failTiming } from "./timing";
 
 export async function authenticate(input: {
   email: string;
@@ -44,10 +37,7 @@ export async function authenticate(input: {
     ok = result.ok;
     return result;
   } finally {
-    if (!ok) {
-      const wait = MIN_FAIL_MS + failTiming.jitter() - (Date.now() - t0);
-      if (wait > 0) await failTiming.sleep(wait);
-    }
+    if (!ok) await padSince(t0);
   }
 }
 

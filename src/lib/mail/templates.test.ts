@@ -24,6 +24,10 @@ describe.each([
   });
 });
 
+it("1 hora en singular", () => {
+  expect(resetEmail({ ...input, expiresHours: 1 }).text).toContain("vence en 1 hora.");
+});
+
 describe("guard del link", () => {
   it.each(["javascript:alert(1)", "data:text/html,x", "//evil.test/x", ""])("lanza con link %s", (link) => {
     expect(() => inviteEmail({ ...input, link })).toThrow(/link/);

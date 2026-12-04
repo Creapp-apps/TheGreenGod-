@@ -6,7 +6,9 @@ import { inviteEmail } from "@/lib/mail/templates";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAlias, isAlias } from "./alias";
 import { normalizeEmail } from "./email";
-import { newToken, tokenExpiry } from "./tokens";
+import { createToken, siteBaseUrl, tenantName, voidPendingTokens } from "./reset";
+
+export { siteBaseUrl };
 
 /**
  * Usuarios de una ONG (spec §7.1, §7.3). Auth guarda un alias (`u_<uuid>@t-<short>.id.miong.invalid`); el email
@@ -44,18 +46,6 @@ function loginEmailFrom(raw: string): string | null {
   const email = normalizeEmail(raw);
   if (!email || isAlias(email) || email.endsWith(".invalid")) return null;
   return email;
-}
-
-/** Base de los enlaces: SITE_URL sin barra final; en desarrollo, http://localhost:3000. null si falta en producción. */
-export function siteBaseUrl(): string | null {
-  const raw = (process.env.SITE_URL ?? "").trim().replace(/\/+$/, "");
-  if (raw) return raw;
-  return process.env.NODE_ENV === "production" ? null : "http://localhost:3000";
-}
-
-async function tenantName(db: Db, tenantId: string): Promise<string> {
-  const { data } = await db.from("tenants").select("name").eq("id", tenantId).maybeSingle();
-  return (data as { name?: string } | null)?.name || "tu ONG";
 }
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -148,37 +138,11 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
 
   if (!input.invite) return { ok: true, userId };
 
-  const inv = await createInviteToken(db, tenantId, userId, base!);
+  const inv = await createToken(db, tenantId, userId, "invite", base!);
   if (!inv) return rollback("error");
   // La cuenta ya existe: si el mail no salió, el enlace se muestra para copiarlo y mandarlo por otro medio.
   const sent = await sendInvite(db, tenantId, loginEmail, inv.link);
   return sent ? { ok: true, userId } : { ok: true, userId, inviteLink: inv.link };
-}
-
-/** Guarda una invitación nueva (solo el hash del token, vence en 24 h). Devuelve su id y el enlace; null si falla. */
-async function createInviteToken(
-  db: Db,
-  tenantId: string,
-  userId: string,
-  base: string,
-): Promise<{ id: string; link: string } | null> {
-  const { token, hash } = newToken();
-  const { data, error } = await db
-    .from("password_resets")
-    .insert({
-      tenant_id: tenantId,
-      auth_user_id: userId,
-      kind: "invite",
-      token_hash: hash,
-      expires_at: tokenExpiry("invite").toISOString(),
-    })
-    .select("id")
-    .single();
-  if (error || !data) {
-    console.error("[users] no se pudo guardar la invitación", { code: error?.code });
-    return null;
-  }
-  return { id: (data as { id: string }).id, link: `${base}/invitacion/${token}` };
 }
 
 /** Manda el enlace de invitación al email real. false si no salió (nunca lanza). */
@@ -232,7 +196,7 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
   // 4) recién ahí se manda el mail. Si falla 2 o 3, se deshace lo anterior.
   let fresh: { id: string; link: string } | null = null;
   if (reinvite) {
-    fresh = await createInviteToken(db, tenantId, userId, base!);
+    fresh = await createToken(db, tenantId, userId, "invite", base!);
     if (!fresh) return { ok: false, error: "error" };
   }
   const dropFresh = async () => {
@@ -255,16 +219,7 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
   }
 
   // Los enlaces mandados al email viejo (invitación o recuperación) ya no sirven; la invitación nueva sí.
-  let voidOld = db
-    .from("password_resets")
-    .update({ used_at: new Date().toISOString() })
-    .eq("tenant_id", tenantId)
-    .eq("auth_user_id", userId)
-    .is("used_at", null);
-  if (fresh) voidOld = voidOld.neq("id", fresh.id);
-  const { error: ue } = await voidOld;
-  if (ue) {
-    console.error("[users] no se pudieron anular los enlaces anteriores", { code: ue.code });
+  if (!(await voidPendingTokens(db, tenantId, userId, fresh?.id))) {
     // Se vuelve al estado anterior: email viejo y sin la invitación nueva.
     const { error: re } = await db
       .from("tenant_users")

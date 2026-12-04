@@ -2,8 +2,10 @@
 
 import { useActionState, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { AUTH_LINK } from "@/components/auth/auth-card";
 import { Button, TextInput } from "@/components/mobile";
 import { signIn } from "./actions";
 
@@ -108,6 +110,9 @@ export default function LoginPage() {
               "Ingresar"
             )}
           </Button>
+          <Link href="/recuperar" className={AUTH_LINK}>
+            Olvidé mi contraseña
+          </Link>
         </form>
       </div>
     </main>

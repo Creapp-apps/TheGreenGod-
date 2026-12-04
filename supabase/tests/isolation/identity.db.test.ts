@@ -1,8 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { buildAlias } from "@/lib/identity/alias";
+import { hashToken } from "@/lib/identity/tokens";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANT_KEYS, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
@@ -536,6 +538,140 @@ describe("con las ONG de prueba sembradas", () => {
       await inTx(async () => {
         await db.query("set local role service_role");
         expect(await pgCode(call())).toBeNull();
+      });
+    });
+  });
+
+  // Task 8: enlaces de un solo uso (password_resets) contra la base real.
+  describe("password_resets: consumo atómico y aislamiento por ONG", () => {
+    type ResetModule = typeof import("@/lib/identity/reset");
+    let reset: ResetModule;
+    let db2: Client;
+
+    beforeAll(async () => {
+      const env = localEnv();
+      process.env.NEXT_PUBLIC_SUPABASE_URL = env.API_URL;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = env.SERVICE_ROLE_KEY;
+      vi.doMock("server-only", () => ({}));
+      reset = await import("@/lib/identity/reset");
+      db2 = await getDb();
+    });
+    afterAll(async () => {
+      await db2.end();
+    });
+
+    /** Usuario propio de la ONG A (Auth con alias + tenant_users + perfil activo). Se borra al final. */
+    async function withUser(fn: (id: string, alias: string) => Promise<void>) {
+      const { data, error } = await admin.auth.admin.createUser({
+        email: `iso-reset-${Date.now()}@isolation.invalid`,
+        password: PASS,
+        email_confirm: true,
+        app_metadata: { tenant_id: TENANTS.A.id },
+      });
+      if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
+      const id = data.user.id;
+      const alias = buildAlias(TENANTS.A.id, id);
+      try {
+        await admin.auth.admin.updateUserById(id, { email: alias, email_confirm: true });
+        await db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, $3, $4)", [
+          id,
+          TENANTS.A.id,
+          `iso-reset-${id.slice(0, 8)}@ong.test`,
+          alias,
+        ]);
+        await db.query("update public.profiles set tenant_id = $2, active = true where id = $1", [id, TENANTS.A.id]);
+        await fn(id, alias);
+      } finally {
+        await admin.auth.admin.deleteUser(id);
+      }
+    }
+
+    /** Guarda un enlace (solo el hash) y devuelve el token. */
+    async function insertToken(userId: string, tenantId = TENANTS.A.id, expiresSql = "now() + interval '1 hour'") {
+      const token = randomBytes(32).toString("base64url");
+      await db.query(
+        `insert into public.password_resets (tenant_id, auth_user_id, kind, token_hash, expires_at) values ($1, $2, 'reset', $3, ${expiresSql})`,
+        [tenantId, userId, hashToken(token)],
+      );
+      return token;
+    }
+
+    test("(a) dos `update … returning` concurrentes sobre el mismo token: solo uno gana", async () => {
+      await withUser(async (id) => {
+        const token = await insertToken(id);
+        const consume = (c: Client) =>
+          c.query(
+            "update public.password_resets set used_at = now() where token_hash = $1 and used_at is null and expires_at > now() returning id",
+            [hashToken(token)],
+          );
+        // El primero toma el lock de la fila; el segundo espera, y al confirmar el primero ya no cumple el where.
+        await db.query("begin");
+        const first = await consume(db);
+        const second = consume(db2);
+        await db.query("commit");
+        expect(first.rowCount).toBe(1);
+        expect((await second).rowCount).toBe(0);
+      });
+    });
+
+    test("consumeToken: de dos consumos simultáneos gana uno, y cambiar la contraseña cierra las sesiones", async () => {
+      await withUser(async (id, alias) => {
+        const session = await anonClient().auth.signInWithPassword({ email: alias, password: PASS });
+        expect(session.error).toBeNull();
+        const count = async () =>
+          Number((await db.query("select count(*) from auth.sessions where user_id = $1", [id])).rows[0].count);
+        expect(await count()).toBe(1);
+
+        const token = await insertToken(id);
+        const rs = await Promise.all([reset.consumeToken(token, "Nueva-Clave-Uno-123"), reset.consumeToken(token, "Nueva-Clave-Dos-456")]);
+        expect(rs.filter((r) => r.ok)).toHaveLength(1);
+        expect(rs.filter((r) => !r.ok)).toEqual([{ ok: false, error: "invalido" }]);
+
+        expect(await count()).toBe(0);
+        const refresh = await anonClient().auth.refreshSession({ refresh_token: session.data.session!.refresh_token });
+        expect(refresh.error).not.toBeNull();
+        expect((await anonClient().auth.signInWithPassword({ email: alias, password: PASS })).error).not.toBeNull();
+      });
+    });
+
+    test("consumeToken: un token vencido responde `vencido` y no cambia la contraseña", async () => {
+      await withUser(async (id, alias) => {
+        const token = await insertToken(id, TENANTS.A.id, "now() - interval '1 minute'");
+        await expect(reset.consumeToken(token, "Nueva-Clave-Uno-123")).resolves.toEqual({ ok: false, error: "vencido" });
+        expect((await anonClient().auth.signInWithPassword({ email: alias, password: PASS })).error).toBeNull();
+      });
+    });
+
+    test("(b) un token de la ONG A no puede apuntar a un usuario de la ONG B (FK a tenant_users)", async () => {
+      await inTx(async () => {
+        const code = await pgCode(
+          db.query(
+            "insert into public.password_resets (tenant_id, auth_user_id, kind, token_hash, expires_at) values ($1, $2, 'reset', 'x-cross', now() + interval '1 hour')",
+            [TENANTS.A.id, uid("B", "medico")],
+          ),
+        );
+        expect(code).toBe("23503");
+      });
+    });
+
+    test("(b) si el usuario deja de pertenecer a la ONG del token, el token desaparece y consumeToken responde `invalido`", async () => {
+      await withUser(async (id, alias) => {
+        const token = await insertToken(id);
+        await db.query("delete from public.tenant_users where tenant_id = $1 and auth_user_id = $2", [TENANTS.A.id, id]);
+        const { rows } = await db.query("select count(*) from public.password_resets where token_hash = $1", [hashToken(token)]);
+        expect(Number(rows[0].count)).toBe(0);
+        await expect(reset.consumeToken(token, "Nueva-Clave-Uno-123")).resolves.toEqual({ ok: false, error: "invalido" });
+        expect((await anonClient().auth.signInWithPassword({ email: alias, password: PASS })).error).toBeNull();
+      });
+    });
+
+    test("consumeToken: usuario con disabled_at responde `invalido` aunque el token sea válido", async () => {
+      await withUser(async (id) => {
+        const token = await insertToken(id);
+        await db.query("update public.tenant_users set disabled_at = now() where auth_user_id = $1", [id]);
+        await expect(reset.consumeToken(token, "Nueva-Clave-Uno-123")).resolves.toEqual({ ok: false, error: "invalido" });
+        const { rows } = await db.query("select used_at from public.password_resets where token_hash = $1", [hashToken(token)]);
+        expect(rows[0].used_at).toBeNull();
       });
     });
   });
