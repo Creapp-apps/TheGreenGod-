@@ -20,11 +20,6 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
 ];
 
 export const PENDING_MIGRATION: readonly { file: string; task: number }[] = [
-  // Task 11 — sitio público, lecturas
-  { file: "src/lib/catalogo/public.ts", task: 11 },
-  { file: "src/lib/site-copy/public.ts", task: 11 },
-  { file: "src/lib/landing/public-media.ts", task: 11 },
-  { file: "src/lib/org/public-contact.ts", task: 11 },
   // Task 12 — sitio público, acciones
   { file: "src/lib/publico/rate-limit.ts", task: 12 },
   { file: "src/lib/turnos/public-booking.ts", task: 12 },

@@ -19,6 +19,11 @@ const sans = Public_Sans({
   display: "swap",
 });
 
+// Todo el sitio público lee datos de la ONG del Host (header firmado por el proxy): nunca se prerenderiza ni se
+// comparte entre ONG. `headers()` ya lo vuelve dinámico en Next 16 (docs: 04-functions/headers.md, "Good to know");
+// se declara además de forma explícita (02-guides/caching-without-cache-components.md, "dynamic").
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: { default: "The Green God", template: "%s | The Green God" },
   description: "Tramitá tu REPROCANN y reservá tu turno médico.",

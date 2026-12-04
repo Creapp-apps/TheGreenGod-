@@ -39,3 +39,19 @@ describe("resolveTz", () => {
     expect(resolveTz({ tz: "" })).toBe(AR);
   });
 });
+
+describe("getClubTz con TenantDb", () => {
+  test("lee business_hours con el cliente de la ONG recibido (no con la sesión)", async () => {
+    const { getClubTz } = await import("./zone");
+    const calls: unknown[][] = [];
+    const chain = {
+      select: (...a: unknown[]) => (calls.push(["select", ...a]), chain),
+      eq: (...a: unknown[]) => (calls.push(["eq", ...a]), chain),
+      maybeSingle: async () => ({ data: { value: { tz: "America/Montevideo" } }, error: null }),
+    };
+    const db = { tenantId: "t", mode: "filter", from: (t: string) => (calls.push(["from", t]), chain) };
+    expect(await getClubTz(db as never)).toBe("America/Montevideo");
+    expect(calls).toContainEqual(["from", "business_settings"]);
+    expect(calls).toContainEqual(["eq", "key", "business_hours"]);
+  });
+});
