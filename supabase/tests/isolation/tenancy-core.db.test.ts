@@ -2,7 +2,7 @@ import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
 import { restAs } from "./rest";
-import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { asUser, cleanupTenants, onlyTgg, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
 
 const TGG = "00000000-0000-4000-8000-000000000001";
@@ -178,21 +178,13 @@ describe("next_tenant_counter", () => {
     await expect(db.query("select public.next_tenant_counter('k')")).rejects.toThrow(/tenant/i);
   });
 
-  test("vía API real: usuario autenticado de A y de B cuentan 1,2,3 de forma independiente", async () => {
-    const a = asUser(seeded, "A", "presidente");
-    const b = asUser(seeded, "B", "presidente");
-    const seq = async (r: typeof a) => {
-      const out: unknown[] = [];
-      for (let i = 0; i < 3; i++) out.push((await r.rpc("next_tenant_counter", { p_key: "api" })).rows[0]);
-      return out;
-    };
-    expect(await seq(a)).toEqual([1, 2, 3]);
-    expect(await seq(b)).toEqual([1, 2, 3]);
-    const { rows } = await db.query("select tenant_id, value from public.tenant_counters where key = 'api' order by tenant_id");
-    expect(rows.map((r) => [r.tenant_id, Number(r.value)])).toEqual([
-      [TENANTS.A.id, 3],
-      [TENANTS.B.id, 3],
-    ]);
+  // Desde 0034 la API no la expone: authenticated no tiene EXECUTE (la app no la usa; los tickets salen del trigger).
+  test("vía API real: un usuario autenticado no puede llamarla (0034) y no consume el contador", async () => {
+    const r = await asUser(seeded, "A", "presidente").rpc("next_tenant_counter", { p_key: "api" });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(r.error ?? r.rows)).toMatch(/permission denied/i);
+    const { rows } = await db.query("select tenant_id, value from public.tenant_counters where key = 'api'");
+    expect(rows).toEqual([]);
   });
 
   test("anon no puede ejecutarla", async () => {
@@ -226,13 +218,20 @@ describe("triggers auxiliares", () => {
 describe("fallback bajo roles reales", () => {
   const claims = JSON.stringify({ role: "authenticated" }); // sin app_metadata
 
-  async function insertAs(role: "authenticated" | "anon", activeCount: "one" | "two"): Promise<string | Error> {
+  /**
+   * one: TGG es la única ONG no cancelada. two: A y B activas. provisioning / suspended: TGG activa + una
+   * segunda ONG en ese estado (desde 0034 cuenta como segunda ONG: el fallback ya no elige TGG).
+   */
+  async function insertAs(role: "authenticated" | "anon", activeCount: "one" | "two" | "provisioning" | "suspended"): Promise<string | Error> {
     await db.query("begin");
     try {
       await db.query("create temp table zz_f (id int, tenant_id uuid) on commit drop");
       await db.query("grant all on zz_f to anon, authenticated");
       await db.query("create trigger b before insert on zz_f for each row execute function public.tenant_default_fallback()");
-      if (activeCount === "one") await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+      if (activeCount !== "two") await onlyTgg(db);
+      if (activeCount === "provisioning" || activeCount === "suspended") {
+        await db.query("update public.tenants set status = $2 where id = $1", [TENANTS.C.id, activeCount]);
+      }
       await db.query("select set_config('request.jwt.claims', $1, true)", [claims]);
       await db.query(`set local role ${role}`);
       try {
@@ -255,6 +254,38 @@ describe("fallback bajo roles reales", () => {
     expect(r).toBeInstanceOf(Error);
     expect((r as Error).message).toMatch(/tenant_id requerido/);
   });
+
+  // 0034: una segunda ONG en provisioning o suspendida ya no deja a TGG como "única": falla cerrado.
+  test.each([
+    ["authenticated", "provisioning"],
+    ["anon", "provisioning"],
+    ["authenticated", "suspended"],
+    ["anon", "suspended"],
+  ] as const)("%s con TGG activa y otra ONG en %s: tenant_id requerido (no cae en TGG)", async (role, state) => {
+    const r = await insertAs(role, state);
+    expect(r).toBeInstanceOf(Error);
+    expect((r as Error).message).toMatch(/tenant_id requerido/);
+  });
+
+  test("sole_active_tenant: TGG solo si es la única ONG no cancelada", async () => {
+    await db.query("begin");
+    try {
+      const sole = async () => (await db.query("select public.sole_active_tenant() as t")).rows[0].t;
+      expect(await sole()).toBeNull(); // A y B activas, C suspendida
+      await onlyTgg(db);
+      expect(await sole()).toBe(TGG);
+      await db.query("update public.tenants set status = 'provisioning' where id = $1", [TENANTS.C.id]);
+      expect(await sole()).toBeNull();
+      await db.query("update public.tenants set status = 'suspended' where id = $1", [TENANTS.C.id]);
+      expect(await sole()).toBeNull();
+      await db.query("update public.tenants set status = 'cancelled' where id = $1", [TENANTS.C.id]);
+      expect(await sole()).toBe(TGG);
+      await db.query("update public.tenants set status = 'suspended' where id = $1", [TGG]);
+      expect(await sole()).toBeNull(); // TGG suspendida: no hay a quién asignar
+    } finally {
+      await db.query("rollback");
+    }
+  });
 });
 
 describe("privilegios de ejecución", () => {
@@ -268,9 +299,24 @@ describe("privilegios de ejecución", () => {
   test.each(["current_tenant_id()", "tenant_is_active(uuid)", "next_tenant_counter(text)", "sole_active_tenant()"])("anon no ejecuta %s", async (sig) => {
     expect(await canExecute("anon", `public.${sig}`)).toBe(false);
   });
-  test.each(["next_tenant_counter(text)", "sole_active_tenant()"])("authenticated y service_role ejecutan %s", async (sig) => {
-    expect(await canExecute("authenticated", `public.${sig}`)).toBe(true);
-    expect(await canExecute("service_role", `public.${sig}`)).toBe(true);
+  test("sole_active_tenant(): authenticated y service_role la ejecutan", async () => {
+    expect(await canExecute("authenticated", "public.sole_active_tenant()")).toBe(true);
+    expect(await canExecute("service_role", "public.sole_active_tenant()")).toBe(true);
+  });
+  test("next_tenant_counter(text): desde 0034 solo service_role (authenticated no)", async () => {
+    expect(await canExecute("authenticated", "public.next_tenant_counter(text)")).toBe(false);
+    expect(await canExecute("service_role", "public.next_tenant_counter(text)")).toBe(true);
+  });
+  test("0034: una función nueva de postgres en public no queda ejecutable por authenticated por defecto", async () => {
+    await db.query("begin");
+    try {
+      await db.query("create function public.zz_default_priv() returns int language sql as $$ select 1 $$");
+      expect(await canExecute("authenticated", "public.zz_default_priv()")).toBe(false);
+      expect(await canExecute("anon", "public.zz_default_priv()")).toBe(false);
+      expect(await canExecute("service_role", "public.zz_default_priv()")).toBe(true);
+    } finally {
+      await db.query("rollback");
+    }
   });
   test("authenticated no escribe tenant_counters", async () => {
     await db.query("begin");

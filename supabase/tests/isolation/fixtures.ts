@@ -17,6 +17,21 @@ export const TENANTS: Record<TenantKey, { id: string; slug: string; status: "act
   C: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", slug: "ong-c", status: "suspended" },
 };
 
+const TGG_ID = "00000000-0000-4000-8000-000000000001";
+
+/**
+ * Deja a TGG como la única ONG no cancelada: la condición del fallback `sole_active_tenant()` desde 0034
+ * (una ONG suspendida o en `provisioning` ya cuenta como segunda ONG). Dentro de una transacción que se
+ * revierte, alcanza con llamarla; fuera de una transacción, llamar a la función que devuelve (en un finally).
+ */
+export async function onlyTgg(db: Client): Promise<() => Promise<void>> {
+  const { rows } = await db.query<{ id: string; status: string }>("select id, status from public.tenants where id <> $1", [TGG_ID]);
+  await db.query("update public.tenants set status = 'cancelled' where id <> $1", [TGG_ID]);
+  return async () => {
+    for (const r of rows) await db.query("update public.tenants set status = $2 where id = $1", [r.id, r.status]);
+  };
+}
+
 export type Seeded = {
   users: Record<`${TenantKey}:${RoleKey}`, { id: string; email: string; token: string }>;
   /** ONG → tabla → id de una fila sembrada (vacío para las tablas que aún no tienen tenant_id) */

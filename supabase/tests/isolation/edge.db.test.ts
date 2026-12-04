@@ -207,11 +207,30 @@ async function inactiveCases(fails: string[]) {
 }
 
 describe("contadores por ONG", () => {
-  test("next_tenant_counter no puede consumir números de ticket (la clave 'ticket' es del trigger)", async () => {
+  /** next_tenant_counter con los claims de un usuario de la ONG (rol postgres: desde 0034 authenticated no la ejecuta). */
+  async function counterAs(tenant: string, key: string): Promise<number | Error> {
+    await db.query("begin");
+    try {
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", app_metadata: { tenant_id: tenant } })]);
+      return Number((await db.query("select public.next_tenant_counter($1) as v", [key])).rows[0].v);
+    } catch (e) {
+      return e as Error;
+    } finally {
+      await db.query("rollback");
+    }
+  }
+
+  test("next_tenant_counter no puede consumir números de ticket (la API no la expone y la clave 'ticket' es del trigger)", async () => {
     const pac = asUser(seeded, "A", "paciente");
     const before = await db.query("select value::int v from public.tenant_counters where tenant_id = $1 and key = 'ticket'", [A]);
+    // 0034: por la API, permiso denegado
     const r = await pac.rpc("next_tenant_counter", { p_key: "ticket" });
     expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(r.error ?? r.rows)).toMatch(/permission denied/i);
+    // 0033 (segunda barrera): aunque alguien con EXECUTE la llame con la ONG de A, la clave 'ticket' está reservada
+    const direct = await counterAs(A, "ticket");
+    expect(direct).toBeInstanceOf(Error);
+    expect((direct as Error).message).toMatch(/clave reservada: ticket/);
     const after = await db.query("select value::int v from public.tenant_counters where tenant_id = $1 and key = 'ticket'", [A]);
     expect(after.rows).toEqual(before.rows);
     // la próxima dispensa sigue la numeración sin hueco
@@ -229,8 +248,6 @@ describe("contadores por ONG", () => {
 
   test("otras claves siguen contando por ONG (sin tocar la de otra)", async () => {
     const key = `edge_${randomUUID().slice(0, 8)}`;
-    const a = await asUser(seeded, "A", "presidente").rpc("next_tenant_counter", { p_key: key });
-    const b = await asUser(seeded, "B", "presidente").rpc("next_tenant_counter", { p_key: key });
-    expect([a.rows[0], b.rows[0]]).toEqual([1, 1]);
+    expect([await counterAs(A, key), await counterAs(B, key)]).toEqual([1, 1]);
   });
 });

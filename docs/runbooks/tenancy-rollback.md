@@ -1,13 +1,13 @@
-# Reversa de la migración multi-ONG (0026–0033)
+# Reversa de la migración multi-ONG (0026–0034)
 
-Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0033) y qué partes **no** se pueden deshacer.
+Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0034) y qué partes **no** se pueden deshacer.
 
 Hay dos caminos:
 
 | Camino | Cuándo usarlo |
 |---|---|
 | **A. Restaurar el respaldo** tomado justo antes de migrar | Es el camino por defecto en producción, y el **único** si ya hay datos de una segunda ONG. Ojo: se pierde todo lo cargado después de migrar. |
-| **B. Reversa por SQL** (los bloques de abajo, de 0033 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
+| **B. Reversa por SQL** (los bloques de abajo, de 0034 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
 
 Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo").
 
@@ -29,14 +29,14 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo").
 
 **Condición:** solo filas de The Green God (`00000000-0000-4000-8000-000000000001`). Los bloques 0028 y 0027 lo comprueban y cortan si hay otra ONG.
 
-**Orden:** de la más nueva a la más vieja: 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
+**Orden:** de la más nueva a la más vieja: 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
 
-**Los estados intermedios no son para usar.** Solo hay dos estados seguros: todo aplicado (0033) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
+**Los estados intermedios no son para usar.** Solo hay dos estados seguros: todo aplicado (0034) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
 
 En local, el script hace todo. Las dos acciones modifican la base, así que piden confirmar con `--yes-local`:
 
 ```bash
-scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 8 bloques sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 9 bloques sobre la base local
 scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local    # ensayo completo con datos (ver "Ensayo")
 bash scripts/test-rollback-guard.sh                            # prueba la guardia "solo local" (no se conecta)
 ```
@@ -72,7 +72,7 @@ En un entorno real, cada bloque se corre a mano con `psql -v ON_ERROR_STOP=1`, r
 
 ### Volver a aplicar hacia adelante
 
-`supabase migration up` (en local) aplica de nuevo 0026 a 0033 sobre los datos existentes. Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y todos tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token).
+`supabase migration up` (en local) aplica de nuevo 0026 a 0034 sobre los datos existentes. Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y todos tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token).
 
 ## Ensayo (2026-12-03, Supabase local)
 
@@ -118,6 +118,25 @@ Qué **no** quedó probado:
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
+
+### 0034: fallback estricto, `next_tenant_counter` sin API y default privileges
+
+```sql rollback-0034
+-- Reversa 0034: sole_active_tenant vuelve a contar solo las ONG activas; authenticated recupera EXECUTE sobre
+-- next_tenant_counter y los default privileges de postgres en public vuelven a darle EXECUTE en funciones nuevas.
+begin;
+create or replace function public.sole_active_tenant() RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select t.id from public.tenants t
+  where t.status = 'active' and (select count(*) from public.tenants a where a.status = 'active') = 1
+$$;
+grant execute on function public.next_tenant_counter(text) to authenticated;
+alter default privileges for role postgres in schema public grant execute on functions to authenticated;
+delete from supabase_migrations.schema_migrations where version = '0034';
+commit;
+```
 
 ### 0033: clave 'ticket' reservada
 

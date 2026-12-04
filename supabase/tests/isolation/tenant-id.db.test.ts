@@ -1,7 +1,7 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
-import { cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { cleanupTenants, onlyTgg, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
 import { serviceRest } from "./rest";
 import baseline from "./gaps.baseline.json";
@@ -119,10 +119,10 @@ describe("comportamiento de los triggers", () => {
     expect(JSON.stringify(r.error ?? r.rows)).toMatch(/tenant_id requerido/);
   });
 
-  test("(c) con una sola ONG activa el insert sin tenant_id cae en TGG", async () => {
+  test("(c) con TGG como única ONG no cancelada el insert sin tenant_id cae en TGG", async () => {
     await db.query("begin");
     try {
-      await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+      await onlyTgg(db);
       await db.query("set local role service_role");
       const { rows } = await db.query("insert into public.suppliers (name) values ('solo-tgg') returning tenant_id");
       expect(rows[0].tenant_id).toBe(TGG);
@@ -208,7 +208,7 @@ describe("handle_new_user: perfil en el tenant correcto (fail closed)", () => {
   const E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
   /** Solo TGG activa + ONG E en provisioning, dentro de una transacción que el caller revierte. */
   async function onlyTggPlusProvisioningE() {
-    await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+    await onlyTgg(db);
     await db.query("insert into public.tenants (id, slug, name, status) values ($1, 'ong-e', 'E', 'provisioning')", [E]);
   }
   const newUser = async (email: string, appMeta?: object) =>
@@ -248,7 +248,8 @@ describe("handle_new_user: perfil en el tenant correcto (fail closed)", () => {
     try {
       await onlyTggPlusProvisioningE();
       const id = await newUser("zz-e3@isolation.invalid");
-      await db.query("insert into public.profiles (id, role) values ($1, 'paciente')", [id]); // cae en TGG
+      // tenant explícito: con E en provisioning el fallback ya no elige TGG (0034)
+      await db.query("insert into public.profiles (id, role, tenant_id) values ($1, 'paciente', $2)", [id, TGG]);
       await expect(
         db.query("update auth.users set raw_app_meta_data = $2 where id = $1", [id, JSON.stringify({ tenant_id: E })]),
       ).rejects.toThrow(/otro tenant/i);
@@ -268,10 +269,10 @@ describe("handle_new_user: perfil en el tenant correcto (fail closed)", () => {
     }
   });
 
-  test("upsert de profiles con una sola ONG activa sigue cayendo en TGG", async () => {
+  test("upsert de profiles con TGG como única ONG no cancelada sigue cayendo en TGG", async () => {
     await db.query("begin");
     try {
-      await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[TENANTS.A.id, TENANTS.B.id]]);
+      await onlyTgg(db);
       const id = await newUser("zz-ups@isolation.invalid");
       await db.query(
         "insert into public.profiles (id, full_name, role) values ($1, 'U', 'paciente') on conflict (id) do update set full_name = excluded.full_name, role = excluded.role",

@@ -1,4 +1,4 @@
--- Verificación de integridad de la migración multi-ONG (0026–0033). SOLO LECTURA.
+-- Verificación de integridad de la migración multi-ONG (0026–0034). SOLO LECTURA.
 --
 -- Uso (base local):
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql

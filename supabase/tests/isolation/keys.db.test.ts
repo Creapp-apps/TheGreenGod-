@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
-import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { asUser, cleanupTenants, onlyTgg, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { serviceRest } from "./rest";
 
 // Task 4 (migración 0028): unicidades por ONG, FK compuestas (tenant_id, id) y tickets numerados por ONG.
@@ -300,13 +300,15 @@ describe("(f) un expediente activo por contacto y por ONG", () => {
   });
 });
 
-describe("upserts de la app con claves por ONG (PostgREST real, una sola ONG activa)", () => {
+describe("upserts de la app con claves por ONG (PostgREST real, TGG como única ONG no cancelada)", () => {
   test("business_settings sin onConflict (PK) e inbox con tenant_id,channel,external_id / tenant_id,external_id", async () => {
-    await db.query("update public.tenants set status = 'suspended' where id = any($1::uuid[])", [[A, B]]);
     const key = `seed_upsert_${tag()}`;
     const ext = `ext-up-${tag()}`;
     const svc = serviceRest();
+    // PostgREST no ve una transacción abierta: el cambio de estado se confirma y se deshace en el finally
+    let restore: () => Promise<void> = async () => {};
     try {
+      restore = await onlyTgg(db);
       expect((await svc.upsert("business_settings", { key, value: { v: 1 } })).error).toBeUndefined();
       const r2 = await svc.upsert("business_settings", { key, value: { v: 2 } });
       expect(r2.error).toBeUndefined();
@@ -328,7 +330,7 @@ describe("upserts de la app con claves por ONG (PostgREST real, una sola ONG act
       await db.query("delete from public.messages where external_id = $1", [ext]);
       await db.query("delete from public.conversations where external_id = $1", [ext]);
       await db.query("delete from public.business_settings where key = $1", [key]);
-      await db.query("update public.tenants set status = 'active' where id = any($1::uuid[])", [[A, B]]);
+      await restore();
     }
   });
 });

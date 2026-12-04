@@ -425,8 +425,7 @@ const RPC_CASES: Record<string, (o: Ids, f: Ids) => object[]> = {
   is_my_patient: (_o, f) => [{ p_contact: f("contacts") }],
   // solo devuelve un booleano de estado (excepción aceptada en la guardia: DEFINER_TENANT_PARAM_ALLOWED)
   tenant_is_active: () => [{ p_tenant: TENANTS.B.id }],
-  // cuenta en la ONG del token (nunca en otra); el ticket está reservado (ver edge.db.test.ts)
-  next_tenant_counter: () => [{ p_key: "probe_rpc" }],
+  // next_tenant_counter ya no está: desde 0034 authenticated no la ejecuta (ver edge.db.test.ts y tenancy-core.db.test.ts)
   can_clinical: () => [{}],
   can_finance: () => [{}],
   can_front_office: () => [{}],
@@ -451,6 +450,7 @@ describe("(d) cada RPC ejecutable por authenticated, con ids de otra ONG", () =>
 
   test("toda RPC del catálogo tiene casos de ataque declarados", () => {
     expect(rpcs.filter((f) => !(f in RPC_CASES))).toEqual([]);
+    expect(Object.keys(RPC_CASES).filter((f) => !rpcs.includes(f)), "casos de RPC que authenticated ya no ejecuta").toEqual([]);
     expect(rpcs.length).toBeGreaterThan(10);
   });
 
