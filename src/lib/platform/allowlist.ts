@@ -10,6 +10,7 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
   { file: "src/lib/platform/db.ts", reason: "fábrica del cliente de plataforma: único lugar que lee la clave de servicio" },
   { file: "src/lib/platform/auth.ts", reason: "platform_admins (superadmin)" },
   { file: "src/lib/tenant/db.ts", reason: "getTenantDb: plan B envuelve el cliente de plataforma con el filtro de ONG; plan A firma el JWT tenant_service con el secreto JWT. No exporta el cliente crudo" },
+  { file: "src/lib/tenant/storage.ts", reason: "getTenantStorage: modo filter usa el cliente de plataforma con la ruta de la ONG validada; modo jwt usa el token tenant_service. No exporta el cliente crudo" },
   { file: "src/lib/tenant/lookup.ts", reason: "resolveHost: tenants, tenant_domains y tenant_slug_redirects antes de conocer la ONG" },
   { file: "src/lib/identity/login.ts", reason: "GoTrue + tenant_user_for_login" },
   { file: "src/lib/identity/throttle.ts", reason: "login_throttle_*" },

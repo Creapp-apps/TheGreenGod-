@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Reversa de la migración multi-ONG (0038 -> 0026) y ensayo completo con datos. SOLO base local.
+# Reversa de la migración multi-ONG (0039 -> 0026) y ensayo completo con datos. SOLO base local.
 #
 # Uso (las dos acciones son destructivas: exigen --yes-local):
-#   scripts/rollback-tenancy-rehearsal.sh rollback --yes-local    # aplica los bloques de reversa 0038..0026
-#   scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local   # ensayo completo (BORRA la base local; termina en 0038)
+#   scripts/rollback-tenancy-rehearsal.sh rollback --yes-local    # aplica los bloques de reversa 0039..0026
+#   scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local   # ensayo completo (BORRA la base local; termina en 0039)
 #
 # Los bloques SQL salen de docs/runbooks/tenancy-rollback.md (bloques ```sql rollback-00NN): una sola fuente.
 #
@@ -21,8 +21,8 @@
 # El ensayo (rehearsal):
 #   1. supabase db reset --version 0025 y carga scripts/tenancy-rehearsal-dataset.sql (datos de TGG).
 #   2. Huella A: conteo y md5 por tabla (sin tenant_id). Respaldo con scripts/backup-local.sh.
-#   3. supabase migration up (0026..0038 con datos) y scripts/verify-tenant-migration.sql con los conteos de A.
-#   4. Respaldo post-migración. Reversa 0038..0026. Huella C: tiene que ser igual a A.
+#   3. supabase migration up (0026..0039 con datos) y scripts/verify-tenant-migration.sql con los conteos de A.
+#   4. Respaldo post-migración. Reversa 0039..0026. Huella C: tiene que ser igual a A.
 #   5. supabase migration up otra vez y verify otra vez.
 #   6. Restaura los dos respaldos en bases aparte y compara conteos y md5 con A (pre) y con B (post).
 #   Además compara el esquema después de la reversa con el de 0025, y el de la segunda migración con la primera.
@@ -66,7 +66,7 @@ block() {  # imprime el bloque de reversa de la migración $1
 }
 
 rollback() {
-  for n in 0038 0037 0036 0035 0034 0033 0032 0031 0030 0029 0028 0027 0026; do
+  for n in 0039 0038 0037 0036 0035 0034 0033 0032 0031 0030 0029 0028 0027 0026; do
     local sql; sql="$(block "$n")"
     [ -n "$sql" ] || { echo "Falta el bloque rollback-$n en $RUNBOOK" >&2; exit 3; }
     printf '%s\n' "$sql" | q -f - >/dev/null
@@ -134,7 +134,7 @@ rehearsal() {
   echo "== 2. respaldo antes de migrar"
   BACKUP_DATABASE_URL="$URL" "$ROOT/scripts/backup-local.sh" "$work/pre" | sed 's/^/  /'
 
-  echo "== 3. migración hacia adelante con datos (0026..0038)"
+  echo "== 3. migración hacia adelante con datos (0026..0039)"
   npx supabase migration up >/dev/null 2>&1
   echo "  versión: $(q -Atc 'select max(version) from supabase_migrations.schema_migrations')"
   verify "$(counts_json "$work/A.txt")" | sed 's/^/  /' | tee "$work/verify-1.txt" | grep -v '^  INFO\|^  PASS  conteo' || true
@@ -145,7 +145,7 @@ rehearsal() {
   diff <(awk '{print $1, $3}' "$work/A.txt") <(awk '{print $1, $3}' "$work/B.txt") | awk '/^>/ {print "    " $2}' || true
   BACKUP_DATABASE_URL="$URL" "$ROOT/scripts/backup-local.sh" "$work/post" | sed 's/^/  /'
 
-  echo "== 4. reversa 0038..0026"
+  echo "== 4. reversa 0039..0026"
   rollback
   schema > "$work/schema-0025-bis.txt"
   compare_schema "$work/schema-0025.txt" "$work/schema-0025-bis.txt" "después de la reversa vs 0025" || exit 8
@@ -189,7 +189,7 @@ rehearsal() {
     fi
     "$PSQL" "$URL" -X -q -c "drop database $db"
   done
-  echo "== Fin. La base local quedó en 0038 con los datos de ensayo: correr 'pnpm db:reset' para dejarla limpia."
+  echo "== Fin. La base local quedó en 0039 con los datos de ensayo: correr 'pnpm db:reset' para dejarla limpia."
 }
 
 case "$MODE" in

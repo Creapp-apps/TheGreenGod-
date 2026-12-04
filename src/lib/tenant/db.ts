@@ -137,7 +137,8 @@ function signToken(tenantId: string, secret: string, nowMs: number): { token: st
 
 /**
  * JWT HS256 de 30 s con `role = tenant_service` y claim de primer nivel `tenant_id` (spike S1).
- * Fuera de este archivo, SOLO para tests (contrato del brief): la app pide datos con getTenantDb, nunca un token.
+ * Fuera de este archivo, SOLO para tests y para getTenantStorage (modo jwt, src/lib/tenant/storage.ts): la app
+ * pide datos con getTenantDb y archivos con getTenantStorage, nunca un token.
  */
 export function signTenantServiceToken(tenantId: string, opts: { now?: () => number; secret?: string } = {}): string {
   assertTenantId(tenantId);

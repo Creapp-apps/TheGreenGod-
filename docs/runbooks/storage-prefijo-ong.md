@@ -10,6 +10,19 @@ Cambiar el nombre de la fila en `storage.objects` con SQL **no** mueve el archiv
 
 La 0031 sí corrige las rutas guardadas en la base (`doctors.avatar_url`, `strains.image_url`, `org_documents.file_path`, `purchases.receipt_path` y el JSON `landing_media` de `business_settings`). Después agrega controles (CHECK) que exigen que esas rutas estén en la carpeta de la ONG de cada fila.
 
+## Desde la Fase 3: `getTenantStorage` y la 0039
+
+El servidor sube, borra y firma archivos de una ONG solo con `getTenantStorage(tenantId)` (`src/lib/tenant/storage.ts`).
+
+- `upload` arma la ruta `<tenant_id>/<ruta>` con `tenantPath`. Rechaza una ruta que traiga otra ONG.
+- `remove`, `signedUrl` y `publicUrl` exigen que la ruta ya esté en la carpeta de la ONG (`assertTenantPath`).
+- También se rechazan `..`, `%`, `\`, caracteres nulos, unicode, barras de más y rutas de más de 512 caracteres.
+- `signedUrl` es solo para buckets privados (`org-documents`, `finance-receipts`), con una vida de 1 a 300 s. `publicUrl` es solo para los públicos.
+- Con `TENANT_DB_MODE=jwt`, usa el token `tenant_service` de la ONG. La 0039 le da permisos en `storage.objects`, pero solo dentro de la carpeta de esa ONG, y nada si la ONG está suspendida (spike `docs/superpowers/spikes/F3-S1-storage.md`).
+- Con `TENANT_DB_MODE=filter`, usa la clave de servicio. En ese caso, el control de la ruta en el código es lo único que separa a las ONG.
+
+La 0039 no mueve archivos y no necesita ventana de congelamiento: solo agrega permisos y políticas. Se revierte con el bloque `rollback-0039` de `docs/runbooks/tenancy-rollback.md`.
+
 ## Congelar las subidas (obligatorio)
 
 Desde **antes** del paso 3 hasta **después** del paso 6, nadie puede subir ni borrar archivos.

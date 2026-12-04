@@ -1,4 +1,4 @@
-# Reversa de la migración multi-ONG (0026–0038)
+# Reversa de la migración multi-ONG (0026–0039)
 
 Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0034) y de la Fase 2 (0035 a 0037, identidad por ONG), y qué partes **no** se pueden deshacer.
 
@@ -7,7 +7,7 @@ Hay dos caminos:
 | Camino | Cuándo usarlo |
 |---|---|
 | **A. Restaurar el respaldo** tomado justo antes de migrar | Es el camino por defecto en producción, y el **único** si ya hay datos de una segunda ONG. Ojo: se pierde todo lo cargado después de migrar. |
-| **B. Reversa por SQL** (los bloques de abajo, de 0038 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
+| **B. Reversa por SQL** (los bloques de abajo, de 0039 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
 
 Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fase 2 se ensayaron el 2026-12-04 (ver "Ensayo de la Fase 2").
 
@@ -33,14 +33,14 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fa
 
 **Condición:** solo filas de The Green God (`00000000-0000-4000-8000-000000000001`). Los bloques 0028 y 0027 lo comprueban y cortan si hay otra ONG.
 
-**Orden:** de la más nueva a la más vieja: 0038, 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
+**Orden:** de la más nueva a la más vieja: 0039, 0038, 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
 
 **Los estados intermedios no son para usar.** Solo hay tres estados seguros: todo aplicado (0037), solo la Fase 1 (0034, con el código de la Fase 1) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
 
 En local, el script hace todo. Las dos acciones modifican la base, así que piden confirmar con `--yes-local`:
 
 ```bash
-scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 13 bloques (0038..0026) sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 14 bloques (0039..0026) sobre la base local
 scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local    # ensayo completo con datos (ver "Ensayo")
 bash scripts/test-rollback-guard.sh                            # prueba la guardia "solo local" (no se conecta)
 ```
@@ -145,7 +145,24 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
-Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2).
+Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2).
+
+### 0039: storage para `tenant_service`
+
+**Antes de correr este bloque:** publicá código con `TENANT_DB_MODE=filter`. Sin la 0039, el token `tenant_service` ya no puede usar Storage, así que `getTenantStorage` en modo `jwt` falla con "permission denied for schema storage". En modo `filter` sigue andando: usa la clave de servicio y el código exige la carpeta de la ONG.
+
+Qué **no** se revierte: nada. El bloque solo quita permisos y políticas. No toca archivos ni filas.
+
+```sql rollback-0039
+-- Reversa 0039: tenant_service vuelve a no tener permisos en el esquema storage (como en 0031).
+begin;
+drop policy tenant_service_rw on storage.objects;
+drop policy storage_tenant_service_prefix on storage.objects;
+revoke select, insert, update, delete on storage.objects from tenant_service;
+revoke usage on schema storage from tenant_service;
+delete from supabase_migrations.schema_migrations where version = '0039';
+commit;
+```
 
 ### 0038: slugs válidos, redirecciones de slug y estado de dominios
 

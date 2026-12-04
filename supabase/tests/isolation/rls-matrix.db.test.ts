@@ -118,16 +118,33 @@ describe("catálogo: RLS forzada, tenant_isolation y privilegios", () => {
     expect(memberOf[0].n).toBe(0);
   });
 
-  test("tenant_service: sin acceso a tablas de plataforma, auth ni storage; sin TRUNCATE", async () => {
+  // Desde 0039 (spike F3-S1), tenant_service usa storage.objects con políticas por prefijo de ONG
+  // (storage.db.test.ts). Fuera de eso: nada en storage (ni buckets), ni TRUNCATE/REFERENCES/TRIGGER.
+  test("tenant_service: sin acceso a tablas de plataforma ni auth; en storage solo CRUD de storage.objects; sin TRUNCATE", async () => {
     const { rows } = await db.query(`
       select
         bool_or(has_table_privilege('tenant_service', format('public.%I', t), 'select,insert,update,delete,truncate,references,trigger')) as platform,
         has_schema_privilege('tenant_service', 'auth', 'usage') as auth_usage,
         has_schema_privilege('tenant_service', 'storage', 'usage') as storage_usage,
         has_table_privilege('tenant_service', 'auth.users', 'select') as auth_users,
-        has_table_privilege('tenant_service', 'storage.objects', 'select') as storage_objects
+        has_table_privilege('tenant_service', 'storage.objects', 'select,insert,update,delete') as storage_objects_crud,
+        has_table_privilege('tenant_service', 'storage.objects', 'truncate,references,trigger') as storage_objects_extra,
+        has_table_privilege('tenant_service', 'storage.buckets', 'select,insert,update,delete,truncate,references,trigger') as storage_buckets
       from unnest($1::text[]) t`, [PLATFORM_TABLES]);
-    expect(rows[0]).toEqual({ platform: false, auth_usage: false, storage_usage: false, auth_users: false, storage_objects: false });
+    expect(rows[0]).toEqual({
+      platform: false,
+      auth_usage: false,
+      storage_usage: true,
+      auth_users: false,
+      storage_objects_crud: true,
+      storage_objects_extra: false,
+      storage_buckets: false,
+    });
+    const { rows: other } = await db.query(`
+      select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'storage' and c.relkind in ('r', 'v', 'm', 'p') and c.relname <> 'objects'
+        and has_table_privilege('tenant_service', c.oid, 'select,insert,update,delete,truncate,references,trigger')`);
+    expect(other, "otras tablas de storage").toEqual([]);
     const { rows: tr } = await db.query(
       "select table_name, grantee from information_schema.role_table_grants where table_schema='public' and privilege_type in ('TRUNCATE','REFERENCES','TRIGGER') and grantee in ('tenant_service','authenticated','anon')",
     );

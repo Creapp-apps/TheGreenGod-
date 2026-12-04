@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { TenantInactiveError } from "@/lib/tenant/db";
+import { getTenantStorage, type TenantBucket, type TenantStorage } from "@/lib/tenant/storage";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { collectIsolationGaps, gapKey } from "./guard";
 import { localEnv, signTenantServiceJwt } from "./rest";
+
+vi.mock("server-only", () => ({})); // tenant/db.ts y tenant/storage.ts son server-only; acá corre en Node
 
 // Storage por prefijo de ONG (spec §6.4, §12.7), por la API real de Storage del stack local.
 // Cada bucket sale de storage.buckets (no de una lista a mano): un bucket nuevo entra solo en la prueba.
@@ -178,14 +182,58 @@ describe("storage por prefijo de ONG", () => {
     expect(Array.isArray(r.body) ? r.body : []).toEqual([]);
   });
 
-  test("un JWT tenant_service no opera storage (el servidor usa service_role o URL firmadas)", async () => {
+  // 0039 (spike F3-S1): tenant_service opera storage, pero solo dentro de la carpeta de la ONG del token.
+  test("JWT tenant_service de A: sube, lee, lista, firma y borra bajo A en cada bucket", async () => {
     const svc = signTenantServiceJwt(A);
     for (const b of buckets) {
-      const name = await seedObject(b.id, A, `svc-${b.id}.txt`);
-      expect(ok(await upload(svc, b.id, `${A}/${RUN}/svc-sube-${b.id}.txt`)), `${b.id}: tenant_service sube`).toBe(false);
-      expect(ok(await download(svc, b.id, name)), `${b.id}: tenant_service lee (public=${b.public})`).toBe(b.public);
-      expect(ok(await upload(signTenantServiceJwt(B), b.id, `${A}/${RUN}/svc-b-${b.id}.txt`)), `${b.id}: tenant_service de B sube bajo A`).toBe(false);
+      const name = `${A}/${RUN}/svc-${b.id}.txt`;
+      const up = await upload(svc, b.id, name);
+      expect(up.status, `${b.id}: subida propia ${JSON.stringify(up.body)}`).toBe(200);
+      created.push({ bucket: b.id, name });
+      expect((await download(svc, b.id, name)).status, `${b.id}: lectura propia`).toBe(200);
+      expect(names(await list(svc, b.id, `${A}/${RUN}`)), `${b.id}: listado propio`).toContain(`svc-${b.id}.txt`);
+      expect(ok(await sign(svc, b.id, name)), `${b.id}: URL firmada propia`).toBe(true);
+      expect(ok(await removeObj(svc, b.id, name)), `${b.id}: borrado propio`).toBe(true);
+      expect(await objectExists(b.id, name), `${b.id}: el objeto propio se borró`).toBe(false);
     }
+  });
+
+  test("JWT tenant_service de A: no lista, no lee (privados), no firma, no escribe, no mueve ni borra bajo B", async () => {
+    const svc = signTenantServiceJwt(A);
+    for (const b of buckets) {
+      const name = await seedObject(b.id, B, `svc-ajeno-${b.id}.txt`);
+      expect(ok(await download(svc, b.id, name)), `${b.id}: A lee B (public=${b.public})`).toBe(b.public);
+      expect(names(await list(svc, b.id, `${B}/${RUN}`)), `${b.id}: A lista B`).toEqual([]);
+      expect(ok(await sign(svc, b.id, name)), `${b.id}: A firma B`).toBe(false);
+      expect(ok(await upload(svc, b.id, name, true)), `${b.id}: A sobrescribe B`).toBe(false);
+      for (const bad of [`${B}/${RUN}/svc-de-a-${b.id}.txt`, `${RUN}-svc-sin-prefijo-${b.id}.txt`, `${A}/../${B}/${RUN}/svc-y-${b.id}.txt`]) {
+        expect(ok(await upload(svc, b.id, bad)), `${b.id}: A sube ${bad}`).toBe(false);
+      }
+      const own = await seedObject(b.id, A, `svc-mover-${b.id}.txt`);
+      const toB = `${B}/${RUN}/svc-movido-${b.id}.txt`;
+      expect(ok(await call(svc, "POST", "object/move", { bucketId: b.id, sourceKey: own, destinationKey: toB })), `${b.id}: A mueve a B`).toBe(false);
+      expect(ok(await call(svc, "POST", "object/copy", { bucketId: b.id, sourceKey: own, destinationKey: toB })), `${b.id}: A copia a B`).toBe(false);
+      await removeObj(svc, b.id, name);
+      expect(await objectExists(b.id, name), `${b.id}: A borró B`).toBe(true);
+      expect(await objectExists(b.id, toB), `${b.id}: apareció algo en B`).toBe(false);
+    }
+  });
+
+  test("JWT tenant_service de la ONG suspendida (C) no puede nada en su carpeta", async () => {
+    const svc = signTenantServiceJwt(C);
+    for (const b of buckets) {
+      const name = await seedObject(b.id, C, `svc-c-${b.id}.txt`);
+      expect(ok(await upload(svc, b.id, `${C}/${RUN}/svc-nuevo-${b.id}.txt`)), `${b.id}: C sube`).toBe(false);
+      expect(names(await list(svc, b.id, `${C}/${RUN}`)), `${b.id}: C lista`).toEqual([]);
+      expect(ok(await sign(svc, b.id, name)), `${b.id}: C firma`).toBe(false);
+      await removeObj(svc, b.id, name);
+      expect(await objectExists(b.id, name), `${b.id}: C borró`).toBe(true);
+    }
+  });
+
+  test("JWT tenant_service no lista buckets (sin select en storage.buckets)", async () => {
+    const r = await call(signTenantServiceJwt(A), "GET", "bucket");
+    expect(Array.isArray(r.body) ? r.body : []).toEqual([]);
   });
 });
 
@@ -291,5 +339,90 @@ describe("rutas guardadas en la base: siempre en la carpeta de la ONG de la fila
     } finally {
       await db.query("rollback");
     }
+  });
+});
+
+// Task 9 de la Fase 3: getTenantStorage contra la API real de Storage, en los dos modos.
+// jwt: aíslan el código (ruta validada) y la base (0039). filter: aísla solo el código (clave de servicio).
+describe("getTenantStorage (API real de Storage)", () => {
+  const MODES = ["jwt", "filter"] as const;
+  const ENV_KEYS = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET", "TENANT_DB_MODE"];
+  const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+
+  beforeAll(() => {
+    const env = localEnv();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = env.API_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = env.ANON_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = env.SERVICE_ROLE_KEY;
+    process.env.SUPABASE_JWT_SECRET = env.JWT_SECRET;
+  });
+
+  afterAll(() => {
+    for (const k of ENV_KEYS) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+  });
+
+  function storageOf(mode: (typeof MODES)[number], tenantId: string): TenantStorage {
+    process.env.TENANT_DB_MODE = mode;
+    return getTenantStorage(tenantId);
+  }
+
+  const appBuckets = () => buckets.map((b) => b.id as TenantBucket);
+  const isPublic = (bucket: string) => buckets.find((b) => b.id === bucket)?.public === true;
+
+  test.each(MODES)("%s: A sube, firma o publica y borra bajo su prefijo en cada bucket", async (mode) => {
+    const st = storageOf(mode, A);
+    for (const bucket of appBuckets()) {
+      const full = await st.upload(bucket, `${RUN}/gts-${mode}-${bucket}.txt`, new Blob([`hola ${mode}`]), { contentType: "text/plain" });
+      expect(full).toBe(`${A}/${RUN}/gts-${mode}-${bucket}.txt`);
+      created.push({ bucket, name: full });
+      expect(await objectExists(bucket, full), `${bucket}: subió`).toBe(true);
+      const url = isPublic(bucket) ? st.publicUrl(bucket, full) : await st.signedUrl(bucket, full, 60);
+      const res = await fetch(url);
+      expect(res.status, `${bucket}: se lee por la URL`).toBe(200);
+      expect(await res.text()).toBe(`hola ${mode}`);
+      await st.remove(bucket, [full]);
+      expect(await objectExists(bucket, full), `${bucket}: se borró`).toBe(false);
+    }
+  });
+
+  test.each(MODES)("%s: getTenantStorage(A): no lista, no lee, no escribe ni borra en el prefijo de B", async (mode) => {
+    const st = storageOf(mode, A);
+    for (const bucket of appBuckets()) {
+      const nameB = await seedObject(bucket, B, `gts-ajeno-${mode}-${bucket}.txt`);
+      // el handle no tiene list, download, move ni copy: no hay forma de pedirlos
+      const handle = st as unknown as Record<string, unknown>;
+      for (const k of ["list", "download", "move", "copy", "from"]) expect(handle[k], k).toBeUndefined();
+      await expect(st.upload(bucket, `${B}/${RUN}/gts-de-a.txt`, new Blob(["x"])), `${bucket}: sube bajo B`).rejects.toThrow();
+      await expect(st.upload(bucket, `../${B}/${RUN}/gts-de-a.txt`, new Blob(["x"])), `${bucket}: sube con ../`).rejects.toThrow();
+      await expect(st.remove(bucket, [nameB]), `${bucket}: borra B`).rejects.toThrow();
+      await expect(st.remove(bucket, [`${A}/../${nameB}`]), `${bucket}: borra B con ../`).rejects.toThrow();
+      if (isPublic(bucket)) expect(() => st.publicUrl(bucket, nameB), `${bucket}: URL pública de B`).toThrow();
+      else await expect(st.signedUrl(bucket, nameB, 60), `${bucket}: firma B`).rejects.toThrow();
+      expect(await objectExists(bucket, nameB), `${bucket}: B sigue`).toBe(true);
+      const { rows } = await db.query("select name from storage.objects where bucket_id = $1 and name like $2", [bucket, `${B}/${RUN}/gts-de-a%`]);
+      expect(rows, `${bucket}: nada nuevo en B`).toEqual([]);
+    }
+  });
+
+  test.each(MODES)("%s: URL firmada de A vence (ttl 1 s → 400 después de 2 s)", async (mode) => {
+    const st = storageOf(mode, A);
+    const full = await st.upload("org-documents", `${RUN}/gts-vence-${mode}.txt`, new Blob(["vence"]), { contentType: "text/plain" });
+    created.push({ bucket: "org-documents", name: full });
+    const url = await st.signedUrl("org-documents", full, 1);
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect((await fetch(url)).status).toBe(400);
+    await st.remove("org-documents", [full]);
+  });
+
+  test.each(MODES)("%s: la ONG suspendida (C) no sube, no firma ni borra", async (mode) => {
+    const st = storageOf(mode, C);
+    const name = await seedObject("org-documents", C, `gts-c-${mode}.txt`);
+    await expect(st.upload("org-documents", `${RUN}/gts-c-nuevo.txt`, new Blob(["x"]))).rejects.toBeInstanceOf(TenantInactiveError);
+    await expect(st.signedUrl("org-documents", name, 60)).rejects.toBeInstanceOf(TenantInactiveError);
+    await expect(st.remove("org-documents", [name])).rejects.toBeInstanceOf(TenantInactiveError);
+    expect(await objectExists("org-documents", name)).toBe(true);
   });
 });
