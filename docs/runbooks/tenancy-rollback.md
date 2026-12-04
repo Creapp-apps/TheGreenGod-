@@ -1,4 +1,4 @@
-# Reversa de la migración multi-ONG (0026–0037)
+# Reversa de la migración multi-ONG (0026–0038)
 
 Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0034) y de la Fase 2 (0035 a 0037, identidad por ONG), y qué partes **no** se pueden deshacer.
 
@@ -7,7 +7,7 @@ Hay dos caminos:
 | Camino | Cuándo usarlo |
 |---|---|
 | **A. Restaurar el respaldo** tomado justo antes de migrar | Es el camino por defecto en producción, y el **único** si ya hay datos de una segunda ONG. Ojo: se pierde todo lo cargado después de migrar. |
-| **B. Reversa por SQL** (los bloques de abajo, de 0037 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
+| **B. Reversa por SQL** (los bloques de abajo, de 0038 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
 
 Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fase 2 se ensayaron el 2026-12-04 (ver "Ensayo de la Fase 2").
 
@@ -33,14 +33,14 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fa
 
 **Condición:** solo filas de The Green God (`00000000-0000-4000-8000-000000000001`). Los bloques 0028 y 0027 lo comprueban y cortan si hay otra ONG.
 
-**Orden:** de la más nueva a la más vieja: 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
+**Orden:** de la más nueva a la más vieja: 0038, 0037, 0036, 0035, 0034, 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
 
 **Los estados intermedios no son para usar.** Solo hay tres estados seguros: todo aplicado (0037), solo la Fase 1 (0034, con el código de la Fase 1) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
 
 En local, el script hace todo. Las dos acciones modifican la base, así que piden confirmar con `--yes-local`:
 
 ```bash
-scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 12 bloques (0037..0026) sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 13 bloques (0038..0026) sobre la base local
 scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local    # ensayo completo con datos (ver "Ensayo")
 bash scripts/test-rollback-guard.sh                            # prueba la guardia "solo local" (no se conecta)
 ```
@@ -145,7 +145,41 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
-Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035.
+Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2).
+
+### 0038: slugs válidos, redirecciones de slug y estado de dominios
+
+Qué **no** se revierte:
+
+| Qué | Por qué | Qué hacer |
+|---|---|---|
+| Redirecciones de slugs viejos (`tenant_slug_redirects`) | La tabla se borra. Los enlaces con el slug viejo dejan de redirigir, y el bloqueo de 12 meses desaparece. | Si importa, exportá la tabla antes de correr el bloque. |
+| Estado de los dominios (`status`, `dns_records`, `verify_token_hash`, `last_checked_at`, `updated_at`) | Las columnas se borran. `verified_at` e `is_primary` quedan como estaban. | Nada: con 0038 aplicada de nuevo, el estado se vuelve a calcular al verificar. |
+
+El check de slug vuelve al de 0035, que es más permisivo (acepta `--` y slugs reservados): ningún slug existente lo rompe.
+
+```sql rollback-0038
+-- Reversa 0038: vuelve tenants_slug_check de 0035 y borra redirecciones, estado de dominios y set_primary_domain.
+begin;
+drop function public.set_primary_domain(uuid);
+drop trigger tenant_domains_touch_updated_at on public.tenant_domains;
+alter table public.tenant_domains drop constraint tenant_domains_verified_status_ck;
+alter table public.tenant_domains
+  drop column status,
+  drop column verify_token_hash,
+  drop column dns_records,
+  drop column last_checked_at,
+  drop column updated_at;
+drop trigger tenants_slug_change on public.tenants;
+drop function public.tenants_slug_change();
+drop table public.tenant_slug_redirects;
+alter table public.tenants drop constraint tenants_slug_ck;
+alter table public.tenants add constraint tenants_slug_check
+  check (slug ~ '^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$' or slug = '_platform');
+drop function public.is_reserved_slug(text);
+delete from supabase_migrations.schema_migrations where version = '0038';
+commit;
+```
 
 ### Fase 2: antes de revertir 0035
 

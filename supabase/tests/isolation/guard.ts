@@ -34,6 +34,7 @@ export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
  * Tablas de plataforma (spec §5.1): solo las usan postgres y service_role. Deben tener RLS forzada y ningún grant a
  * anon/authenticated/tenant_service (lo verifican tenancy-core.db.test.ts y, para las de 0035, identity.db.test.ts).
  * password_resets y login_throttle llevan tenant_id como dato, pero no son tablas de la ONG: nadie de la ONG las lee.
+ * tenant_slug_redirects (0038) tampoco: la lee el servidor para redirigir slugs viejos (routing.db.test.ts).
  */
 export const PLATFORM_TABLES: readonly string[] = [
   "tenants",
@@ -42,6 +43,7 @@ export const PLATFORM_TABLES: readonly string[] = [
   "platform_admins",
   "password_resets",
   "login_throttle",
+  "tenant_slug_redirects",
 ];
 
 /**

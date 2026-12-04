@@ -666,7 +666,8 @@ describe("(g) concurrencia entre ONG por la API", () => {
 /**
  * Tablas de plataforma (guard.ts PLATFORM_TABLES). Las de identidad (0035) no las toca nadie de la ONG ni
  * tenant_service ni anon: las usa solo el servidor con service_role. tenants/tenant_domains/tenant_counters se
- * prueban en tenancy-core.db.test.ts (lectura acotada de la propia ONG).
+ * prueban en tenancy-core.db.test.ts (lectura acotada de la propia ONG). tenant_slug_redirects (0038) tampoco la toca
+ * nadie de la ONG: la usa el servidor para redirigir slugs viejos.
  */
 const PLATFORM_ACCESS: Record<string, "sin_acceso" | "tenancy-core"> = {
   tenants: "tenancy-core",
@@ -675,6 +676,7 @@ const PLATFORM_ACCESS: Record<string, "sin_acceso" | "tenancy-core"> = {
   password_resets: "sin_acceso",
   login_throttle: "sin_acceso",
   platform_admins: "sin_acceso",
+  tenant_slug_redirects: "sin_acceso",
 };
 
 describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, tenant_service ni anon", () => {
@@ -692,6 +694,7 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
     );
     await db.query("insert into public.login_throttle (tenant_id, login_email, ip, failures) values ($1, 'matrix@ong.test', '10.77.0.1', 2)", [tid("A")]);
     await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'readonly')", [victim]);
+    await db.query("insert into public.tenant_slug_redirects (old_slug, tenant_id) values ('matrix-viejo', $1)", [tid("A")]);
     const sinAcceso = Object.keys(PLATFORM_ACCESS).filter((t) => PLATFORM_ACCESS[t] === "sin_acceso");
     const snap = async () => {
       const out: Record<string, string> = {};
@@ -727,6 +730,12 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
           match: `auth_user_id=eq.${victim}`,
           patch: { role: "owner" },
         },
+        tenant_slug_redirects: {
+          // el ataque que importa: quedarse con el slug viejo de otra ONG (redirigir su tráfico)
+          row: (a) => ({ old_slug: `robado-${a.name}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), tenant_id: tid(a.tenant) }),
+          match: "old_slug=eq.matrix-viejo",
+          patch: { tenant_id: tid("B") },
+        },
       };
       expect(Object.keys(attacks).sort()).toEqual([...sinAcceso].sort());
       for (const t of sinAcceso) {
@@ -748,6 +757,7 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
       await db.query("delete from public.platform_admins where auth_user_id = $1", [victim]);
       await db.query("delete from public.login_throttle where login_email = 'matrix@ong.test'");
       await db.query("delete from public.password_resets where id = $1", [resetId]);
+      await db.query("delete from public.tenant_slug_redirects where old_slug = 'matrix-viejo'");
     }
   }, T);
 });

@@ -493,6 +493,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"login_throttle": {
+                  Row: {
+                    "failures": number,"ip": unknown,"last_failure_at": string,"locked_until": string | null,"login_email": string,"tenant_id": string,"window_start": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "failures"?: number,"ip": unknown,"last_failure_at"?: string,"locked_until"?: string | null,"login_email": string,"tenant_id": string,"window_start"?: string
+                  }
+                  Update: {
+                    "failures"?: number,"ip"?: unknown,"last_failure_at"?: string,"locked_until"?: string | null,"login_email"?: string,"tenant_id"?: string,"window_start"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "login_throttle_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"member_payments": {
                   Row: {
                     "amount": number,"created_at": string,"created_by": string | null,"id": string,"member_id": string,"movement_id": string,"paid_on": string,"period": string,"tenant_id": string
@@ -614,6 +634,46 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["tenant_id","id"]
     }
+                  ]
+                },"password_resets": {
+                  Row: {
+                    "auth_user_id": string,"created_at": string,"expires_at": string,"id": string,"kind": string,"tenant_id": string,"token_hash": string,"used_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth_user_id": string,"created_at"?: string,"expires_at": string,"id"?: string,"kind": string,"tenant_id": string,"token_hash": string,"used_at"?: string | null
+                  }
+                  Update: {
+                    "auth_user_id"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"kind"?: string,"tenant_id"?: string,"token_hash"?: string,"used_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "password_resets_tenant_id_auth_user_id_fkey"
+      columns: ["tenant_id","auth_user_id"]
+isOneToOne: false
+      referencedRelation: "tenant_users"
+      referencedColumns: ["tenant_id","auth_user_id"]
+    },{
+      foreignKeyName: "password_resets_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"platform_admins": {
+                  Row: {
+                    "auth_user_id": string,"created_at": string,"role": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth_user_id": string,"created_at"?: string,"role": string
+                  }
+                  Update: {
+                    "auth_user_id"?: string,"created_at"?: string,"role"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"profiles": {
                   Row: {
@@ -907,18 +967,58 @@ isOneToOne: false
                   ]
                 },"tenant_domains": {
                   Row: {
-                    "hostname": string,"id": string,"is_primary": boolean,"kind": string,"tenant_id": string,"verified_at": string | null
+                    "dns_records": NonNullable<Json>,"hostname": string,"id": string,"is_primary": boolean,"kind": string,"last_checked_at": string | null,"status": string,"tenant_id": string,"updated_at": string,"verified_at": string | null,"verify_token_hash": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "hostname": string,"id"?: string,"is_primary"?: boolean,"kind": string,"tenant_id": string,"verified_at"?: string | null
+                    "dns_records"?: NonNullable<Json>,"hostname": string,"id"?: string,"is_primary"?: boolean,"kind": string,"last_checked_at"?: string | null,"status"?: string,"tenant_id": string,"updated_at"?: string,"verified_at"?: string | null,"verify_token_hash"?: string | null
                   }
                   Update: {
-                    "hostname"?: string,"id"?: string,"is_primary"?: boolean,"kind"?: string,"tenant_id"?: string,"verified_at"?: string | null
+                    "dns_records"?: NonNullable<Json>,"hostname"?: string,"id"?: string,"is_primary"?: boolean,"kind"?: string,"last_checked_at"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string,"verified_at"?: string | null,"verify_token_hash"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "tenant_domains_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenant_slug_redirects": {
+                  Row: {
+                    "created_at": string,"old_slug": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"old_slug": string,"tenant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"old_slug"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_slug_redirects_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenant_users": {
+                  Row: {
+                    "alias_email": string,"auth_user_id": string,"created_at": string,"disabled_at": string | null,"login_email": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alias_email": string,"auth_user_id": string,"created_at"?: string,"disabled_at"?: string | null,"login_email": string,"tenant_id"?: string
+                  }
+                  Update: {
+                    "alias_email"?: string,"auth_user_id"?: string,"created_at"?: string,"disabled_at"?: string | null,"login_email"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_users_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
@@ -1000,11 +1100,20 @@ isOneToOne: false
 "is_my_patient":
 { Args: { "p_contact": string }; Returns: boolean
                            },
+"is_reserved_slug":
+{ Args: { "p": string }; Returns: boolean
+                           },
 "is_staff":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "lead_drawer":
 { Args: { "p_lead_id": string }; Returns: Json
+                           },
+"login_throttle_hit":
+{ Args: { "p_email": string,"p_ip": unknown,"p_tenant": string }; Returns: string
+                           },
+"login_throttle_locked_until":
+{ Args: { "p_email": string,"p_ip": unknown,"p_tenant": string }; Returns: string
                            },
 "my_doctor_id":
 { Args: Record<PropertyKey, never>; Returns: string
@@ -1015,11 +1124,17 @@ isOneToOne: false
 "requeue_reminders":
 { Args: { "p_case_id": string,"p_events": Json }; Returns: undefined
                            },
+"set_primary_domain":
+{ Args: { "p_domain_id": string }; Returns: undefined
+                           },
 "sole_active_tenant":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "tenant_is_active":
 { Args: { "p_tenant": string }; Returns: boolean
+                           },
+"tenant_user_for_login":
+{ Args: { "p_email": string,"p_tenant": string }; Returns: string
                            },
 "valid_app_tenant":
 { Args: { "p_meta": Json }; Returns: string

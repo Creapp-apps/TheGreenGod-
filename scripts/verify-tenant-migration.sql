@@ -1,4 +1,4 @@
--- Verificación de integridad de la migración multi-ONG (0026–0037). SOLO LECTURA.
+-- Verificación de integridad de la migración multi-ONG (0026–0038). SOLO LECTURA.
 --
 -- Uso (base local):
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql
@@ -25,8 +25,10 @@ select set_config('verify.expected', '', true);
 do $verify$
 declare
   tgg constant uuid := '00000000-0000-4000-8000-000000000001';
-  -- tablas de plataforma (igual que PLATFORM_TABLES en supabase/tests/isolation/guard.ts); las tres últimas son de 0035
-  platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters', 'platform_admins', 'password_resets', 'login_throttle'];
+  -- tablas de plataforma (igual que PLATFORM_TABLES en supabase/tests/isolation/guard.ts); platform_admins,
+  -- password_resets y login_throttle son de 0035; tenant_slug_redirects, de 0038
+  platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters', 'platform_admins', 'password_resets', 'login_throttle',
+                                    'tenant_slug_redirects'];
   expected jsonb := nullif(current_setting('verify.expected', true), '')::jsonb;
   fails int := 0;
   n bigint;
@@ -242,6 +244,28 @@ begin
   loop
     raise notice 'INFO  ticket % contador=% máx=%', r.tenant_id, r.value, coalesce(r.mx::text, '-');
   end loop;
+
+  -- ---------- 9. slugs y dominios (0038) ----------
+  select string_agg(t.slug, ', ' order by t.slug) into bad
+  from public.tenants t
+  where t.id <> '00000000-0000-4000-8000-0000000000ff'
+    and not (t.slug ~ '^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$' and t.slug not like '%--%' and not public.is_reserved_slug(t.slug));
+  if bad is null then raise notice 'PASS  todos los slugs cumplen la regla (sin "--" y fuera de la lista reservada)';
+  else raise notice 'FAIL  slugs inválidos: %', bad; fails := fails + 1; end if;
+
+  select count(*) into n from pg_constraint where conrelid = 'public.tenants'::regclass and conname = 'tenants_slug_ck' and convalidated;
+  if n = 1 then raise notice 'PASS  check tenants_slug_ck presente y validado';
+  else raise notice 'FAIL  falta tenants_slug_ck'; fails := fails + 1; end if;
+
+  select string_agg(sr.old_slug, ', ' order by sr.old_slug) into bad
+  from public.tenant_slug_redirects sr join public.tenants t on t.slug = sr.old_slug;
+  if bad is null then raise notice 'PASS  ninguna redirección de slug pisa un slug vivo';
+  else raise notice 'FAIL  redirecciones que son el slug vivo de una ONG: %', bad; fails := fails + 1; end if;
+
+  select string_agg(td.hostname, ', ' order by td.hostname) into bad
+  from public.tenant_domains td where td.is_primary and td.verified_at is null;
+  if bad is null then raise notice 'PASS  ningún dominio primario sin verificar';
+  else raise notice 'FAIL  dominios primarios sin verificar: %', bad; fails := fails + 1; end if;
 
   -- ---------- resultado ----------
   if fails = 0 then
