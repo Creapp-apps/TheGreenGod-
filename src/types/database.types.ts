@@ -1115,6 +1115,12 @@ isOneToOne: false
 "login_throttle_locked_until":
 { Args: { "p_email": string,"p_ip": unknown,"p_tenant": string }; Returns: string
                            },
+"mfa_throttle_hit":
+{ Args: { "p_ip": unknown,"p_user": string }; Returns: string
+                           },
+"mfa_throttle_locked_until":
+{ Args: { "p_ip": unknown,"p_user": string }; Returns: string
+                           },
 "my_doctor_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },

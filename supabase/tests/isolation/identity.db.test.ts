@@ -573,9 +573,80 @@ describe("con las ONG de prueba sembradas", () => {
   });
 
   // Task 8: enlaces de un solo uso (password_resets) contra la base real.
+  describe("mfa_throttle_hit y mfa_throttle_locked_until (0042): TOTP del superadmin", () => {
+    const U = "11111111-2222-4333-8444-555555555555";
+    const U2 = "11111111-2222-4333-8444-666666666666";
+    const hit = async (user: string, ip: string) =>
+      (await db.query("select public.mfa_throttle_hit($1, $2::inet) as t", [user, ip])).rows[0].t as Date | null;
+    const lockedUntil = async (user: string, ip: string) =>
+      (await db.query("select public.mfa_throttle_locked_until($1, $2::inet) as t", [user, ip])).rows[0].t as Date | null;
+    const minsLeft = (d: Date | null) => Math.round((new Date(d!).getTime() - Date.now()) / 60_000);
+
+    test("5 códigos fallidos por (usuario, IP) bloquean 15 min; otra IP u otro usuario no", async () => {
+      await inTx(async () => {
+        for (let i = 0; i < 4; i++) expect(await hit(U, "10.9.0.1"), `fallo ${i + 1}`).toBeNull();
+        expect(minsLeft(await hit(U, "10.9.0.1"))).toBe(15);
+        expect(await lockedUntil(U, "10.9.0.1")).not.toBeNull();
+        expect(await lockedUntil(U, "10.9.0.2")).toBeNull();
+        expect(await lockedUntil(U2, "10.9.0.1")).toBeNull();
+      });
+    });
+
+    test("backoff ×2: con el bloqueo vencido, el 6.º fallo bloquea 30 min", async () => {
+      await inTx(async () => {
+        for (let i = 0; i < 5; i++) await hit(U, "10.9.1.1");
+        await db.query(
+          "update public.login_throttle set locked_until = now() - interval '1 minute' where login_email = $1 and ip = '10.9.1.1'",
+          [`mfa:${U}`],
+        );
+        expect(minsLeft(await hit(U, "10.9.1.1"))).toBe(30);
+      });
+    });
+
+    test("20 fallos del mismo usuario desde IP distintas bloquean al usuario 15 min en cualquier IP", async () => {
+      await inTx(async () => {
+        for (let i = 1; i <= 19; i++) expect(await hit(U, `10.8.0.${i}`), `fallo ${i}`).toBeNull();
+        expect(minsLeft(await hit(U, "10.8.0.20"))).toBe(15);
+        expect(minsLeft(await lockedUntil(U, "10.8.9.9"))).toBe(15);
+        expect(await lockedUntil(U2, "10.8.9.9")).toBeNull();
+      });
+    });
+
+    test("no se mezcla con el login por contraseña: ni la fila '*' de la IP ni el bloqueo de email", async () => {
+      await inTx(async () => {
+        for (let i = 0; i < 25; i++) await hit(U, "10.7.0.1");
+        // el login de `_platform` desde esa IP sigue libre
+        const { rows } = await db.query("select public.login_throttle_locked_until($1, 'root@plataforma.test', '10.7.0.1'::inet) as t", [PLATFORM_TENANT]);
+        expect(rows[0].t).toBeNull();
+        const star = await db.query("select count(*)::int as n from public.login_throttle where login_email = '*' and ip = '10.7.0.1'");
+        expect(star.rows[0].n).toBe(0);
+        // y al revés: 20 logins fallidos desde la IP no bloquean el TOTP de nadie
+        for (let i = 1; i <= 20; i++) await db.query("select public.login_throttle_hit($1, $2, '10.7.0.2'::inet)", [PLATFORM_TENANT, `x${i}@p.test`]);
+        expect(await lockedUntil(U2, "10.7.0.2")).toBeNull();
+        // las filas son de `_platform` con clave mfa:<usuario>
+        const keys = await db.query("select distinct tenant_id, login_email from public.login_throttle where login_email like 'mfa:%'");
+        expect(keys.rows.every((r) => r.tenant_id === PLATFORM_TENANT && r.login_email.startsWith(`mfa:${U}`))).toBe(true);
+      });
+    });
+
+    test("authenticated, anon y tenant_service no las ejecutan", async () => {
+      for (const role of ["authenticated", "anon", "tenant_service"]) {
+        await inTx(async () => {
+          await db.query(`set local role ${role}`);
+          expect(await pgCode(db.query("select public.mfa_throttle_hit($1, '10.0.0.1'::inet)", [U])), role).toBe("42501");
+        });
+        await inTx(async () => {
+          await db.query(`set local role ${role}`);
+          expect(await pgCode(db.query("select public.mfa_throttle_locked_until($1, '10.0.0.1'::inet)", [U])), role).toBe("42501");
+        });
+      }
+    });
+  });
+
   describe("password_resets: consumo atómico y aislamiento por ONG", () => {
     type ResetModule = typeof import("@/lib/identity/reset");
     let reset: ResetModule;
+    const reqTenant = { id: TENANTS.A.id as string };
     let db2: Client;
 
     beforeAll(async () => {
@@ -587,6 +658,8 @@ describe("con las ONG de prueba sembradas", () => {
       process.env.SUPABASE_JWT_SECRET = env.JWT_SECRET;
       process.env.TENANT_DB_MODE = process.env.TENANT_DB_MODE === "filter" ? "filter" : "jwt";
       vi.doMock("server-only", () => ({}));
+      // ONG del pedido (Host firmado): consumeToken solo acepta tokens de esa ONG (Task 23).
+      vi.doMock("@/lib/tenant/current", () => ({ getTenant: async () => ({ id: reqTenant.id, slug: "x", name: "X", host: "x.localhost" }) }));
       reset = await import("@/lib/identity/reset");
       db2 = await getDb();
     });
@@ -697,6 +770,77 @@ describe("con las ONG de prueba sembradas", () => {
         await expect(reset.consumeToken(token, "Nueva-Clave-Uno-123")).resolves.toEqual({ ok: false, error: "invalido" });
         expect((await anonClient().auth.signInWithPassword({ email: alias, password: PASS })).error).toBeNull();
       });
+    });
+
+    test("consumeToken: un token de A usado desde el host de B o de la plataforma no sirve y sigue vivo", async () => {
+      await withUser(async (id, alias) => {
+        const token = await insertToken(id);
+        try {
+          for (const other of [TENANTS.B.id, PLATFORM_TENANT]) {
+            reqTenant.id = other;
+            await expect(reset.consumeToken(token, "Nueva-Clave-Uno-123")).resolves.toEqual({ ok: false, error: "invalido" });
+          }
+        } finally {
+          reqTenant.id = TENANTS.A.id;
+        }
+        const { rows } = await db.query("select used_at from public.password_resets where token_hash = $1", [hashToken(token)]);
+        expect(rows[0].used_at).toBeNull();
+        expect((await anonClient().auth.signInWithPassword({ email: alias, password: PASS })).error).toBeNull();
+      });
+    });
+
+    test("recuperar la contraseña del superadmin conserva sus factores TOTP (mismo id y cantidad), cierra sus sesiones y la sesión nueva sigue en aal1", async () => {
+      const email = `iso-platform-reset-${Date.now()}@isolation.invalid`;
+      const { data, error } = await admin.auth.admin.createUser({ email, password: PASS, email_confirm: true, app_metadata: { tenant_id: PLATFORM_TENANT } });
+      if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
+      const id = data.user.id;
+      try {
+        await db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, $3, $4)", [
+          id,
+          PLATFORM_TENANT,
+          `root-${id.slice(0, 8)}@plataforma.test`,
+          buildAlias(PLATFORM_TENANT, id),
+        ]);
+        await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'owner')", [id]);
+
+        // factor TOTP verificado (sesión aal2)
+        const first = anonClient();
+        expect((await first.auth.signInWithPassword({ email, password: PASS })).error).toBeNull();
+        const en = await first.auth.mfa.enroll({ factorType: "totp", friendlyName: "iso-reset" });
+        if (en.error || !en.data) throw new Error(`enroll: ${en.error?.message}`);
+        expect((await first.auth.mfa.challengeAndVerify({ factorId: en.data.id, code: totp(en.data.totp.secret) })).error).toBeNull();
+        const factorsOf = async () => (await admin.auth.admin.mfa.listFactors({ userId: id })).data?.factors.map((f) => [f.id, f.status]);
+        const before = await factorsOf();
+        expect(before).toEqual([[en.data.id, "verified"]]);
+        const sessions = async () => Number((await db.query("select count(*) from auth.sessions where user_id = $1", [id])).rows[0].count);
+        expect(await sessions()).toBeGreaterThan(0);
+
+        // recuperación por el host de plataforma
+        const token = await insertToken(id, PLATFORM_TENANT);
+        reqTenant.id = PLATFORM_TENANT;
+        try {
+          await expect(reset.consumeToken(token, "Nueva-Clave-Root-789")).resolves.toEqual({ ok: true });
+        } finally {
+          reqTenant.id = TENANTS.A.id;
+        }
+
+        // mismos factores, sesiones previas cerradas
+        expect(await factorsOf()).toEqual(before);
+        expect(await sessions()).toBe(0);
+
+        // la sesión nueva entra con la contraseña nueva pero queda en aal1 (el panel exige aal2)
+        const second = anonClient();
+        expect((await second.auth.signInWithPassword({ email, password: "Nueva-Clave-Root-789" })).error).toBeNull();
+        const aal = (await second.auth.mfa.getAuthenticatorAssuranceLevel()).data;
+        expect([aal?.currentLevel, aal?.nextLevel]).toEqual(["aal1", "aal2"]);
+        // y con aal1 no puede enrolar un segundo factor ni borrar el que tiene
+        const en2 = await second.auth.mfa.enroll({ factorType: "totp", friendlyName: "iso-reset-2" });
+        expect(en2.error?.code).toBe("insufficient_aal");
+        expect((await second.auth.mfa.unenroll({ factorId: en.data.id })).error?.code).toBe("insufficient_aal");
+        expect(await factorsOf()).toEqual(before);
+      } finally {
+        await admin.auth.admin.deleteUser(id);
+      }
     });
 
     test("consumeToken: usuario con disabled_at responde `invalido` aunque el token sea válido", async () => {
@@ -840,7 +984,7 @@ describe("con las ONG de prueba sembradas", () => {
   test("la guardia no reporta nada de los objetos nuevos", async () => {
     const keys = (await collectIsolationGaps(db)).map(gapKey);
     const mine = keys.filter((k) =>
-      /tenant_users|platform_admins|password_resets|login_throttle|tenant_user_for_login|backfill_tenant_users/.test(k),
+      /tenant_users|platform_admins|password_resets|login_throttle|mfa_throttle|tenant_user_for_login|backfill_tenant_users/.test(k),
     );
     expect(mine).toEqual([]);
   });

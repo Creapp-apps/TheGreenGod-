@@ -20,6 +20,20 @@ describe("panel de plataforma: cabeceras y proxy", () => {
     }
   });
 
+  it("respuestas de /plataforma/invitacion y /plataforma/recuperar: Referrer-Policy no-referrer, Cache-Control no-store, X-Robots-Tag noindex", async () => {
+    const list = (await nextConfig.headers?.()) ?? [];
+    // Mismo criterio que Next para `source`: `:param*` = cero o más segmentos.
+    const matches = (source: string, url: string) =>
+      new RegExp(`^${source.replace(/\/:\w+\*/g, "(?:/.*)?").replace(/:\w+/g, "[^/]+")}$`).test(url);
+    for (const url of ["/plataforma/recuperar", "/plataforma/invitacion/abc"]) {
+      const h: Record<string, string> = {};
+      for (const r of list.filter((r) => matches(r.source, url))) for (const x of r.headers) h[x.key] = x.value;
+      expect(h["Referrer-Policy"], url).toBe("no-referrer");
+      expect(h["Cache-Control"], url).toBe("no-store");
+      expect(h["X-Robots-Tag"], url).toBe("noindex, nofollow");
+    }
+  });
+
   it("todo archivo de public/ queda fuera del proxy (se sirve sin chequear Host)", () => {
     const re = new RegExp(`^${proxyConfig.matcher[0]}$`);
     const walk = (d: string): string[] =>

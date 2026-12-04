@@ -141,6 +141,22 @@ describe("proxy: rutas por tipo de host", () => {
     expect(updateSession).not.toHaveBeenCalled();
   });
 
+  test("Task 23: invitación y recuperación del superadmin solo en el host de plataforma; las de ONG, solo en hosts de ONG", async () => {
+    for (const p of ["/plataforma/recuperar", "/plataforma/invitacion/tok"]) {
+      expect((await proxy(req(`https://ong-a.miong.com.ar${p}`))).status, `ONG ${p}`).toBe(404);
+    }
+    for (const p of ["/recuperar", "/invitacion/tok"]) {
+      expect((await proxy(req(`https://app.miong.com.ar${p}`))).status, `plataforma ${p}`).toBe(404);
+    }
+    expect(updateSession).not.toHaveBeenCalled();
+    for (const p of ["/plataforma/recuperar", "/plataforma/invitacion/tok"]) {
+      const res = await proxy(req(`https://app.miong.com.ar${p}`));
+      expect(res.status, p).toBe(200);
+      expect(forwardedRequestHeader(res, "x-tenant-id")).toBe(PLATFORM_TENANT_ID);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
   test("/plataformas (otro prefijo) en host de ONG no es plataforma", async () => {
     const res = await proxy(req("https://ong-a.miong.com.ar/plataformas"));
     expect(res.status).toBe(200);

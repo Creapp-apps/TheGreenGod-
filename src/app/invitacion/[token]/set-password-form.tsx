@@ -6,12 +6,19 @@ import { Loader2 } from "lucide-react";
 import { AUTH_LINK } from "@/components/auth/auth-card";
 import { Button, TextInput } from "@/components/mobile";
 import { PASSWORD_MIN } from "@/lib/auth/password-rules";
-import type { SetPasswordState } from "./actions";
+import type { SetPasswordState } from "@/lib/identity/set-password";
 
+/** Formulario de contraseña nueva. Lo usan /invitacion/[token] (ONG) y /plataforma/invitacion/[token] (superadmin). */
 export function SetPasswordForm({
   action: submit,
+  loginHref = "/login",
+  recoverHref = "/recuperar",
+  successText = "Listo, guardamos tu contraseña. Ya podés ingresar con tu email.",
 }: {
   action: (prev: SetPasswordState, formData: FormData) => Promise<SetPasswordState>;
+  loginHref?: string;
+  recoverHref?: string;
+  successText?: string;
 }) {
   const [state, action, pending] = useActionState(submit, undefined);
 
@@ -19,9 +26,9 @@ export function SetPasswordForm({
     return (
       <div className="grid gap-4">
         <p role="status" className="rounded-xl border border-pub-line bg-pub-mist px-4 py-3 text-sm text-pub-ink">
-          Listo, guardamos tu contraseña. Ya podés ingresar con tu email.
+          {successText}
         </p>
-        <Link href="/login" className="flex min-h-[51px] w-full items-center justify-center rounded-full bg-m-primary px-8 py-4 text-base font-semibold text-white hover:bg-m-primary-dark">
+        <Link href={loginHref} className="flex min-h-[51px] w-full items-center justify-center rounded-full bg-m-primary px-8 py-4 text-base font-semibold text-white hover:bg-m-primary-dark">
           Ir a ingresar
         </Link>
       </div>
@@ -67,7 +74,7 @@ export function SetPasswordForm({
         )}
       </Button>
       {state?.expired ? (
-        <Link href="/recuperar" className={AUTH_LINK}>
+        <Link href={recoverHref} className={AUTH_LINK}>
           Pedir un enlace nuevo
         </Link>
       ) : null}

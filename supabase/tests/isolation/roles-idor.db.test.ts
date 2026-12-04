@@ -35,6 +35,14 @@ vi.mock("next/headers", () => ({
     return { get: (n: string) => all.find((c) => c.name === n), getAll: () => all, has: (n: string) => all.some((c) => c.name === n) };
   },
 }));
+// ONG del Host firmado por el proxy: la del actor (el enlace de invitación usa su host, Task 23). Los headers sin
+// firmar de arriba (de B) nunca llegan a getTenant.
+vi.mock("@/lib/tenant/current", () => ({
+  getTenant: async () => {
+    if (!h.actor) throw new Error("sin actor");
+    return { id: h.actor.tenantId, slug: "ong", name: "ONG", host: "ong.localhost" };
+  },
+}));
 vi.mock("@/lib/auth/roles", () => ({
   requirePermission: vi.fn(async () => {
     if (!h.actor) throw new Error("sin actor");

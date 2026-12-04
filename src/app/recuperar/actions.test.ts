@@ -10,12 +10,16 @@ const pending: (() => Promise<unknown> | unknown)[] = [];
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => void pending.push(fn) }));
 
 const requestReset = vi.fn();
-vi.mock("@/lib/identity/reset", () => ({ requestReset: (...a: unknown[]) => requestReset(...a) }));
+vi.mock("@/lib/identity/reset", () => ({
+  requestReset: (...a: unknown[]) => requestReset(...a),
+  linkBaseFor: (t: { host: string }) => `https://${t.host}`,
+}));
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({}) }));
 
 const T = "00000000-0000-4000-8000-000000000001";
 const resolveRequestTenant = vi.fn();
-vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));
+vi.mock("@/lib/tenant/current", () => ({ getOngTenant: () => resolveRequestTenant() }));
+const BASE = "https://tgg.miong.com.ar";
 
 import { requestPasswordReset } from "./actions";
 import { RESET_SENT_MESSAGE } from "./messages";
@@ -34,7 +38,7 @@ describe("requestPasswordReset (server action)", () => {
     vi.clearAllMocks();
     pending.length = 0;
     headerMap = { "x-forwarded-for": "1.2.3.4" };
-    resolveRequestTenant.mockResolvedValue({ id: T, slug: "tgg", name: "TGG" });
+    resolveRequestTenant.mockResolvedValue({ id: T, slug: "tgg", name: "TGG", host: "tgg.miong.com.ar" });
     requestReset.mockResolvedValue(undefined);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -54,7 +58,7 @@ describe("requestPasswordReset (server action)", () => {
     expect(r).toEqual({ message: RESET_SENT_MESSAGE });
     expect(requestReset).not.toHaveBeenCalled();
     await runAfter();
-    expect(requestReset).toHaveBeenCalledWith(T, "ana@club.com", "1.2.3.4");
+    expect(requestReset).toHaveBeenCalledWith(T, "ana@club.com", "1.2.3.4", BASE);
   });
 
   it("misma respuesta exista o no el email", async () => {
@@ -83,7 +87,7 @@ describe("requestPasswordReset (server action)", () => {
     headerMap = {};
     await requestPasswordReset(undefined, form({ email: "ana@club.com" }));
     await runAfter();
-    expect(requestReset).toHaveBeenCalledWith(T, "ana@club.com", "0.0.0.0");
+    expect(requestReset).toHaveBeenCalledWith(T, "ana@club.com", "0.0.0.0", BASE);
   });
 
   it("si no se puede resolver la ONG: error genérico, sin pedido", async () => {

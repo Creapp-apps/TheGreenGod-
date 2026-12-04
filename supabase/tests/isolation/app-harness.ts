@@ -7,6 +7,7 @@
 //   vi.mock("server-only", () => ({}));
 //   vi.mock("next/headers", async () => (await import("./app-harness")).nextHeadersMock);
 //   vi.mock("next/cache", async () => (await import("./app-harness")).nextCacheMock);
+//   vi.mock("next/server", async (orig) => (await import("./app-harness")).nextServerMock(await orig()));
 // Herramienta de test: no la importa código de la app.
 import { createServerClient as createSsrClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
@@ -120,6 +121,24 @@ export const nextHeadersMock = {
   cookies: async () => cookieStore(requireCtx().jar),
   draftMode: async () => ({ isEnabled: false, enable: () => {}, disable: () => {} }),
 };
+
+/**
+ * `after()` de `next/server` fuera de un request de Next lanza. Este reemplazo corre la tarea enseguida y la guarda:
+ * el caso la espera con drainAfter(). Uso: vi.mock("next/server", async (orig) => (await import("./app-harness")).nextServerMock(await orig())).
+ */
+const afterTasks: Promise<unknown>[] = [];
+export function nextServerMock<T extends object>(orig: T): T & { after: (task: unknown) => void } {
+  return {
+    ...orig,
+    after: (task: unknown) => {
+      afterTasks.push(Promise.resolve().then(() => (typeof task === "function" ? (task as () => unknown)() : task)));
+    },
+  };
+}
+/** Espera las tareas de after() pendientes. */
+export async function drainAfter(): Promise<void> {
+  while (afterTasks.length) await afterTasks.shift();
+}
 
 /** Reemplazo de `next/cache`: registra las invalidaciones y deja pasar unstable_cache sin cachear. */
 export const nextCacheMock = {

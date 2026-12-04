@@ -5,10 +5,17 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { AUTH_LINK } from "@/components/auth/auth-card";
 import { Button, TextInput } from "@/components/mobile";
-import { requestPasswordReset } from "./actions";
+import { requestPasswordReset, type ResetRequestState } from "./actions";
 
-export function RecoverForm() {
-  const [state, action, pending] = useActionState(requestPasswordReset, undefined);
+/** Formulario de recuperación. /plataforma/recuperar le pasa su propia action y su login. */
+export function RecoverForm({
+  action: submit = requestPasswordReset,
+  loginHref = "/login",
+}: {
+  action?: (prev: ResetRequestState, formData: FormData) => Promise<ResetRequestState>;
+  loginHref?: string;
+}) {
+  const [state, action, pending] = useActionState(submit, undefined);
 
   if (state?.message) {
     return (
@@ -16,7 +23,7 @@ export function RecoverForm() {
         <p role="status" className="rounded-xl border border-pub-line bg-pub-mist px-4 py-3 text-sm text-pub-ink">
           {state.message}
         </p>
-        <Link href="/login" className={AUTH_LINK}>
+        <Link href={loginHref} className={AUTH_LINK}>
           Volver a ingresar
         </Link>
       </div>
@@ -41,7 +48,7 @@ export function RecoverForm() {
           "Mandarme el enlace"
         )}
       </Button>
-      <Link href="/login" className={AUTH_LINK}>
+      <Link href={loginHref} className={AUTH_LINK}>
         Volver a ingresar
       </Link>
     </form>

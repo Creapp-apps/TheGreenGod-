@@ -6,13 +6,14 @@
 // Credenciales: SUPABASE_URL (o NEXT_PUBLIC_SUPABASE_URL) y SUPABASE_SERVICE_ROLE_KEY del entorno. Si no están,
 // se toman del Supabase local (`supabase status -o env`). No lee .env.local (apunta al proyecto hospedado).
 // Se niega a correr contra una URL que no sea local (127.0.0.1, localhost o [::1]) salvo con --yes-hosted.
-// El enlace de invitación usa SITE_URL (por defecto http://localhost:3000). Con --yes-hosted, SITE_URL https es obligatoria.
+// El enlace de invitación usa PLATFORM_HOST: https://<PLATFORM_HOST>/plataforma/invitacion/<token> con --yes-hosted
+// (obligatorio); local, http://<PLATFORM_HOST o app.localhost>:3000/plataforma/invitacion/<token>.
 //
 // Qué crea: usuario de Auth con alias en `_platform` (app_metadata.tenant_id = _platform, sin perfil: 0037), su fila
-// en tenant_users, su fila en platform_admins y una invitación (24 h). Imprime el enlace /invitacion/<token>.
-// La invitación se consume contra la ONG del token (consumeToken mira password_resets.tenant_id, no la ONG de la
-// request): en la Fase 2 el enlace se abre en el sitio de siempre; la Fase 3 la sirve por el host de plataforma.
-// Después de elegir la contraseña, el superadmin entra por /plataforma/login y enrola el TOTP.
+// en tenant_users, su fila en platform_admins y una invitación (24 h). Imprime el enlace /plataforma/invitacion/<token>.
+// El enlace solo sirve en el host de plataforma (consumeToken exige que la ONG del token sea la del pedido).
+// En la misma sesión: abrir el enlace, elegir la contraseña, entrar por /plataforma/login y registrar el TOTP.
+// El enlace es un secreto de un solo uso: no pegarlo en chats ni tickets.
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 import { assertLocalSupabaseUrl, createPlatformAdmin, inviteBaseUrl } from "../src/lib/platform/create-admin";
@@ -55,7 +56,7 @@ async function main() {
   let baseUrl: string;
   try {
     assertLocalSupabaseUrl(url, yesHosted);
-    baseUrl = inviteBaseUrl(process.env.SITE_URL, yesHosted);
+    baseUrl = inviteBaseUrl(process.env.PLATFORM_HOST, yesHosted);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(2);

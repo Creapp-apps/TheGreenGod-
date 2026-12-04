@@ -351,6 +351,11 @@
     // Multi-factor-authentication is available to Supabase Pro plan.
     "mfa": {
       // Control how many MFA factors can be enrolled at once per user.
+      // MiONG (Task 23 de F3): valor requerido >= 2 (default 10; mismo valor en el proyecto hospedado). La seguridad
+      // del superadmin NO depende de este número: con un TOTP verificado, una sesión aal1 (solo contraseña, también
+      // después de recuperar la contraseña) no puede enrolar otro factor ni borrar el que tiene (`insufficient_aal`,
+      // probado en identity.db.test.ts). El panel enrola de a uno (startEnroll borra antes los sin verificar), pero
+      // con 1 un factor sin verificar que no se pudo borrar dejaría al superadmin sin poder enrolar.
       "max_enrolled_factors": 10,
 
       // Control MFA via App Authenticator (TOTP)

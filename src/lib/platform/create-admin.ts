@@ -9,6 +9,7 @@ import { buildAlias, isAlias } from "../identity/alias";
 import { normalizeEmail } from "../identity/email";
 import { newToken, tokenExpiry } from "../identity/tokens";
 import { PLATFORM_TENANT_ID } from "../tenant/constants";
+import { normalizeHost } from "../tenant/host";
 
 export const PLATFORM_ROLES = ["owner", "support", "readonly"] as const;
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
@@ -71,7 +72,8 @@ export async function createPlatformAdmin(
   });
   if (inv.error) return rollback("password_resets", inv.error.code);
 
-  return { ok: true, userId, inviteLink: `${input.baseUrl.replace(/\/+$/, "")}/invitacion/${token}` };
+  // Se abre en el host de plataforma, bajo /plataforma: ahí consumeToken acepta tokens de `_platform` (y solo esos).
+  return { ok: true, userId, inviteLink: `${input.baseUrl.replace(/\/+$/, "")}/plataforma/invitacion/${token}` };
 }
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -97,18 +99,15 @@ export function assertLocalSupabaseUrl(url: string, yesHosted: boolean): void {
 }
 
 /**
- * Base del enlace de invitación. Local: SITE_URL o http://localhost:3000. Con `yesHosted` (proyecto hospedado) exige
- * SITE_URL con https: un enlace a localhost o por http no le sirve a nadie (o expone el token en texto plano).
+ * Base del enlace de invitación del superadmin: el host de plataforma (PLATFORM_HOST), nunca SITE_URL ni el host de
+ * una ONG. Con `yesHosted` (proyecto hospedado): `https://<PLATFORM_HOST>`, y PLATFORM_HOST es obligatorio y no puede
+ * ser local. Local: `http://<PLATFORM_HOST o app.localhost>:3000` (next dev).
  */
-export function inviteBaseUrl(siteUrl: string | undefined, yesHosted: boolean): string {
-  const raw = (siteUrl ?? "").trim().replace(/\/+$/, "");
-  if (!yesHosted) return raw || "http://localhost:3000";
-  let ok = false;
-  try {
-    ok = new URL(raw).protocol === "https:";
-  } catch {
-    ok = false;
+export function inviteBaseUrl(platformHost: string | undefined, yesHosted: boolean): string {
+  const host = normalizeHost(platformHost);
+  if (!yesHosted) return `http://${host ?? "app.localhost"}:3000`;
+  if (!host || host === "localhost" || host.endsWith(".localhost")) {
+    throw new Error("Con --yes-hosted hace falta PLATFORM_HOST (el host público del panel de plataforma, p. ej. app.miong.com.ar).");
   }
-  if (!ok) throw new Error("Con --yes-hosted hace falta SITE_URL con https (la URL pública donde se abre la invitación).");
-  return raw;
+  return `https://${host}`;
 }

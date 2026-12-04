@@ -56,7 +56,7 @@ describe("createPlatformAdmin", () => {
     expect(tables.platform_admins).toEqual([{ auth_user_id: "u-root", role: "owner" }]);
     const invite = tables.password_resets[0];
     expect(invite).toMatchObject({ tenant_id: P, auth_user_id: "u-root", kind: "invite" });
-    const token = r.inviteLink.match(/^http:\/\/localhost:3000\/invitacion\/([A-Za-z0-9_-]{43})$/)![1];
+    const token = r.inviteLink.match(/^http:\/\/localhost:3000\/plataforma\/invitacion\/([A-Za-z0-9_-]{43})$/)![1];
     expect(invite.token_hash).toBe(hashToken(token));
   });
 
@@ -97,18 +97,38 @@ describe("assertLocalSupabaseUrl", () => {
   });
 });
 
-describe("inviteBaseUrl", () => {
-  it("local: SITE_URL o, si falta, http://localhost:3000", () => {
-    expect(inviteBaseUrl(undefined, false)).toBe("http://localhost:3000");
-    expect(inviteBaseUrl("  ", false)).toBe("http://localhost:3000");
-    expect(inviteBaseUrl("http://localhost:3123/", false)).toBe("http://localhost:3123");
+describe("inviteBaseUrl (host de plataforma, nunca SITE_URL)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tables = {};
+    failInsert = null;
+    createUser.mockImplementation(async (attrs: Row) => ({ data: { user: { id: "u-root", ...attrs } }, error: null }));
   });
 
-  it("con --yes-hosted exige SITE_URL https", () => {
+  it("local: http://<PLATFORM_HOST>:3000 o, si falta, http://app.localhost:3000", () => {
+    expect(inviteBaseUrl("app.localhost", false)).toBe("http://app.localhost:3000");
+    expect(inviteBaseUrl(undefined, false)).toBe("http://app.localhost:3000");
+    expect(inviteBaseUrl("  ", false)).toBe("http://app.localhost:3000");
+  });
+
+  it("con --yes-hosted exige un PLATFORM_HOST público y devuelve https", () => {
     expect(() => inviteBaseUrl(undefined, true)).toThrow();
     expect(() => inviteBaseUrl("", true)).toThrow();
-    expect(() => inviteBaseUrl("http://plataforma.example", true)).toThrow();
-    expect(() => inviteBaseUrl("no-es-url", true)).toThrow();
-    expect(inviteBaseUrl("https://plataforma.example/", true)).toBe("https://plataforma.example");
+    expect(() => inviteBaseUrl("app.localhost", true)).toThrow();
+    expect(() => inviteBaseUrl("localhost", true)).toThrow();
+    expect(() => inviteBaseUrl("https://app.miong.com.ar/x", true)).toThrow();
+    expect(inviteBaseUrl("App.MiONG.com.ar", true)).toBe("https://app.miong.com.ar");
+  });
+
+  it("invitación del superadmin apunta a https://<PLATFORM_HOST>/plataforma/invitacion/<token>", async () => {
+    const baseUrl = inviteBaseUrl("app.miong.com.ar", true);
+    // @ts-expect-error cliente falso con lo justo
+    const r = await createPlatformAdmin(fakeDb(), { email: "root@ejemplo.com", role: "owner", baseUrl });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const m = r.inviteLink.match(/^https:\/\/app\.miong\.com\.ar\/plataforma\/invitacion\/([A-Za-z0-9_-]{43})$/);
+    expect(m).not.toBeNull();
+    expect(tables.password_resets[0].token_hash).toBe(hashToken(m![1]));
+    expect(tables.password_resets[0].tenant_id).toBe(P);
   });
 });

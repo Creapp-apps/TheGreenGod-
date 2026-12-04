@@ -5,6 +5,8 @@ import { SESSION_COOKIE_OPTIONS } from "./cookie-options";
 
 const PLATFORM_PREFIX = "/plataforma";
 const PLATFORM_LOGIN = "/plataforma/login";
+// Pantallas del host de plataforma que se usan sin sesión: login, recuperar contraseña y enlace de invitación.
+const PLATFORM_PUBLIC = [PLATFORM_LOGIN, "/plataforma/recuperar", "/plataforma/invitacion"];
 
 /** ONG que el proxy ya resolvió por Host (en el host de plataforma, el tenant técnico `_platform`). */
 export type SessionContext = { tenantId: string; platform: boolean };
@@ -14,7 +16,8 @@ const underPrefix = (path: string, prefix: string) => path === prefix || path.st
 /**
  * Refresca la sesión de Supabase y protege el panel (spec §8.5 f). Lo llama el proxy con la ONG del Host
  * ya resuelta (Fase 3): acá no se consulta la base.
- * - Sin sesión: /admin/* va a /login; /plataforma/* (salvo /plataforma/login) va a /plataforma/login.
+ * - Sin sesión: /admin/* va a /login; /plataforma/* (salvo /plataforma/login, /plataforma/recuperar y
+ *   /plataforma/invitacion/*) va a /plataforma/login.
  *   El resto (sitio público, /login, /recuperar, /invitacion, /acceso-denegado) pasa.
  * - Con sesión pero sin `app_metadata.tenant_id` (JWT emitido antes de la Fase 2): refresca la sesión UNA vez;
  *   si sigue sin ONG, cierra la sesión local.
@@ -75,7 +78,9 @@ export async function updateSession(request: NextRequest, ctx: SessionContext): 
   if (!claims) {
     // En el host de plataforma todo es panel (incluido `/`, que el proxy reescribe a /plataforma).
     // El login de plataforma no está protegido (sin loop).
-    if (ctx.platform || underPrefix(path, PLATFORM_PREFIX)) return path === PLATFORM_LOGIN ? response : redirectTo(PLATFORM_LOGIN);
+    if (ctx.platform || underPrefix(path, PLATFORM_PREFIX)) {
+      return PLATFORM_PUBLIC.some((p) => underPrefix(path, p)) ? response : redirectTo(PLATFORM_LOGIN);
+    }
     return underPrefix(path, "/admin") ? redirectTo("/login") : response;
   }
 

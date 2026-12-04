@@ -34,6 +34,11 @@ vi.mock("next/headers", () => ({
     return { get: () => ({ name: "tenant_id", value: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }), getAll: () => [] };
   },
 }));
+// ONG del Host firmado por el proxy (la de la sesión, A): el enlace de invitación se arma con su host (Task 23).
+// Los headers sin firmar de arriba (de B) nunca llegan a getTenant.
+vi.mock("@/lib/tenant/current", () => ({
+  getTenant: async () => ({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", slug: "ong-a", name: "ONG A", host: "ong-a.localhost" }),
+}));
 vi.mock("@/lib/auth/roles", () => ({
   requirePermission: vi.fn(async () => ({
     id: "pa",

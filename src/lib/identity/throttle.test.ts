@@ -13,7 +13,7 @@ const deleteFn = vi.fn(() => chain);
 const from = vi.fn(() => ({ delete: deleteFn }));
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ rpc, from }) }));
 
-import { checkThrottle, purgeOldThrottle, recordFailure, recordSuccess } from "./throttle";
+import { checkMfaThrottle, checkThrottle, purgeOldThrottle, recordFailure, recordMfaFailure, recordMfaSuccess, recordSuccess } from "./throttle";
 
 const T = "00000000-0000-0000-0000-000000000001";
 
@@ -132,6 +132,50 @@ describe("throttle", () => {
     it("no lanza si falla", async () => {
       del.mockReturnValue({ error: { code: "XX000" } });
       await expect(purgeOldThrottle()).resolves.toBeUndefined();
+    });
+  });
+
+  describe("TOTP del superadmin (0042): contador propio, separado del login", () => {
+    const U = "AAAAAAAA-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const P = "00000000-0000-4000-8000-0000000000ff";
+
+    it("checkMfaThrottle consulta mfa_throttle_locked_until con (usuario, IP), nunca login_throttle_locked_until", async () => {
+      rpc.mockResolvedValue({ data: null, error: null });
+      await expect(checkMfaThrottle(U, "1.2.3.4")).resolves.toEqual({ allowed: true });
+      expect(rpc).toHaveBeenCalledWith("mfa_throttle_locked_until", { p_user: U, p_ip: "1.2.3.4" });
+      expect(rpc).not.toHaveBeenCalledWith("login_throttle_locked_until", expect.anything());
+    });
+
+    it("bloqueado: retryAfterSec redondeado hacia arriba", async () => {
+      rpc.mockResolvedValue({ data: new Date(Date.now() + 60_200).toISOString(), error: null });
+      await expect(checkMfaThrottle(U, "1.2.3.4")).resolves.toEqual({ allowed: false, retryAfterSec: 61 });
+    });
+
+    it("falla cerrado: error de base, excepción o usuario que no es uuid", async () => {
+      rpc.mockResolvedValue({ data: null, error: { code: "XX000" } });
+      expect((await checkMfaThrottle(U, "1.2.3.4")).allowed).toBe(false);
+      rpc.mockRejectedValue(new Error("down"));
+      expect((await checkMfaThrottle(U, "1.2.3.4")).allowed).toBe(false);
+      rpc.mockClear();
+      expect((await checkMfaThrottle("no-uuid", "1.2.3.4")).allowed).toBe(false);
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it("recordMfaFailure llama a mfa_throttle_hit (IP inválida → 0.0.0.0) y no lanza", async () => {
+      rpc.mockResolvedValue({ data: null, error: null });
+      await recordMfaFailure(U, "x'; drop");
+      expect(rpc).toHaveBeenCalledWith("mfa_throttle_hit", { p_user: U, p_ip: "0.0.0.0" });
+      expect(rpc).not.toHaveBeenCalledWith("login_throttle_hit", expect.anything());
+      rpc.mockResolvedValue({ data: null, error: { code: "XX000" } });
+      await expect(recordMfaFailure(U, "1.2.3.4")).resolves.toBeUndefined();
+    });
+
+    it("recordMfaSuccess borra solo la fila (_platform, mfa:<usuario>, IP)", async () => {
+      await recordMfaSuccess(U, "1.2.3.4");
+      expect(from).toHaveBeenCalledWith("login_throttle");
+      expect(eq).toHaveBeenCalledWith("tenant_id", P);
+      expect(eq).toHaveBeenCalledWith("login_email", `mfa:${U.toLowerCase()}`);
+      expect(eq).toHaveBeenCalledWith("ip", "1.2.3.4");
     });
   });
 });

@@ -16,6 +16,7 @@ import { cleanupIdorFixtures, IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK,
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", async () => (await import("./app-harness")).nextHeadersMock);
 vi.mock("next/cache", async () => (await import("./app-harness")).nextCacheMock);
+vi.mock("next/server", async (orig) => (await import("./app-harness")).nextServerMock(await orig<object>()));
 
 const T = 240_000;
 

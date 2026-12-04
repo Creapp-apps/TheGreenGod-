@@ -185,6 +185,16 @@ describe("updateSession", () => {
     expect(res.status).toBe(200);
   });
 
+  it("sin sesión, /plataforma/recuperar y /plataforma/invitacion/<token> pasan; prefijos parecidos no", async () => {
+    getClaims.mockResolvedValue({ data: null, error: null });
+    for (const path of ["/plataforma/recuperar", "/plataforma/invitacion/tok"]) {
+      expect((await updateSession(req(path), PLAT)).status, path).toBe(200);
+    }
+    for (const path of ["/plataforma/recuperarx", "/plataforma/invitaciones", "/plataforma/loginx"]) {
+      expect(redirectPath(await updateSession(req(path), PLAT)), path).toBe("/plataforma/login");
+    }
+  });
+
   it("sin sesión en host de ONG: las páginas públicas y de cuenta pasan; /admin no", async () => {
     getClaims.mockResolvedValue({ data: null, error: null });
     for (const path of ["/", "/turnos", "/login", "/recuperar", "/invitacion/tok", "/acceso-denegado", "/administracion"]) {

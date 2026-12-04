@@ -7,6 +7,9 @@ import { createPlatformClient } from "@/lib/platform/db";
 import { getTenantDb } from "@/lib/tenant/db";
 import type { Database } from "@/types/database.types";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { getTenant } from "@/lib/tenant/current";
+import { hostConfigFromEnv, normalizeHost } from "@/lib/tenant/host";
+import type { ResolvedTenant } from "@/lib/tenant/host-cache";
 import { isAlias } from "./alias";
 import { normalizeEmail } from "./email";
 import { checkThrottle, recordFailure } from "./throttle";
@@ -30,12 +33,62 @@ export type ConsumeResult =
 /** Formato de newToken(): 32 bytes en base64url. Cualquier otra cosa ni se busca. */
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
-/** Base de los enlaces: SITE_URL sin barra final; en desarrollo, http://localhost:3000. null si falta en producción. */
+/**
+ * Base de los enlaces cuando no hay request (scripts y tests): SITE_URL sin barra final; en desarrollo,
+ * http://localhost:3000. null si falta en producción. En un request se usa requestLinkBase (el host de la ONG).
+ */
 export function siteBaseUrl(): string | null {
   const raw = (process.env.SITE_URL ?? "").trim().replace(/\/+$/, "");
   if (raw) return raw;
   return process.env.NODE_ENV === "production" ? null : "http://localhost:3000";
 }
+
+/** Solo NODE_ENV development/test es desarrollo (mismo criterio que hostConfigFromEnv). */
+const isDev = () => process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+
+/**
+ * Base de los enlaces de una ONG (o de la plataforma): `https://<host>`. En desarrollo, `http://<host>:<PORT>`
+ * (por defecto 3000), porque `next dev` no tiene https. El host es el que resolvió el proxy, nunca un dato del cliente.
+ */
+export function linkBaseFor(tenant: Pick<ResolvedTenant, "host">): string {
+  const host = normalizeHost(tenant.host);
+  if (!host) throw new Error("linkBaseFor: host inválido");
+  if (!isDev()) return `https://${host}`;
+  const port = /^\d{1,5}$/.test(process.env.PORT ?? "") ? process.env.PORT : "3000";
+  return `http://${host}:${port}`;
+}
+
+/** Base de los enlaces del superadmin: siempre el host de plataforma del entorno (PLATFORM_HOST). null si falta. */
+export function platformLinkBase(): string | null {
+  try {
+    return linkBaseFor({ host: hostConfigFromEnv().platformHost });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Base de los enlaces para un usuario de `tenantId`, dentro de un request:
+ * - superadmin (`_platform`): el host de plataforma del entorno;
+ * - ONG: el host del request, si es de esa misma ONG (lo firmó el proxy); si el request es de otra ONG o de la
+ *   plataforma, null (no se arma un enlace que después no serviría: consumeToken exige el host de la ONG del token).
+ * Sin request (scripts, tests sin headers) cae a siteBaseUrl().
+ */
+export async function requestLinkBase(tenantId: string): Promise<string | null> {
+  if (tenantId === PLATFORM_TENANT_ID) return platformLinkBase();
+  let tenant: ResolvedTenant;
+  try {
+    tenant = await getTenant();
+  } catch (e) {
+    // TenantResolutionError: hay request pero sin ONG válida → no se arma nada. Otro error: no hay request.
+    if ((e as Error)?.name === "TenantResolutionError") return null;
+    return siteBaseUrl();
+  }
+  return tenant.id === tenantId ? linkBaseFor(tenant) : null;
+}
+
+/** Ruta del enlace: el superadmin lo abre en /plataforma/invitacion (host de plataforma); una ONG, en /invitacion. */
+export const invitePath = (tenantId: string) => (tenantId === PLATFORM_TENANT_ID ? "/plataforma/invitacion" : "/invitacion");
 
 export async function tenantName(db: Db, tenantId: string): Promise<string> {
   const { data } = await db.from("tenants").select("name").eq("id", tenantId).maybeSingle();
@@ -66,7 +119,7 @@ export async function createToken(
     console.error("[reset] no se pudo guardar el enlace", { kind, code: error?.code });
     return null;
   }
-  return { id: (data as { id: string }).id, link: `${base}/invitacion/${token}` };
+  return { id: (data as { id: string }).id, link: `${base}${invitePath(tenantId)}/${token}` };
 }
 
 /** Anula (used_at = ahora) los enlaces sin usar del usuario, salvo `exceptId`. Devuelve false si falló. */
@@ -109,12 +162,15 @@ async function isActiveMember(db: Db, tenantId: string, userId: string): Promise
 /**
  * Pedido de recuperación. Siempre resuelve `undefined` y tarda al menos MIN_FAIL_MS + jitter, exista o no el
  * email: la respuesta no permite saber si hay cuenta. `tenantId` lo resuelve el servidor, nunca el formulario.
+ * `base` es la base del enlace que arma quien llama con requestLinkBase/platformLinkBase ANTES de after() (ahí ya no
+ * hay request): el host de la ONG, o el de plataforma para `_platform`. Nunca viene del cliente.
+ * Solo busca la cuenta dentro de `tenantId`: /recuperar en el host de una ONG nunca encuentra a un superadmin.
  * Throttle: cada pedido suma un fallo en (ONG, email, IP), así que ~5 pedidos/15 min; bloqueado, no manda nada.
  */
-export async function requestReset(tenantId: string, rawEmail: string, ip: string): Promise<void> {
+export async function requestReset(tenantId: string, rawEmail: string, ip: string, base: string | null): Promise<void> {
   const t0 = Date.now();
   try {
-    await issueReset(tenantId, rawEmail, ip);
+    await issueReset(tenantId, rawEmail, ip, base);
   } catch {
     console.error("[reset] requestReset lanzó");
   } finally {
@@ -122,7 +178,7 @@ export async function requestReset(tenantId: string, rawEmail: string, ip: strin
   }
 }
 
-async function issueReset(tenantId: string, rawEmail: string, ip: string): Promise<void> {
+async function issueReset(tenantId: string, rawEmail: string, ip: string, base: string | null): Promise<void> {
   const email = normalizeEmail(rawEmail);
   // throttle normaliza por su cuenta (y usa un centinela si el formato es inválido)
   const throttleEmail = email ?? rawEmail;
@@ -142,9 +198,8 @@ async function issueReset(tenantId: string, rawEmail: string, ip: string): Promi
   const { auth_user_id: userId, login_email: loginEmail } = tu as { auth_user_id: string; login_email: string };
   if (isAlias(loginEmail) || !(await isActiveMember(db, tenantId, userId))) return;
 
-  const base = siteBaseUrl();
   if (!base) {
-    console.error("[reset] falta SITE_URL: no se puede armar el enlace");
+    console.error("[reset] sin base para el enlace (host de la ONG o PLATFORM_HOST)");
     return;
   }
   // Primero el enlace nuevo, después se anulan los demás; si eso falla, se borra el nuevo y no se manda nada.
@@ -170,11 +225,23 @@ async function issueReset(tenantId: string, rawEmail: string, ip: string): Promi
  * update condicional (used_at null y sin vencer): de dos consumos simultáneos, solo uno gana. Una vez gastado no
  * se libera nunca: si Auth no guarda la contraseña, devuelve `error` y hay que pedir un enlace nuevo. Cambiar la contraseña con la API admin de GoTrue cierra
  * todas las sesiones del usuario (borra sus sesiones y refresh tokens; lo verifica identity.db.test.ts).
+ * Solo cambia la contraseña: los factores TOTP del usuario (superadmin) quedan como estaban, así que la sesión nueva
+ * sigue necesitando el código (aal2) para entrar al panel.
+ * El token tiene que ser de la ONG del pedido (getTenant()): uno de otra ONG responde `invalido` sin gastarse.
  */
 export async function consumeToken(token: string, newPassword: string): Promise<ConsumeResult> {
   const pw = validatePassword(newPassword);
   if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
   if (!TOKEN_RE.test(token)) return { ok: false, error: "invalido" };
+
+  // El enlace solo sirve en el host de su ONG (o en el de plataforma, si es de un superadmin). Sin ONG del pedido,
+  // no sirve en ningún lado.
+  let requestTenantId: string;
+  try {
+    requestTenantId = (await getTenant()).id;
+  } catch {
+    return { ok: false, error: "invalido" };
+  }
 
   const db = createPlatformClient();
   const hash = hashToken(token);
@@ -189,6 +256,8 @@ export async function consumeToken(token: string, newPassword: string): Promise<
   }
   const r = row as { id: string; tenant_id: string; auth_user_id: string; expires_at: string; used_at: string | null } | null;
   if (!r || r.used_at) return { ok: false, error: "invalido" };
+  // Enlace de otra ONG (o de la plataforma en el host de una ONG, o al revés): no sirve y NO se gasta.
+  if (r.tenant_id !== requestTenantId) return { ok: false, error: "invalido" };
   if (new Date(r.expires_at).getTime() <= Date.now()) return { ok: false, error: "vencido" };
   // El token está atado a (ONG, usuario): el usuario tiene que ser miembro activo de ESA ONG.
   if (!(await isActiveMember(db, r.tenant_id, r.auth_user_id))) return { ok: false, error: "invalido" };

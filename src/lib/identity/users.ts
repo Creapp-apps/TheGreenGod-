@@ -7,7 +7,7 @@ import { createPlatformClient } from "@/lib/platform/db";
 import { getTenantDb } from "@/lib/tenant/db";
 import { buildAlias, isAlias } from "./alias";
 import { normalizeEmail } from "./email";
-import { createToken, siteBaseUrl, tenantName, voidPendingTokens, type Db } from "./reset";
+import { createToken, requestLinkBase, siteBaseUrl, tenantName, voidPendingTokens, type Db } from "./reset";
 
 export { siteBaseUrl };
 
@@ -54,9 +54,10 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
   const loginEmail = loginEmailFrom(input.loginEmail);
   if (!loginEmail) return { ok: false, error: "email_invalido" };
   if (!input.invite && !input.password) return { ok: false, error: "error" };
-  const base = input.invite ? siteBaseUrl() : null;
+  // El enlace apunta al host de esta ONG (el del request), donde consumeToken lo acepta.
+  const base = input.invite ? await requestLinkBase(tenantId) : null;
   if (input.invite && !base) {
-    console.error("[users] falta SITE_URL: no se puede armar el enlace de invitación");
+    console.error("[users] sin base para el enlace de invitación (host de la ONG o SITE_URL)");
     return { ok: false, error: "error" };
   }
   const fullName = input.fullName.trim() || null;
@@ -184,9 +185,9 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
   if (oldEmail === loginEmail) return { ok: true };
 
   const reinvite = (await pendingInvites(db, tenantId, userId)).has(userId);
-  const base = reinvite ? siteBaseUrl() : null;
+  const base = reinvite ? await requestLinkBase(tenantId) : null;
   if (reinvite && !base) {
-    console.error("[users] falta SITE_URL: no se puede reenviar la invitación");
+    console.error("[users] sin base para reenviar la invitación (host de la ONG o SITE_URL)");
     return { ok: false, error: "error" };
   }
 

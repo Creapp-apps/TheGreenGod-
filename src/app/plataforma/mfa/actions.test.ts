@@ -16,6 +16,18 @@ vi.mock("@/lib/supabase/server", () => ({
 const requirePlatformSession = vi.fn();
 vi.mock("@/lib/platform/auth", () => ({ requirePlatformSession: () => requirePlatformSession() }));
 
+let headerMap: Record<string, string> = { "x-forwarded-for": "1.2.3.4" };
+vi.mock("next/headers", () => ({ headers: async () => new Headers(headerMap) }));
+
+const checkMfaThrottle = vi.fn();
+const recordMfaFailure = vi.fn();
+const recordMfaSuccess = vi.fn();
+vi.mock("@/lib/identity/throttle", () => ({
+  checkMfaThrottle: (...a: unknown[]) => checkMfaThrottle(...a),
+  recordMfaFailure: (...a: unknown[]) => recordMfaFailure(...a),
+  recordMfaSuccess: (...a: unknown[]) => recordMfaSuccess(...a),
+}));
+
 const redirect = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);
 });
@@ -111,6 +123,10 @@ describe("verifyMfa", () => {
     requirePlatformSession.mockResolvedValue({ id: "admin-1", role: "owner", currentLevel: "aal1", nextLevel: "aal2" });
     listFactors.mockResolvedValue(factors([factor(F1, "verified")]));
     challengeAndVerify.mockResolvedValue({ data: {}, error: null });
+    headerMap = { "x-forwarded-for": "1.2.3.4" };
+    checkMfaThrottle.mockResolvedValue({ allowed: true });
+    recordMfaFailure.mockResolvedValue(undefined);
+    recordMfaSuccess.mockResolvedValue(undefined);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -148,5 +164,38 @@ describe("verifyMfa", () => {
     listFactors.mockResolvedValue(factors([factor(F2, "unverified")]));
     await expect(verifyMfa(undefined, form(F2, "654321"))).rejects.toThrow(/^REDIRECT:\/plataforma$/);
     expect(challengeAndVerify).toHaveBeenCalledWith({ factorId: F2, code: "654321" });
+  });
+
+  it("código incorrecto: suma un fallo para (usuario de la sesión, IP); nunca por un dato del formulario", async () => {
+    challengeAndVerify.mockResolvedValue({ data: null, error: { message: "Invalid TOTP code entered" } });
+    const f = form(F1, "000000");
+    f.set("userId", "otro-usuario");
+    await verifyMfa(undefined, f);
+    expect(checkMfaThrottle).toHaveBeenCalledWith("admin-1", "1.2.3.4");
+    expect(recordMfaFailure).toHaveBeenCalledWith("admin-1", "1.2.3.4");
+    expect(recordMfaSuccess).not.toHaveBeenCalled();
+  });
+
+  it("bloqueado: mensaje de demasiados intentos y ni se llama a GoTrue", async () => {
+    checkMfaThrottle.mockResolvedValue({ allowed: false, retryAfterSec: 900 });
+    await expect(verifyMfa(undefined, form(F1, "123456"))).resolves.toEqual({ error: "Demasiados intentos. Probá de nuevo en unos minutos." });
+    expect(challengeAndVerify).not.toHaveBeenCalled();
+    expect(recordMfaFailure).not.toHaveBeenCalled();
+  });
+
+  it("código correcto: limpia el contador de (usuario, IP)", async () => {
+    await expect(verifyMfa(undefined, form(F1, "123456"))).rejects.toThrow(/^REDIRECT:\/plataforma$/);
+    expect(recordMfaSuccess).toHaveBeenCalledWith("admin-1", "1.2.3.4");
+  });
+
+  it("sin IP en producción no verifica (falla cerrado)", async () => {
+    headerMap = {};
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      await expect(verifyMfa(undefined, form(F1, "123456"))).resolves.toEqual({ error: "Demasiados intentos. Probá de nuevo en unos minutos." });
+      expect(challengeAndVerify).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

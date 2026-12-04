@@ -25,6 +25,19 @@ const h = vi.hoisted(() => ({
   duringAuth: null as null | (() => Promise<unknown>),
   /** Corre una vez después de un update de password_resets que marca used_at. */
   afterUpdate: null as null | (() => unknown),
+  /** ONG del pedido (la del Host firmado): getTenant() la devuelve; null = sin ONG firmada (lanza). */
+  reqTenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" as string | null,
+}));
+
+vi.mock("@/lib/tenant/current", () => ({
+  getTenant: async () => {
+    if (!h.reqTenant) {
+      const e = new Error("sin ONG firmada");
+      e.name = "TenantResolutionError";
+      throw e;
+    }
+    return { id: h.reqTenant, slug: "x", name: "X", host: "x.miong.com.ar" };
+  },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -146,9 +159,10 @@ vi.mock("@/lib/tenant/db", async () => {
 
 import { failTiming } from "./timing";
 import { hashToken, newToken } from "./tokens";
-import { consumeToken, requestReset } from "./reset";
+import { consumeToken, invitePath, linkBaseFor, platformLinkBase, requestLinkBase, requestReset } from "./reset";
 
 const IP = "1.2.3.4";
+const BASE = "https://ong-a.miong.com.ar";
 const NEW_PW = "Una-Clave-Nueva-123";
 const rows = (t: string) => h.tables[t] ?? [];
 const resets = () => rows("password_resets");
@@ -194,6 +208,7 @@ beforeEach(() => {
   h.hits = [];
   h.duringAuth = null;
   h.afterUpdate = null;
+  h.reqTenant = A;
   vi.stubEnv("SITE_URL", "https://ong.example/");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(failTiming, "sleep").mockResolvedValue(undefined);
@@ -208,13 +223,13 @@ afterEach(() => {
 describe("requestReset", () => {
   test("usuario activo: guarda solo el hash (kind reset, 1 h) y manda el enlace al email real, nunca al alias", async () => {
     const before = Date.now();
-    await expect(requestReset(A, " Ana@Club.com ", IP)).resolves.toBeUndefined();
+    await expect(requestReset(A, " Ana@Club.com ", IP, BASE)).resolves.toBeUndefined();
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0].to).toBe("ana@club.com");
     expect(h.sent[0].fromName).toBe("ONG A");
     expect(JSON.stringify(h.sent[0])).not.toContain("miong.invalid");
     const token = tokenFromMail();
-    expect(h.sent[0].text).toContain(`https://ong.example/invitacion/${token}`);
+    expect(h.sent[0].text).toContain(`${BASE}/invitacion/${token}`);
     expect(resets()).toHaveLength(1);
     const r = resets()[0];
     expect(r).toMatchObject({ tenant_id: A, auth_user_id: "u-ana", kind: "reset", used_at: null });
@@ -226,7 +241,7 @@ describe("requestReset", () => {
   });
 
   test("el perfil se lee por getTenantDb(A), nunca por el cliente de plataforma", async () => {
-    await requestReset(A, "ana@club.com", IP);
+    await requestReset(A, "ana@club.com", IP, BASE);
     expect(h.sent).toHaveLength(1);
     expect(t.tenantIds).toEqual([A]);
     expect(t.tenantTables).toEqual(["profiles"]);
@@ -235,9 +250,9 @@ describe("requestReset", () => {
 
   test("emitir uno nuevo anula los enlaces anteriores sin usar (invitación y reset)", async () => {
     const oldInvite = seedToken(A, "u-ana", { kind: "invite", expiresInMs: 24 * 3600_000 });
-    await requestReset(A, "ana@club.com", IP);
+    await requestReset(A, "ana@club.com", IP, BASE);
     const first = tokenFromMail();
-    await requestReset(A, "ana@club.com", IP);
+    await requestReset(A, "ana@club.com", IP, BASE);
     const second = tokenFromMail();
     const byHash = (t: string) => resets().find((r) => r.token_hash === hashToken(t))!;
     expect(byHash(oldInvite).used_at).not.toBeNull();
@@ -248,20 +263,20 @@ describe("requestReset", () => {
   });
 
   test("email inexistente: mismo valor, sin mailer y sin tokens", async () => {
-    const r = await requestReset(A, "nadie@club.com", IP);
+    const r = await requestReset(A, "nadie@club.com", IP, BASE);
     expect(r).toBeUndefined();
     expect(h.sent).toHaveLength(0);
     expect(resets()).toHaveLength(0);
   });
 
   test("email mal formado o alias: mismo valor, sin mailer", async () => {
-    await expect(requestReset(A, "no es email", IP)).resolves.toBeUndefined();
-    await expect(requestReset(A, ALIAS_ANA, IP)).resolves.toBeUndefined();
+    await expect(requestReset(A, "no es email", IP, BASE)).resolves.toBeUndefined();
+    await expect(requestReset(A, ALIAS_ANA, IP, BASE)).resolves.toBeUndefined();
     expect(h.sent).toHaveLength(0);
   });
 
   test("usuario de otra ONG: no le manda nada (la ONG viene del llamador)", async () => {
-    await requestReset(B, "ana@club.com", IP);
+    await requestReset(B, "ana@club.com", IP, BASE);
     expect(h.sent).toHaveLength(0);
   });
 
@@ -271,24 +286,24 @@ describe("requestReset", () => {
     ["baneado en Auth", () => (h.users[0].banned_until = new Date(Date.now() + 3600_000).toISOString())],
   ])("usuario deshabilitado (%s): no recibe mail", async (_n, disable) => {
     disable();
-    await requestReset(A, "ana@club.com", IP);
+    await requestReset(A, "ana@club.com", IP, BASE);
     expect(h.sent).toHaveLength(0);
     expect(resets()).toHaveLength(0);
   });
 
   test("throttle: cada pedido suma un fallo por (ONG, email, IP); bloqueado no manda pero responde igual", async () => {
-    await requestReset(A, "Ana@Club.com", IP);
+    await requestReset(A, "Ana@Club.com", IP, BASE);
     expect(h.checks[0]).toEqual([A, "ana@club.com", IP]);
     expect(h.hits[0]).toEqual([A, "ana@club.com", IP]);
     h.allowed = false;
-    await expect(requestReset(A, "ana@club.com", IP)).resolves.toBeUndefined();
+    await expect(requestReset(A, "ana@club.com", IP, BASE)).resolves.toBeUndefined();
     expect(h.sent).toHaveLength(1);
   });
 
   test("tiempo mínimo: rellena hasta 300 ms + jitter, exista o no el email", async () => {
     vi.mocked(failTiming.jitter).mockReturnValue(50);
-    await requestReset(A, "nadie@club.com", IP);
-    await requestReset(A, "ana@club.com", IP);
+    await requestReset(A, "nadie@club.com", IP, BASE);
+    await requestReset(A, "ana@club.com", IP, BASE);
     const waits = vi.mocked(failTiming.sleep).mock.calls.map((c) => c[0]);
     expect(waits).toHaveLength(2);
     for (const w of waits) {
@@ -299,14 +314,14 @@ describe("requestReset", () => {
 
   test("un error interno no se propaga: mismo valor", async () => {
     h.failOp.add("password_resets.insert");
-    await expect(requestReset(A, "ana@club.com", IP)).resolves.toBeUndefined();
+    await expect(requestReset(A, "ana@club.com", IP, BASE)).resolves.toBeUndefined();
     expect(h.sent).toHaveLength(0);
   });
 
   test("si no se pueden anular los anteriores, borra el nuevo y no manda nada", async () => {
     const old = seedToken(A, "u-ana");
     h.failOp.add("password_resets.update");
-    await requestReset(A, "ana@club.com", IP);
+    await requestReset(A, "ana@club.com", IP, BASE);
     expect(h.sent).toHaveLength(0);
     expect(resets().map((r) => r.token_hash)).toEqual([hashToken(old)]);
   });
@@ -319,6 +334,9 @@ describe("consumeToken: superadmin (tenant _platform, sin perfil)", () => {
     table("tenant_users").push({ auth_user_id: "u-root", tenant_id: P, login_email: "root@x.com", alias_email: "a", disabled_at: null });
     if (role) table("platform_admins").push({ auth_user_id: "u-root", role });
   };
+  beforeEach(() => {
+    h.reqTenant = P;
+  });
 
   test("con fila en platform_admins la invitación funciona aunque no tenga perfil", async () => {
     seedAdmin("owner");
@@ -411,7 +429,7 @@ describe("consumeToken", () => {
   test("un pedido nuevo hecho mientras Auth responde (y falla) no se pierde ni revive el token viejo", async () => {
     const t = seedToken(A, "u-ana");
     h.updateUserError = { message: "timeout" };
-    h.duringAuth = () => requestReset(A, "ana@club.com", IP);
+    h.duringAuth = () => requestReset(A, "ana@club.com", IP, BASE);
     await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "error" });
     h.duringAuth = null;
     h.updateUserError = null;
@@ -444,5 +462,106 @@ describe("consumeToken", () => {
     h.updateUserError = { message: "boom" };
     await consumeToken(t, NEW_PW);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(t);
+  });
+});
+
+describe("Task 23: enlaces ligados al host de su ONG o de la plataforma", () => {
+  const P = "00000000-0000-4000-8000-0000000000ff";
+  const PLATFORM_BASE = "https://app.miong.com.ar";
+  const seedAdmin = () => {
+    h.users.push({ id: "u-root", password: "vieja", app_metadata: { tenant_id: P }, banned_until: null });
+    table("tenant_users").push({ auth_user_id: "u-root", tenant_id: P, login_email: "root@x.com", alias_email: "a", disabled_at: null });
+    table("platform_admins").push({ auth_user_id: "u-root", role: "owner" });
+  };
+
+  test("enlace de recuperación de A consumido en el host de B → invalido y el token sigue vivo", async () => {
+    const t = seedToken(A, "u-ana");
+    h.reqTenant = B;
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    expect(resets()[0].used_at).toBeNull();
+    expect(h.users[0].password).toBe("vieja");
+    // en el host de A sí sirve
+    h.reqTenant = A;
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: true });
+  });
+
+  test("token de una ONG en el host de plataforma → invalido, sin gastarse", async () => {
+    const t = seedToken(A, "u-ana");
+    h.reqTenant = P;
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    expect(resets()[0].used_at).toBeNull();
+  });
+
+  test("token del superadmin en el host de una ONG → invalido, sin gastarse; en el de plataforma sirve", async () => {
+    seedAdmin();
+    const t = seedToken(P, "u-root", { kind: "invite" });
+    h.reqTenant = A;
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    expect(resets()[0].used_at).toBeNull();
+    h.reqTenant = P;
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: true });
+  });
+
+  test("sin ONG firmada en el pedido → invalido, sin gastar", async () => {
+    const t = seedToken(A, "u-ana");
+    h.reqTenant = null;
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    expect(resets()[0].used_at).toBeNull();
+  });
+
+  test("/recuperar en host de ONG con el email del superadmin → mensaje genérico, sin token ni mail", async () => {
+    seedAdmin();
+    await expect(requestReset(A, "root@x.com", IP, BASE)).resolves.toBeUndefined();
+    expect(resets()).toHaveLength(0);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  test("recuperación del superadmin: enlace a https://<PLATFORM_HOST>/plataforma/invitacion/<token>", async () => {
+    seedAdmin();
+    await requestReset(P, "root@x.com", IP, PLATFORM_BASE);
+    expect(h.sent).toHaveLength(1);
+    const m = h.sent[0].text.match(/https:\/\/app\.miong\.com\.ar\/plataforma\/invitacion\/([A-Za-z0-9_-]{43})/);
+    expect(m).not.toBeNull();
+    expect(resets()[0]).toMatchObject({ tenant_id: P, auth_user_id: "u-root", kind: "reset", token_hash: hashToken(m![1]) });
+  });
+
+  test("sin base para el enlace no se crea nada", async () => {
+    await requestReset(A, "ana@club.com", IP, null);
+    expect(resets()).toHaveLength(0);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  test("invitePath: /plataforma/invitacion para _platform; /invitacion para una ONG", () => {
+    expect(invitePath(P)).toBe("/plataforma/invitacion");
+    expect(invitePath(A)).toBe("/invitacion");
+  });
+
+  test("linkBaseFor: https en producción; http con puerto en desarrollo; host inválido lanza", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(linkBaseFor({ host: "ong-a.miong.com.ar" })).toBe("https://ong-a.miong.com.ar");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("PORT", "3123");
+    expect(linkBaseFor({ host: "ong-a.localhost" })).toBe("http://ong-a.localhost:3123");
+    expect(() => linkBaseFor({ host: "evil.com/x" })).toThrow();
+  });
+
+  test("platformLinkBase sale de PLATFORM_HOST (nunca del cliente); requestLinkBase(_platform) también", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("MIONG_ROOT_DOMAIN", "miong.com.ar");
+    vi.stubEnv("PLATFORM_HOST", "app.miong.com.ar");
+    expect(platformLinkBase()).toBe(PLATFORM_BASE);
+    h.reqTenant = A; // aunque el pedido venga de una ONG
+    await expect(requestLinkBase(P)).resolves.toBe(PLATFORM_BASE);
+    vi.stubEnv("PLATFORM_HOST", "");
+    expect(platformLinkBase()).toBeNull();
+  });
+
+  test("requestLinkBase de una ONG: el host del pedido si es de esa ONG; de otra ONG o sin ONG firmada, null", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    h.reqTenant = A;
+    await expect(requestLinkBase(A)).resolves.toBe("https://x.miong.com.ar");
+    await expect(requestLinkBase(B)).resolves.toBeNull();
+    h.reqTenant = null;
+    await expect(requestLinkBase(A)).resolves.toBeNull();
   });
 });

@@ -24,8 +24,12 @@ export const PLATFORM_MFA_PATH = "/plataforma/mfa";
 
 type Supabase = Awaited<ReturnType<typeof createServerClient>>;
 
-/** ¿El pedido viene del host de plataforma? Si no se puede saber (sin header firmado), no. */
-async function isPlatformRequest(): Promise<boolean> {
+/**
+ * ¿El pedido viene del host de plataforma? Si no se puede saber (sin header firmado), no. Lo usan también las
+ * pantallas sin sesión del host de plataforma (/plataforma/recuperar, /plataforma/invitacion) para responder 404
+ * fuera de ese host.
+ */
+export async function isPlatformRequest(): Promise<boolean> {
   try {
     return (await getTenant()).id === PLATFORM_TENANT_ID;
   } catch {

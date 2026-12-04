@@ -1,6 +1,7 @@
 import "server-only";
 import { isIP } from "node:net";
 import { createPlatformClient } from "@/lib/platform/db";
+import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { normalizeEmail } from "./email";
 
 /**
@@ -96,5 +97,60 @@ export async function purgeOldThrottle(): Promise<void> {
     if (error) console.error("[throttle] purge falló", { code: error.code });
   } catch {
     console.error("[throttle] purge lanzó");
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Límite de códigos TOTP fallidos del superadmin (migración 0042). Usa la misma tabla login_throttle con claves
+// propias ('mfa:<usuario>'), así que no comparte contadores con el login por contraseña.
+// Por (usuario, IP): 5 fallos/15 min → 15 min de bloqueo, ×2 por fallo extra hasta 24 h.
+// Por usuario desde cualquier IP: 20 fallos/15 min → 15 min.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const mfaIp = (ip: string) => (isIP(ip) ? ip : FALLBACK_IP);
+
+/** Consultar ANTES de verificar el código. Falla cerrado (bloquea) si la base no responde o el usuario no es un uuid. */
+export async function checkMfaThrottle(userId: string, ip: string): Promise<{ allowed: boolean; retryAfterSec?: number }> {
+  if (!UUID.test(userId)) return { allowed: false, retryAfterSec: FAIL_CLOSED_RETRY_SEC };
+  try {
+    const { data, error } = await createPlatformClient().rpc("mfa_throttle_locked_until", { p_user: userId, p_ip: mfaIp(ip) });
+    if (error) {
+      console.error("[throttle] checkMfaThrottle falló", { code: error.code });
+      return { allowed: false, retryAfterSec: FAIL_CLOSED_RETRY_SEC };
+    }
+    if (!data) return { allowed: true };
+    const ms = new Date(data as string).getTime() - Date.now();
+    if (!(ms > 0)) return { allowed: true };
+    return { allowed: false, retryAfterSec: Math.ceil(ms / 1000) };
+  } catch {
+    console.error("[throttle] checkMfaThrottle lanzó");
+    return { allowed: false, retryAfterSec: FAIL_CLOSED_RETRY_SEC };
+  }
+}
+
+/** Registrar un código TOTP fallido. No lanza. */
+export async function recordMfaFailure(userId: string, ip: string): Promise<void> {
+  if (!UUID.test(userId)) return;
+  try {
+    const { error } = await createPlatformClient().rpc("mfa_throttle_hit", { p_user: userId, p_ip: mfaIp(ip) });
+    if (error) console.error("[throttle] recordMfaFailure falló", { code: error.code });
+  } catch {
+    console.error("[throttle] recordMfaFailure lanzó");
+  }
+}
+
+/** Código correcto: limpia la fila (usuario, IP). La fila por usuario (cualquier IP) no se toca. */
+export async function recordMfaSuccess(userId: string, ip: string): Promise<void> {
+  if (!UUID.test(userId)) return;
+  try {
+    const { error } = await createPlatformClient()
+      .from("login_throttle")
+      .delete()
+      .eq("tenant_id", PLATFORM_TENANT_ID)
+      .eq("login_email", `mfa:${userId.toLowerCase()}`)
+      .eq("ip", mfaIp(ip));
+    if (error) console.error("[throttle] recordMfaSuccess falló", { code: error.code });
+  } catch {
+    console.error("[throttle] recordMfaSuccess lanzó");
   }
 }

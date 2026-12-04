@@ -5,9 +5,9 @@
 // IDOR_CASES y sube IDOR_CURRENT_TASK. La Task 24 deja IDOR_PENDING vacío.
 import { createHash } from "node:crypto";
 import type { Harness, Outcome } from "./app-harness";
-import { expectNoEncontrado, spoofBody } from "./app-harness";
+import { drainAfter, expectNoEncontrado, spoofBody } from "./app-harness";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
-import { ROLE_KEYS, type Seeded } from "./fixtures";
+import { ROLE_KEYS, seedEmail, type Seeded } from "./fixtures";
 
 /**
  * Caso de ataque de un entrypoint:
@@ -33,7 +33,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 22;
+export const IDOR_CURRENT_TASK = 23;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -104,6 +104,10 @@ const firmar = () => import("@/app/(public)/asociarme/firmar/[token]/actions");
 export const PUBLIC_TOKEN_A = "idor-token-borrador-de-A-0123456789";
 export const PUBLIC_TOKEN_B = "idor-token-borrador-de-B-0123456789";
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+/** Enlaces de contraseña sembrados (Task 23): 43 caracteres base64url, como newToken(). */
+const RESET_TOKEN_B = "idorResetTokenDeLaOngB_000000000000000000bb";
+const RESET_TOKEN_C = "idorResetTokenDeLaOngC_000000000000000000cc";
+const RESET_TOKEN_PLATFORM = "idorResetTokenPlataforma_0000000000000000ff";
 const ORG_A = { legal_name: "Asociación IDOR A", cuit: "20-12345678-6" };
 const ORG_B = { legal_name: "Asociación IDOR B", cuit: "20-12345678-6" };
 const COPY_KEY = "hero.headline";
@@ -180,6 +184,23 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
       [tid, host],
     );
     DOMAIN_IDS.push(r.rows[0].id as string);
+  }
+  // Enlaces de contraseña (Task 23): uno vigente por cada ONG ajena (B, C) y uno del usuario de `_platform`. Ninguna
+  // action de A ni de la plataforma puede gastarlos: password_resets entra en la huella. Se borran en cleanupIdorFixtures.
+  await h.db.query(
+    `insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, 'iso-platform-idor@plataforma.test', $3)
+     on conflict (auth_user_id) do nothing`,
+    [h.platformUserId, PLATFORM_TENANT_ID, `idor-platform-alias-${h.platformUserId}@t-0000000000ff.id.miong.invalid`],
+  );
+  for (const [tid, uid, token] of [
+    [h.tenantIdOf("B"), h.seeded.users["B:presidente"].id, RESET_TOKEN_B],
+    [h.tenantIdOf("C"), h.seeded.users["C:presidente"].id, RESET_TOKEN_C],
+    [PLATFORM_TENANT_ID, h.platformUserId, RESET_TOKEN_PLATFORM],
+  ] as const) {
+    await h.db.query(
+      `insert into public.password_resets (tenant_id, auth_user_id, kind, token_hash, expires_at) values ($1, $2, 'reset', $3, now() + interval '1 hour')`,
+      [tid, uid, sha(token)],
+    );
   }
   for (const [k, token, dni] of [["A", PUBLIC_TOKEN_A, DNI_A], ["B", PUBLIC_TOKEN_B, DNI_B]] as const) {
     const r = await h.db.query(
@@ -360,6 +381,7 @@ const NOT_FOUND_DOC = { ok: false, error: "No se encontró el archivo." };
 export const idorCreatedUserIds: string[] = [];
 export async function cleanupIdorFixtures(h: Harness): Promise<void> {
   await h.db.query("delete from public.tenant_domains where hostname like 'idor-%.example.org'");
+  await h.db.query("delete from public.password_resets where token_hash = any($1::text[])", [[RESET_TOKEN_B, RESET_TOKEN_C, RESET_TOKEN_PLATFORM].map(sha)]);
   if (idorCreatedUserIds.length === 0) return;
   await h.db.query("delete from auth.identities where user_id = any($1::uuid[])", [idorCreatedUserIds]);
   await h.db.query("delete from auth.users where id = any($1::uuid[])", [idorCreatedUserIds]);
@@ -1179,6 +1201,85 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Contraseña por enlace (Task 23): el enlace solo sirve en el host de su ONG o en el de plataforma ──────────────
+// Los tokens sembrados de B, C y `_platform` entran en la huella (password_resets): ninguno se puede gastar desde A,
+// ni uno de una ONG desde la plataforma. Las actions de /plataforma/* responden 404 fuera del host de plataforma.
+const INV = "src/app/invitacion/[token]/actions.ts";
+const PINV = "src/app/plataforma/invitacion/[token]/actions.ts";
+const PREC = "src/app/plataforma/recuperar/actions.ts";
+const pwForm = () => {
+  const f = new FormData();
+  f.set("password", "Idor-Clave-Nueva-2030!");
+  f.set("confirm", "Idor-Clave-Nueva-2030!");
+  return f;
+};
+const INVALID_LINK = { error: "El enlace no es válido o ya se usó. Pedí uno nuevo.", expired: true };
+const isNotFound = (o: unknown) => (o as Outcome).kind === "not-found";
+Object.assign(IDOR_CASES, {
+  [`${INV}#setPassword`]: {
+    kind: "no-id",
+    // host de A: el enlace de B, de C o del superadmin no sirve (y no se gasta: lo verifica la huella)
+    run: run("inv", async (h) => {
+      const { setPassword } = await import("@/app/invitacion/[token]/actions");
+      const out: Outcome[] = [];
+      for (const t of [RESET_TOKEN_B, RESET_TOKEN_C, RESET_TOKEN_PLATFORM]) out.push(await h.invoke(() => setPassword(t, undefined, pwForm())));
+      return out;
+    }),
+    assertScopedToA: async () => {
+      for (const o of last.inv as Outcome[]) {
+        if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify(INVALID_LINK)) fail("setPassword: un enlace ajeno no respondió 'no válido'", o);
+      }
+    },
+  },
+  [`${PINV}#setPlatformPassword`]: {
+    kind: "no-id",
+    run: run("pinv", async (h) => {
+      const { setPlatformPassword } = await import("@/app/plataforma/invitacion/[token]/actions");
+      const call = (t: string) => h.invoke(() => setPlatformPassword(t, undefined, pwForm()));
+      return {
+        // host de una ONG (el del arnés, el de otra ONG o con la firma copiada): 404, ni se mira el token
+        ongHost: [await call(RESET_TOKEN_PLATFORM), await h.withRequest("foreign-host", () => call(RESET_TOKEN_PLATFORM)), await h.withRequest("copied-signature", () => call(RESET_TOKEN_PLATFORM))],
+        // host de plataforma: un enlace de una ONG no sirve ni se gasta
+        platformHost: [await h.withRequest("platform-host", () => call(RESET_TOKEN_B)), await h.withRequest("platform-host", () => call(RESET_TOKEN_C))],
+      };
+    }),
+    assertScopedToA: async () => {
+      const r = last.pinv as { ongHost: Outcome[]; platformHost: Outcome[] };
+      if (!r.ongHost.every(isNotFound)) fail("setPlatformPassword: fuera del host de plataforma debe dar 404", r.ongHost);
+      for (const o of r.platformHost) {
+        if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify(INVALID_LINK)) fail("setPlatformPassword: un enlace de ONG en la plataforma no respondió 'no válido'", o);
+      }
+    },
+  },
+  [`${PREC}#requestPlatformPasswordReset`]: {
+    kind: "no-id",
+    run: run("prec", async (h) => {
+      const { requestPlatformPasswordReset } = await import("@/app/plataforma/recuperar/actions");
+      const f = new FormData();
+      // email de un usuario de B y datos de B en el form: en la plataforma solo se busca en `_platform`
+      f.set("email", seedEmail("B", "presidente"));
+      for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);
+      const onA = await h.invoke(() => requestPlatformPasswordReset(undefined, f));
+      const onPlatform = await h.withRequest("platform-host", () => h.invoke(() => requestPlatformPasswordReset(undefined, f)));
+      await drainAfter();
+      // el pedido real corrió en `_platform` (sumó su fila de throttle); se borra para que la huella de `_platform` no cambie
+      const throttle = await rowsOf(h, "select login_email from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0'", [PLATFORM_TENANT_ID]);
+      await h.db.query("delete from public.login_throttle where tenant_id = $1 and ip = '0.0.0.0'", [PLATFORM_TENANT_ID]);
+      return { onA, onPlatform, throttle };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.prec as { onA: Outcome; onPlatform: Outcome; throttle: { login_email: string }[] };
+      if (!isNotFound(r.onA)) fail("requestPlatformPasswordReset: en el host de una ONG debe dar 404", r.onA);
+      const { RESET_SENT_MESSAGE } = await import("@/app/recuperar/messages");
+      if (r.onPlatform.kind !== "value" || JSON.stringify(r.onPlatform.value) !== JSON.stringify({ message: RESET_SENT_MESSAGE })) fail("requestPlatformPasswordReset: respuesta inesperada", r.onPlatform);
+      if (!r.throttle.some((t) => t.login_email === seedEmail("B", "presidente"))) fail("requestPlatformPasswordReset: el pedido no corrió en `_platform`", r.throttle);
+      // ningún enlace nuevo para B (la huella de B también lo cubre)
+      const fresh = await rowsOf(h, "select tenant_id from public.password_resets where tenant_id = $1 and created_at > now() - interval '5 minutes' and token_hash <> $2", [h.tenantIdOf("B"), sha(RESET_TOKEN_B)]);
+      if (fresh.length) fail("requestPlatformPasswordReset: se creó un enlace para un usuario de B", fresh);
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
  * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
@@ -1220,8 +1321,6 @@ export const IDOR_PENDING: Record<string, number> = {
   "src/app/admin/socios/convert-actions.ts#getConvertPrefill": 24,
   // src/app/api/admin/badges/route.ts
   "src/app/api/admin/badges/route.ts#GET": 24,
-  // src/app/invitacion/[token]/actions.ts
-  "src/app/invitacion/[token]/actions.ts#setPassword": 24,
   // src/app/login/actions.ts
   "src/app/login/actions.ts#signIn": 24,
   "src/app/login/actions.ts#signOut": 24,
