@@ -12,23 +12,45 @@ export type HostResolution =
 export const HOST_CACHE_TTL_MS = 30_000;
 export const HOST_CACHE_NEGATIVE_TTL_MS = 5_000;
 export const HOST_CACHE_MAX = 1_000;
+// Límite propio y menor para not_found: hosts inventados (bots, escaneos) llenan solo este lugar
+// y nunca desalojan las ONG reales.
+export const HOST_CACHE_NEGATIVE_MAX = 200;
 
 export interface HostCache {
   get(host: string): HostResolution | undefined;
-  set(host: string, r: HostResolution): void;
+  /** `tenantId`: la ONG de una redirección, para que invalidateTenant también la borre. */
+  set(host: string, r: HostResolution, tenantId?: string): void;
   invalidateHost(host: string): void;
   invalidateTenant(tenantId: string): void;
   clear(): void;
 }
 
-type Entry = { r: HostResolution; expiresAt: number };
+type Entry = { r: HostResolution; expiresAt: number; tenantId: string | null };
 
-export function createHostCache(opts: { ttlMs: number; negativeTtlMs: number; maxEntries: number; now?: () => number }): HostCache {
+export function createHostCache(opts: {
+  ttlMs: number;
+  negativeTtlMs: number;
+  maxEntries: number;
+  maxNegativeEntries?: number;
+  now?: () => number;
+}): HostCache {
   const now = opts.now ?? Date.now;
-  // Map conserva el orden de inserción: la primera clave es la más vieja.
-  const map = new Map<string, Entry>();
+  const maxNegative = opts.maxNegativeEntries ?? Math.min(HOST_CACHE_NEGATIVE_MAX, opts.maxEntries);
+  // Dos mapas: resultados reales y not_found. Map conserva el orden de inserción: la primera clave es la más vieja.
+  const real = new Map<string, Entry>();
+  const negative = new Map<string, Entry>();
+
+  const trim = (map: Map<string, Entry>, max: number) => {
+    while (map.size > max) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  };
+
   return {
     get(host) {
+      const map = real.has(host) ? real : negative;
       const e = map.get(host);
       if (!e) return undefined;
       if (now() >= e.expiresAt) {
@@ -37,24 +59,30 @@ export function createHostCache(opts: { ttlMs: number; negativeTtlMs: number; ma
       }
       return e.r;
     },
-    set(host, r) {
-      map.delete(host); // re-guardar lo vuelve el más nuevo
-      const ttl = r.kind === "not_found" ? opts.negativeTtlMs : opts.ttlMs;
-      map.set(host, { r, expiresAt: now() + ttl });
-      while (map.size > opts.maxEntries) {
-        const oldest = map.keys().next().value;
-        if (oldest === undefined) break;
-        map.delete(oldest);
+    set(host, r, tenantId) {
+      // re-guardar lo vuelve el más nuevo, y un host vive en un solo mapa
+      real.delete(host);
+      negative.delete(host);
+      if (r.kind === "not_found") {
+        negative.set(host, { r, expiresAt: now() + opts.negativeTtlMs, tenantId: null });
+        trim(negative, maxNegative);
+        return;
       }
+      const id = r.kind === "tenant" ? r.tenant.id : (tenantId ?? null);
+      real.set(host, { r, expiresAt: now() + opts.ttlMs, tenantId: id });
+      trim(real, opts.maxEntries);
     },
     invalidateHost(host) {
-      map.delete(host);
+      real.delete(host);
+      negative.delete(host);
     },
     invalidateTenant(tenantId) {
-      for (const [host, e] of map) if (e.r.kind === "tenant" && e.r.tenant.id === tenantId) map.delete(host);
+      // borra los hosts de la ONG y sus redirecciones de slug viejo
+      for (const [host, e] of real) if (e.tenantId === tenantId) real.delete(host);
     },
     clear() {
-      map.clear();
+      real.clear();
+      negative.clear();
     },
   };
 }
@@ -64,4 +92,5 @@ export const hostCache: HostCache = createHostCache({
   ttlMs: HOST_CACHE_TTL_MS,
   negativeTtlMs: HOST_CACHE_NEGATIVE_TTL_MS,
   maxEntries: HOST_CACHE_MAX,
+  maxNegativeEntries: HOST_CACHE_NEGATIVE_MAX,
 });

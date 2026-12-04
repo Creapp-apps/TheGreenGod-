@@ -372,6 +372,16 @@ describe("resolveHost (Task 3)", () => {
     await expect(resolve("ong-vieja.miong.com.ar")).resolves.toEqual({ kind: "redirect", location: "https://ong-a.miong.com.ar" });
   });
 
+  test("dominio propio VERIFICADO del tenant _platform → not_found", async () => {
+    const h = "plataforma-propio.resolve.test";
+    await addDomain(PLATFORM_TENANT, h, true);
+    try {
+      await expect(resolve(h)).resolves.toEqual({ kind: "not_found" });
+    } finally {
+      await db.query("delete from public.tenant_domains where hostname = $1", [h]);
+    }
+  });
+
   test("host del tenant _platform por subdominio → not_found", async () => {
     const { rows } = await db.query("select slug from public.tenants where id = $1", [PLATFORM_TENANT]);
     await expect(resolve(`${rows[0].slug}.miong.com.ar`)).resolves.toEqual({ kind: "not_found" });

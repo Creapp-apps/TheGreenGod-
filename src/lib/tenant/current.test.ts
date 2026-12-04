@@ -57,6 +57,12 @@ describe("getTenant", () => {
     await expect(getTenant()).rejects.toBeInstanceOf(TenantResolutionError);
   });
 
+  it.each(["PLATFORM_HOST", "MIONG_ROOT_DOMAIN"])("lanza si falta %s aunque la firma sea válida", async (key) => {
+    requestHeaders = signedFor(A);
+    vi.stubEnv(key, "");
+    await expect(getTenant()).rejects.toBeInstanceOf(TenantResolutionError);
+  });
+
   it("en el host de plataforma devuelve el tenant _platform", async () => {
     requestHeaders = signedFor(PLATFORM);
     await expect(getTenant()).resolves.toEqual(PLATFORM);

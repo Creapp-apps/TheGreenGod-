@@ -91,6 +91,14 @@ describe("resolveHost", () => {
     });
   });
 
+  test("la redirección en caché queda ligada a su ONG: invalidateTenant la borra", async () => {
+    const { client } = fakeClient({ tenant_slug_redirects: { data: { tenant_id: "a-id", tenants: { slug: "ong-nueva", status: "active" } }, error: null } });
+    await resolveHost("ong-vieja.miong.com.ar", cfg, { cache, client });
+    expect(cache.get("ong-vieja.miong.com.ar")).toMatchObject({ kind: "redirect" });
+    cache.invalidateTenant("a-id");
+    expect(cache.get("ong-vieja.miong.com.ar")).toBeUndefined();
+  });
+
   test("slug viejo de ONG no activa → not_found", async () => {
     const { client } = fakeClient({ tenant_slug_redirects: { data: { tenant_id: "a-id", tenants: { slug: "ong-nueva", status: "suspended" } }, error: null } });
     await expect(resolveHost("ong-vieja.miong.com.ar", cfg, { cache, client })).resolves.toEqual({ kind: "not_found" });

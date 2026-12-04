@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { createHostCache, HOST_CACHE_MAX, HOST_CACHE_NEGATIVE_TTL_MS, HOST_CACHE_TTL_MS, type HostResolution } from "./host-cache";
+import {
+  createHostCache,
+  HOST_CACHE_MAX,
+  HOST_CACHE_NEGATIVE_MAX,
+  HOST_CACHE_NEGATIVE_TTL_MS,
+  HOST_CACHE_TTL_MS,
+  type HostResolution,
+} from "./host-cache";
 
 const tenant = (id: string, host: string): HostResolution => ({ kind: "tenant", tenant: { id, slug: id, name: id.toUpperCase(), host } });
 
@@ -49,6 +56,40 @@ describe("hostCache", () => {
     expect(cache.get("b.test")).toBeDefined();
     cache.clear();
     expect(cache.get("b.test")).toBeUndefined();
+  });
+
+  test("constante del límite de not_found", () => {
+    expect(HOST_CACHE_NEGATIVE_MAX).toBe(200);
+  });
+
+  test("muchos not_found no desalojan ONG reales; los not_found tienen su propio límite", () => {
+    let t = 0;
+    const cache = createHostCache({ ttlMs: 30_000, negativeTtlMs: 5_000, maxEntries: 3, maxNegativeEntries: 2, now: () => t });
+    cache.set("a.test", tenant("a", "a.test"));
+    for (let i = 0; i < 50; i++) cache.set(`x${i}.test`, { kind: "not_found" });
+    expect(cache.get("a.test")).toBeDefined();
+    // solo quedan los 2 not_found más nuevos
+    expect(cache.get("x47.test")).toBeUndefined();
+    expect(cache.get("x48.test")).toEqual({ kind: "not_found" });
+    expect(cache.get("x49.test")).toEqual({ kind: "not_found" });
+  });
+
+  test("un host que pasa de not_found a real (y al revés) no queda duplicado", () => {
+    const { cache } = make();
+    cache.set("a.test", { kind: "not_found" });
+    cache.set("a.test", tenant("a", "a.test"));
+    expect(cache.get("a.test")).toMatchObject({ kind: "tenant" });
+    cache.set("a.test", { kind: "not_found" });
+    expect(cache.get("a.test")).toEqual({ kind: "not_found" });
+  });
+
+  test("invalidateTenant también borra las redirecciones de esa ONG", () => {
+    const { cache } = make();
+    cache.set("vieja.test", { kind: "redirect", location: "https://a.test" }, "a");
+    cache.set("otra.test", { kind: "redirect", location: "https://b.test" }, "b");
+    cache.invalidateTenant("a");
+    expect(cache.get("vieja.test")).toBeUndefined();
+    expect(cache.get("otra.test")).toBeDefined();
   });
 
   test("no supera maxEntries (saca el más viejo)", () => {

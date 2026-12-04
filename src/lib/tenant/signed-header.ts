@@ -32,6 +32,9 @@ export function tenantHeaderSecret(env: Record<string, string | undefined> = pro
  * un header copiado de una ONG no vale en el host de otra.
  */
 export function signTenant(t: ResolvedTenant, secret: string): string {
+  // `|` separa los campos: si id, slug o host lo trajeran, dos tenants distintos firmarían igual.
+  // El nombre no hace falta: viaja con encodeURIComponent, que codifica `|`.
+  if ([t.id, t.slug, t.host].some((v) => v.includes("|"))) throw new Error("signTenant: `|` no permitido en id, slug ni host");
   return createHmac("sha256", secret)
     .update(`${VERSION}|${t.id}|${t.slug}|${t.host}|${encodeURIComponent(t.name)}`)
     .digest("base64url");
@@ -84,6 +87,8 @@ export function readSignedTenant(h: Headers, secret: string): ResolvedTenant | n
   if (name === null) return null;
 
   const tenant: ResolvedTenant = { id, slug, host, name };
+  // Un `|` en id o slug (inyectado por el cliente) no puede tener firma válida: null, sin lanzar.
+  if (id.includes("|") || slug.includes("|")) return null;
   const expected = Buffer.from(signTenant(tenant, secret), "utf8");
   const given = Buffer.from(sig, "utf8");
   // timingSafeEqual lanza si los largos difieren: se descarta antes (el largo no es secreto).

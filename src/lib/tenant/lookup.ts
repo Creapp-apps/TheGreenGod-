@@ -32,8 +32,9 @@ export async function resolveHost(
   if (hit) return hit;
 
   const client = deps.client ?? (createAdminClient() as unknown as SupabaseClient<Database>);
-  const result = cls.kind === "custom" ? await byCustomDomain(client, cls.hostname, host) : await bySlug(client, cls.slug, host, cfg);
-  cache.set(host, result);
+  const { result, tenantId } =
+    cls.kind === "custom" ? { result: await byCustomDomain(client, cls.hostname, host), tenantId: undefined } : await bySlug(client, cls.slug, host, cfg);
+  cache.set(host, result, tenantId);
   return result;
 }
 
@@ -51,7 +52,13 @@ async function byCustomDomain(client: SupabaseClient<Database>, hostname: string
   return { kind: "tenant", tenant: { id: t.id, slug: t.slug, name: t.name, host } };
 }
 
-async function bySlug(client: SupabaseClient<Database>, slug: string, host: string, cfg: HostConfig): Promise<HostResolution> {
+/** Devuelve también la ONG de una redirección, para que la caché la pueda invalidar por ONG. */
+async function bySlug(
+  client: SupabaseClient<Database>,
+  slug: string,
+  host: string,
+  cfg: HostConfig,
+): Promise<{ result: HostResolution; tenantId?: string }> {
   const { data, error } = await client
     .from("tenants")
     .select("id, slug, name, status")
@@ -60,7 +67,7 @@ async function bySlug(client: SupabaseClient<Database>, slug: string, host: stri
     .neq("id", PLATFORM_TENANT_ID)
     .maybeSingle();
   if (error) throw new Error(`resolveHost: ${error.message}`);
-  if (data) return { kind: "tenant", tenant: { id: data.id, slug: data.slug, name: data.name, host } };
+  if (data) return { result: { kind: "tenant", tenant: { id: data.id, slug: data.slug, name: data.name, host } } };
 
   // Slug viejo: redirige al slug actual de esa ONG, solo si sigue activa.
   const red = await client
@@ -71,6 +78,6 @@ async function bySlug(client: SupabaseClient<Database>, slug: string, host: stri
   if (red.error) throw new Error(`resolveHost: ${red.error.message}`);
   const t = one((red.data as { tenants?: Pick<TenantRow, "slug" | "status"> | Pick<TenantRow, "slug" | "status">[] } | null)?.tenants);
   const tenantId = (red.data as { tenant_id?: string } | null)?.tenant_id;
-  if (!t || t.status !== "active" || tenantId === PLATFORM_TENANT_ID) return { kind: "not_found" };
-  return { kind: "redirect", location: `https://${t.slug}.${cfg.rootDomain}` };
+  if (!t || !tenantId || t.status !== "active" || tenantId === PLATFORM_TENANT_ID) return { result: { kind: "not_found" } };
+  return { result: { kind: "redirect", location: `https://${t.slug}.${cfg.rootDomain}` }, tenantId };
 }

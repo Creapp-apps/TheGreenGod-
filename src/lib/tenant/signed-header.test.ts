@@ -42,6 +42,23 @@ describe("signTenant", () => {
   it("cambia con otro secreto", () => {
     expect(signTenant(A, secret)).not.toBe(signTenant(A, "t".repeat(32)));
   });
+
+  // `|` separa los campos firmados: `a|b` + `c` firmaría igual que `a` + `b|c`.
+  it.each(["id", "slug", "host"] as const)("lanza si %s trae `|`", (field) => {
+    expect(() => signTenant({ ...A, [field]: `${A[field]}|x` }, secret)).toThrow();
+  });
+
+  it("el nombre puede traer `|` (viaja codificado)", () => {
+    expect(() => signTenant({ ...A, name: "A | B" }, secret)).not.toThrow();
+  });
+});
+
+describe("readSignedTenant con `|` inyectado", () => {
+  it("devuelve null (no lanza) si el cliente manda un id con `|`", () => {
+    const h = signed();
+    h.set(TENANT_HEADERS.id, `${A.id}|x`);
+    expect(readSignedTenant(h, secret)).toBeNull();
+  });
 });
 
 describe("writeTenantHeaders / readSignedTenant", () => {
