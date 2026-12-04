@@ -25,712 +25,916 @@ export type Database = {
           Tables: {
             "appointments": {
                   Row: {
-                    "contact_id": string,"created_at": string,"created_by": string | null,"doctor_id": string,"ends_at": string,"fee_amount": number | null,"id": string,"lead_id": string | null,"meeting_url": string | null,"member_id": string | null,"notes": string | null,"origin": string,"starts_at": string,"status": string,"updated_at": string
+                    "contact_id": string,"created_at": string,"created_by": string | null,"doctor_id": string,"ends_at": string,"fee_amount": number | null,"id": string,"lead_id": string | null,"meeting_url": string | null,"member_id": string | null,"notes": string | null,"origin": string,"starts_at": string,"status": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "contact_id": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"ends_at": string,"fee_amount"?: number | null,"id"?: string,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"starts_at": string,"status"?: string,"updated_at"?: string
+                    "contact_id": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"ends_at": string,"fee_amount"?: number | null,"id"?: string,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"starts_at": string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "contact_id"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"ends_at"?: string,"fee_amount"?: number | null,"id"?: string,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"starts_at"?: string,"status"?: string,"updated_at"?: string
+                    "contact_id"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"ends_at"?: string,"fee_amount"?: number | null,"id"?: string,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"starts_at"?: string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "appointments_contact_id_fkey"
-      columns: ["contact_id"]
+      columns: ["tenant_id","contact_id"]
 isOneToOne: false
       referencedRelation: "contacts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "appointments_created_by_fkey"
-      columns: ["created_by"]
+      columns: ["tenant_id","created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "appointments_doctor_id_fkey"
-      columns: ["doctor_id"]
+      columns: ["tenant_id","doctor_id"]
 isOneToOne: false
       referencedRelation: "doctors"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "appointments_lead_id_fkey"
-      columns: ["lead_id"]
+      columns: ["tenant_id","lead_id"]
 isOneToOne: false
       referencedRelation: "leads"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "appointments_member_id_fkey"
-      columns: ["member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "appointments_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"asociacion_borradores": {
                   Row: {
-                    "conversation_id": string,"created_at": string,"data": NonNullable<Json>,"expires_at": string | null,"id": string,"links_issued": number,"links_window_start": string | null,"token_hash": string | null,"used_at": string | null
+                    "conversation_id": string,"created_at": string,"data": NonNullable<Json>,"expires_at": string | null,"id": string,"links_issued": number,"links_window_start": string | null,"tenant_id": string,"token_hash": string | null,"used_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"token_hash"?: string | null,"used_at"?: string | null
+                    "conversation_id": string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"tenant_id"?: string,"token_hash"?: string | null,"used_at"?: string | null
                   }
                   Update: {
-                    "conversation_id"?: string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"token_hash"?: string | null,"used_at"?: string | null
+                    "conversation_id"?: string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"tenant_id"?: string,"token_hash"?: string | null,"used_at"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "asociacion_borradores_conversation_id_fkey"
-      columns: ["conversation_id"]
-isOneToOne: true
+      columns: ["tenant_id","conversation_id"]
+isOneToOne: false
       referencedRelation: "conversations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "asociacion_borradores_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"business_settings": {
                   Row: {
-                    "key": string,"updated_at": string,"value": NonNullable<Json>
+                    "key": string,"tenant_id": string,"updated_at": string,"value": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "key": string,"updated_at"?: string,"value": NonNullable<Json>
+                    "key": string,"tenant_id"?: string,"updated_at"?: string,"value": NonNullable<Json>
                   }
                   Update: {
-                    "key"?: string,"updated_at"?: string,"value"?: NonNullable<Json>
+                    "key"?: string,"tenant_id"?: string,"updated_at"?: string,"value"?: NonNullable<Json>
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "business_settings_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"case_events": {
                   Row: {
-                    "case_id": string,"channel": string | null,"created_at": string,"from_status": string | null,"id": string,"message": string | null,"scheduled_for": string | null,"status": string,"to_status": string | null,"type": string
+                    "case_id": string,"channel": string | null,"created_at": string,"from_status": string | null,"id": string,"message": string | null,"scheduled_for": string | null,"status": string,"tenant_id": string,"to_status": string | null,"type": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "case_id": string,"channel"?: string | null,"created_at"?: string,"from_status"?: string | null,"id"?: string,"message"?: string | null,"scheduled_for"?: string | null,"status"?: string,"to_status"?: string | null,"type": string
+                    "case_id": string,"channel"?: string | null,"created_at"?: string,"from_status"?: string | null,"id"?: string,"message"?: string | null,"scheduled_for"?: string | null,"status"?: string,"tenant_id"?: string,"to_status"?: string | null,"type": string
                   }
                   Update: {
-                    "case_id"?: string,"channel"?: string | null,"created_at"?: string,"from_status"?: string | null,"id"?: string,"message"?: string | null,"scheduled_for"?: string | null,"status"?: string,"to_status"?: string | null,"type"?: string
+                    "case_id"?: string,"channel"?: string | null,"created_at"?: string,"from_status"?: string | null,"id"?: string,"message"?: string | null,"scheduled_for"?: string | null,"status"?: string,"tenant_id"?: string,"to_status"?: string | null,"type"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "case_events_case_id_fkey"
-      columns: ["case_id"]
+      columns: ["tenant_id","case_id"]
 isOneToOne: false
       referencedRelation: "reprocann_cases"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "case_events_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"consents": {
                   Row: {
-                    "accepted_at": string,"contact_id": string | null,"id": string,"kind": string,"text_version": string | null
+                    "accepted_at": string,"contact_id": string | null,"id": string,"kind": string,"tenant_id": string,"text_version": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_at"?: string,"contact_id"?: string | null,"id"?: string,"kind": string,"text_version"?: string | null
+                    "accepted_at"?: string,"contact_id"?: string | null,"id"?: string,"kind": string,"tenant_id"?: string,"text_version"?: string | null
                   }
                   Update: {
-                    "accepted_at"?: string,"contact_id"?: string | null,"id"?: string,"kind"?: string,"text_version"?: string | null
+                    "accepted_at"?: string,"contact_id"?: string | null,"id"?: string,"kind"?: string,"tenant_id"?: string,"text_version"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "consents_contact_id_fkey"
-      columns: ["contact_id"]
+      columns: ["tenant_id","contact_id"]
 isOneToOne: false
       referencedRelation: "contacts"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "consents_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"contacts": {
                   Row: {
-                    "created_at": string,"display_name": string | null,"email": string | null,"id": string,"phone": string | null
+                    "created_at": string,"display_name": string | null,"email": string | null,"id": string,"phone": string | null,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"display_name"?: string | null,"email"?: string | null,"id"?: string,"phone"?: string | null
+                    "created_at"?: string,"display_name"?: string | null,"email"?: string | null,"id"?: string,"phone"?: string | null,"tenant_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"display_name"?: string | null,"email"?: string | null,"id"?: string,"phone"?: string | null
+                    "created_at"?: string,"display_name"?: string | null,"email"?: string | null,"id"?: string,"phone"?: string | null,"tenant_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "contacts_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"conversations": {
                   Row: {
-                    "assigned_to": string | null,"bot_active": boolean,"bot_nudged_at": string | null,"bot_state": string | null,"bot_waiting_since": string | null,"channel": string,"contact_handle": string | null,"contact_id": string | null,"contact_name": string | null,"created_at": string,"external_id": string,"handled_by": string,"id": string,"last_inbound_at": string | null,"last_message_at": string | null,"last_message_preview": string | null,"lead_id": string | null,"unread": number
+                    "assigned_to": string | null,"bot_active": boolean,"bot_nudged_at": string | null,"bot_state": string | null,"bot_waiting_since": string | null,"channel": string,"contact_handle": string | null,"contact_id": string | null,"contact_name": string | null,"created_at": string,"external_id": string,"handled_by": string,"id": string,"last_inbound_at": string | null,"last_message_at": string | null,"last_message_preview": string | null,"lead_id": string | null,"tenant_id": string,"unread": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "assigned_to"?: string | null,"bot_active"?: boolean,"bot_nudged_at"?: string | null,"bot_state"?: string | null,"bot_waiting_since"?: string | null,"channel": string,"contact_handle"?: string | null,"contact_id"?: string | null,"contact_name"?: string | null,"created_at"?: string,"external_id": string,"handled_by"?: string,"id"?: string,"last_inbound_at"?: string | null,"last_message_at"?: string | null,"last_message_preview"?: string | null,"lead_id"?: string | null,"unread"?: number
+                    "assigned_to"?: string | null,"bot_active"?: boolean,"bot_nudged_at"?: string | null,"bot_state"?: string | null,"bot_waiting_since"?: string | null,"channel": string,"contact_handle"?: string | null,"contact_id"?: string | null,"contact_name"?: string | null,"created_at"?: string,"external_id": string,"handled_by"?: string,"id"?: string,"last_inbound_at"?: string | null,"last_message_at"?: string | null,"last_message_preview"?: string | null,"lead_id"?: string | null,"tenant_id"?: string,"unread"?: number
                   }
                   Update: {
-                    "assigned_to"?: string | null,"bot_active"?: boolean,"bot_nudged_at"?: string | null,"bot_state"?: string | null,"bot_waiting_since"?: string | null,"channel"?: string,"contact_handle"?: string | null,"contact_id"?: string | null,"contact_name"?: string | null,"created_at"?: string,"external_id"?: string,"handled_by"?: string,"id"?: string,"last_inbound_at"?: string | null,"last_message_at"?: string | null,"last_message_preview"?: string | null,"lead_id"?: string | null,"unread"?: number
+                    "assigned_to"?: string | null,"bot_active"?: boolean,"bot_nudged_at"?: string | null,"bot_state"?: string | null,"bot_waiting_since"?: string | null,"channel"?: string,"contact_handle"?: string | null,"contact_id"?: string | null,"contact_name"?: string | null,"created_at"?: string,"external_id"?: string,"handled_by"?: string,"id"?: string,"last_inbound_at"?: string | null,"last_message_at"?: string | null,"last_message_preview"?: string | null,"lead_id"?: string | null,"tenant_id"?: string,"unread"?: number
                   }
                   Relationships: [
                     {
       foreignKeyName: "conversations_assigned_to_fkey"
-      columns: ["assigned_to"]
+      columns: ["tenant_id","assigned_to"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "conversations_contact_id_fkey"
-      columns: ["contact_id"]
+      columns: ["tenant_id","contact_id"]
 isOneToOne: false
       referencedRelation: "contacts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "conversations_lead_id_fkey"
-      columns: ["lead_id"]
+      columns: ["tenant_id","lead_id"]
 isOneToOne: false
       referencedRelation: "leads"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "conversations_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"dispensations": {
                   Row: {
-                    "created_at": string,"dispensed_at": string,"dispensed_by": string | null,"id": string,"member_dni": string,"member_id": string,"member_name": string,"notes": string | null,"product": string,"quantity": number,"strain_id": string | null,"strain_name": string,"ticket_number": number,"unit": string,"void_reason": string | null,"voided_at": string | null
+                    "created_at": string,"dispensed_at": string,"dispensed_by": string | null,"id": string,"member_dni": string,"member_id": string,"member_name": string,"notes": string | null,"product": string,"quantity": number,"strain_id": string | null,"strain_name": string,"tenant_id": string,"ticket_number": number,"unit": string,"void_reason": string | null,"voided_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"dispensed_at"?: string,"dispensed_by"?: string | null,"id"?: string,"member_dni": string,"member_id": string,"member_name": string,"notes"?: string | null,"product"?: string,"quantity": number,"strain_id"?: string | null,"strain_name": string,"ticket_number"?: number,"unit"?: string,"void_reason"?: string | null,"voided_at"?: string | null
+                    "created_at"?: string,"dispensed_at"?: string,"dispensed_by"?: string | null,"id"?: string,"member_dni": string,"member_id": string,"member_name": string,"notes"?: string | null,"product"?: string,"quantity": number,"strain_id"?: string | null,"strain_name": string,"tenant_id"?: string,"ticket_number": number,"unit"?: string,"void_reason"?: string | null,"voided_at"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"dispensed_at"?: string,"dispensed_by"?: string | null,"id"?: string,"member_dni"?: string,"member_id"?: string,"member_name"?: string,"notes"?: string | null,"product"?: string,"quantity"?: number,"strain_id"?: string | null,"strain_name"?: string,"ticket_number"?: number,"unit"?: string,"void_reason"?: string | null,"voided_at"?: string | null
+                    "created_at"?: string,"dispensed_at"?: string,"dispensed_by"?: string | null,"id"?: string,"member_dni"?: string,"member_id"?: string,"member_name"?: string,"notes"?: string | null,"product"?: string,"quantity"?: number,"strain_id"?: string | null,"strain_name"?: string,"tenant_id"?: string,"ticket_number"?: number,"unit"?: string,"void_reason"?: string | null,"voided_at"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "dispensations_dispensed_by_fkey"
-      columns: ["dispensed_by"]
+      columns: ["tenant_id","dispensed_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "dispensations_member_id_fkey"
-      columns: ["member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "dispensations_strain_id_fkey"
-      columns: ["strain_id"]
+      columns: ["tenant_id","strain_id"]
 isOneToOne: false
       referencedRelation: "strains"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "dispensations_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"doctor_availability": {
                   Row: {
-                    "active": boolean,"doctor_id": string,"end_time": string,"id": string,"slot_minutes": number,"start_time": string,"weekday": number
+                    "active": boolean,"doctor_id": string,"end_time": string,"id": string,"slot_minutes": number,"start_time": string,"tenant_id": string,"weekday": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"doctor_id": string,"end_time": string,"id"?: string,"slot_minutes"?: number,"start_time": string,"weekday": number
+                    "active"?: boolean,"doctor_id": string,"end_time": string,"id"?: string,"slot_minutes"?: number,"start_time": string,"tenant_id"?: string,"weekday": number
                   }
                   Update: {
-                    "active"?: boolean,"doctor_id"?: string,"end_time"?: string,"id"?: string,"slot_minutes"?: number,"start_time"?: string,"weekday"?: number
+                    "active"?: boolean,"doctor_id"?: string,"end_time"?: string,"id"?: string,"slot_minutes"?: number,"start_time"?: string,"tenant_id"?: string,"weekday"?: number
                   }
                   Relationships: [
                     {
       foreignKeyName: "doctor_availability_doctor_id_fkey"
-      columns: ["doctor_id"]
+      columns: ["tenant_id","doctor_id"]
 isOneToOne: false
       referencedRelation: "doctors"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "doctor_availability_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"doctor_time_off": {
                   Row: {
-                    "date": string,"doctor_id": string,"end_time": string | null,"id": string,"reason": string | null,"start_time": string | null
+                    "date": string,"doctor_id": string,"end_time": string | null,"id": string,"reason": string | null,"start_time": string | null,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "date": string,"doctor_id": string,"end_time"?: string | null,"id"?: string,"reason"?: string | null,"start_time"?: string | null
+                    "date": string,"doctor_id": string,"end_time"?: string | null,"id"?: string,"reason"?: string | null,"start_time"?: string | null,"tenant_id"?: string
                   }
                   Update: {
-                    "date"?: string,"doctor_id"?: string,"end_time"?: string | null,"id"?: string,"reason"?: string | null,"start_time"?: string | null
+                    "date"?: string,"doctor_id"?: string,"end_time"?: string | null,"id"?: string,"reason"?: string | null,"start_time"?: string | null,"tenant_id"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "doctor_time_off_doctor_id_fkey"
-      columns: ["doctor_id"]
+      columns: ["tenant_id","doctor_id"]
 isOneToOne: false
       referencedRelation: "doctors"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "doctor_time_off_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"doctors": {
                   Row: {
-                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"updated_at": string
+                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"updated_at"?: string
+                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"updated_at"?: string
+                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "doctors_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"finance_accounts": {
                   Row: {
-                    "created_at": string,"id": string,"kind": string,"name": string,"opening_balance": number
+                    "created_at": string,"id": string,"kind": string,"name": string,"opening_balance": number,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"kind": string,"name": string,"opening_balance"?: number
+                    "created_at"?: string,"id"?: string,"kind": string,"name": string,"opening_balance"?: number,"tenant_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"opening_balance"?: number
+                    "created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"opening_balance"?: number,"tenant_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "finance_accounts_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"finance_categories": {
                   Row: {
-                    "active": boolean,"created_at": string,"id": string,"kind": string,"name": string,"system": boolean
+                    "active": boolean,"created_at": string,"id": string,"kind": string,"name": string,"system": boolean,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind": string,"name": string,"system"?: boolean
+                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind": string,"name": string,"system"?: boolean,"tenant_id"?: string
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"system"?: boolean
+                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"system"?: boolean,"tenant_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "finance_categories_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"finance_movements": {
                   Row: {
-                    "account_id": string,"amount": number,"category_id": string | null,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"kind": string,"member_id": string | null,"occurred_on": string,"transfer_group_id": string | null
+                    "account_id": string,"amount": number,"category_id": string | null,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"kind": string,"member_id": string | null,"occurred_on": string,"tenant_id": string,"transfer_group_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"amount": number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind": string,"member_id"?: string | null,"occurred_on"?: string,"transfer_group_id"?: string | null
+                    "account_id": string,"amount": number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind": string,"member_id"?: string | null,"occurred_on"?: string,"tenant_id"?: string,"transfer_group_id"?: string | null
                   }
                   Update: {
-                    "account_id"?: string,"amount"?: number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind"?: string,"member_id"?: string | null,"occurred_on"?: string,"transfer_group_id"?: string | null
+                    "account_id"?: string,"amount"?: number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind"?: string,"member_id"?: string | null,"occurred_on"?: string,"tenant_id"?: string,"transfer_group_id"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "finance_movements_account_id_fkey"
-      columns: ["account_id"]
-isOneToOne: false
-      referencedRelation: "finance_account_balances"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "finance_movements_account_id_fkey"
-      columns: ["account_id"]
+      columns: ["tenant_id","account_id"]
 isOneToOne: false
       referencedRelation: "finance_accounts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "finance_movements_category_id_fkey"
-      columns: ["category_id"]
+      columns: ["tenant_id","category_id"]
 isOneToOne: false
       referencedRelation: "finance_categories"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "finance_movements_created_by_fkey"
-      columns: ["created_by"]
+      columns: ["tenant_id","created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "finance_movements_member_id_fkey"
-      columns: ["member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "finance_movements_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"lead_events": {
                   Row: {
-                    "actor_id": string | null,"created_at": string,"data": Json | null,"id": string,"kind": string,"lead_id": string
+                    "actor_id": string | null,"created_at": string,"data": Json | null,"id": string,"kind": string,"lead_id": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "actor_id"?: string | null,"created_at"?: string,"data"?: Json | null,"id"?: string,"kind": string,"lead_id": string
+                    "actor_id"?: string | null,"created_at"?: string,"data"?: Json | null,"id"?: string,"kind": string,"lead_id": string,"tenant_id"?: string
                   }
                   Update: {
-                    "actor_id"?: string | null,"created_at"?: string,"data"?: Json | null,"id"?: string,"kind"?: string,"lead_id"?: string
+                    "actor_id"?: string | null,"created_at"?: string,"data"?: Json | null,"id"?: string,"kind"?: string,"lead_id"?: string,"tenant_id"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "lead_events_actor_id_fkey"
-      columns: ["actor_id"]
+      columns: ["tenant_id","actor_id"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "lead_events_lead_id_fkey"
-      columns: ["lead_id"]
+      columns: ["tenant_id","lead_id"]
 isOneToOne: false
       referencedRelation: "leads"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "lead_events_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"leads": {
                   Row: {
-                    "assigned_to": string | null,"channel_source": string | null,"classification": string | null,"codigo_vinculacion": string | null,"contact_id": string | null,"converted_member_id": string | null,"created_at": string,"diagnostico": string | null,"dj_firma": string | null,"dj_firmada_at": string | null,"dj_hash": string | null,"dj_texto": string | null,"dj_version": string | null,"dni": string | null,"domicilio": string | null,"edad": number | null,"id": string,"localidad": string | null,"medico_matricula": string | null,"medico_tratante": string | null,"notes": string | null,"numero_tramite": string | null,"provincia": string | null,"status": string,"updated_at": string
+                    "assigned_to": string | null,"channel_source": string | null,"classification": string | null,"codigo_vinculacion": string | null,"contact_id": string | null,"converted_member_id": string | null,"created_at": string,"diagnostico": string | null,"dj_firma": string | null,"dj_firmada_at": string | null,"dj_hash": string | null,"dj_texto": string | null,"dj_version": string | null,"dni": string | null,"domicilio": string | null,"edad": number | null,"id": string,"localidad": string | null,"medico_matricula": string | null,"medico_tratante": string | null,"notes": string | null,"numero_tramite": string | null,"provincia": string | null,"status": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assigned_to"?: string | null,"channel_source"?: string | null,"classification"?: string | null,"codigo_vinculacion"?: string | null,"contact_id"?: string | null,"converted_member_id"?: string | null,"created_at"?: string,"diagnostico"?: string | null,"dj_firma"?: string | null,"dj_firmada_at"?: string | null,"dj_hash"?: string | null,"dj_texto"?: string | null,"dj_version"?: string | null,"dni"?: string | null,"domicilio"?: string | null,"edad"?: number | null,"id"?: string,"localidad"?: string | null,"medico_matricula"?: string | null,"medico_tratante"?: string | null,"notes"?: string | null,"numero_tramite"?: string | null,"provincia"?: string | null,"status"?: string,"updated_at"?: string
+                    "assigned_to"?: string | null,"channel_source"?: string | null,"classification"?: string | null,"codigo_vinculacion"?: string | null,"contact_id"?: string | null,"converted_member_id"?: string | null,"created_at"?: string,"diagnostico"?: string | null,"dj_firma"?: string | null,"dj_firmada_at"?: string | null,"dj_hash"?: string | null,"dj_texto"?: string | null,"dj_version"?: string | null,"dni"?: string | null,"domicilio"?: string | null,"edad"?: number | null,"id"?: string,"localidad"?: string | null,"medico_matricula"?: string | null,"medico_tratante"?: string | null,"notes"?: string | null,"numero_tramite"?: string | null,"provincia"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "assigned_to"?: string | null,"channel_source"?: string | null,"classification"?: string | null,"codigo_vinculacion"?: string | null,"contact_id"?: string | null,"converted_member_id"?: string | null,"created_at"?: string,"diagnostico"?: string | null,"dj_firma"?: string | null,"dj_firmada_at"?: string | null,"dj_hash"?: string | null,"dj_texto"?: string | null,"dj_version"?: string | null,"dni"?: string | null,"domicilio"?: string | null,"edad"?: number | null,"id"?: string,"localidad"?: string | null,"medico_matricula"?: string | null,"medico_tratante"?: string | null,"notes"?: string | null,"numero_tramite"?: string | null,"provincia"?: string | null,"status"?: string,"updated_at"?: string
+                    "assigned_to"?: string | null,"channel_source"?: string | null,"classification"?: string | null,"codigo_vinculacion"?: string | null,"contact_id"?: string | null,"converted_member_id"?: string | null,"created_at"?: string,"diagnostico"?: string | null,"dj_firma"?: string | null,"dj_firmada_at"?: string | null,"dj_hash"?: string | null,"dj_texto"?: string | null,"dj_version"?: string | null,"dni"?: string | null,"domicilio"?: string | null,"edad"?: number | null,"id"?: string,"localidad"?: string | null,"medico_matricula"?: string | null,"medico_tratante"?: string | null,"notes"?: string | null,"numero_tramite"?: string | null,"provincia"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "leads_assigned_to_fkey"
-      columns: ["assigned_to"]
+      columns: ["tenant_id","assigned_to"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "leads_contact_id_fkey"
-      columns: ["contact_id"]
+      columns: ["tenant_id","contact_id"]
 isOneToOne: false
       referencedRelation: "contacts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "leads_converted_member_id_fkey"
-      columns: ["converted_member_id"]
+      columns: ["tenant_id","converted_member_id"]
 isOneToOne: false
       referencedRelation: "members"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "leads_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"member_payments": {
                   Row: {
-                    "amount": number,"created_at": string,"created_by": string | null,"id": string,"member_id": string,"movement_id": string,"paid_on": string,"period": string
+                    "amount": number,"created_at": string,"created_by": string | null,"id": string,"member_id": string,"movement_id": string,"paid_on": string,"period": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"member_id": string,"movement_id": string,"paid_on"?: string,"period": string
+                    "amount": number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"member_id": string,"movement_id": string,"paid_on"?: string,"period": string,"tenant_id"?: string
                   }
                   Update: {
-                    "amount"?: number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"member_id"?: string,"movement_id"?: string,"paid_on"?: string,"period"?: string
+                    "amount"?: number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"member_id"?: string,"movement_id"?: string,"paid_on"?: string,"period"?: string,"tenant_id"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "member_payments_created_by_fkey"
-      columns: ["created_by"]
+      columns: ["tenant_id","created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "member_payments_member_id_fkey"
-      columns: ["member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "member_payments_movement_id_fkey"
-      columns: ["movement_id"]
-isOneToOne: true
+      columns: ["tenant_id","movement_id"]
+isOneToOne: false
       referencedRelation: "finance_movements"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "member_payments_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"members": {
                   Row: {
-                    "address": string | null,"birth_date": string | null,"contact_id": string,"created_at": string,"cultivation_active": boolean,"dni": string,"fee_amount": number | null,"fee_period": string | null,"first_name": string,"id": string,"joined_at": string,"last_name": string,"last_payment_at": string | null,"next_due_date": string | null,"notes": string | null,"origin": string,"province": string | null,"source_lead_id": string | null,"status": string,"updated_at": string
+                    "address": string | null,"birth_date": string | null,"contact_id": string,"created_at": string,"cultivation_active": boolean,"dni": string,"fee_amount": number | null,"fee_period": string | null,"first_name": string,"id": string,"joined_at": string,"last_name": string,"last_payment_at": string | null,"next_due_date": string | null,"notes": string | null,"origin": string,"province": string | null,"source_lead_id": string | null,"status": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"birth_date"?: string | null,"contact_id": string,"created_at"?: string,"cultivation_active"?: boolean,"dni": string,"fee_amount"?: number | null,"fee_period"?: string | null,"first_name": string,"id"?: string,"joined_at"?: string,"last_name": string,"last_payment_at"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"origin": string,"province"?: string | null,"source_lead_id"?: string | null,"status"?: string,"updated_at"?: string
+                    "address"?: string | null,"birth_date"?: string | null,"contact_id": string,"created_at"?: string,"cultivation_active"?: boolean,"dni": string,"fee_amount"?: number | null,"fee_period"?: string | null,"first_name": string,"id"?: string,"joined_at"?: string,"last_name": string,"last_payment_at"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"origin": string,"province"?: string | null,"source_lead_id"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "address"?: string | null,"birth_date"?: string | null,"contact_id"?: string,"created_at"?: string,"cultivation_active"?: boolean,"dni"?: string,"fee_amount"?: number | null,"fee_period"?: string | null,"first_name"?: string,"id"?: string,"joined_at"?: string,"last_name"?: string,"last_payment_at"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"origin"?: string,"province"?: string | null,"source_lead_id"?: string | null,"status"?: string,"updated_at"?: string
+                    "address"?: string | null,"birth_date"?: string | null,"contact_id"?: string,"created_at"?: string,"cultivation_active"?: boolean,"dni"?: string,"fee_amount"?: number | null,"fee_period"?: string | null,"first_name"?: string,"id"?: string,"joined_at"?: string,"last_name"?: string,"last_payment_at"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"origin"?: string,"province"?: string | null,"source_lead_id"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "members_contact_id_fkey"
-      columns: ["contact_id"]
-isOneToOne: true
+      columns: ["tenant_id","contact_id"]
+isOneToOne: false
       referencedRelation: "contacts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "members_source_lead_id_fkey"
-      columns: ["source_lead_id"]
+      columns: ["tenant_id","source_lead_id"]
 isOneToOne: false
       referencedRelation: "leads"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "members_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"messages": {
                   Row: {
-                    "conversation_id": string,"created_at": string,"direction": string,"external_id": string | null,"id": string,"media_type": string | null,"media_url": string | null,"status": string | null,"text": string | null
+                    "conversation_id": string,"created_at": string,"direction": string,"external_id": string | null,"id": string,"media_type": string | null,"media_url": string | null,"status": string | null,"tenant_id": string,"text": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"created_at"?: string,"direction": string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"status"?: string | null,"text"?: string | null
+                    "conversation_id": string,"created_at"?: string,"direction": string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"status"?: string | null,"tenant_id"?: string,"text"?: string | null
                   }
                   Update: {
-                    "conversation_id"?: string,"created_at"?: string,"direction"?: string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"status"?: string | null,"text"?: string | null
+                    "conversation_id"?: string,"created_at"?: string,"direction"?: string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"status"?: string | null,"tenant_id"?: string,"text"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "messages_conversation_id_fkey"
-      columns: ["conversation_id"]
+      columns: ["tenant_id","conversation_id"]
 isOneToOne: false
       referencedRelation: "conversations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "messages_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"org_documents": {
                   Row: {
-                    "doc_key": string,"file_name": string,"file_path": string,"id": string,"mime": string,"size_bytes": number,"uploaded_at": string,"uploaded_by": string | null
+                    "doc_key": string,"file_name": string,"file_path": string,"id": string,"mime": string,"size_bytes": number,"tenant_id": string,"uploaded_at": string,"uploaded_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "doc_key": string,"file_name": string,"file_path": string,"id"?: string,"mime": string,"size_bytes": number,"uploaded_at"?: string,"uploaded_by"?: string | null
+                    "doc_key": string,"file_name": string,"file_path": string,"id"?: string,"mime": string,"size_bytes": number,"tenant_id"?: string,"uploaded_at"?: string,"uploaded_by"?: string | null
                   }
                   Update: {
-                    "doc_key"?: string,"file_name"?: string,"file_path"?: string,"id"?: string,"mime"?: string,"size_bytes"?: number,"uploaded_at"?: string,"uploaded_by"?: string | null
+                    "doc_key"?: string,"file_name"?: string,"file_path"?: string,"id"?: string,"mime"?: string,"size_bytes"?: number,"tenant_id"?: string,"uploaded_at"?: string,"uploaded_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "org_documents_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "org_documents_uploaded_by_fkey"
-      columns: ["uploaded_by"]
+      columns: ["tenant_id","uploaded_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     }
                   ]
                 },"profiles": {
                   Row: {
-                    "active": boolean,"created_at": string,"doctor_id": string | null,"full_name": string | null,"id": string,"role": string
+                    "active": boolean,"created_at": string,"doctor_id": string | null,"full_name": string | null,"id": string,"role": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"doctor_id"?: string | null,"full_name"?: string | null,"id": string,"role"?: string
+                    "active"?: boolean,"created_at"?: string,"doctor_id"?: string | null,"full_name"?: string | null,"id": string,"role"?: string,"tenant_id"?: string
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"doctor_id"?: string | null,"full_name"?: string | null,"id"?: string,"role"?: string
+                    "active"?: boolean,"created_at"?: string,"doctor_id"?: string | null,"full_name"?: string | null,"id"?: string,"role"?: string,"tenant_id"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "profiles_doctor_id_fkey"
-      columns: ["doctor_id"]
-isOneToOne: true
+      columns: ["tenant_id","doctor_id"]
+isOneToOne: false
       referencedRelation: "doctors"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "profiles_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"public_submissions": {
                   Row: {
-                    "created_at": string,"id": string,"identity_hash": string | null,"ip_hash": string | null,"kind": string
+                    "created_at": string,"id": string,"identity_hash": string | null,"ip_hash": string | null,"kind": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"identity_hash"?: string | null,"ip_hash"?: string | null,"kind": string
+                    "created_at"?: string,"id"?: string,"identity_hash"?: string | null,"ip_hash"?: string | null,"kind": string,"tenant_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"identity_hash"?: string | null,"ip_hash"?: string | null,"kind"?: string
+                    "created_at"?: string,"id"?: string,"identity_hash"?: string | null,"ip_hash"?: string | null,"kind"?: string,"tenant_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "public_submissions_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"purchase_items": {
                   Row: {
-                    "id": string,"purchase_id": string,"quantity": number,"supply_id": string,"unit_price": number
+                    "id": string,"purchase_id": string,"quantity": number,"supply_id": string,"tenant_id": string,"unit_price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"purchase_id": string,"quantity": number,"supply_id": string,"unit_price": number
+                    "id"?: string,"purchase_id": string,"quantity": number,"supply_id": string,"tenant_id"?: string,"unit_price": number
                   }
                   Update: {
-                    "id"?: string,"purchase_id"?: string,"quantity"?: number,"supply_id"?: string,"unit_price"?: number
+                    "id"?: string,"purchase_id"?: string,"quantity"?: number,"supply_id"?: string,"tenant_id"?: string,"unit_price"?: number
                   }
                   Relationships: [
                     {
       foreignKeyName: "purchase_items_purchase_id_fkey"
-      columns: ["purchase_id"]
+      columns: ["tenant_id","purchase_id"]
 isOneToOne: false
       referencedRelation: "purchases"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "purchase_items_supply_id_fkey"
-      columns: ["supply_id"]
+      columns: ["tenant_id","supply_id"]
 isOneToOne: false
       referencedRelation: "supplies"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
-      foreignKeyName: "purchase_items_supply_id_fkey"
-      columns: ["supply_id"]
+      foreignKeyName: "purchase_items_tenant_id_fkey"
+      columns: ["tenant_id"]
 isOneToOne: false
-      referencedRelation: "supply_stock"
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"purchases": {
                   Row: {
-                    "account_id": string,"created_at": string,"created_by": string | null,"id": string,"movement_id": string,"notes": string | null,"purchased_on": string,"receipt_path": string | null,"supplier_id": string | null,"total": number
+                    "account_id": string,"created_at": string,"created_by": string | null,"id": string,"movement_id": string,"notes": string | null,"purchased_on": string,"receipt_path": string | null,"supplier_id": string | null,"tenant_id": string,"total": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"movement_id": string,"notes"?: string | null,"purchased_on"?: string,"receipt_path"?: string | null,"supplier_id"?: string | null,"total": number
+                    "account_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"movement_id": string,"notes"?: string | null,"purchased_on"?: string,"receipt_path"?: string | null,"supplier_id"?: string | null,"tenant_id"?: string,"total": number
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"movement_id"?: string,"notes"?: string | null,"purchased_on"?: string,"receipt_path"?: string | null,"supplier_id"?: string | null,"total"?: number
+                    "account_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"movement_id"?: string,"notes"?: string | null,"purchased_on"?: string,"receipt_path"?: string | null,"supplier_id"?: string | null,"tenant_id"?: string,"total"?: number
                   }
                   Relationships: [
                     {
       foreignKeyName: "purchases_account_id_fkey"
-      columns: ["account_id"]
-isOneToOne: false
-      referencedRelation: "finance_account_balances"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "purchases_account_id_fkey"
-      columns: ["account_id"]
+      columns: ["tenant_id","account_id"]
 isOneToOne: false
       referencedRelation: "finance_accounts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "purchases_created_by_fkey"
-      columns: ["created_by"]
+      columns: ["tenant_id","created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "purchases_movement_id_fkey"
-      columns: ["movement_id"]
-isOneToOne: true
+      columns: ["tenant_id","movement_id"]
+isOneToOne: false
       referencedRelation: "finance_movements"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "purchases_supplier_id_fkey"
-      columns: ["supplier_id"]
+      columns: ["tenant_id","supplier_id"]
 isOneToOne: false
       referencedRelation: "suppliers"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "purchases_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"reprocann_cases": {
                   Row: {
-                    "appointment_id": string | null,"approved_at": string | null,"codigo_vinculacion": string | null,"contact_id": string,"created_at": string,"created_by": string | null,"credential_url": string | null,"doctor_id": string | null,"expires_at": string | null,"id": string,"member_id": string | null,"notes": string | null,"rejection_reason": string | null,"status": string,"submitted_at": string | null,"updated_at": string
+                    "appointment_id": string | null,"approved_at": string | null,"codigo_vinculacion": string | null,"contact_id": string,"created_at": string,"created_by": string | null,"credential_url": string | null,"doctor_id": string | null,"expires_at": string | null,"id": string,"member_id": string | null,"notes": string | null,"rejection_reason": string | null,"status": string,"submitted_at": string | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "appointment_id"?: string | null,"approved_at"?: string | null,"codigo_vinculacion"?: string | null,"contact_id": string,"created_at"?: string,"created_by"?: string | null,"credential_url"?: string | null,"doctor_id"?: string | null,"expires_at"?: string | null,"id"?: string,"member_id"?: string | null,"notes"?: string | null,"rejection_reason"?: string | null,"status"?: string,"submitted_at"?: string | null,"updated_at"?: string
+                    "appointment_id"?: string | null,"approved_at"?: string | null,"codigo_vinculacion"?: string | null,"contact_id": string,"created_at"?: string,"created_by"?: string | null,"credential_url"?: string | null,"doctor_id"?: string | null,"expires_at"?: string | null,"id"?: string,"member_id"?: string | null,"notes"?: string | null,"rejection_reason"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "appointment_id"?: string | null,"approved_at"?: string | null,"codigo_vinculacion"?: string | null,"contact_id"?: string,"created_at"?: string,"created_by"?: string | null,"credential_url"?: string | null,"doctor_id"?: string | null,"expires_at"?: string | null,"id"?: string,"member_id"?: string | null,"notes"?: string | null,"rejection_reason"?: string | null,"status"?: string,"submitted_at"?: string | null,"updated_at"?: string
+                    "appointment_id"?: string | null,"approved_at"?: string | null,"codigo_vinculacion"?: string | null,"contact_id"?: string,"created_at"?: string,"created_by"?: string | null,"credential_url"?: string | null,"doctor_id"?: string | null,"expires_at"?: string | null,"id"?: string,"member_id"?: string | null,"notes"?: string | null,"rejection_reason"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "reprocann_cases_appointment_id_fkey"
-      columns: ["appointment_id"]
+      columns: ["tenant_id","appointment_id"]
 isOneToOne: false
       referencedRelation: "appointments"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "reprocann_cases_contact_id_fkey"
-      columns: ["contact_id"]
+      columns: ["tenant_id","contact_id"]
 isOneToOne: false
       referencedRelation: "contacts"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "reprocann_cases_created_by_fkey"
-      columns: ["created_by"]
+      columns: ["tenant_id","created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "reprocann_cases_doctor_id_fkey"
-      columns: ["doctor_id"]
+      columns: ["tenant_id","doctor_id"]
 isOneToOne: false
       referencedRelation: "doctors"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "reprocann_cases_member_id_fkey"
-      columns: ["member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "reprocann_cases_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"stock_movements": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"id": string,"note": string | null,"occurred_on": string,"purchase_id": string | null,"quantity": number,"reason": string,"supply_id": string
+                    "created_at": string,"created_by": string | null,"id": string,"note": string | null,"occurred_on": string,"purchase_id": string | null,"quantity": number,"reason": string,"supply_id": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"occurred_on"?: string,"purchase_id"?: string | null,"quantity": number,"reason": string,"supply_id": string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"occurred_on"?: string,"purchase_id"?: string | null,"quantity": number,"reason": string,"supply_id": string,"tenant_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"occurred_on"?: string,"purchase_id"?: string | null,"quantity"?: number,"reason"?: string,"supply_id"?: string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"occurred_on"?: string,"purchase_id"?: string | null,"quantity"?: number,"reason"?: string,"supply_id"?: string,"tenant_id"?: string
                   }
                   Relationships: [
                     {
       foreignKeyName: "stock_movements_created_by_fkey"
-      columns: ["created_by"]
+      columns: ["tenant_id","created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "stock_movements_purchase_id_fkey"
-      columns: ["purchase_id"]
+      columns: ["tenant_id","purchase_id"]
 isOneToOne: false
       referencedRelation: "purchases"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "stock_movements_supply_id_fkey"
-      columns: ["supply_id"]
+      columns: ["tenant_id","supply_id"]
 isOneToOne: false
       referencedRelation: "supplies"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
-      foreignKeyName: "stock_movements_supply_id_fkey"
-      columns: ["supply_id"]
+      foreignKeyName: "stock_movements_tenant_id_fkey"
+      columns: ["tenant_id"]
 isOneToOne: false
-      referencedRelation: "supply_stock"
+      referencedRelation: "tenants"
       referencedColumns: ["id"]
     }
                   ]
                 },"strains": {
                   Row: {
-                    "cbd_pct": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"lineage": string | null,"name": string,"published": boolean,"slug": string,"sort_order": number,"terpenes": (string)[],"thc_pct": number | null,"type": string,"updated_at": string,"uses": (string)[]
+                    "cbd_pct": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"lineage": string | null,"name": string,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"type": string,"updated_at": string,"uses": (string)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"lineage"?: string | null,"name": string,"published"?: boolean,"slug": string,"sort_order"?: number,"terpenes"?: (string)[],"thc_pct"?: number | null,"type": string,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"lineage"?: string | null,"name": string,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type": string,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Update: {
-                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"lineage"?: string | null,"name"?: string,"published"?: boolean,"slug"?: string,"sort_order"?: number,"terpenes"?: (string)[],"thc_pct"?: number | null,"type"?: string,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"lineage"?: string | null,"name"?: string,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type"?: string,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "strains_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"suppliers": {
                   Row: {
-                    "active": boolean,"contact": string | null,"created_at": string,"id": string,"name": string,"notes": string | null
+                    "active": boolean,"contact": string | null,"created_at": string,"id": string,"name": string,"notes": string | null,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"id"?: string,"name": string,"notes"?: string | null
+                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"id"?: string,"name": string,"notes"?: string | null,"tenant_id"?: string
                   }
                   Update: {
-                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"notes"?: string | null
+                    "active"?: boolean,"contact"?: string | null,"created_at"?: string,"id"?: string,"name"?: string,"notes"?: string | null,"tenant_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "suppliers_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"supplies": {
                   Row: {
-                    "active": boolean,"created_at": string,"id": string,"name": string,"stock_min": number,"unit": string
+                    "active": boolean,"created_at": string,"id": string,"name": string,"stock_min": number,"tenant_id": string,"unit": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"id"?: string,"name": string,"stock_min"?: number,"unit": string
+                    "active"?: boolean,"created_at"?: string,"id"?: string,"name": string,"stock_min"?: number,"tenant_id"?: string,"unit": string
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"id"?: string,"name"?: string,"stock_min"?: number,"unit"?: string
+                    "active"?: boolean,"created_at"?: string,"id"?: string,"name"?: string,"stock_min"?: number,"tenant_id"?: string,"unit"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplies_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenant_counters": {
+                  Row: {
+                    "key": string,"tenant_id": string,"value": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "key": string,"tenant_id": string,"value"?: number
+                  }
+                  Update: {
+                    "key"?: string,"tenant_id"?: string,"value"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_counters_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenant_domains": {
+                  Row: {
+                    "hostname": string,"id": string,"is_primary": boolean,"kind": string,"tenant_id": string,"verified_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "hostname": string,"id"?: string,"is_primary"?: boolean,"kind": string,"tenant_id": string,"verified_at"?: string | null
+                  }
+                  Update: {
+                    "hostname"?: string,"id"?: string,"is_primary"?: boolean,"kind"?: string,"tenant_id"?: string,"verified_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_domains_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenants": {
+                  Row: {
+                    "cancelled_at": string | null,"created_at": string,"cuit": string | null,"id": string,"legal_name": string | null,"name": string,"slug": string,"status": string,"suspended_at": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancelled_at"?: string | null,"created_at"?: string,"cuit"?: string | null,"id"?: string,"legal_name"?: string | null,"name": string,"slug": string,"status"?: string,"suspended_at"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "cancelled_at"?: string | null,"created_at"?: string,"cuit"?: string | null,"id"?: string,"legal_name"?: string | null,"name"?: string,"slug"?: string,"status"?: string,"suspended_at"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -760,6 +964,9 @@ isOneToOne: false
             "advance_case":
 { Args: { "p_approved_at": string,"p_case_id": string,"p_events": Json,"p_expires_at": string,"p_from_status": string,"p_new_status": string,"p_omit_pending": boolean }; Returns: undefined
                            },
+"backfill_users_tenant":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "can_clinical":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -773,6 +980,9 @@ isOneToOne: false
 { Args: { "p_case": Json,"p_event": Json }; Returns: string
                            },
 "current_app_role":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"current_tenant_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "finance_register_member_payment":
@@ -799,8 +1009,20 @@ isOneToOne: false
 "my_doctor_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"next_tenant_counter":
+{ Args: { "p_key": string }; Returns: number
+                           },
 "requeue_reminders":
 { Args: { "p_case_id": string,"p_events": Json }; Returns: undefined
+                           },
+"sole_active_tenant":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"tenant_is_active":
+{ Args: { "p_tenant": string }; Returns: boolean
+                           },
+"valid_app_tenant":
+{ Args: { "p_meta": Json }; Returns: string
                            }
           }
           Enums: {
