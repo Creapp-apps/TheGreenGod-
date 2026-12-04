@@ -3,7 +3,10 @@
 import { PASSWORD_MIN } from "@/lib/auth/password-rules";
 import { consumeToken, type ConsumeResult } from "@/lib/identity/reset";
 
-/** `expired`: el enlace ya no sirve (usado, inexistente o vencido); la página ofrece pedir uno nuevo. */
+/**
+ * `expired`: el enlace ya no sirve (usado, inexistente, vencido, o gastado en un intento que falló); la página
+ * ofrece pedir uno nuevo.
+ */
 export type SetPasswordState = { ok?: true; error?: string; expired?: boolean } | undefined;
 
 type ConsumeError = Extract<ConsumeResult, { ok: false }>["error"];
@@ -13,7 +16,7 @@ const ERRORS: Record<ConsumeError, string> = {
   vencido: "El enlace venció. Pedí uno nuevo.",
   password_corta: `La contraseña tiene que tener al menos ${PASSWORD_MIN} caracteres.`,
   password_larga: "La contraseña puede tener hasta 72 caracteres.",
-  error: "No pudimos guardar la contraseña. Probá de nuevo.",
+  error: "No pudimos guardar tu contraseña. Pedí un enlace nuevo.",
 };
 
 /**
@@ -31,8 +34,8 @@ export async function setPassword(token: string, _prev: SetPasswordState, formDa
     result = await consumeToken(token, password);
   } catch {
     console.error("[invitacion] consumeToken lanzó");
-    return { error: ERRORS.error, expired: false };
+    return { error: ERRORS.error, expired: true };
   }
   if (result.ok) return { ok: true };
-  return { error: ERRORS[result.error], expired: result.error === "invalido" || result.error === "vencido" };
+  return { error: ERRORS[result.error], expired: !result.error.startsWith("password_") };
 }

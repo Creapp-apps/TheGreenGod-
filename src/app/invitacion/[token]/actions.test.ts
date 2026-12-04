@@ -44,17 +44,17 @@ describe("setPassword (server action)", () => {
     ["vencido", "El enlace venció. Pedí uno nuevo."],
     ["password_corta", "La contraseña tiene que tener al menos 10 caracteres."],
     ["password_larga", "La contraseña puede tener hasta 72 caracteres."],
-    ["error", "No pudimos guardar la contraseña. Probá de nuevo."],
+    ["error", "No pudimos guardar tu contraseña. Pedí un enlace nuevo."],
   ])("%s → mensaje", async (code, msg) => {
     consumeToken.mockResolvedValue({ ok: false, error: code });
-    await expect(setPassword(TOKEN, undefined, form(PW))).resolves.toEqual({ error: msg, expired: code === "invalido" || code === "vencido" });
+    await expect(setPassword(TOKEN, undefined, form(PW))).resolves.toEqual({ error: msg, expired: !code.startsWith("password_") });
   });
 
   it("si consumeToken lanza: error genérico y no loguea el token", async () => {
     consumeToken.mockRejectedValue(new Error(`boom ${TOKEN}`));
     await expect(setPassword(TOKEN, undefined, form(PW))).resolves.toEqual({
-      error: "No pudimos guardar la contraseña. Probá de nuevo.",
-      expired: false,
+      error: "No pudimos guardar tu contraseña. Pedí un enlace nuevo.",
+      expired: true,
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(TOKEN);
   });

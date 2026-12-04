@@ -21,6 +21,10 @@ const h = vi.hoisted(() => ({
   allowed: true,
   checks: [] as unknown[][],
   hits: [] as unknown[][],
+  /** Corre dentro de updateUserById, antes de que responda (la "ventana" entre gastar el token y Auth). */
+  duringAuth: null as null | (() => Promise<unknown>),
+  /** Corre una vez después de un update de password_resets que marca used_at. */
+  afterUpdate: null as null | (() => unknown),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -53,6 +57,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: "User not found" } };
         },
         updateUserById: async (id: string, attrs: { password?: string }) => {
+          if (h.duringAuth) await h.duringAuth();
           if (h.updateUserError) return { data: { user: null }, error: h.updateUserError };
           const user = h.users.find((u) => u.id === id);
           if (!user) return { data: { user: null }, error: { message: "User not found" } };
@@ -77,6 +82,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         const hit = rows.filter((r) => filters.every((f) => f(r)));
         if (op === "update") {
           for (const r of hit) Object.assign(r, payload);
+          if (name === "password_resets" && payload!.used_at && h.afterUpdate) {
+            const fn = h.afterUpdate;
+            h.afterUpdate = null;
+            fn();
+          }
           return { data: hit.map((r) => ({ ...r })), error: null };
         }
         if (op === "delete") {
@@ -153,6 +163,8 @@ beforeEach(() => {
   h.allowed = true;
   h.checks = [];
   h.hits = [];
+  h.duringAuth = null;
+  h.afterUpdate = null;
   vi.stubEnv("SITE_URL", "https://ong.example/");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(failTiming, "sleep").mockResolvedValue(undefined);
@@ -320,13 +332,38 @@ describe("consumeToken", () => {
     expect(h.users.find((u) => u.id === "u-beto")!.password).toBe("vieja");
   });
 
-  test("si Auth no guarda la contraseña, devuelve `error` y libera el token para reintentar", async () => {
+  test("si Auth no guarda la contraseña: `error`, el token queda usado y un segundo consumo da `invalido`", async () => {
     const t = seedToken(A, "u-ana");
     h.updateUserError = { message: "boom" };
     await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "error" });
-    expect(resets()[0].used_at).toBeNull();
+    expect(resets()[0].used_at).not.toBeNull();
     h.updateUserError = null;
-    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: true });
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    expect(h.users[0].password).toBe("vieja");
+  });
+
+  test("un pedido nuevo hecho mientras Auth responde (y falla) no se pierde ni revive el token viejo", async () => {
+    const t = seedToken(A, "u-ana");
+    h.updateUserError = { message: "timeout" };
+    h.duringAuth = () => requestReset(A, "ana@club.com", IP);
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "error" });
+    h.duringAuth = null;
+    h.updateUserError = null;
+    const fresh = tokenFromMail();
+    // el token viejo sigue gastado; solo sirve el enlace nuevo
+    expect(resets().find((r) => r.token_hash === hashToken(t))!.used_at).not.toBeNull();
+    expect(resets().filter((r) => r.used_at === null).map((r) => r.token_hash)).toEqual([hashToken(fresh)]);
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    await expect(consumeToken(fresh, NEW_PW)).resolves.toEqual({ ok: true });
+  });
+
+  test("si al usuario lo deshabilitan justo después de gastar el token, no cambia la contraseña", async () => {
+    const t = seedToken(A, "u-ana");
+    // la primera verificación pasa; antes de la segunda, el usuario queda deshabilitado
+    h.afterUpdate = () => (rows("tenant_users")[0].disabled_at = new Date().toISOString());
+    await expect(consumeToken(t, NEW_PW)).resolves.toEqual({ ok: false, error: "invalido" });
+    expect(h.users[0].password).toBe("vieja");
+    expect(resets()[0].used_at).not.toBeNull();
   });
 
   test("al usarse, anula los demás enlaces pendientes del usuario", async () => {

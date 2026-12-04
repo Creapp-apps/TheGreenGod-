@@ -157,8 +157,8 @@ async function issueReset(tenantId: string, rawEmail: string, ip: string): Promi
 
 /**
  * Usa un enlace (invitación o recuperación) para fijar la contraseña. El token queda gastado con un único
- * update condicional (used_at null y sin vencer): de dos consumos simultáneos, solo uno gana. Si Auth no guarda
- * la contraseña, el token se libera para reintentar. Cambiar la contraseña con la API admin de GoTrue cierra
+ * update condicional (used_at null y sin vencer): de dos consumos simultáneos, solo uno gana. Una vez gastado no
+ * se libera nunca: si Auth no guarda la contraseña, devuelve `error` y hay que pedir un enlace nuevo. Cambiar la contraseña con la API admin de GoTrue cierra
  * todas las sesiones del usuario (borra sus sesiones y refresh tokens; lo verifica identity.db.test.ts).
  */
 export async function consumeToken(token: string, newPassword: string): Promise<ConsumeResult> {
@@ -198,15 +198,15 @@ export async function consumeToken(token: string, newPassword: string): Promise<
   }
   if (!won || (won as unknown[]).length === 0) return { ok: false, error: "invalido" };
 
+  // Desde acá el token está gastado y NO se libera nunca, ni siquiera si algo falla: liberarlo podría revivir
+  // un enlace que otro pedido anuló mientras tanto, o dejar reusable un token con el que Auth sí guardó la
+  // contraseña (respuesta con timeout o 5xx). Si falla, la persona pide un enlace nuevo.
+  // Se vuelve a verificar al usuario: lo pudieron deshabilitar entre la primera verificación y el update.
+  if (!(await isActiveMember(db, r.tenant_id, r.auth_user_id))) return { ok: false, error: "invalido" };
+
   const { error: pe } = await db.auth.admin.updateUserById(r.auth_user_id, { password: newPassword });
   if (pe) {
     console.error("[reset] Auth no guardó la contraseña", { message: pe.message });
-    const { error: re } = await db
-      .from("password_resets")
-      .update({ used_at: null })
-      .eq("id", r.id)
-      .eq("used_at", usedAt);
-    if (re) console.error("[reset] no se pudo liberar el enlace", { code: re.code });
     return { ok: false, error: "error" };
   }
 
