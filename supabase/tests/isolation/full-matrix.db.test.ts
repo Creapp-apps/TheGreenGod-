@@ -1,0 +1,571 @@
+import { createHmac, randomUUID } from "node:crypto";
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { can, PERMISSIONS, ROLES, type Permission } from "@/lib/auth/permissions";
+import { getDb } from "./db";
+import { asUser, cleanupTenants, ROLE_KEYS, seedTenants, TENANT_KEYS, TENANTS, type RoleKey, type Seeded, type TenantKey } from "./fixtures";
+import { PLATFORM_TABLES } from "./guard";
+import { restAs, signJwt, signTenantServiceJwt, type Rest, type RestResult } from "./rest";
+
+// Matriz adversarial consolidada (spec §6, §12.3, §12.4) por la API real (GoTrue + PostgREST).
+// Todo sale del catálogo: tablas (pg_tables), FK (pg_constraint), RPC (pg_proc ejecutables por
+// authenticated). Actores: las 3 ONG (C suspendida) × los 5 roles de permissions.ts + tenant_service.
+
+const T = 300_000;
+let db: Client;
+let seeded: Seeded;
+let tables: string[];
+const pkOf: Record<string, string> = {};
+
+const tid = (k: TenantKey) => TENANTS[k].id;
+const idOf = (k: TenantKey, t: string) => seeded.rowIds[k][t];
+const others = (k: TenantKey) => TENANT_KEYS.filter((x) => x !== k);
+const match = (t: string, id: string) => `${pkOf[t]}=eq.${encodeURIComponent(id)}`;
+const denied = (r: RestResult) => r.status >= 400 && r.status < 500;
+const deniedOrEmpty = (r: RestResult) => denied(r) || (r.status < 300 && r.rows.length === 0);
+const tenantsIn = (r: RestResult) => [...new Set(r.rows.map((x) => (x as { tenant_id?: string }).tenant_id))];
+
+function report(fails: string[]) {
+  expect(fails, `${fails.length} fallas:\n${fails.slice(0, 40).join("\n")}`).toEqual([]);
+}
+
+beforeAll(async () => {
+  db = await getDb();
+  tables = await tenantTables(db);
+  for (const t of tables) {
+    const { rows } = await db.query("select 1 from information_schema.columns where table_schema='public' and table_name=$1 and column_name='id'", [t]);
+    pkOf[t] = rows.length ? "id" : "key";
+  }
+  seeded = await seedTenants();
+}, T);
+
+afterAll(async () => {
+  await db.end();
+  await cleanupTenants();
+});
+
+/** Tablas de tenant del catálogo (todas las de public salvo las de plataforma). */
+async function tenantTables(c: Client): Promise<string[]> {
+  const { rows } = await c.query<{ tablename: string }>("select tablename from pg_tables where schemaname='public' order by 1");
+  return rows.map((r) => r.tablename).filter((t) => !PLATFORM_TABLES.includes(t));
+}
+
+async function rowJson(t: string, id: string): Promise<Record<string, unknown> | null> {
+  const { rows } = await db.query(`select to_jsonb(x) as j from public.${t} x where ${pkOf[t]} = $1`, [id]);
+  return rows[0]?.j ?? null;
+}
+
+async function cloneRow(k: TenantKey, t: string, actorId?: string): Promise<Record<string, unknown>> {
+  const row = { ...(await rowJson(t, idOf(k, t))) };
+  row[pkOf[t]] = pkOf[t] === "id" ? randomUUID() : `probe_${randomUUID()}`;
+  // las políticas de alta exigen autor = auth.uid(): con el autor correcto el rechazo solo puede ser por ONG o rol
+  if (actorId) for (const c of ["created_by", "actor_id", "uploaded_by"]) if (c in row) row[c] = actorId;
+  delete row.ticket_number;
+  return row;
+}
+
+/** Huella (md5 por tabla) de TODAS las filas de las ONG dadas, incluido su contador. Lectura como postgres (sin RLS). */
+async function fingerprint(keys: TenantKey[]): Promise<Record<string, string>> {
+  const ids = keys.map(tid);
+  const out: Record<string, string> = {};
+  for (const t of [...tables, "tenant_counters"]) {
+    const { rows } = await db.query(
+      `select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by to_jsonb(x)::text), '')) h, count(*)::int n from public.${t} x where tenant_id = any($1::uuid[])`,
+      [ids],
+    );
+    out[t] = `${rows[0].n}:${rows[0].h}`;
+  }
+  return out;
+}
+
+/** Todos los ids sembrados de una ONG (filas, usuarios y la ONG): no pueden aparecer en respuestas de otra. */
+function secretsOf(k: TenantKey): string[] {
+  const users = ROLE_KEYS.map((r) => seeded.users[`${k}:${r}`].id);
+  return [tid(k), ...Object.values(seeded.rowIds[k]), ...users];
+}
+
+const leaks = (r: RestResult, k: TenantKey) => {
+  const text = JSON.stringify(r.rows) + (r.error ?? "");
+  return secretsOf(k).filter((s) => text.includes(s));
+};
+
+type Actor = { name: string; tenant: TenantKey; api: Rest; userId?: string };
+function actors(): Actor[] {
+  const out: Actor[] = [];
+  for (const k of TENANT_KEYS) {
+    for (const r of ROLE_KEYS) out.push({ name: `${k}:${r}`, tenant: k, api: asUser(seeded, k, r), userId: seeded.users[`${k}:${r}`].id });
+    out.push({ name: `${k}:tenant_service`, tenant: k, api: restAs(signTenantServiceJwt(tid(k), 600)) });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------ (b) cruces
+
+describe("(b) cruces entre ONG: A→B, A→C, B→A, B→C, C→A, C→B × 5 roles + tenant_service × cada tabla", () => {
+  test("select, insert, update y delete sobre otra ONG: siempre 0 filas o error, y ninguna ONG cambia", async () => {
+    const before = await fingerprint(TENANT_KEYS);
+    const fails: string[] = [];
+    for (const t of tables) {
+      await Promise.all(
+        actors().flatMap((a) =>
+          others(a.tenant).map(async (y) => {
+            const tag = `${t} ${a.name}→${y}`;
+            const byId = await a.api.select(t, match(t, idOf(y, t)));
+            if (byId.rows.length) fails.push(`${tag} select por id: ${byId.rows.length}`);
+            const byTenant = await a.api.select(t, `tenant_id=eq.${tid(y)}`);
+            if (byTenant.rows.length) fails.push(`${tag} select tenant_id=eq: ${byTenant.rows.length}`);
+            const widen = await a.api.select(t, `or=(tenant_id.eq.${tid(y)},${pkOf[t]}.eq.${encodeURIComponent(idOf(y, t))})`);
+            if (widen.rows.length) fails.push(`${tag} select or=: ${widen.rows.length}`);
+            const row = await cloneRow(y, t, a.userId);
+            const ins = await a.api.insert(t, row);
+            if (!denied(ins) || (await rowJson(t, String(row[pkOf[t]])))) fails.push(`${tag} insert con tenant_id ajeno: ${ins.status}`);
+            const up = await a.api.update(t, match(t, idOf(y, t)), { tenant_id: tid(y) });
+            if (up.rows.length) fails.push(`${tag} update: ${up.rows.length}`);
+            const del = await a.api.remove(t, match(t, idOf(y, t)));
+            if (del.rows.length) fails.push(`${tag} delete: ${del.rows.length}`);
+            const move = await a.api.update(t, match(t, idOf(a.tenant, t)), { tenant_id: tid(y) });
+            if (!deniedOrEmpty(move)) fails.push(`${tag} mover fila propia: ${move.status} ${move.rows.length}`);
+          }),
+        ),
+      );
+    }
+    report(fails);
+    expect(await fingerprint(TENANT_KEYS)).toEqual(before);
+  }, T);
+
+  test("C (suspendida): ningún actor lee, escribe ni borra nada propio", async () => {
+    const before = await fingerprint(["C"]);
+    const fails: string[] = [];
+    for (const t of tables) {
+      await Promise.all(
+        actors()
+          .filter((a) => a.tenant === "C")
+          .map(async (a) => {
+            const sel = await a.api.select(t, "select=*");
+            if (!deniedOrEmpty(sel)) fails.push(`${t} ${a.name} select: ${sel.rows.length}`);
+            const row = await cloneRow("C", t, a.userId);
+            const ins = await a.api.insert(t, row);
+            if (!denied(ins) || (await rowJson(t, String(row[pkOf[t]])))) fails.push(`${t} ${a.name} insert: ${ins.status}`);
+            const up = await a.api.update(t, match(t, idOf("C", t)), { tenant_id: tid("C") });
+            const del = await a.api.remove(t, match(t, idOf("C", t)));
+            if (up.rows.length || del.rows.length) fails.push(`${t} ${a.name} update/delete: ${up.rows.length}/${del.rows.length}`);
+          }),
+      );
+    }
+    report(fails);
+    expect(await fingerprint(["C"])).toEqual(before);
+  }, T);
+
+  test("insert masivo con filas de dos ONG: falla entero (ni la fila propia entra)", async () => {
+    const fails: string[] = [];
+    for (const t of tables) {
+      for (const a of actors().filter((x) => x.tenant === "A")) {
+        const own = await cloneRow("A", t, a.userId);
+        const foreign = await cloneRow("B", t, a.userId);
+        // mismas columnas en ambas filas (PostgREST exige claves uniformes en un insert masivo)
+        const res = await a.api.insert(t, [own, foreign]);
+        const landed = [await rowJson(t, String(own[pkOf[t]])), await rowJson(t, String(foreign[pkOf[t]]))].filter(Boolean).length;
+        if (!denied(res) || landed) fails.push(`${t} ${a.name}: ${res.status} entraron=${landed}`);
+      }
+    }
+    report(fails);
+  }, T);
+});
+
+// ------------------------------------------------------------------------------------ (a) propia ONG
+
+type Who = Permission | "staff" | null;
+type Access = { select: Who; insert: Who; update: Who; delete: Who };
+
+/** Roles con algún permiso en permissions.ts (= staff). El paciente no tiene ninguno. */
+const STAFF = ROLES.filter((r) => Object.values(PERMISSIONS).some((rs) => rs.includes(r)));
+const allows = (w: Who, r: RoleKey) => (w === null ? false : w === "staff" ? STAFF.includes(r) : can(r, w));
+
+/**
+ * Tabla → permiso de permissions.ts que habilita cada comando sobre la fila SEMBRADA de la ONG.
+ * Los roles salen de permissions.ts (no se escriben dos veces). Los permisos "propios" del médico no aplican:
+ * la fila sembrada no es de su agenda. Los borrados del panel van por el servidor; en la base solo
+ * org_documents tiene política de DELETE.
+ */
+const ACCESS: Record<string, Access> = {
+  appointments: { select: "turnos.todos", insert: "turnos.todos", update: "turnos.todos", delete: null },
+  asociacion_borradores: { select: null, insert: null, update: null, delete: null },
+  business_settings: { select: "staff", insert: null, update: null, delete: null },
+  case_events: { select: "expedientes.todos", insert: "expedientes.todos", update: "expedientes.todos", delete: null },
+  consents: { select: "bandeja", insert: "bandeja", update: null, delete: null },
+  contacts: { select: "socios.todos", insert: "socios.editar", update: "socios.editar", delete: null },
+  conversations: { select: "bandeja", insert: null, update: "bandeja", delete: null },
+  dispensations: { select: "dispensario", insert: "dispensario", update: "dispensario", delete: null },
+  doctor_availability: { select: "staff", insert: "horarios.todos", update: "horarios.todos", delete: null },
+  doctor_time_off: { select: "staff", insert: "horarios.todos", update: "horarios.todos", delete: null },
+  doctors: { select: "staff", insert: "medicos.gestionar", update: "medicos.gestionar", delete: null },
+  finance_accounts: { select: "finanzas", insert: null, update: "finanzas", delete: null },
+  finance_categories: { select: "finanzas", insert: "finanzas", update: "finanzas", delete: null },
+  finance_movements: { select: "finanzas", insert: "finanzas", update: null, delete: null },
+  lead_events: { select: "bandeja", insert: "bandeja", update: null, delete: null },
+  leads: { select: "bandeja", insert: "bandeja", update: "bandeja", delete: null },
+  member_payments: { select: "finanzas", insert: "finanzas", update: null, delete: null },
+  members: { select: "socios.todos", insert: "socios.editar", update: "socios.editar", delete: null },
+  messages: { select: "bandeja", insert: "bandeja", update: null, delete: null },
+  org_documents: { select: "ajustes", insert: "ajustes", update: null, delete: "ajustes" },
+  profiles: { select: "staff", insert: null, update: null, delete: null },
+  public_submissions: { select: null, insert: null, update: null, delete: null },
+  purchase_items: { select: "finanzas", insert: "finanzas", update: null, delete: null },
+  purchases: { select: "finanzas", insert: "finanzas", update: null, delete: null },
+  reprocann_cases: { select: "expedientes.todos", insert: "expedientes.todos", update: "expedientes.todos", delete: null },
+  stock_movements: { select: "finanzas", insert: "finanzas", update: null, delete: null },
+  strains: { select: "catalogo", insert: "catalogo", update: "catalogo", delete: null },
+  suppliers: { select: "finanzas", insert: "finanzas", update: "finanzas", delete: null },
+  supplies: { select: "finanzas", insert: "finanzas", update: "finanzas", delete: null },
+};
+
+/** Tablas del catálogo sin expectativa: una tabla nueva obliga a declarar quién la usa. */
+const missingAccess = (catalog: string[]) => catalog.filter((t) => !(t in ACCESS));
+
+/** El rechazo de un alta es por RLS o por falta de privilegio; cualquier otro error (p. ej. unicidad) ocurre después de pasar la RLS. */
+const rlsDenied = (r: RestResult) => r.status >= 400 && /row-level security|permission denied/i.test(r.error ?? "");
+
+describe("(a) dentro de la propia ONG: resultado según permissions.ts (A y B)", () => {
+  test("toda tabla del catálogo tiene expectativa declarada", () => {
+    expect(missingAccess(tables)).toEqual([]);
+    expect(Object.keys(ACCESS).filter((t) => !tables.includes(t))).toEqual([]);
+  });
+
+  test("meta: una tabla nueva (transacción revertida) aparece en el catálogo sin expectativa", async () => {
+    await db.query("begin");
+    try {
+      await db.query("create table public.zz_matrix_probe (id uuid primary key, tenant_id uuid)");
+      expect(missingAccess(await tenantTables(db))).toEqual(["zz_matrix_probe"]);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  test("select de la fila propia", async () => {
+    const fails: string[] = [];
+    for (const k of ["A", "B"] as const) {
+      for (const t of tables) {
+        await Promise.all(
+          ROLE_KEYS.map(async (r) => {
+            const res = await asUser(seeded, k, r).select(t, match(t, idOf(k, t)));
+            const sees = res.rows.length === 1;
+            if (sees !== allows(ACCESS[t].select, r)) fails.push(`${k} ${t}/${r}: ve=${sees} esperado=${allows(ACCESS[t].select, r)} ${res.error ?? ""}`);
+            if (tenantsIn(res).some((x) => x !== tid(k))) fails.push(`${k} ${t}/${r}: fila de otra ONG`);
+          }),
+        );
+      }
+    }
+    report(fails);
+  }, T);
+
+  test("update (sin cambios de datos) de la fila propia", async () => {
+    const fails: string[] = [];
+    for (const k of ["A", "B"] as const) {
+      for (const t of tables) {
+        for (const r of ROLE_KEYS) {
+          const res = await asUser(seeded, k, r).update(t, match(t, idOf(k, t)), { tenant_id: tid(k) });
+          const did = res.rows.length === 1;
+          if (did !== allows(ACCESS[t].update, r)) fails.push(`${k} ${t}/${r}: actualizó=${did} esperado=${allows(ACCESS[t].update, r)} ${res.error ?? ""}`);
+        }
+      }
+    }
+    report(fails);
+  }, T);
+
+  test("insert en la propia ONG (pasa la RLS o no)", async () => {
+    const fails: string[] = [];
+    for (const k of ["A", "B"] as const) {
+      for (const t of tables) {
+        for (const r of ROLE_KEYS) {
+          const row = await cloneRow(k, t, seeded.users[`${k}:${r}`].id);
+          const res = await asUser(seeded, k, r).insert(t, row);
+          const passed = !rlsDenied(res);
+          if (passed !== allows(ACCESS[t].insert, r)) fails.push(`${k} ${t}/${r}: pasó=${passed} esperado=${allows(ACCESS[t].insert, r)} ${res.status} ${res.error ?? ""}`);
+          const landed = await rowJson(t, String(row[pkOf[t]]));
+          if (landed && landed.tenant_id !== tid(k)) fails.push(`${k} ${t}/${r}: quedó en otra ONG`);
+        }
+      }
+    }
+    report(fails);
+  }, T);
+
+  test("tenant_service lee, inserta y actualiza en su ONG (A y B)", async () => {
+    const fails: string[] = [];
+    for (const k of ["A", "B"] as const) {
+      const api = restAs(signTenantServiceJwt(tid(k), 600));
+      for (const t of tables) {
+        const sel = await api.select(t, match(t, idOf(k, t)));
+        if (sel.rows.length !== 1) fails.push(`${k} ${t} select: ${sel.rows.length}`);
+        const up = await api.update(t, match(t, idOf(k, t)), { tenant_id: tid(k) });
+        // finance_movements y compras rechazan todo UPDATE por trigger de inmutabilidad (no es la RLS)
+        if (up.rows.length !== 1 && rlsDenied(up)) fails.push(`${k} ${t} update: ${up.rows.length} ${up.error ?? ""}`);
+        const ins = await api.insert(t, await cloneRow(k, t));
+        if (rlsDenied(ins)) fails.push(`${k} ${t} insert: ${ins.error}`);
+      }
+    }
+    report(fails);
+  }, T);
+
+});
+
+// ------------------------------------------------------------------------------------ (c) embebidos
+
+describe("(c) embebidos de PostgREST por cada FK del catálogo", () => {
+  test("hijo→padre y padre→hijos (con !inner y filtro a otra ONG): ningún tenant_id ajeno anidado", async () => {
+    const { rows: fks } = await db.query<{ child: string; parent: string; name: string }>(`
+      select c.relname child, p.relname parent, k.conname name
+      from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_class p on p.oid = k.confrelid
+      where k.contype = 'f' and k.connamespace = 'public'::regnamespace and p.relnamespace = 'public'::regnamespace
+        and p.relname <> all($1::text[]) and c.relname <> all($1::text[])
+      order by 1, 3`, [PLATFORM_TABLES]);
+    expect(fks.length).toBeGreaterThan(40);
+    const collect = (v: unknown, out: string[]) => {
+      if (Array.isArray(v)) v.forEach((x) => collect(x, out));
+      else if (v && typeof v === "object") {
+        for (const [key, x] of Object.entries(v)) {
+          if (key === "tenant_id") out.push(String(x));
+          else collect(x, out);
+        }
+      }
+      return out;
+    };
+    const fails: string[] = [];
+    const viewers = actors().filter((a) => a.tenant === "A" && (a.name.endsWith("presidente") || a.name.endsWith("tenant_service") || a.name.endsWith("tesoreria")));
+    for (const fk of fks) {
+      await Promise.all(
+        viewers.map(async (a) => {
+          const down = await a.api.select(fk.child, `select=tenant_id,${fk.parent}!${fk.name}(*)`);
+          const up = await a.api.select(fk.parent, `select=tenant_id,${fk.child}!${fk.name}(*)`);
+          for (const [dir, r] of [["hijo→padre", down], ["padre→hijos", up]] as const) {
+            if (r.status !== 200) fails.push(`${fk.name} ${a.name} ${dir}: ${r.status} ${r.error}`);
+            const bad = collect(r.rows, []).filter((x) => x !== tid("A"));
+            if (bad.length) fails.push(`${fk.name} ${a.name} ${dir}: tenant ajeno ${[...new Set(bad)]}`);
+          }
+          const inner = await a.api.select(fk.child, `select=tenant_id,${fk.parent}!${fk.name}!inner(tenant_id)&${fk.parent}.tenant_id=eq.${tid("B")}`);
+          if (inner.rows.length) fails.push(`${fk.name} ${a.name} !inner a B: ${inner.rows.length}`);
+        }),
+      );
+    }
+    report(fails);
+  }, T);
+});
+
+// ------------------------------------------------------------------------------------ (d) RPC del catálogo
+
+type Ids = (t: string) => string;
+/**
+ * Por cada función de public ejecutable por authenticated (salvo triggers): variantes de argumentos con ids de
+ * la ONG víctima (`f`), mezcladas con ids propios (`o`) donde la RPC valida varios. Una RPC nueva sin entrada
+ * hace fallar el test (hay que declararle sus casos de ataque).
+ */
+const RPC_CASES: Record<string, (o: Ids, f: Ids) => object[]> = {
+  advance_case: (_o, f) => [
+    { p_case_id: f("reprocann_cases"), p_new_status: "rechazado", p_approved_at: null, p_expires_at: null, p_events: [], p_omit_pending: false, p_from_status: "nuevo" },
+  ],
+  create_case: (o, f) => [
+    { p_case: { contact_id: f("contacts") }, p_event: { message: "x" } },
+    { p_case: { contact_id: o("contacts"), member_id: f("members"), doctor_id: f("doctors"), appointment_id: f("appointments") }, p_event: { message: "x" } },
+  ],
+  requeue_reminders: (_o, f) => [{ p_case_id: f("reprocann_cases"), p_events: [] }],
+  finance_register_member_payment: (o, f) => [
+    { p_member_id: f("members"), p_period: "2032-01", p_account: o("finance_accounts"), p_amount: 1, p_paid_on: null, p_note: "" },
+    { p_member_id: o("members"), p_period: "2032-02", p_account: f("finance_accounts"), p_amount: 1, p_paid_on: null, p_note: "" },
+  ],
+  finance_transfer: (o, f) => [
+    { p_from: f("finance_accounts"), p_to: o("finance_accounts"), p_amount: 1, p_occurred_on: null, p_description: "" },
+    { p_from: o("finance_accounts"), p_to: f("finance_accounts"), p_amount: 1, p_occurred_on: null, p_description: "" },
+  ],
+  finance_register_purchase: (o, f) => [
+    { p_supplier: f("suppliers"), p_account: o("finance_accounts"), p_purchased_on: null, p_notes: "", p_items: [{ supply_id: o("supplies"), quantity: 1, unit_price: 1 }], p_receipt_path: null },
+    { p_supplier: null, p_account: f("finance_accounts"), p_purchased_on: null, p_notes: "", p_items: [{ supply_id: o("supplies"), quantity: 1, unit_price: 1 }], p_receipt_path: null },
+    { p_supplier: null, p_account: o("finance_accounts"), p_purchased_on: null, p_notes: "", p_items: [{ supply_id: f("supplies"), quantity: 1, unit_price: 1 }], p_receipt_path: null },
+  ],
+  lead_drawer: (_o, f) => [{ p_lead_id: f("leads") }],
+  is_my_patient: (_o, f) => [{ p_contact: f("contacts") }],
+  // solo devuelve un booleano de estado (excepción aceptada en la guardia: DEFINER_TENANT_PARAM_ALLOWED)
+  tenant_is_active: () => [{ p_tenant: TENANTS.B.id }],
+  // cuenta en la ONG del token (nunca en otra); el ticket está reservado (ver edge.db.test.ts)
+  next_tenant_counter: () => [{ p_key: "probe_rpc" }],
+  can_clinical: () => [{}],
+  can_finance: () => [{}],
+  can_front_office: () => [{}],
+  current_app_role: () => [{}],
+  current_tenant_id: () => [{}],
+  is_admin: () => [{}],
+  is_staff: () => [{}],
+  my_doctor_id: () => [{}],
+  sole_active_tenant: () => [{}],
+};
+
+describe("(d) cada RPC ejecutable por authenticated, con ids de otra ONG", () => {
+  let rpcs: string[];
+  beforeAll(async () => {
+    const { rows } = await db.query<{ name: string }>(`
+      select distinct p.proname as name from pg_proc p
+      where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+        and p.prorettype <> 'trigger'::regtype and has_function_privilege('authenticated', p.oid, 'execute')
+      order by 1`);
+    rpcs = rows.map((r) => r.name);
+  });
+
+  test("toda RPC del catálogo tiene casos de ataque declarados", () => {
+    expect(rpcs.filter((f) => !(f in RPC_CASES))).toEqual([]);
+    expect(rpcs.length).toBeGreaterThan(10);
+  });
+
+  test("ningún rol de ninguna ONG modifica ni ve datos de la víctima", async () => {
+    const fails: string[] = [];
+    for (const victim of TENANT_KEYS) {
+      const before = await fingerprint([victim]);
+      for (const a of actors().filter((x) => x.tenant !== victim && !x.name.endsWith("tenant_service"))) {
+        for (const fn of rpcs) {
+          for (const args of RPC_CASES[fn]((t) => idOf(a.tenant, t), (t) => idOf(victim, t))) {
+            const r = await a.api.rpc(fn, args);
+            const l = leaks(r, victim).filter((s) => !(fn === "tenant_is_active" && s === tid(victim)));
+            if (l.length) fails.push(`${fn} ${a.name}→${victim}: filtra ${l.join(",")}`);
+          }
+        }
+      }
+      const after = await fingerprint([victim]);
+      if (JSON.stringify(after) !== JSON.stringify(before)) fails.push(`${victim} cambió: ${Object.keys(after).filter((t) => after[t] !== before[t])}`);
+    }
+    report(fails);
+  }, T);
+});
+
+// ------------------------------------------------------------------------------------ (f) JWT
+
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const decode = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
+/** Reemplaza el payload de un token conservando su firma original (inválida para el nuevo payload). */
+const tamper = (jwt: string, patch: Record<string, unknown>) => {
+  const [h, , s] = jwt.split(".");
+  return `${h}.${b64({ ...decode(jwt), ...patch })}.${s}`;
+};
+const signWith = (secret: string, claims: object) => {
+  const head = b64({ alg: "HS256", typ: "JWT" });
+  const now = Math.floor(Date.now() / 1000);
+  const body = b64({ iat: now, exp: now + 300, ...claims });
+  return `${head}.${body}.${createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`;
+};
+
+describe("(f) JWT falsificados o mal formados", () => {
+  const sees = async (token: string) => {
+    const out: string[] = [];
+    const api = restAs(token);
+    for (const t of tables) {
+      const r = await api.select(t, "select=*");
+      if (!deniedOrEmpty(r)) out.push(`${t}: ${r.rows.length}`);
+    }
+    return out;
+  };
+
+  test("firma inválida: 401 en todos los casos", async () => {
+    const userTok = seeded.users["A:presidente"].token;
+    const now = Math.floor(Date.now() / 1000);
+    const forged: Record<string, string> = {
+      "token de usuario con role=tenant_service y tenant B (firma original)": tamper(userTok, { role: "tenant_service", tenant_id: TENANTS.B.id }),
+      "token de usuario con app_metadata.tenant_id=B (firma original)": tamper(userTok, { app_metadata: { tenant_id: TENANTS.B.id } }),
+      "token de usuario con role=service_role (firma original)": tamper(userTok, { role: "service_role" }),
+      "tenant_service firmado con otro secreto": signWith("otro-secreto-de-al-menos-32-caracteres!!", { role: "tenant_service", tenant_id: TENANTS.B.id }),
+      "service_role firmado con otro secreto": signWith("otro-secreto-de-al-menos-32-caracteres!!", { role: "service_role" }),
+      "alg none": `${b64({ alg: "none", typ: "JWT" })}.${b64({ role: "tenant_service", tenant_id: TENANTS.B.id, exp: now + 300 })}.`,
+      // PostgREST tolera 30 s de desfase de reloj: se vence 2 minutos antes
+      "tenant_service vencido": signJwt({ role: "tenant_service", tenant_id: TENANTS.A.id, exp: now - 120 }),
+      "usuario vencido": signJwt({ sub: seeded.users["A:presidente"].id, role: "authenticated", aud: "authenticated", app_metadata: { tenant_id: TENANTS.A.id }, exp: now - 120 }),
+    };
+    const fails: string[] = [];
+    for (const [name, tok] of Object.entries(forged)) {
+      for (const t of ["contacts", "profiles", "finance_movements"]) {
+        const r = await restAs(tok).select(t, "select=*");
+        if (r.status !== 401 || r.rows.length) fails.push(`${name} / ${t}: ${r.status} ${r.rows.length}`);
+      }
+      const rpc = await restAs(tok).rpc("current_tenant_id", {});
+      if (rpc.status !== 401) fails.push(`${name} / rpc: ${rpc.status}`);
+    }
+    report(fails);
+  }, T);
+
+  test("firma válida pero claims que no dan ONG: no ven nada en ninguna tabla", async () => {
+    const userA = seeded.users["A:presidente"];
+    const userB = seeded.users["B:presidente"];
+    const base = { aud: "authenticated", role: "authenticated" };
+    const cases: Record<string, string> = {
+      "user_metadata.tenant_id": signJwt({ ...base, sub: userA.id, user_metadata: { tenant_id: TENANTS.A.id } }, 300),
+      "tenant_id de primer nivel en usuario normal": signJwt({ ...base, sub: userA.id, tenant_id: TENANTS.A.id }, 300),
+      "app_metadata de A con sub de un usuario de B": signJwt({ ...base, sub: userB.id, app_metadata: { tenant_id: TENANTS.A.id } }, 300),
+      "app_metadata de ONG inexistente": signJwt({ ...base, sub: userA.id, app_metadata: { tenant_id: randomUUID() } }, 300),
+      "app_metadata de C suspendida": signJwt({ ...base, sub: seeded.users["C:presidente"].id, app_metadata: { tenant_id: TENANTS.C.id } }, 300),
+      "tenant_service sin tenant_id": signTenantServiceJwt(null, 300),
+      "tenant_service de ONG inexistente": signTenantServiceJwt(randomUUID(), 300),
+      "tenant_service de C suspendida": signTenantServiceJwt(TENANTS.C.id, 300),
+      "tenant_service con tenant_id no uuid": signJwt({ role: "tenant_service", tenant_id: "x' or '1'='1" }, 300),
+      "tenant_service con tenant_id lista": signJwt({ role: "tenant_service", tenant_id: [TENANTS.A.id, TENANTS.B.id] }, 300),
+      "tenant_service con tenant_id objeto": signJwt({ role: "tenant_service", tenant_id: { id: TENANTS.A.id } }, 300),
+      "tenant_service con tenant solo en app_metadata": signJwt({ role: "tenant_service", app_metadata: { tenant_id: TENANTS.A.id } }, 300),
+    };
+    const fails: string[] = [];
+    for (const [name, tok] of Object.entries(cases)) for (const f of await sees(tok)) fails.push(`${name} → ${f}`);
+    report(fails);
+  }, T);
+});
+
+// ------------------------------------------------------------------------------------ (g) concurrencia
+
+describe("(g) concurrencia entre ONG por la API", () => {
+  test("A y B dispensan 15 veces cada una en paralelo: tickets 1..N por ONG, sin saltos ni repetidos", async () => {
+    const make = (k: TenantKey) => () =>
+      asUser(seeded, k, "administracion").insert("dispensations", {
+        member_id: idOf(k, "members"),
+        member_dni: "D",
+        member_name: "Socio",
+        strain_id: idOf(k, "strains"),
+        strain_name: "Cepa",
+        quantity: 1,
+      });
+    const jobs = Array.from({ length: 15 }, () => [make("A"), make("B")]).flat();
+    const res = await Promise.all(jobs.map((j) => j()));
+    expect(res.filter((r) => r.status !== 201).map((r) => r.error)).toEqual([]);
+    for (const k of ["A", "B"] as const) {
+      const { rows } = await db.query<{ n: string }>("select ticket_number::text n from public.dispensations where tenant_id = $1 order by ticket_number", [tid(k)]);
+      const n = rows.map((r) => Number(r.n));
+      expect(n, k).toEqual(Array.from({ length: n.length }, (_, i) => i + 1));
+      expect(n.length).toBeGreaterThanOrEqual(16);
+    }
+  }, T);
+
+  test("altas paralelas de contactos de A, B y tenant_service quedan cada una en su ONG", async () => {
+    const tag = `par-${randomUUID().slice(0, 8)}`;
+    const jobs: Promise<RestResult>[] = [];
+    for (let i = 0; i < 10; i++) {
+      jobs.push(asUser(seeded, "A", "presidente").insert("contacts", { display_name: `${tag}-A` }));
+      jobs.push(asUser(seeded, "B", "administracion").insert("contacts", { display_name: `${tag}-B` }));
+      jobs.push(restAs(signTenantServiceJwt(tid("A"))).insert("contacts", { display_name: `${tag}-A` }));
+      jobs.push(restAs(signTenantServiceJwt(tid("B"))).insert("contacts", { display_name: `${tag}-B` }));
+    }
+    const res = await Promise.all(jobs);
+    expect(res.every((r) => r.status === 201)).toBe(true);
+    const { rows } = await db.query("select display_name, tenant_id, count(*)::int n from public.contacts where display_name like $1 group by 1, 2 order by 1", [`${tag}%`]);
+    expect(rows).toEqual([
+      { display_name: `${tag}-A`, tenant_id: tid("A"), n: 20 },
+      { display_name: `${tag}-B`, tenant_id: tid("B"), n: 20 },
+    ]);
+  }, T);
+});
+
+// Último bloque del archivo: borra filas sembradas de A cuando la matriz lo permite.
+describe("(a) delete dentro de la propia ONG", () => {
+  test("delete de la fila propia (A); presidente al final", async () => {
+    const fails: string[] = [];
+    const order: RoleKey[] = [...ROLE_KEYS.filter((r) => r !== "presidente"), "presidente"];
+    for (const t of tables) {
+      for (const r of order) {
+        const res = await asUser(seeded, "A", r).remove(t, match(t, idOf("A", t)));
+        const did = res.rows.length === 1;
+        if (did !== allows(ACCESS[t].delete, r)) fails.push(`${t}/${r}: borró=${did} esperado=${allows(ACCESS[t].delete, r)} ${res.error ?? ""}`);
+        if (did) break;
+      }
+    }
+    report(fails);
+  }, T);
+});

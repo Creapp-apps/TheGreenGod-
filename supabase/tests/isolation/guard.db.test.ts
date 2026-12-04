@@ -130,6 +130,68 @@ describe("guardia de completitud de aislamiento", () => {
 // tablas. Regenerar (solo para ACHICAR) con: UPDATE_GAPS_BASELINE=1 pnpm test:db
 const BASELINE_PATH = new URL("./gaps.baseline.json", import.meta.url);
 
+/** Brechas actuales que no están en la línea base (lo mismo que hace fallar el test de abajo). */
+async function newGaps(): Promise<string[]> {
+  const current = (await collectIsolationGaps(db)).map(gapKey);
+  const baseline = new Set<string>(JSON.parse(readFileSync(BASELINE_PATH, "utf8")));
+  return current.filter((k) => !baseline.has(k));
+}
+
+describe("meta: la guardia se pone roja ante una migración futura incompleta (transacción revertida)", () => {
+  async function inTx<X>(sql: string, fn: () => Promise<X>): Promise<X> {
+    await db.query("begin");
+    try {
+      await db.query(sql);
+      return await fn();
+    } finally {
+      await db.query("rollback");
+    }
+  }
+
+  test("la línea base está vacía: hoy no hay brechas", async () => {
+    expect(JSON.parse(readFileSync(BASELINE_PATH, "utf8"))).toEqual([]);
+    expect(await newGaps()).toEqual([]);
+  });
+
+  test.each([
+    ["tabla sin tenant_id ni RLS", "create table public.zz_future (id uuid primary key)", ["no_tenant_id", "rls_not_enabled", "no_isolation_policy"]],
+    [
+      "tabla con tenant_id y RLS forzada pero solo con política permisiva por rol (sin tenant_isolation restrictiva)",
+      `create table public.zz_future (id uuid primary key, tenant_id uuid not null);
+       alter table public.zz_future enable row level security; alter table public.zz_future force row level security;
+       revoke all on public.zz_future from anon, public;
+       create policy por_rol on public.zz_future for select to authenticated using (public.is_staff());`,
+      ["no_isolation_policy"],
+    ],
+    [
+      "tabla con tenant_isolation PERMISIVA (no restrictiva)",
+      `create table public.zz_future (id uuid primary key, tenant_id uuid not null);
+       alter table public.zz_future enable row level security; alter table public.zz_future force row level security;
+       revoke all on public.zz_future from anon, public;
+       create policy tenant_isolation on public.zz_future as permissive for all to authenticated
+         using (tenant_id = (select public.current_tenant_id())) with check (tenant_id = (select public.current_tenant_id()));`,
+      ["no_isolation_policy"],
+    ],
+    [
+      "tabla correcta pero con grant a anon",
+      `create table public.zz_future (id uuid primary key, tenant_id uuid not null);
+       alter table public.zz_future enable row level security; alter table public.zz_future force row level security;
+       create policy tenant_isolation on public.zz_future as restrictive for all to authenticated
+         using (tenant_id = (select public.current_tenant_id())) with check (tenant_id = (select public.current_tenant_id()));
+       grant select on public.zz_future to anon;`,
+      ["anon_privilege"],
+    ],
+    ["vista sin security_invoker sobre una tabla de tenant", "create view public.zz_future as select id, tenant_id from public.contacts", ["view_bypasses_rls"]],
+  ])("%s → la comparación con la línea base falla", async (_n, sql, kinds) => {
+    const nuevas = await inTx(sql, newGaps);
+    for (const k of kinds) expect(nuevas).toContain(`${k}:public.zz_future`);
+  });
+
+  test("después del rollback la guardia vuelve a verde (no quedó nada)", async () => {
+    expect(await newGaps()).toEqual([]);
+  });
+});
+
 describe("línea base de brechas", () => {
   test("no aparecen brechas nuevas respecto de la línea base", async () => {
     const current = (await collectIsolationGaps(db)).map(gapKey);
