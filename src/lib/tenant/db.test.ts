@@ -512,3 +512,85 @@ describe("Important 3 — ONG no activa: los dos planes rechazan igual", () => {
     await expect(db.from("leads").select("id")).rejects.toBeInstanceOf(TenantInactiveError);
   });
 });
+
+// ── Fix round 2: select con gramática estricta y referencias a relaciones en filtros ───────────────────
+
+describe("Fix round 2 — select: solo caracteres de la gramática permitida", () => {
+  // La consulta exacta del re-review: `\"` dentro de un alias entrecomillado desalineaba el parser y PostgREST.
+  const REVIEW_QUERY = '"x\\"y":tenant_id,tenants(id,status,tenant_users(*),password_resets(*)),"z\\"w":tenant_id';
+  const REJECTED = [
+    REVIEW_QUERY,
+    '"x\\"y":id', // \" en un alias
+    'id,"a\\"b"', // \" en una columna
+    'id,contacts("x\\"":id)', // \" dentro de un embebido
+    'id,"contacts"(id)', // comillas, aunque la tabla sea de ONG
+    '"id"',
+    "id,'tenants'(*)", // comillas simples
+    "id,`tenants`(*)", // backticks
+    "id;tenants(*)",
+    "id,%74enants(*)",
+    "id,tenänts(*)", // unicode
+    "id,contacts(id)\\",
+    "id-name",
+    "id>x",
+    "id,contacts(id)&select=tenants(*)",
+    "id,contacts!fk#x(id)",
+  ];
+  const ACCEPTED = ["*", "id", "id,data->>x", "id,data->x->>y", "id::text", "a:id", "count()", "amount.sum()", "id, contacts!inner(display_name)", "id,\n contacts (\n display_name )"];
+
+  test.each(["jwt", "filter"] as const)("%s: la consulta del re-review y cualquier carácter fuera de la gramática lanzan", (mode) => {
+    const { db, spy } = makeDb(mode);
+    for (const sel of REJECTED) {
+      expect(() => db.from("business_settings").select(sel as never), sel).toThrow();
+      expect(() => db.from("leads").insert({ contact_id: X }).select(sel as never), sel).toThrow();
+      expect(() => db.from("business_settings").upsert({ key: "k", value: {} }).select(sel as never), sel).toThrow();
+      expect(() => db.from("leads").update({ notes: "x" }).eq("id", X).select(sel as never), sel).toThrow();
+    }
+    expect(spy.calls).toHaveLength(0);
+  });
+
+  test.each(["jwt", "filter"] as const)("%s: las formas válidas siguen pasando", (mode) => {
+    const { db } = makeDb(mode);
+    for (const sel of ACCEPTED) expect(() => db.from("leads").select(sel as never), sel).not.toThrow();
+  });
+});
+
+describe("Fix round 2 — filtros y order no pueden nombrar relaciones fuera de las tablas de ONG", () => {
+  test.each(["jwt", "filter"] as const)("%s: columnas con relación ajena, caracteres raros o referencedTable ajeno → lanzan", (mode) => {
+    const { db, spy } = makeDb(mode);
+    const q = () => db.from("leads").select("id, contacts(display_name)");
+    const bad: [string, () => unknown][] = [
+      ["eq tenants.status", () => q().eq("tenants.status" as never, "active" as never)],
+      ["neq tenant_users.x", () => q().neq("tenant_users.login_email" as never, "x" as never)],
+      ["in password_resets", () => q().in("password_resets.id" as never, [] as never)],
+      ["is tenants.x", () => q().is("tenants.deleted_at" as never, null)],
+      ["filter tenants.status", () => q().filter("tenants.status" as never, "eq", "active")],
+      ["not tenants.status", () => q().not("tenants.status" as never, "eq", "active")],
+      ["match tenants.status", () => q().match({ "tenants.status": "active" } as never)],
+      ["order tenants(name)", () => q().order("tenants(name)" as never)],
+      ["order referencedTable", () => q().order("name" as never, { referencedTable: "tenants" })],
+      ["order foreignTable", () => q().order("name" as never, { foreignTable: "tenants" } as never)],
+      ["limit referencedTable", () => q().limit(1, { referencedTable: "tenants" })],
+      ["range referencedTable", () => q().range(0, 1, { referencedTable: "tenant_users" })],
+      ["or referencedTable", () => q().or("status.eq.active", { referencedTable: "tenants" })],
+      ["eq con comillas", () => q().eq('"tenants".status' as never, "x" as never)],
+      ["eq con backslash", () => q().eq("id\\" as never, "x" as never)],
+      ["textSearch tenants", () => q().textSearch("tenants.name" as never, "x")],
+    ];
+    for (const [name, run] of bad) expect(run, name).toThrow();
+    expect(spy.calls).toHaveLength(0);
+  });
+
+  test.each(["jwt", "filter"] as const)("%s: filtros de columnas propias, JSON y de embebidos de ONG siguen andando", async (mode) => {
+    const { db, requests } = makeDb(mode);
+    const q = () => db.from("leads").select("id, contacts(display_name)");
+    await q().eq("id", X);
+    await q().eq("contacts.display_name" as never, "x" as never);
+    await q().filter("data->>status" as never, "eq", "x");
+    await q().order("created_at", { ascending: false }).order("display_name" as never, { referencedTable: "contacts" });
+    await q().limit(5, { referencedTable: "contacts" }).range(0, 4);
+    await q().or("display_name.ilike.%a b%,email.ilike.*x*", { referencedTable: "contacts" });
+    await q().match({ id: X });
+    if (requests) assertAllScoped(requests, TENANT_A);
+  });
+});

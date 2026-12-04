@@ -193,6 +193,22 @@ describe("select con embebidos — los dos planes", () => {
     "*,\n  tenants (\n *)",
     '*, "tenants"(*)',
   ];
+  test.each(MODES)("%s: la consulta del re-review (\\\" dentro de un alias entrecomillado) se rechaza antes de enviar", (mode) => {
+    const tdb = tenantDb(mode, A);
+    const q = '"x\\"y":tenant_id,tenants(id,status,tenant_users(*),password_resets(*)),"z\\"w":tenant_id';
+    expect(() => tdb.from("business_settings").select(q as never)).toThrow();
+    expect(() => tdb.from("business_settings").select('id,"contacts"(id)' as never)).toThrow();
+  });
+
+  test.each(MODES)("%s: filtros, order y referencedTable sobre embebidos de ONG funcionan; sobre plataforma lanzan", async (mode) => {
+    const tdb = tenantDb(mode, A);
+    const q = () => tdb.from("leads").select("id, contacts(display_name)");
+    const ok = await q().or("display_name.ilike.%a%,email.ilike.%a%", { referencedTable: "contacts" }).order("display_name" as never, { referencedTable: "contacts" }).limit(5, { referencedTable: "contacts" });
+    expect(ok.error).toBeNull();
+    expect(() => q().eq("tenants.status" as never, "active" as never)).toThrow();
+    expect(() => q().order("name" as never, { referencedTable: "tenants" })).toThrow();
+  }, T);
+
   test.each(MODES)("%s: un embebido de una tabla de plataforma se rechaza antes de enviar", (mode) => {
     const tdb = tenantDb(mode, A);
     for (const sel of REJECTED) expect(() => tdb.from("business_settings").select(sel as never), sel).toThrow();

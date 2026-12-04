@@ -230,35 +230,35 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const selectError = (why: string) => new Error(`getTenantDb: select no permitido (${why})`);
 
-/** Saca los espacios fuera de comillas, igual que supabase-js antes de mandar `select=`. */
-function stripSpaces(s: string): string {
-  let out = "";
-  let quoted = false;
-  for (const ch of s) {
-    if (ch === '"') quoted = !quoted;
-    if (!quoted && /\s/.test(ch)) continue;
-    out += ch;
-  }
-  if (quoted) throw selectError("comillas sin cerrar");
-  return out;
+/**
+ * Gramática permitida (lista blanca de caracteres): identificadores [A-Za-z0-9_], `*`, `,`, `(`, `)`, `:`
+ * (alias) y `::` (cast), `!` (hint), `.` (agregados), `->` y `->>` (JSON). Los espacios se ignoran.
+ * Cualquier otro carácter lanza: comillas dobles o simples, `\`, backticks, `%`, `;`, `&`, unicode…
+ * Así una diferencia futura entre este parser y PostgREST (por ejemplo, cómo trata `\"` dentro de un nombre
+ * entrecomillado) falla cerrada en vez de dejar pasar un embebido. Ningún select del repo usa comillas.
+ */
+const SELECT_CHARS = /^[A-Za-z0-9_*,():!.\->]*$/;
+
+function tokenizeSelect(raw: string): string {
+  const s = raw.replace(/\s+/g, "");
+  if (!SELECT_CHARS.test(s)) throw selectError("carácter fuera de la gramática");
+  // `-` y `>` solo como parte de `->` o `->>`
+  if (/[->]/.test(s.replace(/->>?/g, ""))) throw selectError("`-` o `>` fuera de `->`/`->>`");
+  return s;
 }
 
-/** Parte por comas de primer nivel (fuera de paréntesis y comillas). */
+/** Parte por comas de primer nivel (fuera de paréntesis). */
 function splitTop(s: string): string[] {
   const parts: string[] = [];
   let depth = 0;
-  let quoted = false;
   let cur = "";
   for (const ch of s) {
-    if (ch === '"') quoted = !quoted;
-    if (!quoted) {
-      if (ch === "(") depth++;
-      if (ch === ")" && --depth < 0) throw selectError("paréntesis de más");
-      if (ch === "," && depth === 0) {
-        parts.push(cur);
-        cur = "";
-        continue;
-      }
+    if (ch === "(") depth++;
+    if (ch === ")" && --depth < 0) throw selectError("paréntesis de más");
+    if (ch === "," && depth === 0) {
+      parts.push(cur);
+      cur = "";
+      continue;
     }
     cur += ch;
   }
@@ -267,32 +267,12 @@ function splitTop(s: string): string[] {
   return parts;
 }
 
-/** Índice del primer carácter `ch` fuera de comillas, o -1. */
-function indexOutsideQuotes(s: string, ch: string): number {
-  let quoted = false;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '"') quoted = !quoted;
-    else if (!quoted && s[i] === ch) return i;
-  }
-  return -1;
-}
-
-/** Saca las comillas de un identificador (`"tenants"` → `tenants`). */
-function unquote(id: string): string {
-  const raw = id.startsWith('"') && id.endsWith('"') && id.length >= 2 ? id.slice(1, -1) : id;
-  if (raw.includes('"')) throw selectError("identificador con comillas");
-  return raw;
-}
-
 /** Valida una lista de select: cada embebido debe ser una tabla de ONG, en cualquier nivel. */
 function checkSelectList(list: string): void {
   for (const item of splitTop(list)) {
     if (item === "") throw selectError("columna vacía");
-    const open = indexOutsideQuotes(item, "(");
-    if (open === -1) {
-      // columna simple: `col`, `alias:col`, `col::tipo`, `data->>x`, `*`
-      continue;
-    }
+    const open = item.indexOf("(");
+    if (open === -1) continue; // columna simple: `col`, `alias:col`, `col::tipo`, `data->>x`, `*`
     // el `)` que cierra este `(` es el último del ítem: splitTop ya garantizó que están balanceados
     const close = item.lastIndexOf(")");
     const head = item.slice(0, open);
@@ -309,9 +289,12 @@ function checkSelectList(list: string): void {
     if (rest !== "") throw selectError("texto después de un embebido");
     // embebido: [...][alias:]tabla[!hint]...(...)
     let rel = head.startsWith("...") ? head.slice(3) : head;
-    const colon = indexOutsideQuotes(rel, ":");
-    if (colon !== -1) rel = rel.slice(colon + 1);
-    const [name, ...hints] = rel.split("!").map(unquote);
+    const colon = rel.indexOf(":");
+    if (colon !== -1) {
+      if (!IDENT.test(rel.slice(0, colon))) throw selectError("alias inválido");
+      rel = rel.slice(colon + 1);
+    }
+    const [name, ...hints] = rel.split("!");
     if (!name || !TENANT_TABLE_SET.has(name)) throw selectError("embebido fuera de las tablas de ONG");
     for (const h of hints) {
       if (!IDENT.test(h)) throw selectError("hint inválido");
@@ -321,11 +304,60 @@ function checkSelectList(list: string): void {
   }
 }
 
-/** Lanza si el select embebe una tabla que no es de ONG (o no se puede leer). `undefined` = `*`. */
+/** Lanza si el select embebe una tabla que no es de ONG o se sale de la gramática. `undefined` = `*`. */
 function assertSelect(columns: unknown): void {
   if (columns === undefined) return;
   if (typeof columns !== "string") throw selectError("no es texto");
-  checkSelectList(stripSpaces(columns));
+  checkSelectList(tokenizeSelect(columns));
+}
+
+// ── Filtros, order, limit y range: referencias a relaciones ──────────────────────────────────────────────
+
+const refError = (why: string) => new Error(`getTenantDb: referencia no permitida (${why})`);
+
+/**
+ * Columna de un filtro u order: `col`, `rel.col` (embebido) o con JSON `col->x->>y`. Las relaciones (todo lo
+ * anterior al último `.`) deben ser tablas de ONG. PostgREST además exige que estén embebidas en el select
+ * (PGRST108, verificado en local): esto es defensa en profundidad.
+ */
+function assertColumnRef(column: unknown): void {
+  if (typeof column !== "string") throw refError("columna no es texto");
+  const [path, ...json] = column.split(/->>?/);
+  if (!/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/.test(path)) throw refError("columna fuera de la gramática");
+  for (const key of json) if (!/^[A-Za-z0-9_]+$/.test(key)) throw refError("clave JSON fuera de la gramática");
+  const segs = path.split(".");
+  for (const rel of segs.slice(0, -1)) if (!TENANT_TABLE_SET.has(rel)) throw refError("relación fuera de las tablas de ONG");
+}
+
+/** `referencedTable` / `foreignTable` (`a` o `a.b`): cada tramo debe ser una tabla de ONG. */
+function assertReferencedTable(opts: unknown): void {
+  if (opts === null || typeof opts !== "object") return;
+  for (const key of ["referencedTable", "foreignTable"]) {
+    const v = (opts as Record<string, unknown>)[key];
+    if (v === undefined) continue;
+    if (typeof v !== "string" || !v.split(".").every((t) => TENANT_TABLE_SET.has(t))) throw refError(`${key} fuera de las tablas de ONG`);
+  }
+}
+
+// Métodos cuyo primer argumento es una columna (filtros de postgrest-js 2.119 y order).
+const COLUMN_FIRST = new Set([
+  "eq", "neq", "gt", "gte", "lt", "lte", "like", "likeAllOf", "likeAnyOf", "ilike", "ilikeAllOf", "ilikeAnyOf",
+  "regexMatch", "regexIMatch", "is", "isDistinct", "in", "notIn", "contains", "containedBy", "rangeGt", "rangeGte",
+  "rangeLt", "rangeLte", "rangeAdjacent", "overlaps", "textSearch", "not", "filter", "order",
+]);
+// Dónde está el objeto de opciones (con referencedTable/foreignTable) en cada método que lo acepta.
+const OPTIONS_ARG: Record<string, number> = { order: 1, limit: 1, range: 2, or: 1 };
+
+/** Valida los argumentos de un método del builder antes de llamarlo. */
+function assertBuilderArgs(method: string, args: unknown[]): void {
+  if (method === "select") assertSelect(args[0]);
+  if (COLUMN_FIRST.has(method)) assertColumnRef(args[0]);
+  if (method === "match") {
+    if (args[0] === null || typeof args[0] !== "object") throw refError("match sin objeto");
+    for (const k of Object.keys(args[0] as object)) assertColumnRef(k);
+  }
+  const at = OPTIONS_ARG[method];
+  if (at !== undefined) assertReferencedTable(args[at]);
 }
 
 // ── ONG activa ───────────────────────────────────────────────────────────────────────────────────────────
@@ -423,7 +455,7 @@ function guard<B extends AnyBuilder>(target: B, beforeRun: () => Promise<void>):
             .then(onFulfilled, onRejected);
       }
       return (...args: unknown[]) => {
-        if (prop === "select") assertSelect(args[0]);
+        assertBuilderArgs(prop, args);
         const r = fn.apply(t, args);
         if (r === t) return proxy;
         return isBuilder(r) ? guard(r, beforeRun) : r;
