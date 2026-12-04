@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import type { Harness, Outcome } from "./app-harness";
 import { expectNoEncontrado, spoofBody } from "./app-harness";
+import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { ROLE_KEYS, type Seeded } from "./fixtures";
 
 /**
@@ -32,7 +33,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 18;
+export const IDOR_CURRENT_TASK = 22;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -42,6 +43,9 @@ const foreignUserIds = (s: Seeded, h: Harness) => [
   ...(["B", "C"] as const).flatMap((k) => ROLE_KEYS.map((r) => s.users[`${k}:${r}`].id)),
   h.platformUserId,
 ];
+
+/** Ids de los dominios sembrados de B, C y `_platform` (los llena seedPublicFixtures). */
+const DOMAIN_IDS: string[] = [];
 
 const roles = () => import("@/app/admin/ajustes/roles/actions");
 /** tenant_id/slug de B en el cuerpo: la action debe ignorarlos. */
@@ -166,6 +170,17 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
     `update public.conversations set unread = 3, handled_by = 'human', bot_active = false where tenant_id = any($1::uuid[])`,
     [[h.tenantIdOf("B"), h.tenantIdOf("C")]],
   );
+  // Dominios (Task 22): un dominio verificado y primario por ONG ajena (B, C y `_platform`), para que un setPrimary/remove
+  // ajeno cambiaría la huella (tenant_domains entra en ella). Se borran en cleanupIdorFixtures.
+  DOMAIN_IDS.length = 0;
+  for (const [tid, host] of [[h.tenantIdOf("B"), "idor-dominio-b.example.org"], [h.tenantIdOf("C"), "idor-dominio-c.example.org"], [PLATFORM_TENANT_ID, "idor-dominio-plataforma.example.org"]] as const) {
+    const r = await h.db.query(
+      `insert into public.tenant_domains (tenant_id, hostname, kind, status, verified_at, is_primary, verify_token_hash)
+       values ($1, $2, 'custom', 'verified', now(), true, repeat('a', 64)) returning id`,
+      [tid, host],
+    );
+    DOMAIN_IDS.push(r.rows[0].id as string);
+  }
   for (const [k, token, dni] of [["A", PUBLIC_TOKEN_A, DNI_A], ["B", PUBLIC_TOKEN_B, DNI_B]] as const) {
     const r = await h.db.query(
       `update public.asociacion_borradores set token_hash = $2, expires_at = now() + interval '1 day', used_at = null, data = $3::jsonb
@@ -344,6 +359,7 @@ const NOT_FOUND_DOC = { ok: false, error: "No se encontró el archivo." };
 /** Usuarios creados por los casos de createUser: el arnés los borra al final (no son de los sembrados `iso-*`). */
 export const idorCreatedUserIds: string[] = [];
 export async function cleanupIdorFixtures(h: Harness): Promise<void> {
+  await h.db.query("delete from public.tenant_domains where hostname like 'idor-%.example.org'");
   if (idorCreatedUserIds.length === 0) return;
   await h.db.query("delete from auth.identities where user_id = any($1::uuid[])", [idorCreatedUserIds]);
   await h.db.query("delete from auth.users where id = any($1::uuid[])", [idorCreatedUserIds]);
@@ -1130,6 +1146,35 @@ Object.assign(IDOR_CASES, {
     assert: async (h) => {
       const { GET } = await import("@/app/api/cron/limpiar-borradores/route");
       await assertCron401(h, GET, "/api/cron/limpiar-borradores");
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
+// ─── Dominios (Task 22): tenant_domains es tabla de plataforma; el servicio filtra por la ONG de la sesión ──────
+const DOM = "src/app/admin/ajustes/dominios/actions.ts";
+const doms = () => import("@/app/admin/ajustes/dominios/actions");
+const foreignDomainIds = () => [...DOMAIN_IDS];
+Object.assign(IDOR_CASES, {
+  [`${DOM}#checkDomainAction`]: { kind: "by-id", run: async (_h, id) => (await doms()).checkDomainAction(id), foreignIds: foreignDomainIds, expectDenied: expectNoEncontrado },
+  [`${DOM}#setPrimaryDomainAction`]: { kind: "by-id", run: async (_h, id) => (await doms()).setPrimaryDomainAction(id), foreignIds: foreignDomainIds, expectDenied: expectNoEncontrado },
+  [`${DOM}#removeDomainAction`]: { kind: "by-id", run: async (_h, id) => (await doms()).removeDomainAction(id), foreignIds: foreignDomainIds, expectDenied: expectNoEncontrado },
+  [`${DOM}#addDomainAction`]: {
+    kind: "no-id",
+    // tenant_id/slug de B en el form: se ignoran; el dominio queda en A. Un hostname ya cargado por B se rechaza sin pistas.
+    run: async (h) => {
+      const f = new FormData();
+      f.set("hostname", `idor-alta-${uniq()}.example.org`);
+      for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);
+      const ok = await (await doms()).addDomainAction(f);
+      const dup = new FormData();
+      dup.set("hostname", "idor-dominio-b.example.org");
+      return [ok, await (await doms()).addDomainAction(dup)];
+    },
+    assertScopedToA: async (h) => {
+      const mine = await rowsOf(h, "select tenant_id from public.tenant_domains where hostname like 'idor-alta-%.example.org'", []);
+      if (mine.length === 0 || mine.some((r) => r.tenant_id !== h.tenantId)) fail("addDomainAction: el dominio nuevo no quedó solo en la ONG de la sesión");
+      const dup = await rowsOf(h, "select tenant_id from public.tenant_domains where hostname = 'idor-dominio-b.example.org'", []);
+      if (dup.length !== 1 || dup[0].tenant_id !== h.tenantIdOf("B")) fail("addDomainAction: el dominio de B cambió de dueño");
     },
   },
 } satisfies Record<string, IdorCase>);

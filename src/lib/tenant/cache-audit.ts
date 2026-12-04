@@ -50,6 +50,10 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "clave_con_tenant_id",
     why: "tenant_is_active por ONG (clave = tenantId), 10 s, solo guarda 'activa'.",
   },
+  "src/lib/domains/service.ts::devProvider": {
+    class: "clave_por_host",
+    why: "Proveedor de dominios falso (en memoria) SOLO para desarrollo y tests: la clave es el hostname (único global, de una sola ONG). defaultDomainDeps nunca lo asigna en producción, donde usa Vercel sin estado de módulo.",
+  },
   "src/components/publico/landing/smooth-scroll.tsx::lenisRef": {
     class: "sin_datos_de_ong",
     why: "Componente de cliente: referencia a la instancia de Lenis (scroll). No guarda datos.",
