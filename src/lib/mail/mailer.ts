@@ -1,3 +1,5 @@
+import "server-only";
+import { isAlias } from "@/lib/identity/alias";
 import { createResendMailer } from "./resend";
 
 export type MailMessage = { to: string; subject: string; html: string; text: string; fromName: string };
@@ -6,8 +8,9 @@ export interface Mailer {
 }
 
 const outbox: MailMessage[] = [];
-/** Mails "enviados" por el ConsoleMailer (solo para tests). */
+/** SOLO PARA TESTS: mails "enviados" por el ConsoleMailer. No usar en código de la app. */
 export const getOutbox = (): readonly MailMessage[] => outbox;
+/** SOLO PARA TESTS: vacía el outbox. */
 export const clearOutbox = () => {
   outbox.length = 0;
 };
@@ -15,6 +18,10 @@ export const clearOutbox = () => {
 /** Desarrollo sin RESEND_API_KEY: guarda en memoria y loguea el contenido (con el enlace). */
 const consoleMailer: Mailer = {
   async send(m) {
+    if (isAlias(m.to)) {
+      console.error("[mail] destinatario alias rechazado");
+      return { ok: false };
+    }
     outbox.push(m);
     console.info(`[mail:dev] a ${m.to} — ${m.subject}\n${m.text}`);
     return { ok: true };
@@ -29,6 +36,7 @@ const unconfiguredMailer: Mailer = {
   },
 };
 
+// El gate es NODE_ENV === "production": staging debe correr con NODE_ENV=production, si no cae en consola.
 export function getMailer(): Mailer {
   const key = process.env.RESEND_API_KEY;
   if (key) return createResendMailer(key);

@@ -1,20 +1,32 @@
+import "server-only";
+import { isAlias } from "@/lib/identity/alias";
 import type { Mailer } from "./mailer";
+
+// Saca del nombre visible todo lo que podría romper el encabezado From (inyección de destinatarios o líneas).
+const safeName = (n: string) => n.replace(/[<>",;\u0000-\u001f\u007f]/g, "").trim();
 
 /** Mailer sobre la API de Resend, con fetch nativo (sin dependencias). Nunca lanza: devuelve ok:false. */
 export function createResendMailer(apiKey: string): Mailer {
   return {
     async send(m) {
+      // Un alias interno (@*.id.miong.invalid) no es una casilla real: nunca se envía ni se loguea.
+      if (isAlias(m.to)) {
+        console.error("[mail] destinatario alias rechazado");
+        return { ok: false };
+      }
       const mailFrom = process.env.MAIL_FROM;
       if (!mailFrom) {
         console.error("[mail] falta MAIL_FROM");
         return { ok: false };
       }
       try {
+        const name = safeName(m.fromName);
         const res = await fetch("https://api.resend.com/emails", {
           method: "POST",
+          signal: AbortSignal.timeout(8000),
           headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify({
-            from: `${m.fromName} <${mailFrom}>`,
+            from: name ? `${name} <${mailFrom}>` : mailFrom,
             to: m.to,
             subject: m.subject,
             html: m.html,

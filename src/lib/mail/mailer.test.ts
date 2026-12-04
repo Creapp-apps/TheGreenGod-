@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+
 import { getMailer, getOutbox, clearOutbox } from "./mailer";
 
 const msg = { to: "a@b.com", subject: "Hola", html: "<p>x</p>", text: "enlace https://x.test/t", fromName: "The Green God" };
@@ -55,5 +57,75 @@ describe("getMailer", () => {
     expect(getOutbox()).toEqual([]);
     info.mockRestore();
     err.mockRestore();
+  });
+});
+
+describe("endurecimiento", () => {
+  const ALIAS = "u_11111111-1111-4111-8111-111111111111@t-000000000000.id.miong.invalid";
+  beforeEach(() => {
+    clearOutbox();
+    vi.stubEnv("MAIL_FROM", "no-reply@x.test");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("Resend: timeout de 8s; un fetch que nunca resuelve aborta y devuelve ok:false", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_123");
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(), 0);
+      return c.signal;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_u: string, init: RequestInit) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("abort"))))),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(getMailer().send(msg)).resolves.toEqual({ ok: false });
+    expect(timeout).toHaveBeenCalledWith(8000);
+  });
+
+  it("sanea fromName: sin <>\",; ni saltos de línea", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_123");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await getMailer().send({ ...msg, fromName: 'Ana" <evil@x.com>\r\nBcc: a@b.com' });
+    const from: string = JSON.parse(fetchMock.mock.calls[0][1].body).from;
+    expect(from.endsWith(" <no-reply@x.test>")).toBe(true);
+    const name = from.slice(0, -" <no-reply@x.test>".length);
+    expect(name).not.toMatch(/[<>",;\r\n]/);
+  });
+
+  it("fromName vacío tras sanear: usa MAIL_FROM solo", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_123");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await getMailer().send({ ...msg, fromName: '<>"' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).from).toBe("no-reply@x.test");
+  });
+
+  it("rechaza destinatarios alias en Resend sin llamar a fetch ni loguear", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_123");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await expect(getMailer().send({ ...msg, to: ALIAS })).resolves.toEqual({ ok: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify([...err.mock.calls, ...info.mock.calls])).not.toContain("miong.invalid");
+  });
+
+  it("rechaza destinatarios alias en consola sin guardar ni loguear", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    vi.stubEnv("NODE_ENV", "development");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await expect(getMailer().send({ ...msg, to: ALIAS })).resolves.toEqual({ ok: false });
+    expect(getOutbox()).toEqual([]);
+    expect(JSON.stringify([...err.mock.calls, ...info.mock.calls])).not.toContain("https://x.test/t");
+    expect(JSON.stringify([...err.mock.calls, ...info.mock.calls])).not.toContain("miong.invalid");
   });
 });

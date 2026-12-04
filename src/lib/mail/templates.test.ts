@@ -23,3 +23,13 @@ describe.each([
     expect(m.subject + m.html + m.text).not.toContain("miong.invalid");
   });
 });
+
+describe("guard del link", () => {
+  it.each(["javascript:alert(1)", "data:text/html,x", "//evil.test/x", ""])("lanza con link %s", (link) => {
+    expect(() => inviteEmail({ ...input, link })).toThrow(/link/);
+    expect(() => resetEmail({ ...input, link })).toThrow(/link/);
+  });
+  it("acepta http y https", () => {
+    expect(() => inviteEmail({ ...input, link: "http://localhost:3000/x" })).not.toThrow();
+  });
+});

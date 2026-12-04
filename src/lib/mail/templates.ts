@@ -6,6 +6,8 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 function build(subject: string, intro: string, cta: string, { orgName, link, expiresHours }: EmailInput): EmailContent {
+  // El href solo admite http(s): evita esquemas como javascript: o data:.
+  if (!/^https?:\/\//i.test(link)) throw new Error("template: link inválido (solo http/https)");
   const vence = `El enlace es de un solo uso y vence en ${expiresHours} horas.`;
   const ignorar = "Si no lo esperabas, ignorá este mensaje.";
   return {
