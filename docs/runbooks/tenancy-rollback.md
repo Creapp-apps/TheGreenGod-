@@ -33,12 +33,21 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo").
 
 **Los estados intermedios no son para usar.** Solo hay dos estados seguros: todo aplicado (0033) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
 
-En local, el script hace todo y se niega a correr contra una base que no sea local:
+En local, el script hace todo. Las dos acciones modifican la base, así que piden confirmar con `--yes-local`:
 
 ```bash
-scripts/rollback-tenancy-rehearsal.sh rollback     # aplica los 8 bloques sobre la base local
-scripts/rollback-tenancy-rehearsal.sh rehearsal    # ensayo completo con datos (ver "Ensayo")
+scripts/rollback-tenancy-rehearsal.sh rollback --yes-local     # aplica los 8 bloques sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local    # ensayo completo con datos (ver "Ensayo")
+bash scripts/test-rollback-guard.sh                            # prueba la guardia "solo local" (no se conecta)
 ```
+
+**Qué hace la guardia "solo local":**
+
+- Sin `DATABASE_URL`, usa la base de `supabase start`.
+- Con `DATABASE_URL`, acepta solo esta forma exacta, en minúsculas y sin nada después del nombre de la base: `postgresql://usuario[:clave]@HOST:puerto/base`, donde HOST es `127.0.0.1`, `localhost` o `[::1]`.
+- Rechaza todo lo demás: parámetros como `?host=` o `?hostaddr=` (libpq los usaría como host real), listas de hosts (`127.0.0.1,otro`), otro esquema, mayúsculas, hosts parecidos (`localhost.evil.com`) y una `@` de más.
+- Antes de conectar borra `PGHOST`, `PGHOSTADDR`, `PGSERVICE` y `PGSERVICEFILE`, para que ninguna variable de entorno cambie el host.
+- **Límite:** la guardia mira el texto de la URL, no adónde llega la conexión. Si `127.0.0.1` o `localhost` llevan a otra máquina (túnel SSH, port-forward, `/etc/hosts`), el script no se da cuenta. No lo uses con túneles abiertos hacia producción.
 
 En un entorno real, cada bloque se corre a mano con `psql -v ON_ERROR_STOP=1`, revisando la salida antes de seguir con el siguiente.
 
@@ -69,7 +78,7 @@ En un entorno real, cada bloque se corre a mano con `psql -v ON_ERROR_STOP=1`, r
 
 Se ensayaron las dos cosas en Supabase local (PostgreSQL 17.12), con datos de prueba de The Green God en todas las tablas: 30 conjuntos (29 tablas de `public` y `auth.users`), 50 filas. Hay socios, turnos, expedientes, dispensas con ticket, una foto de médico, una genética con imagen, la portada con imágenes, un documento, una compra con comprobante y un cobro de cuota. Los datos están en `scripts/tenancy-rehearsal-dataset.sql`.
 
-Comando: `scripts/rollback-tenancy-rehearsal.sh rehearsal`. Resultado (recortado):
+Comando: `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local`. Resultado (recortado):
 
 ```text
 == 1. base en 0025 + datos de TGG            -> huella A: filas y md5 por tabla

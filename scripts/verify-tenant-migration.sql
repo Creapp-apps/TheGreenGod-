@@ -117,8 +117,16 @@ begin
     ) into n, m;
     if n + m > 0 then bad := coalesce(bad || ', ', '') || r.conname || ' huérfanas=' || n || ' cruzadas=' || m; end if;
   end loop;
-  if total_fk = 47 then raise notice 'PASS  47 FK compuestas (tenant_id, col) entre tablas de negocio';
-  else raise notice 'FAIL  % FK compuestas (se esperaban 47)', total_fk; fails := fails + 1; end if;
+  -- esperado, sacado del catálogo: toda FK entre dos tablas de negocio (las dos con tenant_id; no las que van a
+  -- tenants). Tiene que ser compuesta. Hoy son 47.
+  select count(*) into n
+  from pg_constraint k
+  where k.contype = 'f' and k.connamespace = 'public'::regnamespace
+    and k.confrelid::regclass::text <> 'tenants'
+    and exists (select 1 from pg_attribute a where a.attrelid = k.conrelid and a.attname = 'tenant_id' and not a.attisdropped)
+    and exists (select 1 from pg_attribute a where a.attrelid = k.confrelid and a.attname = 'tenant_id' and not a.attisdropped);
+  if total_fk = n and n > 0 then raise notice 'PASS  % de % FK entre tablas de negocio son compuestas (tenant_id, col)', total_fk, n;
+  else raise notice 'FAIL  % de % FK entre tablas de negocio son compuestas (tenant_id, col)', total_fk, n; fails := fails + 1; end if;
   if bad is null then raise notice 'PASS  0 filas huérfanas y 0 referencias a otra ONG en las % FK compuestas', total_fk;
   else raise notice 'FAIL  %', bad; fails := fails + 1; end if;
 
@@ -201,9 +209,9 @@ begin
 
   -- ---------- 7. storage ----------
   select count(*) into n from storage.objects o
-  where o.bucket_id in ('doctor-photos', 'strain-images', 'landing-media', 'org-documents', 'finance-receipts')
+  where o.bucket_id in (select b.id from storage.buckets b)   -- todos los buckets, también los que se creen después
     and split_part(o.name, '/', 1) not in (select tn.id::text from public.tenants tn);
-  if n = 0 then raise notice 'PASS  0 objetos de storage sin prefijo de ONG';
+  if n = 0 then raise notice 'PASS  0 objetos de storage sin prefijo de ONG (todos los buckets)';
   else raise notice 'FAIL  % objeto(s) de storage sin prefijo de ONG', n; fails := fails + 1; end if;
 
   select count(*) into n from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'storage_tenant_prefix' and not polpermissive;

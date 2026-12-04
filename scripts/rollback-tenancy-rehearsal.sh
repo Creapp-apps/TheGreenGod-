@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # Reversa de la migración multi-ONG (0033 -> 0026) y ensayo completo con datos. SOLO base local.
 #
-# Uso:
-#   scripts/rollback-tenancy-rehearsal.sh rollback    # aplica los bloques de reversa 0033..0026 a la base local
-#   scripts/rollback-tenancy-rehearsal.sh rehearsal   # ensayo completo (BORRA la base local; termina en 0033)
+# Uso (las dos acciones son destructivas: exigen --yes-local):
+#   scripts/rollback-tenancy-rehearsal.sh rollback --yes-local    # aplica los bloques de reversa 0033..0026
+#   scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local   # ensayo completo (BORRA la base local; termina en 0033)
 #
 # Los bloques SQL salen de docs/runbooks/tenancy-rollback.md (bloques ```sql rollback-00NN): una sola fuente.
-# DATABASE_URL opcional; por defecto la base de `supabase start`. Se niega a correr si el host no es local.
+#
+# Guardia "solo local" (assert_local_url):
+#   - DATABASE_URL es opcional; por defecto, la base de `supabase start`.
+#   - Si se da, tiene que tener EXACTAMENTE esta forma, en minúsculas y sin nada después del nombre de la base:
+#       postgresql://usuario[:clave]@(127.0.0.1|localhost|[::1]):puerto/base
+#     Se rechaza todo lo demás: parámetros (?host=…, ?hostaddr=…), listas de hosts (a,b), otro esquema,
+#     mayúsculas, hosts parecidos (localhost.evil.com) y una @ de más.
+#   - Antes de conectar se borran PGHOST, PGHOSTADDR, PGSERVICE y PGSERVICEFILE, para que libpq no cambie el host.
+#   - Límite: la guardia mira la URL, no adónde llega la conexión. Si 127.0.0.1 o localhost apuntan a otra
+#     máquina (túnel SSH, port-forward, /etc/hosts), el script no lo puede saber.
+#   - `supabase db reset` y `supabase migration up` (solo en rehearsal) siempre usan la base local del CLI.
 #
 # El ensayo (rehearsal):
 #   1. supabase db reset --version 0025 y carga scripts/tenancy-rehearsal-dataset.sql (datos de TGG).
@@ -18,17 +28,31 @@
 #   Además compara el esquema después de la reversa con el de 0025, y el de la segunda migración con la primera.
 set -euo pipefail
 
+DEFAULT_URL='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+
+# Devuelve 0 si la URL es local según las reglas de arriba; si no, explica por qué y devuelve 2.
+assert_local_url() {
+  local url="$1"
+  local re='^postgresql://[A-Za-z0-9._-]+(:[A-Za-z0-9._~-]*)?@(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/[A-Za-z0-9_]+$'
+  if [[ "$url" =~ $re ]]; then return 0; fi
+  echo "Me niego: DATABASE_URL no es una base local con la forma postgresql://usuario:clave@127.0.0.1|localhost|[::1]:puerto/base (sin parámetros ni varios hosts)." >&2
+  return 2
+}
+
+# sourced por scripts/test-rollback-guard.sh: solo define las funciones
+[[ "${BASH_SOURCE[0]}" != "$0" ]] && return 0
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUNBOOK="$ROOT/docs/runbooks/tenancy-rollback.md"
-URL="${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+URL="${DATABASE_URL:-$DEFAULT_URL}"
 MODE="${1:-}"
+CONFIRM="${2:-}"
 
 # ---------- solo local ----------
-HOST="$(printf '%s' "$URL" | sed -E 's#^[a-z]+://([^@/]*@)?(\[[^]]*\]|[^:/?]*).*#\2#')"
-case "$HOST" in
-  127.0.0.1|localhost|"[::1]") ;;
-  *) echo "Me niego: DATABASE_URL apunta a '$HOST', no a una base local." >&2; exit 2 ;;
-esac
+assert_local_url "$URL" || exit 2
+unset PGHOST PGHOSTADDR PGSERVICE PGSERVICEFILE
+case "$MODE" in rollback|rehearsal) ;; *) echo "Uso: $0 rollback|rehearsal --yes-local" >&2; exit 2 ;; esac
+[ "$CONFIRM" = "--yes-local" ] || { echo "Esto modifica la base local ($MODE). Para confirmar, agregá --yes-local." >&2; exit 2; }
 
 PSQL="${PSQL:-}"
 for c in /opt/homebrew/opt/postgresql@17/bin/psql /usr/lib/postgresql/17/bin/psql psql; do
@@ -171,5 +195,4 @@ rehearsal() {
 case "$MODE" in
   rollback) rollback ;;
   rehearsal) rehearsal ;;
-  *) echo "Uso: $0 rollback|rehearsal" >&2; exit 2 ;;
 esac

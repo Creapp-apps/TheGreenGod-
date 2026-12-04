@@ -489,9 +489,9 @@ Principios: **ensayar primero** (copia/branch de la base), **reversible en cada 
 6. **Verificación:** conteos por tabla antes/después; consultas de integridad (huérfanos, FK cruzadas = 0); pruebas funcionales de TGG (agenda, bandeja, expedientes, finanzas, dispensario, sitio público, bot); suite de aislamiento verde.
 7. **Despliegue de la app** versión por versión (cada fase es desplegable sola; la app de la fase N funciona con la base de la fase N).
 8. **Usuarios de TGG:** se les crea alias + `tenant_users` sin cambiar su email ni contraseña (se re-emite el usuario de Auth preservando hash cuando el proveedor lo permite; si no, flujo de "fijá tu contraseña" con aviso previo). Decisión del ejecutor tras el spike; se comunica al cliente.
-*(Fase 1)* Reversa por migración y respaldo/restauración: `docs/runbooks/tenancy-rollback.md` (ensayados con datos). Verificación de integridad: `scripts/verify-tenant-migration.sql`.
-
 9. **Cutover de integraciones:** mover credenciales Meta de variables de entorno a `tenant_integrations`; registrar la nueva URL de webhook por `webhookKey` y conmutar con ambas activas un tiempo; retirar la vieja cuando se confirme tráfico.
+
+*(Fase 1)* Reversa por migración y respaldo/restauración: `docs/runbooks/tenancy-rollback.md` (ensayados con datos). Verificación de integridad: `scripts/verify-tenant-migration.sql`.
 
 ---
 
