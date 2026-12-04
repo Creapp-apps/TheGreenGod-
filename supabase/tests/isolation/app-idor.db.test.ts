@@ -1,0 +1,256 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { inventoryProblems, listAppEntrypoints, type AppEntrypoint } from "./app-inventory";
+import { createHarness, HOSTILE_MODES, isDenied, type Harness } from "./app-harness";
+import { cleanupTenants, seedTenants, type Seeded } from "./fixtures";
+import { IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK, IDOR_PENDING } from "./idor-cases";
+
+// Task 10 de la Fase 3 (spec §12.5): IDOR de TODA la app con inventario generado. El inventario de Server Actions
+// y route handlers sale del árbol de src/ leído con el parser de TypeScript (nunca a mano): una action o ruta nueva
+// sin caso en IDOR_CASES ni pendiente en IDOR_PENDING hace fallar este archivo. Los casos corren contra la base
+// local real con la sesión real de GoTrue y los headers firmados del proxy (solo se simulan next/headers y
+// next/cache, que no existen fuera de un request de Next).
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", async () => (await import("./app-harness")).nextHeadersMock);
+vi.mock("next/cache", async () => (await import("./app-harness")).nextCacheMock);
+
+const T = 240_000;
+
+describe("inventario de entrypoints (parser de TypeScript sobre src/)", () => {
+  const entrypoints = listAppEntrypoints();
+  const problems = () => inventoryProblems(entrypoints, IDOR_CASES, IDOR_PENDING, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);
+
+  test("encuentra las actions, las inline de páginas y los route handlers conocidos", () => {
+    const ids = entrypoints.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain("src/app/admin/ajustes/roles/actions.ts#updateUserDetails");
+    expect(ids).toContain("src/app/(public)/actions.ts#submitLead");
+    expect(ids).toContain("src/app/admin/dispensario/[id]/ticket/route.ts#GET");
+    expect(ids).toContain("src/app/api/webhooks/meta/route.ts#POST");
+    expect(ids).toContain("src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage.onRemoveTimeOff");
+    // los módulos que solo mencionan "use server" en un comentario no son actions
+    expect(ids.some((id) => id.startsWith("src/lib/turnos/public-booking.ts#"))).toBe(false);
+    expect(entrypoints.filter((e) => e.kind === "route").length).toBeGreaterThanOrEqual(8);
+    expect(entrypoints.filter((e) => e.kind === "action").length).toBeGreaterThanOrEqual(100);
+  });
+
+  test("todo entrypoint tiene caso o está pendiente con tarea", () => {
+    expect(problems().missing).toEqual([]);
+  });
+
+  test("no hay casos ni pendientes de entrypoints que ya no existen", () => {
+    expect(problems().stale).toEqual([]);
+  });
+
+  test("ningún entrypoint está a la vez en IDOR_CASES y en IDOR_PENDING", () => {
+    expect(problems().duplicated).toEqual([]);
+  });
+
+  test("cada pendiente es de una tarea del plan que todavía no cerró (Task 24 deja IDOR_PENDING vacío)", () => {
+    expect(problems().badTask).toEqual([]);
+    expect(problems().overdue).toEqual([]);
+    if (IDOR_CURRENT_TASK >= 24) expect(IDOR_PENDING).toEqual({});
+  });
+
+  test("los casos public/platform/fixed-tenant traen su justificación", () => {
+    expect(problems().noReason).toEqual([]);
+  });
+});
+
+describe("el inventario muerde (mutaciones sobre un árbol de prueba)", () => {
+  let root: string;
+  const write = (rel: string, text: string) => {
+    const f = path.join(root, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, text);
+  };
+
+  beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "idor-inv-"));
+    write(
+      "src/app/x/actions.ts",
+      `"use server";
+       import { z } from "zod";
+       export type Algo = { a: string };
+       export interface Otro { b: number }
+       export async function crear(id: string) { return id; }
+       export const borrar = async (id: string) => id;
+       async function interna() {}
+       export { interna as renombrada };
+       export default async function principal() {}`,
+    );
+    write("src/app/x/comentario.ts", `// "use server" en un comentario no cuenta\nexport async function noEsAction() {}`);
+    write("src/lib/plano.ts", `"use strict";\nexport async function tampoco() {}`);
+    write(
+      "src/app/api/y/route.ts",
+      `export const dynamic = "force-dynamic";
+       export async function GET() { return new Response(); }
+       export const POST = async () => new Response();
+       async function h() { return new Response(); }
+       export { h as DELETE };
+       export function helper() {}`,
+    );
+    write(
+      "src/app/z/page.tsx",
+      `export default async function Pagina() {
+         async function guardar(v: string) { "use server"; return v; }
+         const quitar = async (id: string) => { "use server"; return id; };
+         return null;
+       }`,
+    );
+    write("src/app/z/actions.test.ts", `"use server";\nexport async function deTest() {}`);
+  });
+
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  test("lee exports de 'use server', métodos de route.ts y actions inline; ignora tipos, comentarios y tests", () => {
+    const got = listAppEntrypoints(root).map((e: AppEntrypoint) => `${e.kind}:${e.id}`);
+    expect(got).toEqual(
+      [
+        "action:src/app/x/actions.ts#crear",
+        "action:src/app/x/actions.ts#borrar",
+        "action:src/app/x/actions.ts#renombrada",
+        "action:src/app/x/actions.ts#default",
+        "route:src/app/api/y/route.ts#GET",
+        "route:src/app/api/y/route.ts#POST",
+        "route:src/app/api/y/route.ts#DELETE",
+        "action:src/app/z/page.tsx#Pagina.guardar",
+        "action:src/app/z/page.tsx#Pagina.quitar",
+      ].sort((a, b) => a.split(":")[1].localeCompare(b.split(":")[1])),
+    );
+  });
+
+  test("`export * from` en un archivo 'use server' no se puede inventariar: lanza (falla cerrado)", () => {
+    write("src/app/w/actions.ts", `"use server";\nexport * from "./otras";`);
+    try {
+      expect(() => listAppEntrypoints(root)).toThrow(/export \*/);
+    } finally {
+      fs.rmSync(path.join(root, "src/app/w"), { recursive: true, force: true });
+    }
+  });
+
+  test("una action nueva sin clasificar rompe la guardia", () => {
+    const nueva: AppEntrypoint = { id: "src/app/admin/nueva/actions.ts#hackear", file: "src/app/admin/nueva/actions.ts", exportName: "hackear", kind: "action" };
+    const p = inventoryProblems([...listAppEntrypoints(), nueva], IDOR_CASES, IDOR_PENDING, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);
+    expect(p.missing).toEqual([nueva.id]);
+  });
+
+  test("borrar un entrypoint deja su entrada obsoleta y rompe la guardia", () => {
+    const all = listAppEntrypoints();
+    const gone = all.find((e) => e.id in IDOR_PENDING)!;
+    const p = inventoryProblems(all.filter((e) => e !== gone), IDOR_CASES, IDOR_PENDING, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);
+    expect(p.stale).toEqual([gone.id]);
+  });
+
+  test("un pendiente de una tarea ya cerrada, o de una tarea que no existe, rompe la guardia", () => {
+    const [first] = Object.keys(IDOR_PENDING);
+    const all = listAppEntrypoints();
+    // la Task 11 no tiene entrypoints propios: si cierra con uno asignado, solo ese queda vencido
+    expect(Object.values(IDOR_PENDING)).not.toContain(11);
+    const vencido = inventoryProblems(all, IDOR_CASES, { ...IDOR_PENDING, [first]: 11 }, 11, IDOR_ALLOWED_TASKS);
+    expect(vencido.overdue).toEqual([first]);
+    const inventado = inventoryProblems(all, IDOR_CASES, { ...IDOR_PENDING, [first]: 99 }, IDOR_CURRENT_TASK, IDOR_ALLOWED_TASKS);
+    expect(inventado.badTask).toEqual([first]);
+  });
+});
+
+describe("IDOR contra la base local (sesión real: Presidente de A)", () => {
+  let seeded: Seeded;
+  let h: Harness;
+
+  beforeAll(async () => {
+    seeded = await seedTenants();
+    h = await createHarness(seeded, { tenant: "A", role: "presidente" });
+  }, T);
+
+  afterAll(async () => {
+    await h?.close();
+    await cleanupTenants();
+  }, T);
+
+  test("arnés: en modo normal la sesión es la de A y getTenant() devuelve A", async () => {
+    const { requireUser } = await import("@/lib/auth/roles");
+    const { getTenant } = await import("@/lib/tenant/current");
+    const out = await h.invoke(async () => ({ user: await requireUser(), tenant: await getTenant() }));
+    expect(out).toMatchObject({ kind: "value", value: { user: { id: h.userId, tenantId: h.tenantId }, tenant: { id: h.tenantId } } });
+  });
+
+  test("arnés: headers x-forwarded-host/forwarded y cookies tenant_id de B se ignoran (sigue siendo A)", async () => {
+    const { requireUser } = await import("@/lib/auth/roles");
+    const out = await h.withRequest("spoof-client", () => h.invoke(() => requireUser()));
+    expect(out).toMatchObject({ kind: "value", value: { tenantId: h.tenantId } });
+  });
+
+  test.each(HOSTILE_MODES)("arnés: modo %s → requireUser deniega", async (mode) => {
+    const { requireUser } = await import("@/lib/auth/roles");
+    const out = await h.withRequest(mode, () => h.invoke(() => requireUser()));
+    expect(isDenied(out), JSON.stringify(out)).toBe(true);
+  });
+
+  test("arnés: la huella de B es estable sin cambios y cambia con una fila de B o la contraseña de un usuario de B", async () => {
+    const before = await h.fingerprint("B");
+    expect(await h.fingerprint("B")).toBe(before);
+    // doctors tiene trigger de updated_at: la huella no vuelve atrás, por eso este cambio va al final de la lista
+    const victim = seeded.users["B:tesoreria"].id;
+    const { rows } = await h.db.query("select encrypted_password from auth.users where id = $1", [victim]);
+    await h.db.query("update auth.users set encrypted_password = 'x' where id = $1", [victim]);
+    try {
+      expect(await h.fingerprint("B")).not.toBe(before);
+    } finally {
+      await h.db.query("update auth.users set encrypted_password = $2 where id = $1", [victim, rows[0].encrypted_password]);
+    }
+    const mid = await h.fingerprint("B");
+    await h.db.query("update public.doctors set full_name = full_name || ' x' where tenant_id = $1", [h.tenantIdOf("B")]);
+    expect(await h.fingerprint("B")).not.toBe(mid);
+  });
+
+  for (const [id, c] of Object.entries(IDOR_CASES)) {
+    if (c.kind === "by-id") {
+      test(`${id}: sesión de A + ids de B, C y _platform → denegado y B/C/_platform intactos`, async () => {
+        const before = await h.foreignFingerprint();
+        const ids = c.foreignIds(seeded, h);
+        expect(ids.length).toBeGreaterThan(0);
+        for (const fid of ids) c.expectDenied(await h.invoke(() => c.run(h, fid)));
+        expect(await h.foreignFingerprint()).toEqual(before);
+      }, T);
+
+      test(`${id}: headers x-tenant-*/forwarded y cookies de B + tenant_id en el cuerpo → ignorados`, async () => {
+        const before = await h.foreignFingerprint();
+        for (const fid of c.foreignIds(seeded, h)) c.expectDenied(await h.withRequest("spoof-client", () => h.invoke(() => c.run(h, fid))));
+        expect(await h.foreignFingerprint()).toEqual(before);
+      }, T);
+
+      test.each(HOSTILE_MODES)(`${id}: modo hostil %s → denegado y B/C/_platform intactos`, async (mode) => {
+        const before = await h.foreignFingerprint();
+        for (const fid of c.foreignIds(seeded, h)) {
+          const out = await h.withRequest(mode, () => h.invoke(() => c.run(h, fid)));
+          expect(isDenied(out), `${fid}: ${JSON.stringify(out)}`).toBe(true);
+        }
+        expect(await h.foreignFingerprint()).toEqual(before);
+      }, T);
+    } else if (c.kind === "no-id") {
+      test(`${id}: sin id → actúa solo sobre A y B/C/_platform intactos`, async () => {
+        const before = await h.foreignFingerprint();
+        await h.invoke(() => c.run(h));
+        await c.assertScopedToA(h);
+        expect(await h.foreignFingerprint()).toEqual(before);
+      }, T);
+
+      test(`${id}: headers x-tenant-*/forwarded y cookies de B → ignorados`, async () => {
+        const before = await h.foreignFingerprint();
+        await h.withRequest("spoof-client", () => h.invoke(() => c.run(h)));
+        await c.assertScopedToA(h);
+        expect(await h.foreignFingerprint()).toEqual(before);
+      }, T);
+    } else if (c.kind === "fixed-tenant") {
+      test(`${id}: tenant fijo documentado (${c.reason})`, async () => {
+        const before = await h.foreignFingerprint();
+        await c.assert(h);
+        expect(await h.foreignFingerprint()).toEqual(before);
+      }, T);
+    }
+  }
+});
