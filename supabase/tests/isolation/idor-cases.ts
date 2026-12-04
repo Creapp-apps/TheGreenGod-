@@ -32,7 +32,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 13;
+export const IDOR_CURRENT_TASK = 14;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -141,6 +141,17 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
        on conflict (tenant_id, key) do update set value = excluded.value`,
       [h.tenantIdOf(k), key, JSON.stringify(value)],
     );
+  }
+  // Catálogo y Médicos (Task 14): foto de la genética y del médico de B y C en Storage (la huella incluye storage.objects)
+  for (const k of ["B", "C"] as const) {
+    const tid = h.tenantIdOf(k);
+    for (const [bucket, id] of [["doctor-photos", h.seeded.rowIds[k].doctors], ["strain-images", h.seeded.rowIds[k].strains]] as const) {
+      await h.db.query(
+        `insert into storage.objects (bucket_id, name, metadata) values ($1, $2, '{"mimetype":"image/webp","size":12}'::jsonb)
+         on conflict do nothing`,
+        [bucket, `${tid}/${id}.webp`],
+      );
+    }
   }
   for (const [k, token, dni] of [["A", PUBLIC_TOKEN_A, DNI_A], ["B", PUBLIC_TOKEN_B, DNI_B]] as const) {
     const r = await h.db.query(
@@ -509,6 +520,105 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Panel — Catálogo y Médicos (Task 14): sesión real de A (Presidente), ids de B, C y _platform ────────────────
+// Todas las by-id esperan `no_encontrado` exacto (o null/void en las lecturas y en setDoctorActive). Además el arnés
+// compara la huella de B/C/_platform, que incluye sus archivos de storage (foto de la genética y del médico).
+// Las entradas inline de las páginas (MedicoDetallePage/MisHorariosPage) son envoltorios de una línea sobre las
+// actions de medicos/actions.ts con el id de la URL: se prueban llamando a la misma action con el id ajeno.
+
+const CAT = "src/app/admin/catalogo/actions.ts";
+const MED = "src/app/admin/medicos/actions.ts";
+const MED_PAGE = "src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage";
+const HOR_PAGE = "src/app/admin/mis-horarios/page.tsx#MisHorariosPage";
+const catalogo = () => import("@/app/admin/catalogo/actions");
+const medicos = () => import("@/app/admin/medicos/actions");
+const RANDOM_ID = "99999999-9999-4999-8999-999999999999";
+const foreignOf = (table: string) => (s: Seeded) => [s.rowIds.B[table], s.rowIds.C[table], RANDOM_ID];
+const expectNull = (o: Outcome) => {
+  if (o.kind !== "value" || o.value !== null) fail("se esperaba null (no encontrado)", o);
+};
+/** setDoctorActive no devuelve nada: la denegación es que no escribe (la huella de B/C lo verifica). */
+const expectVoid = (o: Outcome) => {
+  if (o.kind !== "value" || o.value !== undefined) fail("se esperaba void sin efecto", o);
+};
+const photoFormOf = (name: string) => {
+  const f = new FormData();
+  f.set(name, new File([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])], "x.webp", { type: "image/webp" }));
+  return f;
+};
+const strainInput = (h: Harness) => ({
+  name: "Pisada", type: "hibrida", description: "", lineage: "", thc_pct: "", cbd_pct: "", terpenes: [], effects: [], uses: [], flavors: [],
+  published: true, sort_order: "0", ...spoofB(h),
+});
+const BLOCK = { weekday: 2, start_time: "10:00", end_time: "11:00", slot_minutes: 20 };
+
+const strainsOf = async (h: Harness, k: "A" | "B" | "C") =>
+  (await rowsOf(h, "select id from public.strains where tenant_id = $1", [h.tenantIdOf(k)])).map((r) => String(r.id)).sort();
+
+Object.assign(IDOR_CASES, {
+  [`${CAT}#listStrains`]: {
+    kind: "no-id",
+    run: run("ls", async () => (await catalogo()).listStrains()),
+    assertScopedToA: async (h) => {
+      const got = (last.ls as { id: string }[]).map((x) => x.id).sort();
+      if (got.length === 0) fail("listStrains: control positivo: A tiene una genética sembrada");
+      if (JSON.stringify(got) !== JSON.stringify(await strainsOf(h, "A"))) fail("listStrains: no son exactamente las genéticas de A", got);
+    },
+  },
+  [`${CAT}#getStrain`]: { kind: "by-id", run: async (_h, id) => (await catalogo()).getStrain(id), foreignIds: foreignOf("strains"), expectDenied: expectNull },
+  [`${CAT}#saveStrain`]: {
+    kind: "by-id",
+    run: async (h, id) => (await catalogo()).saveStrain(id, strainInput(h) as never),
+    foreignIds: foreignOf("strains"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${CAT}#setStrainPublished`]: { kind: "by-id", run: async (_h, id) => (await catalogo()).setStrainPublished(id, true), foreignIds: foreignOf("strains"), expectDenied: expectNoEncontrado },
+  [`${CAT}#deleteStrain`]: { kind: "by-id", run: async (_h, id) => (await catalogo()).deleteStrain(id), foreignIds: foreignOf("strains"), expectDenied: expectNoEncontrado },
+  [`${CAT}#uploadStrainImage`]: {
+    kind: "by-id",
+    run: async (h, id) => (await catalogo()).uploadStrainImage(id, (() => { const f = photoFormOf("image"); for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v); return f; })()),
+    foreignIds: foreignOf("strains"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${CAT}#removeStrainImage`]: { kind: "by-id", run: async (_h, id) => (await catalogo()).removeStrainImage(id), foreignIds: foreignOf("strains"), expectDenied: expectNoEncontrado },
+
+  [`${MED}#listDoctors`]: {
+    kind: "no-id",
+    run: run("ld", async () => (await medicos()).listDoctors()),
+    assertScopedToA: async (h) => expectOnlyADoctors(h, "listDoctors", last.ld),
+  },
+  [`${MED}#getDoctor`]: { kind: "by-id", run: async (_h, id) => (await medicos()).getDoctor(id), foreignIds: foreignOf("doctors"), expectDenied: expectNull },
+  [`${MED}#getDoctorDeleteImpact`]: { kind: "by-id", run: async (_h, id) => (await medicos()).getDoctorDeleteImpact(id), foreignIds: foreignOf("doctors"), expectDenied: expectNull },
+  [`${MED}#updateDoctor`]: {
+    kind: "by-id",
+    run: async (h, id) => (await medicos()).updateDoctor(id, { full_name: "Pisado", ...spoofB(h) } as never),
+    foreignIds: foreignOf("doctors"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${MED}#setDoctorActive`]: { kind: "by-id", run: async (_h, id) => (await medicos()).setDoctorActive(id, false), foreignIds: foreignOf("doctors"), expectDenied: expectVoid },
+  [`${MED}#setDoctorAvailability`]: { kind: "by-id", run: async (_h, id) => (await medicos()).setDoctorAvailability(id, [BLOCK]), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${MED}#addTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).addTimeOff(id, { date: "2031-01-01" }), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${MED}#removeTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).removeTimeOff(id), foreignIds: foreignOf("doctor_time_off"), expectDenied: expectNoEncontrado },
+  [`${MED}#uploadDoctorPhoto`]: {
+    kind: "by-id",
+    run: async (h, id) => (await medicos()).uploadDoctorPhoto(id, (() => { const f = photoFormOf("photo"); for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v); return f; })()),
+    foreignIds: foreignOf("doctors"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${MED}#removeDoctorPhoto`]: { kind: "by-id", run: async (_h, id) => (await medicos()).removeDoctorPhoto(id), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${MED}#deleteDoctor`]: { kind: "by-id", run: async (_h, id) => (await medicos()).deleteDoctor(id, "cualquiera"), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+
+  // Entradas inline de las páginas: envoltorios sobre las actions de arriba con el id de la URL.
+  [`${MED_PAGE}.onSubmit`]: { kind: "by-id", run: async (h, id) => (await medicos()).updateDoctor(id, { full_name: "Pisado", ...spoofB(h) } as never), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${MED_PAGE}.toggleActive`]: { kind: "by-id", run: async (_h, id) => (await medicos()).setDoctorActive(id, true), foreignIds: foreignOf("doctors"), expectDenied: expectVoid },
+  [`${MED_PAGE}.saveAvailability`]: { kind: "by-id", run: async (_h, id) => (await medicos()).setDoctorAvailability(id, [BLOCK]), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${MED_PAGE}.onAddTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).addTimeOff(id, { date: "2031-02-01", reason: "x" }), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${MED_PAGE}.onRemoveTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).removeTimeOff(id), foreignIds: foreignOf("doctor_time_off"), expectDenied: expectNoEncontrado },
+  [`${HOR_PAGE}.saveAvailability`]: { kind: "by-id", run: async (_h, id) => (await medicos()).setDoctorAvailability(id, [BLOCK]), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${HOR_PAGE}.onAddTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).addTimeOff(id, { date: "2031-03-01" }), foreignIds: foreignOf("doctors"), expectDenied: expectNoEncontrado },
+  [`${HOR_PAGE}.onRemoveTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).removeTimeOff(id), foreignIds: foreignOf("doctor_time_off"), expectDenied: expectNoEncontrado },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
  * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
@@ -519,14 +629,6 @@ export const IDOR_PENDING: Record<string, number> = {
   "src/app/admin/actions.ts#getConversationMessages": 16,
   "src/app/admin/actions.ts#markConversationRead": 16,
   "src/app/admin/actions.ts#sendReply": 16,
-  // src/app/admin/catalogo/actions.ts
-  "src/app/admin/catalogo/actions.ts#deleteStrain": 14,
-  "src/app/admin/catalogo/actions.ts#getStrain": 14,
-  "src/app/admin/catalogo/actions.ts#listStrains": 14,
-  "src/app/admin/catalogo/actions.ts#removeStrainImage": 14,
-  "src/app/admin/catalogo/actions.ts#saveStrain": 14,
-  "src/app/admin/catalogo/actions.ts#setStrainPublished": 14,
-  "src/app/admin/catalogo/actions.ts#uploadStrainImage": 14,
   // src/app/admin/conversation-actions.ts
   "src/app/admin/conversation-actions.ts#closeConversation": 16,
   "src/app/admin/conversation-actions.ts#deleteConversation": 16,
@@ -585,28 +687,6 @@ export const IDOR_PENDING: Record<string, number> = {
   // src/app/admin/leads/assign-actions.ts
   "src/app/admin/leads/assign-actions.ts#assignTo": 24,
   "src/app/admin/leads/assign-actions.ts#claimConversation": 24,
-  // src/app/admin/medicos/[id]/page.tsx
-  "src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage.onAddTimeOff": 14,
-  "src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage.onRemoveTimeOff": 14,
-  "src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage.onSubmit": 14,
-  "src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage.saveAvailability": 14,
-  "src/app/admin/medicos/[id]/page.tsx#MedicoDetallePage.toggleActive": 14,
-  // src/app/admin/medicos/actions.ts
-  "src/app/admin/medicos/actions.ts#addTimeOff": 14,
-  "src/app/admin/medicos/actions.ts#deleteDoctor": 14,
-  "src/app/admin/medicos/actions.ts#getDoctor": 14,
-  "src/app/admin/medicos/actions.ts#getDoctorDeleteImpact": 14,
-  "src/app/admin/medicos/actions.ts#listDoctors": 14,
-  "src/app/admin/medicos/actions.ts#removeDoctorPhoto": 14,
-  "src/app/admin/medicos/actions.ts#removeTimeOff": 14,
-  "src/app/admin/medicos/actions.ts#setDoctorActive": 14,
-  "src/app/admin/medicos/actions.ts#setDoctorAvailability": 14,
-  "src/app/admin/medicos/actions.ts#updateDoctor": 14,
-  "src/app/admin/medicos/actions.ts#uploadDoctorPhoto": 14,
-  // src/app/admin/mis-horarios/page.tsx
-  "src/app/admin/mis-horarios/page.tsx#MisHorariosPage.onAddTimeOff": 14,
-  "src/app/admin/mis-horarios/page.tsx#MisHorariosPage.onRemoveTimeOff": 14,
-  "src/app/admin/mis-horarios/page.tsx#MisHorariosPage.saveAvailability": 14,
   // src/app/admin/socios/[id]/page.tsx
   "src/app/admin/socios/[id]/page.tsx#SocioDetallePage.onSubmit": 15,
   "src/app/admin/socios/[id]/page.tsx#SocioDetallePage.toggleStatus": 15,

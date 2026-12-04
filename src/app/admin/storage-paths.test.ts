@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Rutas de storage de las acciones de subida: todas bajo la carpeta de la ONG (`<TGG>/…`, migración 0031).
-// Ajustes (imágenes y documentos) ya migró a getTenantStorage: sus rutas se prueban en src/app/admin/ajustes/**/actions.test.ts.
+// Ajustes, Catálogo y Médicos ya migraron a getTenantStorage: sus rutas se prueban en sus propios actions.test.ts.
 const TGG = "00000000-0000-4000-8000-000000000001";
 const ID = "11111111-1111-4111-8111-111111111111";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -58,11 +58,8 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => makeClient("server") }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient("admin") }));
 
-import { deleteDoctor, removeDoctorPhoto, uploadDoctorPhoto } from "./medicos/actions";
-import { deleteStrain, removeStrainImage, uploadStrainImage } from "./catalogo/actions";
 import { createPurchase, getReceiptUrl } from "./finanzas/insumos/actions";
 
-const webp = () => new File([new Uint8Array([1, 2, 3])], "x.webp", { type: "image/webp" });
 const form = (entries: Record<string, string | Blob>) => {
   const f = new FormData();
   for (const [k, v] of Object.entries(entries)) f.append(k, v);
@@ -75,26 +72,6 @@ beforeEach(() => {
 });
 
 describe("rutas de storage con prefijo de ONG", () => {
-  test("foto de médico: sube, borra y elimina bajo <TGG>/", async () => {
-    const up = await uploadDoctorPhoto(ID, form({ photo: webp() }));
-    expect(up.ok).toBe(true);
-    expect(paths("upload")).toEqual([`${TGG}/${ID}.webp`]);
-    expect(up.url).toContain(`/doctor-photos/${TGG}/${ID}.webp`);
-    await removeDoctorPhoto(ID);
-    await deleteDoctor(ID, "Dra. Paz");
-    expect(paths("remove")).toEqual([`${TGG}/${ID}.webp`, `${TGG}/${ID}.webp`]);
-  });
-
-  test("imagen de genética: sube y borra bajo <TGG>/", async () => {
-    const up = await uploadStrainImage(ID, form({ image: webp() }));
-    expect(up.ok).toBe(true);
-    expect(paths("upload")).toEqual([`${TGG}/${ID}.webp`]);
-    expect(up.url).toContain(`/strain-images/${TGG}/${ID}.webp`);
-    await removeStrainImage(ID);
-    await deleteStrain(ID);
-    expect(paths("remove")).toEqual([`${TGG}/${ID}.webp`, `${TGG}/${ID}.webp`]);
-  });
-
   test("comprobante de compra: se sube bajo <TGG>/<mes>/", async () => {
     const receipt = new File([new Uint8Array([1])], "c.pdf", { type: "application/pdf" });
     const r = await createPurchase(

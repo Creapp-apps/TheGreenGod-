@@ -36,6 +36,7 @@ function Field({ label, hint, error, children }: { label: string; hint?: string;
 const ERR: Record<string, string> = {
   error_guardar: "No pudimos guardar. Probá de nuevo.",
   no_encontrada: "No encontramos la genética.",
+  no_encontrado: "No encontramos la genética.",
   slug_duplicado: "Ya existe una genética con ese nombre.",
   datos_invalidos: "Revisá los campos marcados.",
 };
