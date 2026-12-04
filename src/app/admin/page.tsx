@@ -2,7 +2,8 @@ import Link from "next/link";
 import { AlertTriangle, AtSign, CalendarDays, FileCheck, Globe, Inbox, MessageCircle, MessageSquare, Users } from "lucide-react";
 import { createServerClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { getSessionProfile, requireUser } from "@/lib/auth/roles";
+import { getSessionProfile } from "@/lib/auth/roles";
+import { loginEmailOf } from "@/lib/identity/users";
 import { ROLE_HOME } from "@/lib/auth/permissions";
 import { countMissingOrgDocs, TOTAL_ORG_DOCS } from "@/lib/org/documents-status";
 import { getClubTz } from "@/lib/time/zone";
@@ -64,7 +65,6 @@ function Panel({ title, href, count, children }: { title: string; href: string; 
 const Empty = ({ text }: { text: string }) => <p className="px-4 py-6 text-center text-sm text-neutral-500">{text}</p>;
 
 export default async function PanoramaPage() {
-  const user = await requireUser();
   const profile = await getSessionProfile();
   // El Panorama completo es de Presidente y Administración; Tesorería y Médico aterrizan en lo suyo.
   if (profile && ROLE_HOME[profile.role] !== "/admin") redirect(ROLE_HOME[profile.role]);
@@ -73,6 +73,8 @@ export default async function PanoramaPage() {
   const data: DashboardData = await getDashboard(db, tz);
   const { counts } = data;
   const missingDocs = await countMissingOrgDocs(db, profile?.role === "presidente");
+  // El email de Auth es un alias interno: se saluda con el email de ingreso real; si no hay, sin email.
+  const email = profile ? await loginEmailOf(profile.tenantId, profile.id) : null;
 
   const now = new Date();
   const dayFmt = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "long", day: "numeric", month: "long" });
@@ -96,7 +98,8 @@ export default async function PanoramaPage() {
       <header>
         <h1 className="text-2xl font-semibold">Panorama</h1>
         <p className="text-sm text-neutral-500">
-          {greet}, {user.email}. <span className="capitalize">{dayFmt.format(now)}</span>
+          {greet}
+          {email ? `, ${email}` : ""}. <span className="capitalize">{dayFmt.format(now)}</span>
           {allClear ? " · Todo al día." : ""}
         </p>
       </header>

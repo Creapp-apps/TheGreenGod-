@@ -148,44 +148,49 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
 
   if (!input.invite) return { ok: true, userId };
 
-  const inv = await issueInvite(db, tenantId, userId, loginEmail, base!);
-  if (!inv.ok) return rollback("error");
-  return inv.inviteLink ? { ok: true, userId, inviteLink: inv.inviteLink } : { ok: true, userId };
+  const inv = await createInviteToken(db, tenantId, userId, base!);
+  if (!inv) return rollback("error");
+  // La cuenta ya existe: si el mail no salió, el enlace se muestra para copiarlo y mandarlo por otro medio.
+  const sent = await sendInvite(db, tenantId, loginEmail, inv.link);
+  return sent ? { ok: true, userId } : { ok: true, userId, inviteLink: inv.link };
 }
 
-/**
- * Guarda una invitación nueva (solo el hash del token, vence en 24 h) y manda el enlace al email real.
- * Si el mail no sale, devuelve el enlace para mostrarlo y que se mande por otro medio.
- */
-async function issueInvite(
+/** Guarda una invitación nueva (solo el hash del token, vence en 24 h). Devuelve su id y el enlace; null si falla. */
+async function createInviteToken(
   db: Db,
   tenantId: string,
   userId: string,
-  loginEmail: string,
   base: string,
-): Promise<{ ok: false } | { ok: true; inviteLink?: string }> {
+): Promise<{ id: string; link: string } | null> {
   const { token, hash } = newToken();
-  const { error } = await db.from("password_resets").insert({
-    tenant_id: tenantId,
-    auth_user_id: userId,
-    kind: "invite",
-    token_hash: hash,
-    expires_at: tokenExpiry("invite").toISOString(),
-  });
-  if (error) {
-    console.error("[users] no se pudo guardar la invitación", { code: error.code });
-    return { ok: false };
+  const { data, error } = await db
+    .from("password_resets")
+    .insert({
+      tenant_id: tenantId,
+      auth_user_id: userId,
+      kind: "invite",
+      token_hash: hash,
+      expires_at: tokenExpiry("invite").toISOString(),
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    console.error("[users] no se pudo guardar la invitación", { code: error?.code });
+    return null;
   }
-  const inviteLink = `${base}/invitacion/${token}`;
+  return { id: (data as { id: string }).id, link: `${base}/invitacion/${token}` };
+}
+
+/** Manda el enlace de invitación al email real. false si no salió (nunca lanza). */
+async function sendInvite(db: Db, tenantId: string, loginEmail: string, link: string): Promise<boolean> {
   const orgName = await tenantName(db, tenantId);
-  let sent = false;
   try {
-    const mail = inviteEmail({ orgName, link: inviteLink, expiresHours: 24 });
-    sent = (await getMailer().send({ to: loginEmail, fromName: orgName, ...mail })).ok;
+    const mail = inviteEmail({ orgName, link, expiresHours: 24 });
+    return (await getMailer().send({ to: loginEmail, fromName: orgName, ...mail })).ok;
   } catch (e) {
     console.error("[users] falló el envío de la invitación", { message: (e as Error).message });
+    return false;
   }
-  return sent ? { ok: true } : { ok: true, inviteLink };
 }
 
 export type ChangeLoginEmailResult = UserResult & {
@@ -212,7 +217,8 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
     .eq("auth_user_id", userId)
     .maybeSingle();
   if (!current) return { ok: false, error: "no_encontrado" };
-  if ((current as { login_email: string }).login_email === loginEmail) return { ok: true };
+  const oldEmail = (current as { login_email: string }).login_email;
+  if (oldEmail === loginEmail) return { ok: true };
 
   const reinvite = (await pendingInvites(db, tenantId, userId)).has(userId);
   const base = reinvite ? siteBaseUrl() : null;
@@ -221,33 +227,59 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
     return { ok: false, error: "error" };
   }
 
-  const { error } = await db
+  // Orden pensado para que un fallo no deje nada a medias (y el reintento pueda completarse):
+  // 1) se crea la invitación nueva (sin mandarla); 2) se guarda el email; 3) se anulan los enlaces viejos;
+  // 4) recién ahí se manda el mail. Si falla 2 o 3, se deshace lo anterior.
+  let fresh: { id: string; link: string } | null = null;
+  if (reinvite) {
+    fresh = await createInviteToken(db, tenantId, userId, base!);
+    if (!fresh) return { ok: false, error: "error" };
+  }
+  const dropFresh = async () => {
+    if (fresh) await db.from("password_resets").delete().eq("id", fresh.id).eq("tenant_id", tenantId);
+  };
+
+  // Update condicional: si otro cambio ganó la carrera (el email ya no es el que se leyó), no se pisa.
+  const { data: updated, error } = await db
     .from("tenant_users")
     .update({ login_email: loginEmail })
     .eq("tenant_id", tenantId)
-    .eq("auth_user_id", userId);
-  if (error) {
-    if (error.code === UNIQUE_VIOLATION) return { ok: false, error: "ya_existe" };
-    console.error("[users] no se pudo cambiar el email de ingreso", { code: error.code });
+    .eq("auth_user_id", userId)
+    .eq("login_email", oldEmail)
+    .select("auth_user_id");
+  if (error || !updated || (updated as unknown[]).length === 0) {
+    await dropFresh();
+    if (error?.code === UNIQUE_VIOLATION) return { ok: false, error: "ya_existe" };
+    console.error("[users] no se pudo cambiar el email de ingreso", { code: error?.code ?? "cambio_concurrente" });
     return { ok: false, error: "error" };
   }
 
-  // Los enlaces mandados al email viejo (invitación o recuperación) ya no sirven.
-  const { error: ue } = await db
+  // Los enlaces mandados al email viejo (invitación o recuperación) ya no sirven; la invitación nueva sí.
+  let voidOld = db
     .from("password_resets")
     .update({ used_at: new Date().toISOString() })
     .eq("tenant_id", tenantId)
     .eq("auth_user_id", userId)
     .is("used_at", null);
+  if (fresh) voidOld = voidOld.neq("id", fresh.id);
+  const { error: ue } = await voidOld;
   if (ue) {
     console.error("[users] no se pudieron anular los enlaces anteriores", { code: ue.code });
+    // Se vuelve al estado anterior: email viejo y sin la invitación nueva.
+    const { error: re } = await db
+      .from("tenant_users")
+      .update({ login_email: oldEmail })
+      .eq("tenant_id", tenantId)
+      .eq("auth_user_id", userId)
+      .eq("login_email", loginEmail);
+    if (re) console.error("[users] no se pudo restaurar el email anterior", { code: re.code });
+    await dropFresh();
     return { ok: false, error: "error" };
   }
 
-  if (!reinvite) return { ok: true };
-  const inv = await issueInvite(db, tenantId, userId, loginEmail, base!);
-  if (!inv.ok) return { ok: false, error: "error" };
-  return inv.inviteLink ? { ok: true, reinvited: true, inviteLink: inv.inviteLink } : { ok: true, reinvited: true };
+  if (!fresh) return { ok: true };
+  const sent = await sendInvite(db, tenantId, loginEmail, fresh.link);
+  return sent ? { ok: true, reinvited: true } : { ok: true, reinvited: true, inviteLink: fresh.link };
 }
 
 /** Email de ingreso real del usuario en su ONG (null si no tiene fila). Nunca el alias. */

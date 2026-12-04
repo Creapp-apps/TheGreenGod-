@@ -22,6 +22,9 @@ const h = vi.hoisted(() => ({
   maxInFlight: 0,
   deleteError: null as null | { message: string },
   fail: {} as Partial<Record<"createUser" | "tenant_users" | "profiles" | "password_resets", boolean>>,
+  /** Falla solo una operación de una tabla, p. ej. "password_resets.update". */
+  failOp: new Set<string>(),
+  rowSeq: 0,
   sent: [] as { to: string; subject: string; text: string; html: string; fromName: string }[],
   mailOk: true,
 }));
@@ -90,10 +93,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       const b: Record<string, unknown> = {};
       const fails = () => h.fail[name as keyof typeof h.fail];
       const run = (): { data: unknown; error: unknown } => {
-        if (op !== "select" && fails()) return { data: null, error: { code: "XX000", message: "boom" } };
+        if (op !== "select" && (fails() || h.failOp.has(`${name}.${op}`))) return { data: null, error: { code: "XX000", message: "boom" } };
         const rows = table(name);
         if (op === "insert") {
           const r = { ...payload! };
+          if (name === "password_resets" && r.id === undefined) r.id = `pr-${++h.rowSeq}`;
           if (
             name === "tenant_users" &&
             rows.some((x) => x.tenant_id === r.tenant_id && x.login_email === r.login_email)
@@ -131,10 +135,16 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.eq = (c: string, v: unknown) => (filters.push((r) => r[c] === v), b);
       b.is = (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b);
       b.gt = (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b);
+      b.neq = (c: string, v: unknown) => (filters.push((r) => r[c] !== v), b);
       b.insert = (p: Row) => ((op = "insert"), (payload = p), b);
       b.upsert = (p: Row) => ((op = "upsert"), (payload = p), b);
       b.update = (p: Row) => ((op = "update"), (payload = p), b);
       b.delete = () => ((op = "delete"), b);
+      b.single = async () => {
+        const r = run();
+        const row = Array.isArray(r.data) ? (r.data[0] ?? null) : r.data;
+        return { data: row, error: r.error ?? (row ? null : { code: "PGRST116", message: "no rows" }) };
+      };
       b.maybeSingle = async () => {
         const r = run();
         return { data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data, error: r.error };
@@ -163,6 +173,8 @@ beforeEach(() => {
   h.maxInFlight = 0;
   h.deleteError = null;
   h.fail = {};
+  h.failOp = new Set();
+  h.rowSeq = 0;
   h.sent = [];
   h.mailOk = true;
   vi.stubEnv("SITE_URL", "https://ong.example/");
@@ -406,6 +418,63 @@ describe("changeLoginEmail", () => {
     const r = await changeLoginEmail(A, "auth-2", "beto2@club.com");
     expect(r).toMatchObject({ ok: true, reinvited: true, inviteLink: expect.stringMatching(/^https:\/\/ong\.example\/invitacion\//) });
   });
+  /** Enlaces vivos (sin usar y vigentes) del usuario. */
+  const live = (userId: string) =>
+    rows("password_resets").filter((r) => r.auth_user_id === userId && (r.used_at ?? null) === null && String(r.expires_at) > new Date().toISOString());
+  const emailOf = (userId: string) => rows("tenant_users").find((r) => r.auth_user_id === userId)!.login_email;
+
+  describe("si falla un paso, no queda nada a medias y el reintento completa", () => {
+    const cases = [
+      ["crear la invitación nueva", "password_resets.insert"],
+      ["guardar el email", "tenant_users.update"],
+      ["anular los enlaces viejos", "password_resets.update"],
+    ] as const;
+    for (const [step, op] of cases) {
+      test(`falla ${step}: queda el email viejo y la invitación vieja viva (una sola)`, async () => {
+        const oldHash = live("auth-2")[0].token_hash;
+        h.failOp.add(op);
+        expect(await changeLoginEmail(A, "auth-2", "beto2@club.com")).toEqual({ ok: false, error: "error" });
+        expect(emailOf("auth-2")).toBe("beto@club.com");
+        expect(live("auth-2").map((r) => r.token_hash)).toEqual([oldHash]);
+        expect(h.sent).toHaveLength(0);
+
+        h.failOp.clear();
+        expect(await changeLoginEmail(A, "auth-2", "beto2@club.com")).toEqual({ ok: true, reinvited: true });
+        expect(emailOf("auth-2")).toBe("beto2@club.com");
+        const now = live("auth-2");
+        expect(now).toHaveLength(1);
+        expect(now[0].token_hash).not.toBe(oldHash);
+        expect(h.sent.map((m) => m.to)).toEqual(["beto2@club.com"]);
+      });
+    }
+    test("sin invitación pendiente: si falla anular los enlaces, se restaura el email viejo", async () => {
+      rows("password_resets").push({ id: "r1", tenant_id: A, auth_user_id: "auth-1", kind: "reset", token_hash: "r1", expires_at: "2999-01-01T00:00:00Z", used_at: null });
+      h.failOp.add("password_resets.update");
+      expect(await changeLoginEmail(A, "auth-1", "nuevo@club.com")).toEqual({ ok: false, error: "error" });
+      expect(emailOf("auth-1")).toBe("ana@club.com");
+      h.failOp.clear();
+      expect(await changeLoginEmail(A, "auth-1", "nuevo@club.com")).toEqual({ ok: true });
+      expect(live("auth-1")).toHaveLength(0);
+    });
+    test("choque de email (ya_existe) con invitación pendiente: no queda un token nuevo vivo", async () => {
+      expect(await changeLoginEmail(A, "auth-2", "ana@club.com")).toEqual({ ok: false, error: "ya_existe" });
+      expect(live("auth-2")).toHaveLength(1);
+      expect(rows("password_resets").filter((r) => r.auth_user_id === "auth-2")).toHaveLength(1);
+    });
+    test("si otro cambio ganó la carrera (el email ya no es el que se leyó), no se pisa", async () => {
+      // simula que entre la lectura y el update otra request cambió el email
+      const realFrom = rows("tenant_users");
+      const row = realFrom.find((r) => r.auth_user_id === "auth-1")!;
+      let reads = 0;
+      Object.defineProperty(row, "login_email", {
+        configurable: true,
+        get: () => (reads++ === 0 ? "ana@club.com" : "otro@club.com"),
+        set: () => {},
+      });
+      expect(await changeLoginEmail(A, "auth-1", "nuevo@club.com")).toEqual({ ok: false, error: "error" });
+    });
+  });
+
   test("mismo email: no invalida nada ni reenvía", async () => {
     expect(await changeLoginEmail(A, "auth-2", "BETO@club.com")).toEqual({ ok: true });
     expect(await hasPendingInvite(A, "auth-2")).toBe(true);
