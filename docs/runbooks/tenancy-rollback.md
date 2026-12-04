@@ -1,0 +1,1097 @@
+# Reversa de la migración multi-ONG (0026–0033)
+
+Este documento explica cómo deshacer las migraciones de la Fase 1 (0026 a 0033) y qué partes **no** se pueden deshacer.
+
+Hay dos caminos:
+
+| Camino | Cuándo usarlo |
+|---|---|
+| **A. Restaurar el respaldo** tomado justo antes de migrar | Es el camino por defecto en producción, y el **único** si ya hay datos de una segunda ONG. Ojo: se pierde todo lo cargado después de migrar. |
+| **B. Reversa por SQL** (los bloques de abajo, de 0033 a 0026) | Solo si en la base hay **únicamente** filas de The Green God. Sirve cuando no se quiere perder lo cargado después de migrar. |
+
+Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo").
+
+## Antes de empezar (los dos caminos)
+
+1. **Ventana de mantenimiento.** Pausá el proyecto en Vercel o publicá una página de mantenimiento. Nadie escribe durante la reversa.
+2. **El código va junto con la base.** Volvé a publicar el código **anterior a la Fase 1** (el que no usa `tenantPath` ni pone `app_metadata.tenant_id` al crear usuarios). Código nuevo con base vieja, o al revés, no funciona.
+3. **Respaldo nuevo** de la base y del storage justo antes de revertir (`docs/runbooks/backup-restore.md`). Si la reversa sale mal, se vuelve a este respaldo.
+4. Corré `scripts/verify-tenant-migration.sql` y guardá la salida (conteos por tabla).
+
+## Camino A: restaurar el respaldo
+
+1. Restaurá el respaldo tomado **antes** de aplicar 0026 (en Supabase Pro: restauración del panel; en local o en un proyecto nuevo: `pg_restore` como dice `backup-restore.md`).
+2. Lo que se cargó **después** de migrar se pierde. Si hay que conservarlo, exportalo antes por tabla y volvé a cargarlo a mano sin la columna `tenant_id`.
+3. Los archivos de storage: si ya se movieron a `<TGG>/…`, hay que devolverlos a la ruta vieja (ver "Qué no se revierte con SQL").
+4. Compará los conteos por tabla con los guardados antes de migrar.
+
+## Camino B: reversa por SQL
+
+**Condición:** solo filas de The Green God (`00000000-0000-4000-8000-000000000001`). Los bloques 0028 y 0027 lo comprueban y cortan si hay otra ONG.
+
+**Orden:** de la más nueva a la más vieja: 0033, 0032, 0031, 0030, 0029, 0028, 0027, 0026. Cada bloque es una transacción: si algo falla, ese bloque no deja nada a medias. Cada bloque borra su fila de `supabase_migrations.schema_migrations`, así que después `supabase migration up` puede volver a aplicarla.
+
+**Los estados intermedios no son para usar.** Solo hay dos estados seguros: todo aplicado (0033) o nada aplicado (0025). En el medio hay combinaciones peligrosas, por ejemplo 0029 sin 0030 (las funciones viejas cruzan de ONG) o 0030 revertida con la RLS de 0029 todavía puesta.
+
+En local, el script hace todo y se niega a correr contra una base que no sea local:
+
+```bash
+scripts/rollback-tenancy-rehearsal.sh rollback     # aplica los 8 bloques sobre la base local
+scripts/rollback-tenancy-rehearsal.sh rehearsal    # ensayo completo con datos (ver "Ensayo")
+```
+
+En un entorno real, cada bloque se corre a mano con `psql -v ON_ERROR_STOP=1`, revisando la salida antes de seguir con el siguiente.
+
+### Qué no se revierte con SQL
+
+| Qué | Por qué | Qué hacer |
+|---|---|---|
+| **Archivos de storage** movidos a `<TGG>/…` | Cambiar la fila de `storage.objects` con SQL no mueve el archivo físico: el archivo quedaría roto. | Antes del bloque 0031, mover los archivos de vuelta con la API de Storage: el mismo script de `storage-prefijo-ong.md`, con origen y destino al revés. El bloque 0031 corta si encuentra archivos con carpeta de ONG. |
+| **`updated_at`** de médicos con foto y de genéticas con imagen | 0031 reescribe `doctors.avatar_url` y `strains.image_url` con los triggers activos, y el trigger de `updated_at` pone la hora de la migración. La hora vieja no queda guardada en ningún lado. | Nada: es un dato informativo. Si importa, sale del respaldo. |
+| **Sello `app_metadata.tenant_id`** en los usuarios | El bloque 0032 lo quita. Pero los JWT ya emitidos lo siguen trayendo hasta que vencen (~1 h). | No hace falta hacer nada: con el código viejo el sello no se usa. Dejarlo también es inofensivo. |
+| **Valor de la secuencia de tickets** | Después de 0028 los tickets salen del contador por ONG, no de la secuencia. | El bloque 0028 deja la secuencia en el máximo ticket emitido, así el próximo no choca. |
+| **Datos de otra ONG** | Sin `tenant_id` no se sabe de quién es cada fila, y las unicidades globales pueden chocar. | No hay reversa por SQL. Camino A. |
+| **Privilegios de `anon`** | El bloque 0029 los devuelve tal como estaban (los de Supabase por defecto). Eso **reabre** lo que 0029 había cerrado. | Es el estado de antes. Solo tiene sentido si se vuelve hasta 0025. |
+| **Default privileges de `supabase_admin`** | 0029 no los pudo cambiar (sin permiso), así que la reversa tampoco los toca. | Nada. |
+
+### Después de revertir
+
+1. Comprobá que la base quedó en 0025: `select version from supabase_migrations.schema_migrations order by 1 desc limit 1` debe dar `0025`.
+2. Compará los conteos por tabla con los guardados en el paso 4 de "Antes de empezar".
+3. Probá a mano: entrar como presidente, ver socios, registrar una dispensa, ver una foto de médico.
+4. Volvé a habilitar el sitio.
+
+### Volver a aplicar hacia adelante
+
+`supabase migration up` (en local) aplica de nuevo 0026 a 0033 sobre los datos existentes. Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y todos tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token).
+
+## Ensayo (2026-12-03, Supabase local)
+
+Se ensayaron las dos cosas en Supabase local (PostgreSQL 17.12), con datos de prueba de The Green God en todas las tablas: 30 conjuntos (29 tablas de `public` y `auth.users`), 50 filas. Hay socios, turnos, expedientes, dispensas con ticket, una foto de médico, una genética con imagen, la portada con imágenes, un documento, una compra con comprobante y un cobro de cuota. Los datos están en `scripts/tenancy-rehearsal-dataset.sql`.
+
+Comando: `scripts/rollback-tenancy-rehearsal.sh rehearsal`. Resultado (recortado):
+
+```text
+== 1. base en 0025 + datos de TGG            -> huella A: filas y md5 por tabla
+== 2. respaldo antes de migrar               -> OK: db-….dump (440K) sha256=…
+== 3. migración hacia adelante con datos (0026..0033)
+  versión: 0033
+  RESULTADO: PASS (0 FAIL)                    (verify, con los conteos de A como esperados)
+  tablas que cambiaron con la migración (sin contar tenant_id):
+    auth.users business_settings doctors org_documents purchases strains   (sello y rutas con <TGG>/)
+== 4. reversa 0033..0026
+  migración más nueva registrada: 0025
+  esquema después de la reversa vs 0025: idéntico
+  huella C distinta de A en:
+    doctors: solo cambia updated_at (las demás columnas son idénticas)
+    strains: solo cambia updated_at (las demás columnas son idénticas)
+== 5. de nuevo hacia adelante
+  RESULTADO: PASS (0 FAIL)
+  esquema al reaplicar vs primera migración: idéntico
+== 6. restaurar los respaldos en bases aparte y comparar
+  pre:  conteos y md5 idénticos a la base de origen (30 tablas)
+  post: conteos y md5 idénticos a la base de origen (30 tablas)
+```
+
+Qué quedó probado:
+
+- **Reversa por SQL (camino B), con datos:** los datos de TGG quedan idénticos a los de antes de migrar. La única diferencia es `updated_at` en las filas de `doctors` y `strains` cuyas URL reescribió 0031 (ver la tabla de arriba). El esquema queda idéntico al de 0025.
+- **Cada bloque por separado, sin datos:** se aplicó cada bloque sobre la base migrada y se comparó el esquema (pg_dump de `public`, `auth` y `storage`, más extensiones, el rol `tenant_service` y los default privileges) con el de la migración anterior (`supabase db reset --version 00NN`). Los 8 bloques dan 0 diferencias. Para comparar, se ordenaron las líneas: pg_dump lista los permisos en otro orden después de volver a otorgarlos.
+- **Volver a aplicar:** `supabase migration up` sobre los datos ya revertidos vuelve a migrar bien (verify en PASS) y deja el mismo esquema que la primera vez.
+- **Respaldo y restauración (camino A):** `scripts/backup-local.sh` antes y después de migrar. Cada respaldo se restauró en una base aparte del mismo servidor. Conteos y md5 de las 30 tablas iguales a los de la base de origen. Hubo un solo error de `pg_restore`, esperado e inofensivo: `schema "public" already exists`.
+
+Qué **no** quedó probado:
+
+- **Archivos de storage:** en local no hay archivos (el bloque 0031 solo comprueba que no queden archivos con prefijo).
+- **Restauración sobre el mismo proyecto:** el camino A se ensayó restaurando en una base nueva, no pisando la base del proyecto. En Supabase hospedado eso se hace desde el panel (plan Pro) o en un proyecto nuevo.
+- **Proyecto hospedado:** no se tocó. Tampoco se probó la reversa con datos de una segunda ONG, porque no es posible: los bloques 0028 y 0027 cortan.
+
+## Bloques de reversa
+
+Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
+
+### 0033: clave 'ticket' reservada
+
+```sql rollback-0033
+-- Reversa 0033: next_tenant_counter vuelve a la versión de 0026 (sin la clave 'ticket' reservada).
+begin;
+create or replace function public.next_tenant_counter(p_key text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  tid uuid := public.current_tenant_id();
+  v bigint;
+begin
+  if tid is null then
+    raise exception 'tenant requerido';
+  end if;
+  insert into public.tenant_counters as c (tenant_id, key, value)
+  values (tid, p_key, 1)
+  on conflict (tenant_id, key) do update set value = c.value + 1
+  returning c.value into v;
+  return v;
+end
+$$;
+
+delete from supabase_migrations.schema_migrations where version = '0033';
+commit;
+```
+
+### 0032: usuarios con `app_metadata.tenant_id`
+
+```sql rollback-0032
+-- Reversa 0032: valid_app_tenant y handle_user_tenant_set vuelven a 0027; se borra backfill_users_tenant;
+-- se quita app_metadata.tenant_id que puso el backfill (solo usuarios con perfil de The Green God).
+begin;
+create or replace function public.valid_app_tenant(p_meta jsonb) RETURNS uuid
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+declare
+  raw text := p_meta ->> 'tenant_id';
+  tid uuid;
+begin
+  if raw is not null and raw ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    select t.id into tid from public.tenants t where t.id = raw::uuid;
+  end if;
+  return tid;
+end;
+$_$;
+
+create or replace function public.handle_user_tenant_set() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  tid uuid := public.valid_app_tenant(new.raw_app_meta_data);
+  existing uuid;
+begin
+  if tid is null then
+    return new;
+  end if;
+  select p.tenant_id into existing from public.profiles p where p.id = new.id;
+  if existing is not null and existing <> tid then
+    raise exception 'el perfil del usuario ya pertenece a otro tenant (app_metadata.tenant_id no coincide)';
+  end if;
+  if existing is null then
+    insert into public.profiles (id, full_name, role, tenant_id)
+    values (new.id, new.raw_user_meta_data ->> 'full_name', 'paciente', tid)
+    on conflict (id) do nothing;
+  end if;
+  return new;
+end;
+$$;
+
+drop function public.backfill_users_tenant();
+
+-- inverso del backfill (opcional: dejar el sello no rompe nada; se quita para volver al estado exacto).
+-- El trigger on_auth_user_tenant_set (versión 0027) no hace nada cuando el tenant desaparece.
+update auth.users u
+set raw_app_meta_data = u.raw_app_meta_data - 'tenant_id'
+from public.profiles p
+where p.id = u.id
+  and u.raw_app_meta_data ->> 'tenant_id' = '00000000-0000-4000-8000-000000000001';
+
+delete from supabase_migrations.schema_migrations where version = '0032';
+commit;
+```
+
+### 0031: storage por carpeta de ONG
+
+```sql rollback-0031
+-- Reversa 0031: se quitan los CHECK de rutas y las políticas de storage, se saca el prefijo <TGG>/ de las rutas
+-- guardadas y finance_register_purchase vuelve a 0030. ANTES: mover los archivos de vuelta (ver "Qué no se
+-- revierte con SQL"); este bloque corta si quedan objetos con prefijo de una ONG.
+begin;
+
+do $$
+declare
+  n bigint;
+begin
+  select count(*) into n
+  from storage.objects o
+  where o.bucket_id in ('doctor-photos', 'strain-images', 'landing-media', 'org-documents', 'finance-receipts')
+    and split_part(o.name, '/', 1) in (select t.id::text from public.tenants t);
+  if n > 0 then
+    raise exception 'reversa 0031: hay % objeto(s) de storage con prefijo de ONG. Movelos primero sin prefijo', n;
+  end if;
+end
+$$;
+
+alter table public.org_documents drop constraint org_documents_path_tenant;
+alter table public.purchases drop constraint purchases_receipt_path_tenant;
+alter table public.doctors drop constraint doctors_avatar_url_tenant;
+alter table public.strains drop constraint strains_image_url_tenant;
+alter table public.business_settings drop constraint business_settings_landing_media_tenant;
+
+drop policy storage_tenant_prefix on storage.objects;
+drop policy storage_no_anon on storage.objects;
+drop policy doctor_photos_tenant_rw on storage.objects;
+drop policy strain_images_tenant_rw on storage.objects;
+drop policy landing_media_tenant_rw on storage.objects;
+drop policy org_documents_tenant_rw on storage.objects;
+drop policy finance_receipts_tenant_rw on storage.objects;
+
+update public.doctors
+set avatar_url = replace(avatar_url, '/object/public/doctor-photos/00000000-0000-4000-8000-000000000001/', '/object/public/doctor-photos/')
+where avatar_url like '%/object/public/doctor-photos/00000000-0000-4000-8000-000000000001/%';
+
+update public.strains
+set image_url = replace(image_url, '/object/public/strain-images/00000000-0000-4000-8000-000000000001/', '/object/public/strain-images/')
+where image_url like '%/object/public/strain-images/00000000-0000-4000-8000-000000000001/%';
+
+update public.business_settings
+set value = replace(value::text, '/object/public/landing-media/00000000-0000-4000-8000-000000000001/', '/object/public/landing-media/')::jsonb
+where key = 'landing_media'
+  and value::text like '%/object/public/landing-media/00000000-0000-4000-8000-000000000001/%';
+
+update public.org_documents
+set file_path = substr(file_path, length('00000000-0000-4000-8000-000000000001/') + 1)
+where file_path like '00000000-0000-4000-8000-000000000001/%';
+
+alter table public.purchases disable trigger purchases_no_update;
+update public.purchases
+set receipt_path = substr(receipt_path, length('00000000-0000-4000-8000-000000000001/') + 1)
+where receipt_path like '00000000-0000-4000-8000-000000000001/%';
+alter table public.purchases enable trigger purchases_no_update;
+
+create or replace function public.finance_register_purchase(p_supplier uuid, p_account uuid, p_purchased_on date, p_notes text, p_items jsonb, p_receipt_path text) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_tenant   uuid := public.current_tenant_id();
+  v_total    numeric(14,2);
+  v_cat      uuid;
+  v_mov      uuid;
+  v_purchase uuid := gen_random_uuid();
+  v_date     date := coalesce(p_purchased_on, current_date);
+  v_item     jsonb;
+begin
+  if v_tenant is null then
+    raise exception 'tenant_requerido' using errcode = '42501';
+  end if;
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'no_items' using errcode = 'P0001';
+  end if;
+
+  select round(sum((i->>'quantity')::numeric * (i->>'unit_price')::numeric), 2)
+    into v_total
+    from jsonb_array_elements(p_items) i;
+  if v_total is null or v_total <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+
+  -- cada id recibido tiene que ser de la ONG actual; mismo error si no existe o es de otra ONG
+  if p_supplier is not null and not exists (select 1 from public.suppliers where id = p_supplier and tenant_id = v_tenant) then
+    raise exception 'supplier_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.finance_accounts where id = p_account and tenant_id = v_tenant) then
+    raise exception 'account_not_found' using errcode = 'P0002';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_items) i
+    where not exists (
+      select 1 from public.supplies s
+      where s.id = nullif(i->>'supply_id', '')::uuid and s.tenant_id = v_tenant
+    )
+  ) then
+    raise exception 'supply_not_found' using errcode = 'P0002';
+  end if;
+
+  select id into v_cat from public.finance_categories
+   where tenant_id = v_tenant and kind = 'egreso' and name = 'Insumos';
+
+  insert into public.finance_movements (tenant_id, account_id, kind, amount, category_id, occurred_on, description, created_by)
+  values (v_tenant, p_account, 'egreso', v_total, v_cat, v_date, coalesce(nullif(p_notes, ''), 'Compra de insumos'), auth.uid())
+  returning id into v_mov;
+
+  insert into public.purchases (tenant_id, id, supplier_id, account_id, purchased_on, total, notes, receipt_path, movement_id, created_by)
+  values (v_tenant, v_purchase, p_supplier, p_account, v_date, v_total, nullif(p_notes, ''), p_receipt_path, v_mov, auth.uid());
+
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    insert into public.purchase_items (tenant_id, purchase_id, supply_id, quantity, unit_price)
+    values (v_tenant, v_purchase, (v_item->>'supply_id')::uuid, (v_item->>'quantity')::numeric, (v_item->>'unit_price')::numeric);
+
+    insert into public.stock_movements (tenant_id, supply_id, quantity, reason, note, occurred_on, purchase_id, created_by)
+    values (v_tenant, (v_item->>'supply_id')::uuid, (v_item->>'quantity')::numeric, 'compra', null, v_date, v_purchase, auth.uid());
+  end loop;
+
+  return v_purchase;
+end;
+$$;
+
+delete from supabase_migrations.schema_migrations where version = '0031';
+commit;
+```
+
+### 0030: funciones de rol y RPC por ONG
+
+```sql rollback-0030
+-- Reversa 0030: las funciones de rol, RPC y triggers vuelven a la versión anterior (0016/0021/0022/0024/0025),
+-- copiada tal cual del esquema en 0029. Las versiones viejas NO filtran por ONG: solo es seguro con una sola ONG
+-- y sin la RLS de 0029 en uso por la app (la reversa sigue con 0029 enseguida).
+begin;
+create or replace function public.current_app_role() RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select role from public.profiles where id = auth.uid() and active
+$$;
+
+create or replace function public.is_staff() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and active and role <> 'paciente'
+  )
+$$;
+
+create or replace function public.is_admin() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (
+    select 1 from public.profiles where id = auth.uid() and active and role = 'presidente'
+  )
+$$;
+
+create or replace function public.can_finance() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and active and role in ('presidente', 'tesoreria')
+  )
+$$;
+
+create or replace function public.can_clinical() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and active and role in ('presidente', 'administracion', 'medico')
+  )
+$$;
+
+create or replace function public.can_front_office() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and active and role in ('presidente', 'administracion')
+  )
+$$;
+
+create or replace function public.my_doctor_id() RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select doctor_id from public.profiles where id = auth.uid() and active and role = 'medico'
+$$;
+
+create or replace function public.is_my_patient(p_contact uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select public.my_doctor_id() is not null and (
+    exists (select 1 from public.appointments a where a.contact_id = p_contact and a.doctor_id = public.my_doctor_id())
+    or exists (select 1 from public.reprocann_cases c where c.contact_id = p_contact and c.doctor_id = public.my_doctor_id())
+  )
+$$;
+
+create or replace function public.advance_case(p_case_id uuid, p_new_status text, p_approved_at date, p_expires_at date, p_events jsonb, p_omit_pending boolean, p_from_status text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if not public.can_clinical() then
+    raise exception 'no_autorizado';
+  end if;
+  if public.current_app_role() = 'medico' and not exists (
+    select 1 from public.reprocann_cases where id = p_case_id and doctor_id = public.my_doctor_id()
+  ) then
+    raise exception 'no_autorizado';
+  end if;
+  perform set_config('app.advance_case', '1', true);
+  update public.reprocann_cases
+     set status      = p_new_status,
+         approved_at = coalesce(p_approved_at, approved_at),
+         expires_at  = coalesce(p_expires_at, expires_at)
+   where id = p_case_id and status = p_from_status;
+
+  if not found then
+    raise exception 'expediente % no existe o cambió de estado', p_case_id;
+  end if;
+
+  if p_omit_pending then
+    update public.case_events
+       set status = 'omitido'
+     where case_id = p_case_id and status = 'pendiente';
+  end if;
+
+  if p_events is not null and jsonb_typeof(p_events) = 'array' then
+    insert into public.case_events (case_id, type, from_status, to_status, scheduled_for, message)
+    select p_case_id, e->>'type', e->>'from_status', e->>'to_status',
+           (e->>'scheduled_for')::date, e->>'message'
+      from jsonb_array_elements(p_events) as e;
+  end if;
+end;
+$$;
+
+create or replace function public.create_case(p_case jsonb, p_event jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_id uuid;
+begin
+  if not public.can_front_office() then
+    raise exception 'no_autorizado';
+  end if;
+  insert into public.reprocann_cases (contact_id, status, member_id, doctor_id, appointment_id, notes, created_by)
+  values (
+    (p_case->>'contact_id')::uuid,
+    'nuevo',
+    nullif(p_case->>'member_id', '')::uuid,
+    nullif(p_case->>'doctor_id', '')::uuid,
+    nullif(p_case->>'appointment_id', '')::uuid,
+    p_case->>'notes',
+    nullif(p_case->>'created_by', '')::uuid
+  )
+  returning id into v_id;
+
+  insert into public.case_events (case_id, type, from_status, to_status, message)
+  values (v_id, 'cambio_estado', null, 'nuevo', p_event->>'message');
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.requeue_reminders(p_case_id uuid, p_events jsonb) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if not public.can_clinical() then
+    raise exception 'no_autorizado';
+  end if;
+  if public.current_app_role() = 'medico' and not exists (
+    select 1 from public.reprocann_cases where id = p_case_id and doctor_id = public.my_doctor_id()
+  ) then
+    raise exception 'no_autorizado';
+  end if;
+  update public.case_events
+     set status = 'omitido'
+   where case_id = p_case_id and type = 'recordatorio_renovacion' and status = 'pendiente';
+
+  if p_events is not null and jsonb_typeof(p_events) = 'array' then
+    insert into public.case_events (case_id, type, scheduled_for, message)
+    select p_case_id, 'recordatorio_renovacion', (e->>'scheduled_for')::date, e->>'message'
+      from jsonb_array_elements(p_events) as e;
+  end if;
+end;
+$$;
+
+create or replace function public.finance_register_member_payment(p_member_id uuid, p_period text, p_account uuid, p_amount numeric, p_paid_on date, p_note text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_cat      uuid;
+  v_mov      uuid;
+  v_paid_on  date := coalesce(p_paid_on, current_date);
+  v_due      date;
+  v_new_due  date;
+begin
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+  if p_period !~ '^\d{4}-(0[1-9]|1[0-2])$' then
+    raise exception 'invalid_period' using errcode = 'P0001';
+  end if;
+
+  select id into v_cat from public.finance_categories
+   where kind = 'ingreso' and name = 'Cuotas de socios';
+
+  select next_due_date into v_due from public.members where id = p_member_id for update;
+  if not found then
+    raise exception 'member_not_found' using errcode = 'P0002';
+  end if;
+
+  insert into public.finance_movements (account_id, kind, amount, category_id, occurred_on, description, member_id, created_by)
+  values (p_account, 'ingreso', p_amount, v_cat, v_paid_on, coalesce(nullif(p_note, ''), 'Cuota ' || p_period), p_member_id, auth.uid())
+  returning id into v_mov;
+
+  insert into public.member_payments (member_id, period, amount, movement_id, paid_on, created_by)
+  values (p_member_id, p_period, p_amount, v_mov, v_paid_on, auth.uid());
+
+  -- Próximo vencimiento: primer día del mes siguiente al período, conservando el día
+  -- del vencimiento actual (tope 28). Solo avanza; cargar un mes viejo no lo retrasa.
+  v_new_due := (to_date(p_period || '-01', 'YYYY-MM-DD') + interval '1 month')::date
+               + (least(coalesce(extract(day from v_due)::int, 1), 28) - 1);
+
+  update public.members
+     set last_payment_at = greatest(coalesce(last_payment_at, 'epoch'::timestamptz), v_paid_on::timestamptz),
+         next_due_date   = case when v_due is null or v_new_due > v_due then v_new_due else v_due end
+   where id = p_member_id;
+
+  return v_mov;
+end;
+$_$;
+
+create or replace function public.finance_transfer(p_from uuid, p_to uuid, p_amount numeric, p_occurred_on date, p_description text) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_group uuid := gen_random_uuid();
+begin
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_from = p_to then
+    raise exception 'same_account' using errcode = 'P0001';
+  end if;
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+
+  insert into public.finance_movements (account_id, kind, amount, occurred_on, description, transfer_group_id, created_by)
+  values (p_from, 'egreso', p_amount, coalesce(p_occurred_on, current_date), p_description, v_group, auth.uid());
+
+  insert into public.finance_movements (account_id, kind, amount, occurred_on, description, transfer_group_id, created_by)
+  values (p_to, 'ingreso', p_amount, coalesce(p_occurred_on, current_date), p_description, v_group, auth.uid());
+
+  return v_group;
+end;
+$$;
+
+create or replace function public.finance_register_purchase(p_supplier uuid, p_account uuid, p_purchased_on date, p_notes text, p_items jsonb, p_receipt_path text) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare
+  v_total    numeric(14,2);
+  v_cat      uuid;
+  v_mov      uuid;
+  v_purchase uuid := gen_random_uuid();
+  v_date     date := coalesce(p_purchased_on, current_date);
+  v_item     jsonb;
+begin
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'no_items' using errcode = 'P0001';
+  end if;
+
+  select round(sum((i->>'quantity')::numeric * (i->>'unit_price')::numeric), 2)
+    into v_total
+    from jsonb_array_elements(p_items) i;
+  if v_total is null or v_total <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+
+  select id into v_cat from public.finance_categories where kind = 'egreso' and name = 'Insumos';
+
+  insert into public.finance_movements (account_id, kind, amount, category_id, occurred_on, description, created_by)
+  values (p_account, 'egreso', v_total, v_cat, v_date, coalesce(nullif(p_notes, ''), 'Compra de insumos'), auth.uid())
+  returning id into v_mov;
+
+  insert into public.purchases (id, supplier_id, account_id, purchased_on, total, notes, receipt_path, movement_id, created_by)
+  values (v_purchase, p_supplier, p_account, v_date, v_total, nullif(p_notes, ''), p_receipt_path, v_mov, auth.uid());
+
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    insert into public.purchase_items (purchase_id, supply_id, quantity, unit_price)
+    values (v_purchase, (v_item->>'supply_id')::uuid, (v_item->>'quantity')::numeric, (v_item->>'unit_price')::numeric);
+
+    insert into public.stock_movements (supply_id, quantity, reason, note, occurred_on, purchase_id, created_by)
+    values ((v_item->>'supply_id')::uuid, (v_item->>'quantity')::numeric, 'compra', null, v_date, v_purchase, auth.uid());
+  end loop;
+
+  return v_purchase;
+end;
+$$;
+
+create or replace function public.lead_drawer(p_lead_id uuid) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  select case
+    when not public.can_front_office() then null
+    else jsonb_build_object(
+      'detail', (
+        select jsonb_build_object(
+          'id', l.id,
+          'status', l.status,
+          'classification', l.classification,
+          'channel_source', l.channel_source,
+          'created_at', l.created_at,
+          'contact_id', l.contact_id,
+          'notes', l.notes,
+          'converted_member_id', l.converted_member_id,
+          'codigo_vinculacion', l.codigo_vinculacion,
+          'numero_tramite', l.numero_tramite,
+          'dni', l.dni,
+          'edad', l.edad,
+          'domicilio', l.domicilio,
+          'localidad', l.localidad,
+          'provincia', l.provincia,
+          'medico_tratante', l.medico_tratante,
+          'medico_matricula', l.medico_matricula,
+          'diagnostico', l.diagnostico,
+          'dj_firma', l.dj_firma,
+          'dj_firmada_at', l.dj_firmada_at,
+          'dj_version', l.dj_version,
+          'contact', case when c.id is not null then
+            jsonb_build_object('display_name', c.display_name, 'phone', c.phone, 'email', c.email) end,
+          'assignee', case when p.id is not null then
+            jsonb_build_object('id', p.id, 'full_name', p.full_name) end,
+          'consents', coalesce((
+            select jsonb_agg(jsonb_build_object('kind', k.kind, 'accepted_at', k.accepted_at) order by k.accepted_at)
+            from public.consents k where k.contact_id = l.contact_id
+          ), '[]'::jsonb),
+          'events', coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'kind', e.kind, 'data', e.data, 'created_at', e.created_at,
+              'actor', case when a.id is not null then jsonb_build_object('full_name', a.full_name) end
+            ) order by e.created_at)
+            from public.lead_events e left join public.profiles a on a.id = e.actor_id
+            where e.lead_id = l.id
+          ), '[]'::jsonb)
+        )
+        from public.leads l
+        left join public.contacts c on c.id = l.contact_id
+        left join public.profiles p on p.id = l.assigned_to
+        where l.id = p_lead_id
+      ),
+      'users', coalesce((
+        select jsonb_agg(jsonb_build_object('id', u.id, 'full_name', u.full_name) order by u.full_name)
+        from public.profiles u
+        where u.active and u.role in ('presidente', 'administracion')
+      ), '[]'::jsonb)
+    )
+  end;
+$$;
+
+create or replace function public.guard_last_presidente() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if old.role = 'presidente' and old.active
+     and (tg_op = 'DELETE' or new.role <> 'presidente' or not new.active) then
+    perform pg_advisory_xact_lock(hashtext('guard_last_presidente'));
+    if not exists (
+      select 1 from public.profiles
+      where role = 'presidente' and active and id <> old.id
+    ) then
+      raise exception 'ultimo_presidente';
+    end if;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+
+create or replace function public.guard_medico_appointment_update() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if public.current_app_role() = 'medico'
+     and (to_jsonb(new) - 'status' - 'updated_at') is distinct from (to_jsonb(old) - 'status' - 'updated_at') then
+    raise exception 'no_autorizado: el médico solo puede cambiar el estado del turno';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.guard_medico_case_update() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if public.current_app_role() = 'medico' then
+    if new.contact_id is distinct from old.contact_id
+       or new.member_id is distinct from old.member_id
+       or new.doctor_id is distinct from old.doctor_id
+       or new.appointment_id is distinct from old.appointment_id
+       or new.created_by is distinct from old.created_by then
+      raise exception 'no_autorizado: el médico no puede reasignar el expediente';
+    end if;
+    -- El estado solo cambia a través de advance_case (que marca este flag).
+    if new.status is distinct from old.status and coalesce(current_setting('app.advance_case', true), '') <> '1' then
+      raise exception 'no_autorizado: el estado del expediente se cambia con las acciones del sistema';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.finance_movements_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  raise exception 'Los movimientos de caja no se editan ni se borran: cargá un ajuste.'
+    using errcode = '42501';
+end;
+$$;
+
+create or replace function public.touch_updated_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+delete from supabase_migrations.schema_migrations where version = '0030';
+commit;
+```
+
+### 0029: RLS restrictiva, `tenant_service` y `anon` sin privilegios
+
+```sql rollback-0029
+-- Reversa 0029: se quitan las políticas tenant_isolation / tenant_service_all, la RLS deja de ser forzada,
+-- desaparece el rol tenant_service, btree_gist vuelve a public, current_tenant_id vuelve a leer auth.jwt() y se
+-- restauran los privilegios de anon/PUBLIC/authenticated que había antes (los default de Supabase).
+-- OJO: restaurar los privilegios de anon reabre lo que 0029 cerró. Solo tiene sentido si se vuelve hasta 0025.
+begin;
+
+do $$
+declare
+  t text;
+begin
+  for t in
+    select tablename from pg_tables
+    where schemaname = 'public'
+      and tablename not in ('tenants', 'tenant_domains', 'tenant_counters')
+    order by tablename
+  loop
+    execute format('drop policy if exists tenant_isolation on public.%I', t);
+    execute format('drop policy if exists tenant_service_all on public.%I', t);
+    execute format('alter table public.%I no force row level security', t);
+  end loop;
+end
+$$;
+
+create or replace function public.current_tenant_id() RETURNS uuid
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+declare
+  claims jsonb := auth.jwt();
+  raw text;
+  tid uuid;
+begin
+  if claims is null then
+    return null;
+  end if;
+  if claims ->> 'role' = 'tenant_service' then
+    raw := claims ->> 'tenant_id';
+  else
+    raw := claims -> 'app_metadata' ->> 'tenant_id';
+  end if;
+  if raw is null or raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return null;
+  end if;
+  tid := raw::uuid;
+  if not public.tenant_is_active(tid) then
+    return null;
+  end if;
+  return tid;
+end
+$_$;
+
+-- rol tenant_service: primero sus privilegios (en esta base) y después el rol (es del clúster).
+-- (DROP OWNED no sirve: postgres no tiene los privilegios del rol, que es noinherit)
+revoke all on all tables in schema public from tenant_service;
+revoke all on all functions in schema public from tenant_service;
+revoke all on all sequences in schema public from tenant_service;
+revoke usage on schema public from tenant_service;
+revoke tenant_service from authenticator;
+drop role tenant_service;
+
+-- después de quitarle todo a tenant_service (si no, el revoke "on all functions" también recorre las de btree_gist)
+alter extension btree_gist set schema public;
+
+-- privilegios previos a 0029 (salen del esquema en 0028; son los default de Supabase menos lo que ya se había quitado)
+GRANT ALL ON FUNCTION public.advance_case(p_case_id uuid, p_new_status text, p_approved_at date, p_expires_at date, p_events jsonb, p_omit_pending boolean, p_from_status text) TO anon;
+GRANT ALL ON FUNCTION public.create_case(p_case jsonb, p_event jsonb) TO anon;
+GRANT ALL ON FUNCTION public.finance_movements_immutable() TO anon;
+GRANT ALL ON FUNCTION public.guard_last_presidente() TO anon;
+GRANT ALL ON FUNCTION public.guard_medico_appointment_update() TO anon;
+GRANT ALL ON FUNCTION public.guard_medico_case_update() TO anon;
+GRANT ALL ON FUNCTION public.lead_drawer(p_lead_id uuid) TO anon;
+GRANT ALL ON FUNCTION public.requeue_reminders(p_case_id uuid, p_events jsonb) TO anon;
+GRANT ALL ON FUNCTION public.touch_updated_at() TO anon;
+GRANT ALL ON TABLE public.appointments TO anon;
+GRANT ALL ON TABLE public.appointments TO authenticated;
+GRANT ALL ON TABLE public.asociacion_borradores TO anon;
+GRANT ALL ON TABLE public.asociacion_borradores TO authenticated;
+GRANT ALL ON TABLE public.business_settings TO anon;
+GRANT ALL ON TABLE public.business_settings TO authenticated;
+GRANT ALL ON TABLE public.case_events TO anon;
+GRANT ALL ON TABLE public.case_events TO authenticated;
+GRANT ALL ON TABLE public.consents TO anon;
+GRANT ALL ON TABLE public.consents TO authenticated;
+GRANT ALL ON TABLE public.contacts TO anon;
+GRANT ALL ON TABLE public.contacts TO authenticated;
+GRANT ALL ON TABLE public.conversations TO anon;
+GRANT ALL ON TABLE public.conversations TO authenticated;
+GRANT ALL ON TABLE public.dispensations TO anon;
+GRANT ALL ON TABLE public.dispensations TO authenticated;
+GRANT ALL ON TABLE public.doctor_availability TO anon;
+GRANT ALL ON TABLE public.doctor_availability TO authenticated;
+GRANT ALL ON TABLE public.doctor_time_off TO anon;
+GRANT ALL ON TABLE public.doctor_time_off TO authenticated;
+GRANT ALL ON TABLE public.doctors TO anon;
+GRANT ALL ON TABLE public.doctors TO authenticated;
+GRANT ALL ON TABLE public.finance_account_balances TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.finance_accounts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.finance_categories TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.finance_movements TO authenticated;
+GRANT ALL ON TABLE public.lead_events TO anon;
+GRANT ALL ON TABLE public.lead_events TO authenticated;
+GRANT ALL ON TABLE public.leads TO anon;
+GRANT ALL ON TABLE public.leads TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.member_payments TO authenticated;
+GRANT ALL ON TABLE public.members TO anon;
+GRANT ALL ON TABLE public.members TO authenticated;
+GRANT ALL ON TABLE public.messages TO anon;
+GRANT ALL ON TABLE public.messages TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.org_documents TO authenticated;
+GRANT ALL ON TABLE public.profiles TO anon;
+GRANT ALL ON TABLE public.profiles TO authenticated;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.public_submissions TO anon;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.purchase_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.purchases TO authenticated;
+GRANT ALL ON TABLE public.reprocann_cases TO anon;
+GRANT ALL ON TABLE public.reprocann_cases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.stock_movements TO authenticated;
+GRANT ALL ON TABLE public.strains TO anon;
+GRANT ALL ON TABLE public.strains TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.suppliers TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.supplies TO authenticated;
+GRANT ALL ON TABLE public.supply_stock TO authenticated;
+grant all on function public.finance_movements_immutable() to public;
+grant all on function public.guard_last_presidente() to public;
+grant all on function public.guard_medico_appointment_update() to public;
+grant all on function public.guard_medico_case_update() to public;
+grant all on function public.lead_drawer(p_lead_id uuid) to public;
+grant all on function public.touch_updated_at() to public;
+
+alter default privileges for role postgres in schema public grant all on tables to anon;
+alter default privileges for role postgres in schema public grant all on sequences to anon;
+alter default privileges for role postgres in schema public grant all on functions to anon;
+alter default privileges for role postgres in schema public grant all on tables to authenticated;
+alter default privileges for role postgres grant execute on functions to public;
+
+delete from supabase_migrations.schema_migrations where version = '0029';
+commit;
+```
+
+### 0028: claves por ONG, FK compuestas y tickets
+
+```sql rollback-0028
+-- Reversa 0028: tickets con la secuencia global, business_settings con clave (key), FK compuestas -> simples
+-- (mismo nombre, ON DELETE, diferibilidad) y unicidades globales otra vez.
+-- PRECONDICIÓN: solo filas de The Green God. Con 2+ ONG las unicidades globales pueden chocar (dos ONG con el
+-- mismo slug/nombre/dni) y la reversa aborta: en ese caso no hay reversa por SQL, se restaura el respaldo.
+begin;
+
+do $$
+begin
+  if exists (select 1 from public.tenants where id <> '00000000-0000-4000-8000-000000000001') then
+    raise exception 'reversa 0028: hay ONG además de The Green God; restaurar desde el respaldo';
+  end if;
+end
+$$;
+
+-- ---------- 4) tickets: vuelve la secuencia ----------
+drop trigger dispensations_ticket_number on public.dispensations;
+drop function public.assign_ticket_number();
+-- la secuencia sigue donde la dejó el contador (los tickets nuevos no chocan con los ya emitidos)
+select setval('public.dispensation_ticket_seq',
+  greatest((select coalesce(max(ticket_number), 0) from public.dispensations), 1),
+  (select count(*) > 0 from public.dispensations));
+alter table public.dispensations alter column ticket_number set default nextval('public.dispensation_ticket_seq'::regclass);
+grant all on sequence public.dispensation_ticket_seq to anon, authenticated;
+delete from public.tenant_counters where key = 'ticket';
+
+-- ---------- 3) business_settings ----------
+alter table public.business_settings drop constraint business_settings_pkey;
+alter table public.business_settings add constraint business_settings_pkey primary key (key);
+
+-- ---------- 2) FK compuestas -> simples ----------
+do $$
+declare
+  fk record;
+  del text;
+  n int := 0;
+begin
+  for fk in
+    select k.conname, k.conrelid::regclass as child, k.confrelid::regclass as parent,
+           ca.attname as col, k.confdeltype, k.confupdtype, k.condeferrable, k.condeferred
+    from pg_constraint k
+    join pg_namespace s on s.oid = k.connamespace
+    join pg_attribute ta on ta.attrelid = k.conrelid and ta.attnum = k.conkey[1]
+    join pg_attribute ca on ca.attrelid = k.conrelid and ca.attnum = k.conkey[2]
+    join pg_attribute pa on pa.attrelid = k.confrelid and pa.attnum = k.confkey[2]
+    where k.contype = 'f' and s.nspname = 'public' and array_length(k.conkey, 1) = 2
+      and ta.attname = 'tenant_id' and pa.attname = 'id'
+    order by k.conrelid::regclass::text, k.conname
+  loop
+    del := case fk.confdeltype
+      when 'a' then 'no action' when 'r' then 'restrict' when 'c' then 'cascade'
+      when 'n' then 'set null' when 'd' then 'set default' end;
+    execute format('alter table %s drop constraint %I', fk.child, fk.conname);
+    execute format(
+      'alter table %s add constraint %I foreign key (%I) references %s (id) on delete %s on update %s %s',
+      fk.child, fk.conname, fk.col, fk.parent, del,
+      case fk.confupdtype when 'r' then 'restrict' else 'no action' end,
+      case when not fk.condeferrable then 'not deferrable'
+           when fk.condeferred then 'deferrable initially deferred'
+           else 'deferrable initially immediate' end);
+    n := n + 1;
+  end loop;
+  if n <> 47 then
+    raise exception 'se esperaban 47 FK compuestas, se revirtieron %', n;
+  end if;
+
+  for fk in
+    select conname, conrelid::regclass as child from pg_constraint
+    where contype = 'u' and connamespace = 'public'::regnamespace and conname like '%\_tenant\_id\_id\_key'
+  loop
+    execute format('alter table %s drop constraint %I', fk.child, fk.conname);
+  end loop;
+end
+$$;
+
+-- ---------- 1) unicidades globales ----------
+do $$
+declare
+  r record;
+begin
+  for r in
+    select * from (values
+      ('members', 'members_contact_id_key', 'contact_id'),
+      ('conversations', 'conversations_channel_external_id_key', 'channel, external_id'),
+      ('messages', 'messages_external_id_key', 'external_id'),
+      ('org_documents', 'org_documents_file_path_key', 'file_path'),
+      ('strains', 'strains_slug_key', 'slug'),
+      ('suppliers', 'suppliers_name_key', 'name'),
+      ('supplies', 'supplies_name_key', 'name'),
+      ('finance_accounts', 'finance_accounts_name_key', 'name'),
+      ('finance_accounts', 'finance_accounts_kind_key', 'kind'),
+      ('finance_categories', 'finance_categories_kind_name_key', 'kind, name'),
+      ('member_payments', 'member_payments_member_id_period_key', 'member_id, period'),
+      ('member_payments', 'member_payments_movement_id_key', 'movement_id'),
+      ('purchases', 'purchases_movement_id_key', 'movement_id'),
+      ('asociacion_borradores', 'asociacion_borradores_conversation_id_key', 'conversation_id'),
+      ('profiles', 'profiles_doctor_id_key', 'doctor_id'),
+      ('dispensations', 'dispensations_ticket_number_key', 'ticket_number')
+    ) as v (tbl, con, cols)
+  loop
+    execute format('alter table public.%I drop constraint %I', r.tbl, r.con);
+    execute format('alter table public.%I add constraint %I unique (%s)', r.tbl, r.con, r.cols);
+  end loop;
+end
+$$;
+
+drop index public.members_dni_uidx;
+create unique index members_dni_uidx on public.members (dni) where dni is not null;
+drop index public.reprocann_cases_one_active;
+create unique index reprocann_cases_one_active on public.reprocann_cases (contact_id)
+  where status <> all (array['vencido'::text, 'rechazado'::text]);
+
+delete from supabase_migrations.schema_migrations where version = '0028';
+commit;
+```
+
+### 0027: columna `tenant_id`
+
+```sql rollback-0027
+-- Reversa 0027: sin triggers de tenant, sin columna tenant_id (se van con ella su FK, su índice y su default),
+-- sin el trigger de auth.users que creaba el perfil al aparecer el tenant; handle_new_user vuelve a 0024.
+-- PRECONDICIÓN: solo filas de The Green God (borrar la columna pierde a qué ONG pertenece cada fila).
+begin;
+
+do $$
+declare
+  t text;
+begin
+  if exists (select 1 from public.tenants where id <> '00000000-0000-4000-8000-000000000001') then
+    raise exception 'reversa 0027: hay ONG además de The Green God; restaurar desde el respaldo';
+  end if;
+  for t in
+    select c.table_name from information_schema.columns c
+    join pg_tables p on p.schemaname = c.table_schema and p.tablename = c.table_name
+    where c.table_schema = 'public' and c.column_name = 'tenant_id'
+      and c.table_name not in ('tenants', 'tenant_domains', 'tenant_counters')
+    order by 1
+  loop
+    execute format('drop trigger if exists %I on public.%I', t || '_tenant_default', t);
+    execute format('drop trigger if exists %I on public.%I', t || '_tenant_immutable', t);
+    execute format('alter table public.%I drop column tenant_id', t);
+  end loop;
+end
+$$;
+
+drop trigger on_auth_user_tenant_set on auth.users;
+drop function public.handle_user_tenant_set();
+create or replace function public.handle_new_user() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  insert into public.profiles (id, full_name, role)
+  values (new.id, new.raw_user_meta_data ->> 'full_name', 'paciente')
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop function public.valid_app_tenant(jsonb);
+-- 0027 le había quitado EXECUTE a anon/authenticated (estado previo: default de Supabase)
+grant all on function public.handle_new_user() to anon, authenticated;
+
+delete from supabase_migrations.schema_migrations where version = '0027';
+commit;
+```
+
+### 0026: núcleo de tenancy
+
+```sql rollback-0026
+-- Reversa 0026: se borran las funciones base y las tablas de plataforma (tenants, tenant_domains, tenant_counters).
+begin;
+
+drop function public.next_tenant_counter(text);
+drop function public.tenant_default_fallback();
+drop function public.sole_active_tenant();
+drop function public.forbid_tenant_change();
+drop function public.current_tenant_id();
+drop function public.tenant_is_active(uuid);
+
+drop table public.tenant_counters;
+drop table public.tenant_domains;
+drop table public.tenants;
+
+delete from supabase_migrations.schema_migrations where version = '0026';
+commit;
+```

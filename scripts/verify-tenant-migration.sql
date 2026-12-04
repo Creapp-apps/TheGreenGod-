@@ -1,0 +1,244 @@
+-- Verificación de integridad de la migración multi-ONG (0026–0033). SOLO LECTURA.
+--
+-- Uso (base local):
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql
+-- Con conteos esperados por tabla (JSON {"tabla": filas, ...}, p. ej. los tomados antes de migrar):
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v expected='{"contacts": 3}' < scripts/verify-tenant-migration.sql
+--
+-- Salida: una línea por control, "PASS", "FAIL" o "INFO", y al final RESULTADO. Si hay algún FAIL el script
+-- termina con error (psql sale con código distinto de 0 si se usa ON_ERROR_STOP=1).
+-- Todo corre dentro de una transacción READ ONLY: no escribe nada.
+
+\set QUIET on
+\set VERBOSITY terse
+\pset tuples_only on
+\pset format unaligned
+begin transaction read only;
+\o /dev/null
+\if :{?expected}
+select set_config('verify.expected', :'expected', true);
+\else
+select set_config('verify.expected', '', true);
+\endif
+\o
+
+do $verify$
+declare
+  tgg constant uuid := '00000000-0000-4000-8000-000000000001';
+  platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters'];
+  expected jsonb := nullif(current_setting('verify.expected', true), '')::jsonb;
+  fails int := 0;
+  n bigint;
+  m bigint;
+  t text;
+  r record;
+  bad text;
+  total_fk int := 0;
+begin
+  -- ---------- 0. ONG base ----------
+  select count(*) into n from public.tenants where id = tgg and status = 'active';
+  if n = 1 then raise notice 'PASS  ONG The Green God existe y está activa';
+  else raise notice 'FAIL  ONG The Green God no existe o no está activa'; fails := fails + 1; end if;
+
+  -- ---------- 1. tenant_id en cada tabla de negocio ----------
+  select string_agg(p.tablename, ', ' order by p.tablename) into bad
+  from pg_tables p
+  where p.schemaname = 'public' and p.tablename <> all (platform)
+    and not exists (
+      select 1 from information_schema.columns c
+      where c.table_schema = 'public' and c.table_name = p.tablename and c.column_name = 'tenant_id' and c.is_nullable = 'NO'
+    );
+  select count(*) into n from pg_tables where schemaname = 'public' and tablename <> all (platform);
+  if bad is null then raise notice 'PASS  tenant_id NOT NULL en las % tablas de negocio', n;
+  else raise notice 'FAIL  tablas sin tenant_id NOT NULL: %', bad; fails := fails + 1; end if;
+
+  -- ---------- 2. conteos por tabla y filas sin ONG válida ----------
+  for t in select tablename from pg_tables where schemaname = 'public' and tablename <> all (platform) order by 1 loop
+    execute format('select count(*) from public.%I', t) into n;
+    if expected is not null and expected ? t then
+      if n = (expected ->> t)::bigint then raise notice 'PASS  conteo %: % (esperado %)', t, n, expected ->> t;
+      else raise notice 'FAIL  conteo %: % (esperado %)', t, n, expected ->> t; fails := fails + 1; end if;
+    else
+      raise notice 'INFO  conteo %: %', t, n;
+    end if;
+  end loop;
+  if expected is not null then
+    for t in select k from jsonb_object_keys(expected) k
+             where k not in (select tablename from pg_tables where schemaname = 'public') loop
+      raise notice 'FAIL  conteo esperado para una tabla que no existe: %', t; fails := fails + 1;
+    end loop;
+  end if;
+
+  bad := null;
+  for t in
+    select p.tablename from pg_tables p
+    join information_schema.columns c on c.table_schema = 'public' and c.table_name = p.tablename and c.column_name = 'tenant_id'
+    where p.schemaname = 'public' and p.tablename <> all (platform) order by 1
+  loop
+    execute format(
+      'select count(*) from public.%I x where x.tenant_id is null or not exists (select 1 from public.tenants tn where tn.id = x.tenant_id)', t
+    ) into n;
+    if n > 0 then bad := coalesce(bad || ', ', '') || t || '=' || n; end if;
+  end loop;
+  if bad is null then raise notice 'PASS  ninguna fila con tenant_id nulo o de una ONG inexistente';
+  else raise notice 'FAIL  filas con tenant_id nulo o inexistente: %', bad; fails := fails + 1; end if;
+
+  -- ---------- 3. claves foráneas ----------
+  select count(*) into n from pg_constraint where contype = 'f' and connamespace = 'public'::regnamespace and not convalidated;
+  if n = 0 then raise notice 'PASS  todas las FK de public están validadas';
+  else raise notice 'FAIL  % FK de public sin validar (NOT VALID)', n; fails := fails + 1; end if;
+
+  -- FK simples entre dos tablas de negocio (deberían ser compuestas)
+  select string_agg(k.conname, ', ') into bad
+  from pg_constraint k
+  where k.contype = 'f' and k.connamespace = 'public'::regnamespace and array_length(k.conkey, 1) = 1
+    and exists (select 1 from pg_attribute a where a.attrelid = k.conrelid and a.attname = 'tenant_id' and not a.attisdropped)
+    and exists (select 1 from pg_attribute a where a.attrelid = k.confrelid and a.attname = 'tenant_id' and not a.attisdropped)
+    and k.confrelid::regclass::text <> 'tenants';
+  if bad is null then raise notice 'PASS  ninguna FK simple entre tablas de negocio';
+  else raise notice 'FAIL  FK simples entre tablas de negocio: %', bad; fails := fails + 1; end if;
+
+  -- FK compuestas (tenant_id, col) -> (tenant_id, id): huérfanas y cruzadas buscando el padre SOLO por id
+  bad := null;
+  for r in
+    select k.conname, k.conrelid::regclass as child, k.confrelid::regclass as parent, ca.attname as col
+    from pg_constraint k
+    join pg_attribute ta on ta.attrelid = k.conrelid and ta.attnum = k.conkey[1]
+    join pg_attribute ca on ca.attrelid = k.conrelid and ca.attnum = k.conkey[2]
+    where k.contype = 'f' and k.connamespace = 'public'::regnamespace and array_length(k.conkey, 1) = 2
+      and ta.attname = 'tenant_id'
+    order by 1
+  loop
+    total_fk := total_fk + 1;
+    execute format(
+      'select count(*) filter (where p.id is null), count(*) filter (where p.id is not null and p.tenant_id <> c.tenant_id)
+         from %s c left join %s p on p.id = c.%I where c.%I is not null',
+      r.child, r.parent, r.col, r.col
+    ) into n, m;
+    if n + m > 0 then bad := coalesce(bad || ', ', '') || r.conname || ' huérfanas=' || n || ' cruzadas=' || m; end if;
+  end loop;
+  if total_fk = 47 then raise notice 'PASS  47 FK compuestas (tenant_id, col) entre tablas de negocio';
+  else raise notice 'FAIL  % FK compuestas (se esperaban 47)', total_fk; fails := fails + 1; end if;
+  if bad is null then raise notice 'PASS  0 filas huérfanas y 0 referencias a otra ONG en las % FK compuestas', total_fk;
+  else raise notice 'FAIL  %', bad; fails := fails + 1; end if;
+
+  -- ---------- 4. unicidades por ONG ----------
+  -- toda restricción/índice único de una tabla de negocio debe empezar por tenant_id, salvo la PK por id
+  -- (uuid, global por construcción) y profiles.id (= auth.users.id)
+  select string_agg(i.indexrelid::regclass::text, ', ') into bad
+  from pg_index i
+  join pg_class c on c.oid = i.indrelid
+  join pg_namespace s on s.oid = c.relnamespace
+  where s.nspname = 'public' and i.indisunique and c.relname <> all (platform)
+    and not i.indisprimary
+    and (select a.attname from pg_attribute a where a.attrelid = i.indrelid and a.attnum = i.indkey[0]) is distinct from 'tenant_id'
+    and i.indexrelid::regclass::text not like '%\_tenant\_id\_id\_key';
+  if bad is null then raise notice 'PASS  todas las unicidades de negocio son por ONG (empiezan por tenant_id)';
+  else raise notice 'FAIL  unicidades globales: %', bad; fails := fails + 1; end if;
+
+  select count(*) into n from pg_index i join pg_class c on c.oid = i.indrelid
+  where c.relnamespace = 'public'::regnamespace and c.relname = 'business_settings' and i.indisprimary
+    and pg_get_indexdef(i.indexrelid) like '%(tenant_id, key)%';
+  if n = 1 then raise notice 'PASS  business_settings: clave primaria (tenant_id, key)';
+  else raise notice 'FAIL  business_settings sin PK (tenant_id, key)'; fails := fails + 1; end if;
+
+  -- duplicados dentro de una misma ONG (no debería haber: las restricciones lo impiden; control de datos)
+  bad := null;
+  for r in
+    select c.relname as tbl, i.indexrelid::regclass::text as idx,
+           (select string_agg(quote_ident(a.attname), ', ' order by k.ord)
+              from unnest(i.indkey) with ordinality k(attnum, ord)
+              join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum) as cols,
+           -- los NULL no chocan en un índice único (salvo NULLS NOT DISTINCT): se excluyen del conteo
+           (select string_agg(quote_ident(a.attname) || ' is not null', ' and ')
+              from unnest(i.indkey) k(attnum)
+              join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+             where not i.indnullsnotdistinct) as notnull,
+           pg_get_expr(i.indpred, i.indrelid) as pred
+    from pg_index i join pg_class c on c.oid = i.indrelid
+    where c.relnamespace = 'public'::regnamespace and i.indisunique and c.relname <> all (platform)
+      and 0 <> all (i.indkey::int2[])
+  loop
+    execute format('select count(*) from (select 1 from public.%I where (%s) and %s group by %s having count(*) > 1) d',
+      r.tbl, coalesce(r.pred, 'true'), coalesce(r.notnull, 'true'), r.cols) into n;
+    if n > 0 then bad := coalesce(bad || ', ', '') || r.idx || '=' || n; end if;
+  end loop;
+  if bad is null then raise notice 'PASS  0 duplicados por ONG en las unicidades';
+  else raise notice 'FAIL  duplicados: %', bad; fails := fails + 1; end if;
+
+  -- ---------- 5. usuarios ----------
+  select count(*) into n
+  from public.profiles p join auth.users u on u.id = p.id
+  where u.raw_app_meta_data ->> 'tenant_id' is distinct from p.tenant_id::text;
+  if n = 0 then raise notice 'PASS  todo usuario con perfil tiene app_metadata.tenant_id = tenant del perfil';
+  else raise notice 'FAIL  % usuario(s) con perfil sin app_metadata.tenant_id o con otro valor', n; fails := fails + 1; end if;
+
+  select count(*) into n from auth.users u where not exists (select 1 from public.profiles p where p.id = u.id);
+  raise notice 'INFO  usuarios sin perfil (no ven nada; revisar a mano): %', n;
+
+  -- ---------- 6. RLS ----------
+  select string_agg(c.relname, ', ' order by c.relname) into bad
+  from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname <> all (platform)
+    and not (c.relrowsecurity and c.relforcerowsecurity
+             and exists (select 1 from pg_policy pol where pol.polrelid = c.oid and pol.polname = 'tenant_isolation' and not pol.polpermissive));
+  if bad is null then raise notice 'PASS  RLS activada y forzada + política restrictiva tenant_isolation en todas las tablas de negocio';
+  else raise notice 'FAIL  tablas sin RLS forzada o sin tenant_isolation: %', bad; fails := fails + 1; end if;
+
+  select string_agg(c.relname, ', ' order by c.relname) into bad
+  from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relname = any (platform)
+    and not (c.relrowsecurity and c.relforcerowsecurity);
+  if bad is null then raise notice 'PASS  tablas de plataforma con RLS forzada';
+  else raise notice 'FAIL  tablas de plataforma sin RLS forzada: %', bad; fails := fails + 1; end if;
+
+  select count(*) into n from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'S')
+    and (has_table_privilege('anon', c.oid, 'select') or has_table_privilege('anon', c.oid, 'insert')
+         or has_table_privilege('anon', c.oid, 'update') or has_table_privilege('anon', c.oid, 'delete'));
+  if n = 0 then raise notice 'PASS  anon sin privilegios sobre tablas, vistas ni secuencias de public';
+  else raise notice 'FAIL  anon tiene privilegios sobre % objeto(s) de public', n; fails := fails + 1; end if;
+
+  -- ---------- 7. storage ----------
+  select count(*) into n from storage.objects o
+  where o.bucket_id in ('doctor-photos', 'strain-images', 'landing-media', 'org-documents', 'finance-receipts')
+    and split_part(o.name, '/', 1) not in (select tn.id::text from public.tenants tn);
+  if n = 0 then raise notice 'PASS  0 objetos de storage sin prefijo de ONG';
+  else raise notice 'FAIL  % objeto(s) de storage sin prefijo de ONG', n; fails := fails + 1; end if;
+
+  select count(*) into n from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'storage_tenant_prefix' and not polpermissive;
+  if n = 1 then raise notice 'PASS  política restrictiva storage_tenant_prefix en storage.objects';
+  else raise notice 'FAIL  falta storage_tenant_prefix'; fails := fails + 1; end if;
+
+  select count(*) into n from pg_constraint
+  where conname in ('org_documents_path_tenant', 'purchases_receipt_path_tenant', 'doctors_avatar_url_tenant',
+                    'strains_image_url_tenant', 'business_settings_landing_media_tenant')
+    and convalidated;
+  if n = 5 then raise notice 'PASS  5 CHECK de rutas guardadas en la carpeta de la ONG (validados)';
+  else raise notice 'FAIL  CHECK de rutas validados: % de 5', n; fails := fails + 1; end if;
+
+  -- ---------- 8. contadores de ticket ----------
+  select string_agg(format('%s: contador=%s máx=%s', d.tenant_id, coalesce(tc.value::text, 'sin contador'), d.mx), '; ') into bad
+  from (select tenant_id, max(ticket_number) mx from public.dispensations group by tenant_id) d
+  left join public.tenant_counters tc on tc.tenant_id = d.tenant_id and tc.key = 'ticket'
+  where tc.value is null or tc.value < d.mx;
+  if bad is null then raise notice 'PASS  contador ''ticket'' de cada ONG >= su máximo ticket_number';
+  else raise notice 'FAIL  contadores atrasados: %', bad; fails := fails + 1; end if;
+
+  for r in
+    select tc.tenant_id, tc.value, (select max(ticket_number) from public.dispensations d where d.tenant_id = tc.tenant_id) mx
+    from public.tenant_counters tc where tc.key = 'ticket' order by 1
+  loop
+    raise notice 'INFO  ticket % contador=% máx=%', r.tenant_id, r.value, coalesce(r.mx::text, '-');
+  end loop;
+
+  -- ---------- resultado ----------
+  if fails = 0 then
+    raise notice 'RESULTADO: PASS (0 FAIL)';
+  else
+    raise exception 'RESULTADO: FAIL (% control(es) fallaron)', fails;
+  end if;
+end
+$verify$;
+
+rollback;
