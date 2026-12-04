@@ -81,6 +81,7 @@ describe("tenantId solo de la sesión", () => {
     expect(await addDomainAction(form({ hostname: "x.miong.com.ar" }))).toEqual({ ok: false, error: "invalido" });
     expect(await addDomainAction(form({}))).toEqual({ ok: false, error: "invalido" });
     await addCustomDomain(OTRA, "ong-b.org", { provider, dns: new FakeDnsVerifier(), db: mem.db });
+    mem.rows.find((r) => r.hostname === "ong-b.org")!.status = "verified"; // un pending ajeno se reclama; un verificado no
     expect(await addDomainAction(form({ hostname: "ong-b.org" }))).toEqual({ ok: false, error: "ya_existe" });
   });
 });

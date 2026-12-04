@@ -46,6 +46,13 @@ describe("normalizeCustomHostname", () => {
     expect(n(raw)).toBeNull();
   });
 
+  test("tope de 239: _miong-verify.<host> entra en 253", () => {
+    const ok = Array(4).fill("a".repeat(59)).join(".");
+    expect(ok).toHaveLength(239);
+    expect(n(ok)).toBe(ok);
+    expect(n("b" + ok)).toBeNull(); // 240
+  });
+
   test("no-string → null", () => {
     expect(normalizeCustomHostname(undefined as unknown as string, cfg)).toBeNull();
   });

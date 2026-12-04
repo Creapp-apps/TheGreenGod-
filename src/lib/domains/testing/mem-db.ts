@@ -7,21 +7,24 @@ export function memDb() {
   const rows: R[] = [];
   const rpcCalls: string[] = [];
   let n = 0;
+  // inyección de fallas: devuelve true para que ese write falle
+  const ctl: { failWhen: ((op: string, payload?: R) => boolean) | null } = { failWhen: null };
   const builder = (op: string, payload?: R, opts?: { head?: boolean }) => {
     const filters: ((r: R) => boolean)[] = [];
     let inserted: R | null = null;
     const matching = () => rows.filter((r) => filters.every((f) => f(r)));
     const run = (): { data: unknown; error: { code?: string } | null; count?: number } => {
+      if (ctl.failWhen?.(op, payload)) return { data: null, error: { code: "XX000" } };
       if (op === "insert") {
         if (rows.some((r) => r.hostname === payload!.hostname)) return { data: null, error: { code: "23505" } };
-        inserted = { id: `d${++n}`, is_primary: false, verified_at: null, last_checked_at: null, dns_records: [], ...payload };
+        inserted = { id: `d${++n}`, updated_at: new Date().toISOString(), is_primary: false, verified_at: null, last_checked_at: null, dns_records: [], ...payload };
         rows.push(inserted);
         return { data: inserted, error: null };
       }
       const m = matching();
       if (op === "update") {
-        m.forEach((r) => Object.assign(r, payload));
-        return { data: null, error: null };
+        m.forEach((r) => Object.assign(r, payload, { updated_at: new Date().toISOString() }));
+        return { data: m.map((r) => ({ ...r })), error: null };
       }
       if (op === "delete") {
         m.forEach((r) => rows.splice(rows.indexOf(r), 1));
@@ -59,5 +62,5 @@ export function memDb() {
       return { error: null };
     },
   };
-  return { db: client as unknown as SupabaseClient<Database>, rows, rpcCalls };
+  return { db: client as unknown as SupabaseClient<Database>, rows, rpcCalls, ctl };
 }

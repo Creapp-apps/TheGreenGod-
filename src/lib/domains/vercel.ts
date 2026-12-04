@@ -10,12 +10,15 @@
 import { DomainProviderError, type DnsRecord, type DomainProvider } from "./provider";
 
 const BASE = "https://api.vercel.com";
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 export function createVercelDomainProvider(opts: {
   token: string;
   projectId: string;
   teamId?: string;
   fetch?: typeof fetch;
+  /** Tiempo máximo por llamada (por defecto 10 s). */
+  timeoutMs?: number;
 }): DomainProvider {
   const doFetch = opts.fetch ?? fetch;
   const project = encodeURIComponent(opts.projectId);
@@ -24,7 +27,9 @@ export function createVercelDomainProvider(opts: {
     const qs = new URLSearchParams(query);
     if (opts.teamId) qs.set("teamId", opts.teamId);
     const q = qs.toString();
-    const res = await doFetch(`${BASE}${path}${q ? `?${q}` : ""}`, {
+    let res: Response;
+    try {
+      res = await doFetch(`${BASE}${path}${q ? `?${q}` : ""}`, {
       method,
       headers: {
         Authorization: `Bearer ${opts.token}`,
@@ -32,7 +37,12 @@ export function createVercelDomainProvider(opts: {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
-    });
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      });
+    } catch {
+      // Timeout o red caída: error genérico (el original podría nombrar la URL o el encabezado).
+      throw new DomainProviderError("Vercel: sin respuesta a tiempo");
+    }
     let json: unknown = null;
     try {
       json = await res.json();

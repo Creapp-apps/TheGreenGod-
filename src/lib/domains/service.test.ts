@@ -63,20 +63,123 @@ describe("addCustomDomain", () => {
     expect(mem.rows).toEqual([]);
   });
 
-  test("hostname ya cargado por otra ONG → ya_existe, sin llamar al proveedor ni revelar quién", async () => {
-    await addCustomDomain(B, "ong.org", deps);
+  test("verificado de otra ONG → ya_existe genérico, sin llamar al proveedor ni tocar nada", async () => {
+    const id = await addWithTxt(B, "ong.org");
+    provider.setVerified("ong.org", true);
+    provider.setMisconfigured("ong.org", false);
+    await checkDomain(B, id.domainId, deps);
     provider.calls.length = 0;
-    const r = await addCustomDomain(A, "ONG.org", deps);
-    expect(r).toEqual({ ok: false, error: "ya_existe" });
+    const before = JSON.stringify(mem.rows);
+    expect(await addCustomDomain(A, "ONG.org", deps)).toEqual({ ok: false, error: "ya_existe" });
     expect(provider.calls).toEqual([]);
-    expect(mem.rows).toHaveLength(1);
+    expect(JSON.stringify(mem.rows)).toBe(before);
     expect(mem.rows[0].tenant_id).toBe(B);
+  });
+
+  test("misconfigured de otra ONG → ya_existe (ya demostró ser suyo)", async () => {
+    const id = await addWithTxt(B, "ong.org");
+    provider.setVerified("ong.org", true); // queda misconfigured
+    await checkDomain(B, id.domainId, deps);
+    expect(mem.rows[0].status).toBe("misconfigured");
+    expect(await addCustomDomain(A, "ong.org", deps)).toEqual({ ok: false, error: "ya_existe" });
+  });
+
+  test("pending de otra ONG → la ONG que agrega lo reclama: mismo resultado que un alta normal, token nuevo, la otra lo pierde", async () => {
+    const a = await addWithTxt(A, "ong.org"); // A tiene el TXT cargado con su token
+    const tokenA = tokenOf(a.records);
+    hostCache.set("ong.org", { kind: "not_found" });
+    hostCache.set("x.org", { kind: "tenant", tenant: { id: A, slug: "a", name: "A", host: "x.org" } });
+    const r = await addCustomDomain(B, "ong.org", deps);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // misma forma que un alta nueva: registros del proveedor + TXT propio
+    expect(r.records.some((x) => x.type === "CNAME")).toBe(true);
+    expect(tokenOf(r.records)).not.toBe(tokenA);
+    expect(mem.rows).toHaveLength(1);
+    expect(mem.rows[0]).toMatchObject({ tenant_id: B, status: "pending", verified_at: null, is_primary: false });
+    expect(mem.rows[0].verify_token_hash).toBe(hashToken(tokenOf(r.records)));
+    expect(JSON.stringify(mem.rows[0])).not.toContain(tokenOf(r.records));
+    // A ya no lo ve y no puede verificarlo, aunque su TXT siga cargado
+    expect((await listDomains(A, { db: mem.db })).map((d) => d.hostname)).toEqual([]);
+    expect(await checkDomain(A, a.domainId, deps)).toEqual({ error: "no_encontrado" });
+    expect(await removeDomain(A, a.domainId, deps)).toEqual({ ok: false, error: "no_encontrado" });
+    // el proveedor quedó consistente: sigue una sola copia (se soltó y se volvió a agregar)
+    expect(provider.domains.has("ong.org")).toBe(true);
+    expect(provider.calls.map((c) => c.op)).toEqual(["add", "remove", "add"]);
+    // cachés de ambas ONG
+    expect(hostCache.get("ong.org")).toBeUndefined();
+    expect(hostCache.get("x.org")).toBeUndefined();
+    // y el token viejo de A no sirve para B: con el TXT de A, B sigue pending
+    expect(await checkDomain(B, r.domainId, deps)).toEqual({ status: "pending" });
+  });
+
+  test("dos reclamos a la vez sobre el mismo pending → gana uno, el otro ya_existe, una sola fila", async () => {
+    const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    await addCustomDomain(A, "ong.org", deps);
+    const [rb, rc] = await Promise.all([addCustomDomain(B, "ong.org", deps), addCustomDomain(C, "ong.org", deps)]);
+    expect([rb.ok, rc.ok].sort()).toEqual([false, true]);
+    expect([rb, rc].find((x) => !x.ok)).toEqual({ ok: false, error: "ya_existe" });
+    expect(mem.rows).toHaveLength(1);
+    expect([B, C]).toContain(mem.rows[0].tenant_id);
+  });
+
+  test("reclamo: si el proveedor falla, no queda la fila (proveedor) y la otra ONG no la recupera", async () => {
+    await addCustomDomain(A, "ong.org", deps);
+    provider.failNext = "add";
+    // el fake falla en el primer add que ve; el remove previo no cuenta
+    provider.failNext = "add";
+    expect(await addCustomDomain(B, "ong.org", deps)).toEqual({ ok: false, error: "proveedor" });
+    expect(mem.rows).toEqual([]);
+  });
+
+  test("pending vence a los 14 días: no se lista y se borra (también del proveedor)", async () => {
+    await addCustomDomain(A, "ong.org", deps);
+    await addCustomDomain(A, "otra.org", deps);
+    mem.rows[0].updated_at = new Date("2026-11-01T00:00:00Z").toISOString(); // 33 días antes de "ahora"
+    const l = await listDomains(A, { db: mem.db, provider, now: () => new Date("2026-12-04T12:00:00Z") });
+    expect(l.map((d) => d.hostname)).toEqual(["otra.org"]);
+    expect(mem.rows.map((r) => r.hostname)).toEqual(["otra.org"]);
+    expect(provider.domains.has("ong.org")).toBe(false);
+    // un verificado viejo NO vence
+    const v = await addWithTxt(A, "viejo.org");
+    provider.setVerified("viejo.org", true);
+    provider.setMisconfigured("viejo.org", false);
+    await checkDomain(A, v.domainId, deps);
+    mem.rows.find((r) => r.hostname === "viejo.org")!.updated_at = new Date("2025-01-01T00:00:00Z").toISOString();
+    expect((await listDomains(A, { db: mem.db, now: () => new Date("2026-12-04T12:00:00Z") })).map((d) => d.hostname).sort()).toEqual(["otra.org", "viejo.org"]);
+  });
+
+  test("Verificar sobre un pending no estira su vencimiento", async () => {
+    const r = await addCustomDomain(A, "ong.org", deps);
+    if (!r.ok) throw new Error();
+    const t0 = mem.rows[0].updated_at;
+    await checkDomain(A, r.domainId, deps);
+    expect(mem.rows[0].updated_at).toBe(t0);
   });
 
   test("falla del proveedor → proveedor y no queda la fila", async () => {
     provider.failNext = "add";
     expect(await addCustomDomain(A, "ong.org", deps)).toEqual({ ok: false, error: "proveedor" });
     expect(mem.rows).toEqual([]);
+  });
+
+  test("si falla guardar los registros DNS → proveedor, se suelta en el proveedor y se borra la fila", async () => {
+    mem.ctl.failWhen = (op, payload) => op === "update" && !!payload && "dns_records" in payload;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await addCustomDomain(A, "ong.org", deps)).toEqual({ ok: false, error: "proveedor" });
+    expect(mem.rows).toEqual([]);
+    expect(provider.domains.has("ong.org")).toBe(false);
+    err.mockRestore();
+  });
+
+  test("si además falla el borrado del rollback → log genérico, sin lanzar; la fila queda pending (no resuelve)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    provider.failNext = "add";
+    mem.ctl.failWhen = (op) => op === "delete";
+    expect(await addCustomDomain(A, "ong.org", deps)).toEqual({ ok: false, error: "proveedor" });
+    expect(err).toHaveBeenCalledWith("[dominios] no se pudo deshacer un alta fallida");
+    expect(mem.rows[0]).toMatchObject({ status: "pending", verified_at: null, tenant_id: A });
+    err.mockRestore();
   });
 
   test("volver a agregar un pending propio genera token nuevo (el anterior deja de servir)", async () => {
@@ -213,6 +316,9 @@ describe("listDomains / defaultDomainDeps", () => {
     expect(() => defaultDomainDeps({ NODE_ENV: "production" })).toThrow(/VERCEL_API_TOKEN/);
     expect(() => defaultDomainDeps({ NODE_ENV: "production", VERCEL_API_TOKEN: "t" })).toThrow(/VERCEL_PROJECT_ID/);
     expect(() => defaultDomainDeps({ NODE_ENV: "production", VERCEL_API_TOKEN: "t", VERCEL_PROJECT_ID: "p" })).not.toThrow();
+    // Preview de Vercel corre con NODE_ENV=production y sin las variables: lanza, no cae al fake
+    expect(() => defaultDomainDeps({ NODE_ENV: "production", VERCEL_ENV: "preview" })).toThrow(/VERCEL_API_TOKEN/);
+    expect(() => defaultDomainDeps({ NODE_ENV: "production", VERCEL_API_TOKEN: "", VERCEL_PROJECT_ID: "p" })).toThrow(/VERCEL_API_TOKEN/);
     expect(defaultDomainDeps({ NODE_ENV: "test" }).provider).toBeInstanceOf(FakeDomainProvider);
     expect(defaultDomainDeps({ NODE_ENV: "development" }).provider).toBeInstanceOf(FakeDomainProvider);
     expect(() => defaultDomainDeps({})).toThrow(/VERCEL_API_TOKEN/); // sin NODE_ENV = producción

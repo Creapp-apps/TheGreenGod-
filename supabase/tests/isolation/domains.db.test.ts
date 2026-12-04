@@ -20,6 +20,7 @@ vi.mock("server-only", () => ({}));
 const T = 240_000;
 const A = TENANTS.A.id;
 const B = TENANTS.B.id;
+const C = TENANTS.C.id;
 const cfg: HostConfig = { rootDomain: "miong.com.ar", platformHost: "app.miong.com.ar", devTenantSlug: null, production: true };
 let db: Client;
 let admin: SupabaseClient<Database>;
@@ -51,14 +52,14 @@ beforeAll(async () => {
 }, T);
 
 beforeEach(async () => {
-  await db.query("delete from public.tenant_domains where tenant_id = any($1::uuid[])", [[A, B]]);
+  await db.query("delete from public.tenant_domains where tenant_id = any($1::uuid[])", [[A, B, C]]);
   provider = new FakeDomainProvider();
   dns = new FakeDnsVerifier();
   deps = { provider, dns, db: admin };
 });
 
 afterAll(async () => {
-  await db?.query("delete from public.tenant_domains where tenant_id = any($1::uuid[])", [[A, B]]);
+  await db?.query("delete from public.tenant_domains where tenant_id = any($1::uuid[])", [[A, B, C]]);
   await db?.end();
   if (saved.r === undefined) delete process.env.MIONG_ROOT_DOMAIN;
   else process.env.MIONG_ROOT_DOMAIN = saved.r;
@@ -76,7 +77,10 @@ describe("dominios propios contra la base", () => {
     expect(row).toMatchObject({ tenant_id: A, hostname: "ong.org", status: "pending", verified_at: null, is_primary: false });
     expect(JSON.stringify(row)).not.toContain(tokenOf(r.records));
     expect(row.verify_token_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(await addCustomDomain(B, "ong.org", deps)).toEqual({ ok: false, error: "ya_existe" });
+    // misma ONG, dominio con otras mayúsculas: es el mismo hostname (rota el token, no duplica)
+    const again = await addCustomDomain(A, "ONG.org", deps);
+    expect(again.ok && again.domainId).toBe(r.domainId);
+    expect((await db.query("select 1 from public.tenant_domains where hostname = 'ong.org'")).rowCount).toBe(1);
     expect(provider.calls.filter((c) => c.op === "add")).toHaveLength(1);
   });
 
@@ -126,6 +130,38 @@ describe("dominios propios contra la base", () => {
     expect(provider.calls).toEqual([]);
     expect(await rowOf(idB)).toEqual(before);
     expect(provider.domains.has("ong-b.org")).toBe(true);
+  });
+
+  test("pending de A → B lo reclama (dueña, token nuevo); A ya no lo ve ni puede verificarlo", async () => {
+    const a = await addCustomDomain(A, "ong.org", deps);
+    if (!a.ok) throw new Error();
+    dns.set("_miong-verify.ong.org", [`miong-verify=${tokenOf(a.records)}`]);
+    const b = await addCustomDomain(B, "ong.org", deps);
+    expect(b.ok).toBe(true);
+    if (!b.ok) return;
+    const rows = (await db.query("select tenant_id, status, verify_token_hash, verified_at from public.tenant_domains where hostname = 'ong.org'")).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ tenant_id: B, status: "pending", verified_at: null });
+    expect(tokenOf(b.records)).not.toBe(tokenOf(a.records));
+    expect(await checkDomain(A, a.domainId, deps)).toEqual({ error: "no_encontrado" });
+    expect(await checkDomain(B, b.domainId, deps)).toEqual({ status: "pending" }); // el TXT de A no sirve a B
+  });
+
+  test("A verificado → B recibe ya_existe y nada cambia", async () => {
+    await addVerified(A, "ong.org");
+    const before = (await db.query("select * from public.tenant_domains where hostname = 'ong.org'")).rows;
+    expect(await addCustomDomain(B, "ong.org", deps)).toEqual({ ok: false, error: "ya_existe" });
+    expect((await db.query("select * from public.tenant_domains where hostname = 'ong.org'")).rows).toEqual(before);
+  });
+
+  test("dos reclamos simultáneos (B y C) de un pending de A → gana uno, una sola fila", async () => {
+    await addCustomDomain(A, "ong.org", deps);
+    const [rb, rc] = await Promise.all([addCustomDomain(B, "ong.org", deps), addCustomDomain(C, "ong.org", deps)]);
+    expect([rb.ok, rc.ok].sort()).toEqual([false, true]);
+    expect([rb, rc].find((x) => !x.ok)).toEqual({ ok: false, error: "ya_existe" });
+    const rows = (await db.query("select tenant_id from public.tenant_domains where hostname = 'ong.org'")).rows;
+    expect(rows).toHaveLength(1);
+    expect([B, C]).toContain(rows[0].tenant_id);
   });
 
   test("remove borra la fila y el dominio del proveedor", async () => {

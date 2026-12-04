@@ -56,7 +56,11 @@ export function defaultDomainDeps(env: Record<string, string | undefined> = proc
 }
 
 const clientOf = (deps: DomainDeps) => deps.db ?? createPlatformClient();
-const COLS = "id, tenant_id, hostname, status, is_primary, verified_at, last_checked_at, dns_records";
+const COLS = "id, tenant_id, hostname, status, is_primary, verified_at, last_checked_at, dns_records, updated_at";
+/** Un pending que nadie tocó en tantos días vence: deja de listarse y se borra (sin cron: se evalúa al listar y al reclamar). */
+export const PENDING_TTL_DAYS = 14;
+const DAY_MS = 86_400_000;
+const expired = (r: Row, now: Date) => r.status === "pending" && now.getTime() - new Date(r.updated_at).getTime() > PENDING_TTL_DAYS * DAY_MS;
 type Row = {
   id: string;
   tenant_id: string;
@@ -66,6 +70,7 @@ type Row = {
   verified_at: string | null;
   last_checked_at: string | null;
   dns_records: unknown;
+  updated_at: string;
 };
 
 function invalidate(tenantId: string, hostname?: string) {
@@ -81,20 +86,34 @@ async function ownedRow(db: SupabaseClient<Database>, tenantId: string, domainId
 
 const asRecords = (v: unknown): DnsRecord[] => (Array.isArray(v) ? (v as DnsRecord[]) : []);
 
-export async function listDomains(tenantId: string, deps: Pick<DomainDeps, "db"> = {}): Promise<DomainView[]> {
+export async function listDomains(tenantId: string, deps: Partial<Pick<DomainDeps, "db" | "provider" | "now">> = {}): Promise<DomainView[]> {
   const db = deps.db ?? createPlatformClient();
   const { data, error } = await db.from("tenant_domains").select(COLS).eq("tenant_id", tenantId).eq("kind", "custom").order("hostname");
   if (error) throw new Error(`domains: ${error.code ?? "db"}`);
-  return ((data ?? []) as Row[]).map((r) => ({
-    id: r.id,
-    hostname: r.hostname,
-    status: r.status as DomainView["status"],
-    isPrimary: r.is_primary,
-    verifiedAt: r.verified_at,
-    lastCheckedAt: r.last_checked_at,
-    records: asRecords(r.dns_records),
-    txtName: VERIFY_TXT_NAME(r.hostname),
-  }));
+  const now = deps.now?.() ?? new Date();
+  const all = (data ?? []) as Row[];
+  // Pendientes vencidos: se borran (y se sueltan en el proveedor, a mejor esfuerzo) y no se listan.
+  for (const r of all.filter((x) => expired(x, now))) {
+    const { error: de } = await db.from("tenant_domains").delete().eq("id", r.id).eq("tenant_id", tenantId).eq("status", "pending");
+    if (de) {
+      console.error("[dominios] no se pudo borrar un dominio pendiente vencido");
+      continue;
+    }
+    await deps.provider?.remove(r.hostname).catch(() => {});
+    invalidate(tenantId, r.hostname);
+  }
+  return all
+    .filter((r) => !expired(r, now))
+    .map((r) => ({
+      id: r.id,
+      hostname: r.hostname,
+      status: r.status as DomainView["status"],
+      isPrimary: r.is_primary,
+      verifiedAt: r.verified_at,
+      lastCheckedAt: r.last_checked_at,
+      records: asRecords(r.dns_records),
+      txtName: VERIFY_TXT_NAME(r.hostname),
+    }));
 }
 
 export type AddResult =
@@ -115,12 +134,33 @@ export async function addCustomDomain(tenantId: string, raw: string, deps: Domai
   const { data: existing, error: e1 } = await db.from("tenant_domains").select(COLS).eq("hostname", hostname).maybeSingle();
   if (e1) throw new Error(`domains: ${e1.code ?? "db"}`);
   const ex = existing as Row | null;
-  // Cargado por otra ONG (o ya verificado acá): mismo error, sin revelar de quién ni llamar al proveedor.
-  if (ex && (ex.tenant_id !== tenantId || ex.status !== "pending")) return { ok: false, error: "ya_existe" };
-  if (ex) {
+
+  // verified/misconfigured (de cualquier ONG) o pending ya verificado acá: mismo error genérico, sin llamar al proveedor.
+  if (ex && ex.status !== "pending") return { ok: false, error: "ya_existe" };
+
+  // Pending propio: token nuevo (el anterior deja de servir).
+  if (ex && ex.tenant_id === tenantId) {
     const { error } = await db.from("tenant_domains").update({ verify_token_hash: hash }).eq("id", ex.id).eq("tenant_id", tenantId);
     if (error) throw new Error(`domains: ${error.code ?? "db"}`);
     return { ok: true, domainId: ex.id, records: [...asRecords(ex.dns_records), txt] };
+  }
+
+  // Pending de OTRA ONG: nunca verificó nada, así que no bloquea a quien lo reclama (anti-squatting). Un solo UPDATE
+  // condicionado al dueño anterior y a status='pending': dos reclamos a la vez → gana uno, el otro no actualiza filas.
+  if (ex) {
+    const prevTenant = ex.tenant_id;
+    const { data: won, error } = await db
+      .from("tenant_domains")
+      .update({ tenant_id: tenantId, verify_token_hash: hash, dns_records: [], is_primary: false })
+      .eq("id", ex.id)
+      .eq("tenant_id", prevTenant)
+      .eq("status", "pending")
+      .select("id");
+    if (error) throw new Error(`domains: ${error.code ?? "db"}`);
+    if (!won || (won as unknown[]).length === 0) return { ok: false, error: "ya_existe" };
+    invalidate(prevTenant, hostname); // la ONG anterior pierde el dominio
+    await deps.provider.remove(hostname).catch(() => {}); // el dominio ya estaba en el proyecto: se reinicia su verificación
+    return finishAdd(db, deps, tenantId, ex.id, hostname, txt);
   }
 
   // La fila reserva el hostname (único global) ANTES de tocar el proveedor: quien pierde la carrera no pisa al ganador.
@@ -133,15 +173,35 @@ export async function addCustomDomain(tenantId: string, raw: string, deps: Domai
     if (e2.code === "23505") return { ok: false, error: "ya_existe" };
     throw new Error(`domains: ${e2.code ?? "db"}`);
   }
-  const id = (ins as { id: string }).id;
+  return finishAdd(db, deps, tenantId, (ins as { id: string }).id, hostname, txt);
+}
+
+/** Alta en el proveedor y guardado de los registros. Si algo falla se deshace (chequeando cada write) y se responde `proveedor`. */
+async function finishAdd(db: SupabaseClient<Database>, deps: DomainDeps, tenantId: string, id: string, hostname: string, txt: DnsRecord): Promise<AddResult> {
+  const rollback = async (providerHasIt: boolean) => {
+    if (providerHasIt) await deps.provider.remove(hostname).catch(() => {});
+    const { error } = await db.from("tenant_domains").delete().eq("id", id).eq("tenant_id", tenantId).eq("status", "pending");
+    // Si no se pudo borrar, la fila queda pending de esta ONG: sin verified_at no resuelve, se puede volver a agregar y vence sola.
+    if (error) console.error("[dominios] no se pudo deshacer un alta fallida");
+    invalidate(tenantId, hostname);
+  };
   let records: DnsRecord[];
   try {
     records = (await deps.provider.add(hostname)).records;
   } catch {
-    await db.from("tenant_domains").delete().eq("id", id).eq("tenant_id", tenantId);
+    await rollback(false);
     return { ok: false, error: "proveedor" };
   }
-  await db.from("tenant_domains").update({ dns_records: records as unknown as Database["public"]["Tables"]["tenant_domains"]["Update"]["dns_records"] }).eq("id", id).eq("tenant_id", tenantId);
+  const { error } = await db
+    .from("tenant_domains")
+    .update({ dns_records: records as unknown as Database["public"]["Tables"]["tenant_domains"]["Update"]["dns_records"] })
+    .eq("id", id)
+    .eq("tenant_id", tenantId);
+  if (error) {
+    console.error("[dominios] no se pudieron guardar los registros DNS");
+    await rollback(true);
+    return { ok: false, error: "proveedor" };
+  }
   invalidate(tenantId, hostname);
   return { ok: true, domainId: id, records: [...records, txt] };
 }
@@ -185,6 +245,8 @@ export async function checkDomain(tenantId: string, domainId: string, deps: Doma
     return { status: "error" }; // DNS o proveedor caído: no se cambia nada
   }
 
+  // Sigue pending: no se escribe (así updated_at marca la última alta/rotación y el vencimiento de 14 días no se estira con "Verificar").
+  if (status === "pending" && !wasVerified) return { status };
   const { error } = await db
     .from("tenant_domains")
     .update({ status, verified_at: status === "pending" ? null : (row.verified_at ?? now), last_checked_at: now })

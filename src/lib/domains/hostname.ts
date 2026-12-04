@@ -1,23 +1,25 @@
 import { domainToASCII } from "node:url";
 import { normalizeHost, type HostConfig } from "@/lib/tenant/host";
 
+/** 253 menos `_miong-verify.` (14): el nombre del TXT de verificación también tiene que entrar en 253. */
+export const MAX_HOSTNAME = 239;
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * Hostname de un dominio propio cargado por el Presidente. Devuelve el hostname normalizado (minúsculas, punycode)
  * o null si no es aceptable. Rechaza: IP, localhost, puerto, ruta, usuario, comodín, espacios, punto final,
- * punycode inválido, TLD numérico, etiquetas > 63 o total > 253, un solo nivel (sin punto), la raíz propia
+ * punycode inválido, TLD numérico, etiquetas > 63 o total > 239, un solo nivel (sin punto), la raíz propia
  * (`miong.com.ar` y todo `*.miong.com.ar`), el host de plataforma y `*.vercel.app`.
  */
 export function normalizeCustomHostname(raw: string, cfg: HostConfig): string | null {
   if (typeof raw !== "string") return null;
   const s = raw.trim().toLowerCase();
-  if (!s || s.length > 253) return null;
+  if (!s || s.length > MAX_HOSTNAME) return null;
   // Se rechaza ANTES de normalizar: normalizeHost descartaría en silencio el puerto y el punto final.
   if (/[\s\u0000-\u001f/\\?#@:%*[\]]/.test(s) || s.endsWith(".") || s.startsWith(".") || s.includes("..")) return null;
   const ascii = domainToASCII(s);
-  if (!ascii || ascii.length > 253) return null;
+  if (!ascii || ascii.length > MAX_HOSTNAME) return null;
   const h = normalizeHost(ascii);
   if (!h || h !== ascii) return null;
   const labels = h.split(".");

@@ -91,6 +91,24 @@ describe("createVercelDomainProvider", () => {
     await expect(mk().remove("ong.org")).rejects.toBeInstanceOf(DomainProviderError);
   });
 
+  test("timeout: cada llamada lleva AbortSignal; si no responde, error genérico sin token", async () => {
+    let seen: AbortSignal | undefined;
+    const hanging = ((_u: string, init: RequestInit) =>
+      new Promise((_res, rej) => {
+        seen = init.signal as AbortSignal;
+        seen.addEventListener("abort", () => rej(new Error(`abortado https://x?token=${TOKEN}`)));
+      })) as unknown as typeof fetch;
+    const p = createVercelDomainProvider({ token: TOKEN, projectId: "P", fetch: hanging, timeoutMs: 20 });
+    const e = await p.verify("ong.org").catch((x) => x);
+    expect(seen).toBeInstanceOf(AbortSignal);
+    expect(e).toBeInstanceOf(DomainProviderError);
+    expect(e.message).not.toContain(TOKEN);
+    // la llamada normal también lleva señal (10 s por defecto)
+    routes["DELETE /v9/projects/P/domains/ong.org"] = { status: 200 };
+    await mk().remove("ong.org");
+    expect(calls).toHaveLength(1);
+  });
+
   test("el hostname va codificado en la ruta", async () => {
     routes["DELETE /v9/projects/P/domains/a%2Fb"] = { status: 200 };
     await mk().remove("a/b");
