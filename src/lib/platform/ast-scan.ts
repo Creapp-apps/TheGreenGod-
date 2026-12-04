@@ -10,7 +10,10 @@ export type ServiceRoleUsageKind =
   | "import-supabase-admin"
   | "service-key"
   | "jwt-secret"
-  | "raw-createClient";
+  | "raw-createClient"
+  // __defineGetter__ y compañía: permiten meter un getter en un objeto ajeno y obtener el `this` real
+  // saltándose un Proxy (así se escapaba el builder de getTenantDb). Prohibidos en todo src/.
+  | "legacy-accessor";
 
 export type ServiceRoleUsage = { file: string; kind: ServiceRoleUsageKind };
 
@@ -25,6 +28,8 @@ const SECRETS = new Map<string, ServiceRoleUsageKind>([
   ["SUPABASE_SERVICE_ROLE_KEY", "service-key"],
   ["SUPABASE_JWT_SECRET", "jwt-secret"],
 ]);
+
+const LEGACY_ACCESSORS = ["__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"];
 
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "coverage", "dist"]);
@@ -117,7 +122,10 @@ export function scanSource(file: string, code: string): ServiceRoleUsage[] {
     }
 
     // Nombres de secretos: identificadores (process.env.X, destructuring) y textos, incluso concatenados.
-    if (ts.isIdentifier(node)) add(SECRETS.get(node.text) ?? null);
+    if (ts.isIdentifier(node)) {
+      add(SECRETS.get(node.text) ?? null);
+      if (LEGACY_ACCESSORS.includes(node.text)) add("legacy-accessor");
+    }
     const texts: string[] = [];
     if (ts.isBinaryExpression(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       const folded = foldString(node);
@@ -125,7 +133,10 @@ export function scanSource(file: string, code: string): ServiceRoleUsage[] {
     } else if (ts.isTemplateExpression(node)) {
       texts.push(node.head.text, ...node.templateSpans.map((s) => s.literal.text));
     }
-    for (const t of texts) for (const [name, k] of SECRETS) if (t.includes(name)) add(k);
+    for (const t of texts) {
+      for (const [name, k] of SECRETS) if (t.includes(name)) add(k);
+      if (LEGACY_ACCESSORS.some((n) => t.includes(n))) add("legacy-accessor");
+    }
 
     ts.forEachChild(node, visit);
   };

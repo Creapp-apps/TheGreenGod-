@@ -40,6 +40,10 @@ describe("lista blanca de service_role (§6.3.3)", () => {
   });
 });
 
+test("nadie en src/ ni scripts/ usa __defineGetter__, __defineSetter__, __lookupGetter__ ni __lookupSetter__", () => {
+  expect(usage.filter((u) => u.kind === "legacy-accessor")).toEqual([]);
+});
+
 describe("escáner de AST", () => {
   const kinds = (code: string, file = "src/app/nuevo.ts") => scanSource(file, code).map((u) => u.kind);
 
@@ -93,6 +97,14 @@ describe("escáner de AST", () => {
     expect(kinds(`const { SUPABASE_JWT_SECRET: s } = process.env;`)).toEqual(["jwt-secret"]);
     expect(kinds(`const n = "SUPABASE_JWT_SECRET";`)).toEqual(["jwt-secret"]);
     expect(kinds(`// usa SUPABASE_SERVICE_ROLE_KEY en otro lado\nconst a = 1;`)).toEqual([]);
+  });
+
+  test("detecta __defineGetter__ y compañía por nombre, acceso con corchetes o texto", () => {
+    expect(kinds(`b.__defineGetter__("x", f);`)).toEqual(["legacy-accessor"]);
+    expect(kinds(`b["__lookup" + "Setter__"]("x");`)).toEqual(["legacy-accessor"]);
+    expect(kinds(`Object.prototype.__defineSetter__.call(b, "x", f);`)).toEqual(["legacy-accessor"]);
+    expect(kinds(`const k = \`__lookupGetter__\`;`)).toEqual(["legacy-accessor"]);
+    expect(kinds(`// __defineGetter__ en un comentario\nconst a = 1;`)).toEqual([]);
   });
 
   test("devuelve un registro por archivo y tipo, aunque haya varios usos", () => {

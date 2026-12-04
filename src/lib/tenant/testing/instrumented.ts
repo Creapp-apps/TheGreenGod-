@@ -7,10 +7,26 @@ import { filterTenantDbOverFetch, type TenantDb } from "../db";
  */
 export type RecordedRequest = { method: string; url: string; body: unknown };
 
-export function instrumentedTenantDb(tenantId: string): { db: TenantDb; requests: RecordedRequest[] } {
+/**
+ * Estado simulado de la ONG para la consulta interna `rpc/tenant_is_active` que getTenantDb hace antes de cada
+ * consulta: `active` es la respuesta, `fail` simula un error HTTP o de red, y `checks` cuenta cuántas veces se
+ * preguntó. Esa consulta no se graba en `requests` (no es una consulta de datos de la ONG).
+ */
+export type TenantState = { active: boolean; fail?: "http" | "network"; checks?: number };
+
+export function instrumentedTenantDb(
+  tenantId: string,
+  state: TenantState = { active: true },
+): { db: TenantDb; requests: RecordedRequest[] } {
   const requests: RecordedRequest[] = [];
   const recordingFetch: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
+    if (new URL(url).pathname.endsWith("/rest/v1/rpc/tenant_is_active")) {
+      state.checks = (state.checks ?? 0) + 1;
+      if (state.fail === "network") throw new Error("sin red (simulado)");
+      if (state.fail === "http") return new Response("boom", { status: 500 });
+      return new Response(JSON.stringify(state.active), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const raw = init?.body;
     const body: unknown = typeof raw === "string" && raw !== "" ? JSON.parse(raw) : undefined;

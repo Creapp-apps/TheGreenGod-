@@ -124,26 +124,35 @@ function jwtSecret(explicit?: string): string {
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
-/** JWT HS256 de 30 s con `role = tenant_service` y claim de primer nivel `tenant_id` (spike S1). */
+/** Firma el token y devuelve también su `exp`, calculado una sola vez (lo usa la caché de tokens). */
+function signToken(tenantId: string, secret: string, nowMs: number): { token: string; exp: number } {
+  assertTenantId(tenantId);
+  const iat = Math.floor(nowMs / 1000);
+  const exp = iat + TENANT_TOKEN_TTL_SEC;
+  const head = b64({ alg: "HS256", typ: "JWT" });
+  const body = b64({ iat, exp, role: "tenant_service", tenant_id: tenantId });
+  const sig = createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+  return { token: `${head}.${body}.${sig}`, exp };
+}
+
+/**
+ * JWT HS256 de 30 s con `role = tenant_service` y claim de primer nivel `tenant_id` (spike S1).
+ * Fuera de este archivo, SOLO para tests (contrato del brief): la app pide datos con getTenantDb, nunca un token.
+ */
 export function signTenantServiceToken(tenantId: string, opts: { now?: () => number; secret?: string } = {}): string {
   assertTenantId(tenantId);
-  const secret = jwtSecret(opts.secret);
-  const iat = Math.floor((opts.now ?? Date.now)() / 1000);
-  const head = b64({ alg: "HS256", typ: "JWT" });
-  const body = b64({ iat, exp: iat + TENANT_TOKEN_TTL_SEC, role: "tenant_service", tenant_id: tenantId });
-  const sig = createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
-  return `${head}.${body}.${sig}`;
+  return signToken(tenantId, jwtSecret(opts.secret), (opts.now ?? Date.now)()).token;
 }
 
 // Un token por ONG, en memoria del proceso. Se compara también el secreto: si rota, se firma de nuevo.
 const tokenCache = new Map<string, { token: string; exp: number; secret: string }>();
 
 function currentToken(tenantId: string, secret: string): string {
-  const nowSec = Math.floor(Date.now() / 1000);
+  const now = Date.now();
   const hit = tokenCache.get(tenantId);
-  if (hit && hit.secret === secret && hit.exp - nowSec > TENANT_TOKEN_RENEW_SEC) return hit.token;
-  const token = signTenantServiceToken(tenantId, { secret });
-  tokenCache.set(tenantId, { token, exp: nowSec + TENANT_TOKEN_TTL_SEC, secret });
+  if (hit && hit.secret === secret && hit.exp - Math.floor(now / 1000) > TENANT_TOKEN_RENEW_SEC) return hit.token;
+  const { token, exp } = signToken(tenantId, secret, now);
+  tokenCache.set(tenantId, { token, exp, secret });
   return token;
 }
 
@@ -198,49 +207,256 @@ function assertSafeUpsert(table: string, opts: { onConflict?: string; ignoreDupl
   if (!safe) throw new Error("getTenantDb: upsert con conflicto sin tenant_id");
 }
 
-// Campos internos del builder de postgrest-js: con ellos se podría sacar el filtro (url), cambiar el método,
-// el cuerpo o los headers (en el plan B llevan la clave de servicio). No se exponen.
-const HIDDEN = new Set(["url", "headers", "fetch", "body", "method", "schema", "setHeader", "signal", "cloneRequestState"]);
+// ── select: solo columnas y embebidos de tablas de ONG ───────────────────────────────────────────────────
+
+type Views = Database["public"]["Views"];
+// Record: tsc exige todas las tablas y vistas de public que NO son de getTenantDb. Un hint `!nombre` que nombre
+// una de estas se rechaza (con un hint se puede pasar por una tabla intermedia).
+const NON_TENANT_RELATIONS: Record<Exclude<keyof Tables | keyof Views, TenantTable>, true> = {
+  tenants: true,
+  tenant_domains: true,
+  tenant_slug_redirects: true,
+  tenant_users: true,
+  platform_admins: true,
+  password_resets: true,
+  login_throttle: true,
+  tenant_counters: true,
+  finance_account_balances: true,
+  supply_stock: true,
+};
+const NON_TENANT_SET: ReadonlySet<string> = new Set(Object.keys(NON_TENANT_RELATIONS));
+const AGGREGATES = new Set(["count", "sum", "avg", "min", "max"]);
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const selectError = (why: string) => new Error(`getTenantDb: select no permitido (${why})`);
+
+/** Saca los espacios fuera de comillas, igual que supabase-js antes de mandar `select=`. */
+function stripSpaces(s: string): string {
+  let out = "";
+  let quoted = false;
+  for (const ch of s) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && /\s/.test(ch)) continue;
+    out += ch;
+  }
+  if (quoted) throw selectError("comillas sin cerrar");
+  return out;
+}
+
+/** Parte por comas de primer nivel (fuera de paréntesis y comillas). */
+function splitTop(s: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let cur = "";
+  for (const ch of s) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted) {
+      if (ch === "(") depth++;
+      if (ch === ")" && --depth < 0) throw selectError("paréntesis de más");
+      if (ch === "," && depth === 0) {
+        parts.push(cur);
+        cur = "";
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  if (depth !== 0) throw selectError("paréntesis sin cerrar");
+  parts.push(cur);
+  return parts;
+}
+
+/** Índice del primer carácter `ch` fuera de comillas, o -1. */
+function indexOutsideQuotes(s: string, ch: string): number {
+  let quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '"') quoted = !quoted;
+    else if (!quoted && s[i] === ch) return i;
+  }
+  return -1;
+}
+
+/** Saca las comillas de un identificador (`"tenants"` → `tenants`). */
+function unquote(id: string): string {
+  const raw = id.startsWith('"') && id.endsWith('"') && id.length >= 2 ? id.slice(1, -1) : id;
+  if (raw.includes('"')) throw selectError("identificador con comillas");
+  return raw;
+}
+
+/** Valida una lista de select: cada embebido debe ser una tabla de ONG, en cualquier nivel. */
+function checkSelectList(list: string): void {
+  for (const item of splitTop(list)) {
+    if (item === "") throw selectError("columna vacía");
+    const open = indexOutsideQuotes(item, "(");
+    if (open === -1) {
+      // columna simple: `col`, `alias:col`, `col::tipo`, `data->>x`, `*`
+      continue;
+    }
+    // el `)` que cierra este `(` es el último del ítem: splitTop ya garantizó que están balanceados
+    const close = item.lastIndexOf(")");
+    const head = item.slice(0, open);
+    const inner = item.slice(open + 1, close);
+    const rest = item.slice(close + 1);
+    if (inner === "") {
+      // agregado: `count()`, `alias:count()`, `amount.sum()`, con cast opcional `::int`
+      const fn = head.slice(head.indexOf(":") + 1);
+      const name = fn.includes(".") ? fn.slice(fn.lastIndexOf(".") + 1) : fn;
+      if (!AGGREGATES.has(name)) throw selectError("función desconocida");
+      if (rest !== "" && !/^::[A-Za-z_][A-Za-z0-9_]*$/.test(rest)) throw selectError("cast inválido");
+      continue;
+    }
+    if (rest !== "") throw selectError("texto después de un embebido");
+    // embebido: [...][alias:]tabla[!hint]...(...)
+    let rel = head.startsWith("...") ? head.slice(3) : head;
+    const colon = indexOutsideQuotes(rel, ":");
+    if (colon !== -1) rel = rel.slice(colon + 1);
+    const [name, ...hints] = rel.split("!").map(unquote);
+    if (!name || !TENANT_TABLE_SET.has(name)) throw selectError("embebido fuera de las tablas de ONG");
+    for (const h of hints) {
+      if (!IDENT.test(h)) throw selectError("hint inválido");
+      if (NON_TENANT_SET.has(h.toLowerCase())) throw selectError("hint por una tabla de plataforma");
+    }
+    checkSelectList(inner);
+  }
+}
+
+/** Lanza si el select embebe una tabla que no es de ONG (o no se puede leer). `undefined` = `*`. */
+function assertSelect(columns: unknown): void {
+  if (columns === undefined) return;
+  if (typeof columns !== "string") throw selectError("no es texto");
+  checkSelectList(stripSpaces(columns));
+}
+
+// ── ONG activa ───────────────────────────────────────────────────────────────────────────────────────────
+
+/** La ONG no está activa (suspendida, cancelada, inexistente) o no se pudo confirmar. Quien la recibe deniega. */
+export class TenantInactiveError extends Error {
+  constructor() {
+    super("getTenantDb: la ONG no está activa");
+    this.name = "TenantInactiveError";
+  }
+}
+
+/** Cuánto vale un "activa" en caché (por proceso y por ONG). Un "no activa" o un error nunca se guarda. */
+const ACTIVE_TTL_MS = 10_000;
+type ActiveCache = Map<string, number>; // tenantId → vencimiento en ms
+const activeCache: ActiveCache = new Map();
+
+/**
+ * Antes de cada consulta: ¿la ONG está activa? Usa `tenant_is_active` (la misma función que usa la RLS vía
+ * current_tenant_id), con el mismo cliente del plan. Así los dos planes rechazan igual a una ONG suspendida.
+ * Falla cerrado: error de red, HTTP o respuesta distinta de `true` → TenantInactiveError.
+ */
+function activeCheck(client: SupabaseClient<Database, ClientOptions>, tenantId: string, cache: ActiveCache): () => Promise<void> {
+  return async () => {
+    const until = cache.get(tenantId);
+    if (until !== undefined && until > Date.now()) return;
+    let active = false;
+    try {
+      const { data, error } = await client.rpc("tenant_is_active", { p_tenant: tenantId });
+      active = !error && data === true;
+    } catch {
+      active = false;
+    }
+    if (!active) {
+      cache.delete(tenantId);
+      throw new TenantInactiveError();
+    }
+    cache.set(tenantId, Date.now() + ACTIVE_TTL_MS);
+  };
+}
+
+// ── Proxy del builder ────────────────────────────────────────────────────────────────────────────────────
+
+// Lista blanca de métodos de filtro y transformación de postgrest-js 2.119 (PostgrestFilterBuilder,
+// PostgrestTransformBuilder y `then` de PostgrestBuilder). Cualquier otro nombre da `undefined`: así no hay
+// acceso a Object.prototype (con un getter metido así se obtenía el `this` real), ni a `setHeader`, ni a
+// campos como `url` (sacar el filtro), `body` (cambiar la ONG ya validada) o `fetch` (el fetch del cliente,
+// que en el plan B agrega la clave de servicio a cualquier URL).
+const BUILDER_METHODS: ReadonlySet<string> = new Set([
+  // filtros
+  "eq", "neq", "gt", "gte", "lt", "lte", "like", "likeAllOf", "likeAnyOf", "ilike", "ilikeAllOf", "ilikeAnyOf",
+  "regexMatch", "regexIMatch", "is", "isDistinct", "in", "notIn", "contains", "containedBy", "rangeGt", "rangeGte",
+  "rangeLt", "rangeLte", "rangeAdjacent", "overlaps", "textSearch", "match", "not", "or", "filter",
+  // transformaciones
+  "select", "order", "limit", "range", "single", "maybeSingle", "csv", "geojson", "explain", "rollback",
+  "returns", "overrideTypes", "abortSignal", "throwOnError", "maxAffected",
+  // ejecución
+  "then",
+]);
 
 type AnyBuilder = object & { then: unknown };
 const isBuilder = (v: unknown): v is AnyBuilder =>
   v !== null && typeof v === "object" && typeof (v as AnyBuilder).then === "function" && "url" in v && "headers" in v;
 
 /**
- * Envuelve un builder de filtros/transformaciones: solo deja llamar métodos (eq, order, single, then, …) y
- * vuelve a envolver lo que devuelven. No deja leer campos ni escribir/definir/borrar propiedades.
+ * Busca el método en las clases de postgrest-js (la cadena de prototipos del builder, sin Object.prototype).
+ * Solo valores función: nunca se ejecuta un getter, ni uno propio del objeto.
  */
-function guard<B extends AnyBuilder>(target: B): B {
-  const deny = () => {
+function builderMethod(target: object, name: string): ((...a: unknown[]) => unknown) | undefined {
+  for (let p = Object.getPrototypeOf(target); p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+    const d = Object.getOwnPropertyDescriptor(p, name);
+    if (d) return typeof d.value === "function" ? (d.value as (...a: unknown[]) => unknown) : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Envuelve un builder: solo deja llamar los métodos de BUILDER_METHODS (con `this` = builder real, pero sin
+ * dejar salir ese `this`), valida los `select` y vuelve a envolver lo que devuelven. `then` primero confirma que
+ * la ONG está activa. No deja leer campos, ni ver el prototipo, ni escribir/definir/borrar propiedades.
+ */
+function guard<B extends AnyBuilder>(target: B, beforeRun: () => Promise<void>): B {
+  const deny = (): never => {
     throw new TypeError("getTenantDb: el builder es de solo lectura");
   };
   const proxy: B = new Proxy(target, {
     get(t, prop) {
-      if (typeof prop === "string" && HIDDEN.has(prop)) return undefined;
-      const v: unknown = Reflect.get(t, prop, t);
-      if (typeof v !== "function") return undefined;
+      if (typeof prop !== "string" || !BUILDER_METHODS.has(prop)) return undefined;
+      const fn = builderMethod(t, prop);
+      if (!fn) return undefined;
+      if (prop === "then") {
+        return (onFulfilled?: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) =>
+          beforeRun()
+            .then(() => new Promise((resolve, reject) => void fn.call(t, resolve, reject)))
+            .then(onFulfilled, onRejected);
+      }
       return (...args: unknown[]) => {
-        const r: unknown = v.apply(t, args);
+        if (prop === "select") assertSelect(args[0]);
+        const r = fn.apply(t, args);
         if (r === t) return proxy;
-        return isBuilder(r) ? guard(r) : r;
+        return isBuilder(r) ? guard(r, beforeRun) : r;
       };
     },
+    has: (_t, prop) => typeof prop === "string" && BUILDER_METHODS.has(prop),
     set: deny,
     defineProperty: deny,
     deleteProperty: deny,
     setPrototypeOf: deny,
+    preventExtensions: deny,
+    getPrototypeOf: () => null,
     getOwnPropertyDescriptor: () => undefined,
     ownKeys: () => [],
   });
   return proxy;
 }
 
-/** Arma el TenantDb sobre un cliente. `filterReads`: plan B (agrega el eq de la ONG a select/update/delete). */
-function scopedDb(client: SupabaseClient<Database, ClientOptions>, tenantId: string, mode: TenantDbMode): TenantDb {
+/** Objeto congelado y sin prototipo (no hereda nada de Object.prototype). */
+function frozenRecord<T extends object>(props: T): T {
+  return Object.freeze(Object.assign(Object.create(null) as T, props));
+}
+
+/**
+ * Arma el TenantDb sobre un cliente. En el plan B (`filter`) agrega el eq de la ONG a select/update/delete.
+ * En los dos: valida filas y selects, y confirma que la ONG está activa antes de cada consulta.
+ */
+function scopedDb(client: SupabaseClient<Database, ClientOptions>, tenantId: string, mode: TenantDbMode, cache: ActiveCache): TenantDb {
   const filterReads = mode === "filter";
+  const beforeRun = activeCheck(client, tenantId, cache);
   const scope = <B extends AnyBuilder>(b: B): B => {
     const scoped = filterReads ? (b as unknown as { eq(c: string, v: string): B }).eq("tenant_id", tenantId) : b;
-    return guard(scoped);
+    return guard(scoped, beforeRun);
   };
   const db: TenantDb = {
     tenantId,
@@ -255,17 +471,20 @@ function scopedDb(client: SupabaseClient<Database, ClientOptions>, tenantId: str
         update(v: unknown, o?: unknown): AnyBuilder;
         delete(o?: unknown): AnyBuilder;
       };
-      const query = {
-        select: (...args: unknown[]) => scope(qb.select(...args)),
-        insert: (values: unknown, opts?: unknown) => guard(qb.insert(scopeRows(values, tenantId), opts)),
+      const query = frozenRecord({
+        select: (...args: unknown[]) => {
+          assertSelect(args[0]);
+          return scope(qb.select(...args));
+        },
+        insert: (values: unknown, opts?: unknown) => guard(qb.insert(scopeRows(values, tenantId), opts), beforeRun),
         upsert: (values: unknown, opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
           assertSafeUpsert(table, opts);
-          return guard(qb.upsert(scopeRows(values, tenantId), opts));
+          return guard(qb.upsert(scopeRows(values, tenantId), opts), beforeRun);
         },
         update: (values: unknown, opts?: unknown) => scope(qb.update(scopeRow(values, tenantId, false), opts)),
         delete: (opts?: unknown) => scope(qb.delete(opts)),
-      };
-      return Object.freeze(query) as unknown as FromResult<T>;
+      });
+      return query as unknown as FromResult<T>;
     },
   };
   return Object.freeze(db);
@@ -280,12 +499,13 @@ export function getTenantDb(tenantId: string): TenantDb {
   const mode = tenantDbMode();
   // El cliente crudo se crea acá y queda solo dentro del TenantDb: nunca se exporta.
   const client = mode === "jwt" ? jwtClient(tenantId) : createPlatformClient();
-  return scopedDb(client, tenantId, mode);
+  return scopedDb(client, tenantId, mode, activeCache);
 }
 
 /**
  * SOLO para tests de instrumentación (src/lib/tenant/testing/instrumented.ts): plan B sobre un `fetch` dado,
  * con URL y clave falsas (no lee ninguna clave real). Permite verificar que toda consulta sale con el filtro.
+ * Tiene su propia caché de "ONG activa" (no comparte la del proceso).
  */
 export function filterTenantDbOverFetch(tenantId: string, fetchImpl: typeof fetch): TenantDb {
   assertTenantId(tenantId);
@@ -293,5 +513,5 @@ export function filterTenantDbOverFetch(tenantId: string, fetchImpl: typeof fetc
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: fetchImpl },
   });
-  return scopedDb(client, tenantId, "filter");
+  return scopedDb(client, tenantId, "filter", new Map());
 }

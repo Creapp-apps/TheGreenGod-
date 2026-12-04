@@ -5,9 +5,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 vi.mock("server-only", () => ({})); // db.ts es server-only; acá corre en Node
 
 import * as dbModule from "./db";
-import { getTenantDb, signTenantServiceToken, TENANT_TOKEN_RENEW_SEC, TENANT_TOKEN_TTL_SEC, tenantDbMode } from "./db";
+import { getTenantDb, signTenantServiceToken, TenantInactiveError, TENANT_TOKEN_RENEW_SEC, TENANT_TOKEN_TTL_SEC, tenantDbMode } from "./db";
 import { PLATFORM_TENANT_ID } from "./constants";
-import { assertAllScoped, instrumentedTenantDb } from "./testing/instrumented";
+import { assertAllScoped, instrumentedTenantDb, type TenantState } from "./testing/instrumented";
 import { scanSource } from "@/lib/platform/ast-scan";
 import { PLATFORM_DB_ALLOWLIST } from "@/lib/platform/allowlist";
 
@@ -37,13 +37,23 @@ function withEnv<T>(env: Record<string, string>, fn: () => T): T {
   }
 }
 
-/** Reemplaza el fetch global por uno que graba y responde `[]`. */
-function recordFetch() {
+/**
+ * Reemplaza el fetch global por uno que graba y responde `[]`. La consulta interna `rpc/tenant_is_active`
+ * (¿la ONG está activa?) se responde con `state.active` y se cuenta aparte en `checks`, no en `calls`.
+ */
+function recordFetch(state: { active: boolean; fail?: "http" | "network" } = { active: true }) {
   const calls: { url: string; headers: Headers }[] = [];
   const bodies: unknown[] = [];
+  const checks: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/rest/v1/rpc/tenant_is_active")) {
+        checks.push(String(init?.body));
+        if (state.fail === "network") throw new Error("sin red (simulado)");
+        if (state.fail === "http") return new Response("boom", { status: 500 });
+        return new Response(JSON.stringify(state.active), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
       calls.push({ url: String(input), headers: new Headers(init?.headers) });
       if (init?.body) bodies.push(JSON.parse(String(init.body)));
       return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
@@ -52,6 +62,7 @@ function recordFetch() {
   return {
     calls,
     bodies,
+    checks,
     lastAuthorization: () => calls.at(-1)?.headers.get("Authorization") ?? "",
   };
 }
@@ -162,17 +173,9 @@ describe("plan A — JWT tenant_service", () => {
     const db = withEnv(JWT_ENV, () => getTenantDb(TENANT_A));
     await db.from("leads").select("id");
     expect(fetchSpy.calls[0].url).not.toContain("tenant_id");
-    const bodies: unknown[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_i: RequestInfo | URL, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body)));
-        return new Response("[]", { status: 201 });
-      }),
-    );
     await db.from("leads").insert({ contact_id: X });
     await db.from("business_settings").upsert([{ key: "k", value: {} }]);
-    expect(bodies).toEqual([{ contact_id: X, tenant_id: TENANT_A }, [{ key: "k", value: {}, tenant_id: TENANT_A }]]);
+    expect(fetchSpy.bodies).toEqual([{ contact_id: X, tenant_id: TENANT_A }, [{ key: "k", value: {}, tenant_id: TENANT_A }]]);
   });
 });
 
@@ -294,7 +297,7 @@ describe("db.ts no expone el cliente crudo", () => {
   test("está en la lista blanca y solo exporta lo de la interfaz", () => {
     expect(PLATFORM_DB_ALLOWLIST.some((a) => a.file === "src/lib/tenant/db.ts")).toBe(true);
     expect(Object.keys(dbModule).sort()).toEqual(
-      ["TENANT_TOKEN_RENEW_SEC", "TENANT_TOKEN_TTL_SEC", "TENANT_TABLES", "filterTenantDbOverFetch", "getTenantDb", "signTenantServiceToken", "tenantDbMode"].sort(),
+      ["TENANT_TOKEN_RENEW_SEC", "TENANT_TOKEN_TTL_SEC", "TENANT_TABLES", "TenantInactiveError", "filterTenantDbOverFetch", "getTenantDb", "signTenantServiceToken", "tenantDbMode"].sort(),
     );
   });
 
@@ -314,5 +317,198 @@ describe("db.ts no expone el cliente crudo", () => {
   test("instrumented.ts no crea clientes ni usa service_role", () => {
     const src = readFileSync("src/lib/tenant/testing/instrumented.ts", "utf8");
     expect(scanSource("src/lib/tenant/testing/instrumented.ts", src)).toEqual([]);
+  });
+});
+
+// ── Fix round 1 (review de la Task 8) ─────────────────────────────────────────────────────────────────
+
+/**
+ * Los dos modos con el mismo `state` de la ONG (activa, falla, contador de consultas de estado).
+ * jwt: fetch global grabador. filter: el fetch propio de instrumentedTenantDb.
+ * La caché de "activa" del proceso dura 10 s: los tests que la miran corren con un reloj propio y lejano.
+ */
+function makeDb(mode: "jwt" | "filter", active = true) {
+  const state: TenantState = { active, checks: 0 };
+  const spy = recordFetch(state);
+  const checks = () => (mode === "jwt" ? spy.checks.length : (state.checks ?? 0));
+  if (mode === "jwt") return { db: withEnv(JWT_ENV, () => getTenantDb(TENANT_A)), spy, state, checks, requests: null };
+  const inst = instrumentedTenantDb(TENANT_A, state);
+  return { db: inst.db, spy, state, checks, requests: inst.requests };
+}
+
+let clockOffset = 0;
+/** Reloj falso en una hora nueva (lejos de cualquier "activa" que haya quedado en la caché del proceso). */
+function freshClock(): number {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  clockOffset += 3_600_000;
+  const t = new Date("2032-01-01T00:00:00Z").getTime() + clockOffset;
+  vi.setSystemTime(t);
+  return t;
+}
+
+describe("Important 1 — el builder no se puede escapar del Proxy", () => {
+  const LEGACY = ["__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"];
+  const OBJECT_PROTO = ["constructor", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "toLocaleString"];
+
+  test.each(["jwt", "filter"] as const)("%s: solo hay métodos de postgrest-js; nada de Object.prototype ni prototipo", (mode) => {
+    const { db } = makeDb(mode);
+    const q = db.from("leads") as unknown as Record<string, unknown>;
+    const b = db.from("leads").select("*") as unknown as Record<string, unknown>;
+    for (const obj of [q, b]) {
+      for (const k of [...LEGACY, ...OBJECT_PROTO, "setHeader", "retry", "stripNulls"]) expect(obj[k], k).toBeUndefined();
+      expect(Object.getPrototypeOf(obj)).toBeNull();
+    }
+    expect(typeof b.eq).toBe("function");
+    expect(typeof b.then).toBe("function");
+  });
+
+  test("filter — prueba 1 del review: un getter metido con __defineGetter__ no puede sacar el filtro", async () => {
+    const { db, requests } = makeDb("filter");
+    const b = db.from("leads").select("*") as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const leaked: unknown[] = []; // si el getter llegara a correr, acá quedaría el builder real
+    expect(() =>
+      b.__defineGetter__("limit", function (this: unknown) {
+        leaked.push(this);
+        return () => undefined;
+      }),
+    ).toThrow(TypeError);
+    expect(b.limit).not.toBeUndefined(); // limit sigue siendo el método real
+    expect(leaked).toEqual([]);
+    await b;
+    assertAllScoped(requests!, TENANT_A);
+  });
+
+  test.each(["jwt", "filter"] as const)("%s — prueba 2 del review: no se puede obtener el fetch del cliente", async (mode) => {
+    const { db, spy } = makeDb(mode);
+    const b = db.from("leads").select("*") as unknown as Record<string, unknown>;
+    const raw: unknown[] = []; // si el getter llegara a correr, acá quedaría el builder real (con su fetch)
+    expect(() =>
+      (b.__defineGetter__ as (n: string, f: () => unknown) => void)("eq", function (this: unknown) {
+        raw.push(this);
+        return () => undefined;
+      }),
+    ).toThrow(TypeError);
+    void b.eq;
+    expect(raw).toEqual([]);
+    expect(spy.calls.some((c) => c.url.includes("/tenants"))).toBe(false);
+    for (const k of ["url", "headers", "fetch", "body", "method"]) expect(b[k]).toBeUndefined();
+  });
+
+  test.each(["jwt", "filter"] as const)("%s: no se puede extender, congelar ni redefinir el builder", (mode) => {
+    const { db } = makeDb(mode);
+    const b = db.from("leads").select("*");
+    expect(() => Object.preventExtensions(b)).toThrow(TypeError);
+    expect(() => Object.defineProperty(b, "eq", { value: () => 1 })).toThrow(TypeError);
+    expect(() => Object.setPrototypeOf(b, {})).toThrow(TypeError);
+  });
+});
+
+describe("Important 2 — select no puede embeber tablas fuera de las de ONG", () => {
+  const REJECTED = [
+    "*, tenants(*)",
+    "id, t:tenants(*)",
+    "id, tenants!inner(*)",
+    "id, tenants!inner(id, slug, status)",
+    "id, ...tenants(slug)",
+    "id, contacts(id, tenants(*))",
+    "id,\n  tenants (\n *)",
+    'id, "tenants"(*)',
+    "id, contacts!tenant_users(*)",
+    "id, contacts!tenants(*)",
+    "id, tenant_users(*)",
+    "id, password_resets(*)",
+    "id, login_throttle(*)",
+    "id, platform_admins(*)",
+    "id, tenant_domains(*)",
+    "id, tenant_counters(*)",
+    "id, supply_stock(*)",
+    "key, tenants(*, tenant_users(*), password_resets(*))",
+    "id, contacts(id",
+    "id, contacts)id(",
+    "id, (x)",
+    "id, Contacts(*)",
+  ];
+  // Embebidos que el código usa HOY (grep de `.select(` con paréntesis en src/, tablas de ONG) y otras formas válidas.
+  const ACCEPTED: [string, string][] = [
+    ["lead_events", "kind,data,created_at,actor:profiles!lead_events_actor_id_fkey(full_name)"],
+    ["finance_movements", "id,kind,amount,occurred_on,description,transfer_group_id,account:finance_accounts(name),category:finance_categories(name),member:members(first_name,last_name)"],
+    ["purchases", "id,purchased_on,total,notes,receipt_path,supplier:suppliers(name),account:finance_accounts(name),items:purchase_items(quantity,unit_price,supply:supplies(name,unit))"],
+    ["members", "*,contact:contacts(id,display_name,phone,email)"],
+    ["leads", "contact_id,notes,contact:contacts(display_name,phone,email)"],
+    ["case_events", "*,case:reprocann_cases(id,status,contact:contacts(display_name))"],
+    ["leads", "id,channel_source,created_at,contacts(display_name)"],
+    ["appointments", "id,starts_at,status,doctors(full_name),contacts(display_name)"],
+    ["reprocann_cases", "id,expires_at,contacts(display_name)"],
+    ["leads", "id, contacts!inner(display_name)"],
+    ["leads", "id, ...contacts(display_name)"],
+    ["leads", "count()"],
+    ["finance_movements", "amount.sum()"],
+    ["leads", "id::text, data->>x"],
+    ["leads", "*"],
+  ];
+
+  test.each(["jwt", "filter"] as const)("%s: rechaza embebidos fuera de TENANT_TABLES (alias, !hint, !inner, spread, anidados, espacios)", (mode) => {
+    const { db, spy } = makeDb(mode);
+    for (const sel of REJECTED) {
+      expect(() => db.from("leads").select(sel as never), sel).toThrow();
+      // también en el select de retorno de insert/update/delete y en un segundo select
+      expect(() => db.from("leads").insert({ contact_id: X }).select(sel as never), sel).toThrow();
+      expect(() => db.from("leads").update({ notes: "x" }).eq("id", X).select(sel as never), sel).toThrow();
+      expect(() => db.from("leads").delete().eq("id", X).select(sel as never), sel).toThrow();
+      expect(() => db.from("leads").select("id").select(sel as never), sel).toThrow();
+    }
+    expect(() => db.from("leads").select(42 as never)).toThrow();
+    expect(spy.calls).toHaveLength(0);
+  });
+
+  test.each(["jwt", "filter"] as const)("%s: los embebidos de tablas de ONG que usa el código siguen funcionando", async (mode) => {
+    const { db, requests } = makeDb(mode);
+    for (const [table, sel] of ACCEPTED) {
+      expect(() => db.from(table as TenantTableName).select(sel as never), sel).not.toThrow();
+      await db.from(table as TenantTableName).select(sel as never);
+    }
+    if (requests) assertAllScoped(requests, TENANT_A);
+  });
+});
+
+type TenantTableName = Parameters<ReturnType<typeof getTenantDb>["from"]>[0];
+
+describe("Important 3 — ONG no activa: los dos planes rechazan igual", () => {
+  test.each(["jwt", "filter"] as const)("%s: ONG suspendida → cada consulta rechaza con TenantInactiveError y no sale nada", async (mode) => {
+    freshClock();
+    const { db, spy, requests, checks } = makeDb(mode, false);
+    await expect(db.from("leads").select("id")).rejects.toBeInstanceOf(TenantInactiveError);
+    await expect(db.from("leads").insert({ contact_id: X })).rejects.toBeInstanceOf(TenantInactiveError);
+    await expect(db.from("leads").update({ notes: "x" }).eq("id", X)).rejects.toBeInstanceOf(TenantInactiveError);
+    await expect(db.from("leads").delete().eq("id", X)).rejects.toBeInstanceOf(TenantInactiveError);
+    expect(spy.calls).toHaveLength(0);
+    if (requests) expect(requests).toEqual([]);
+    expect(checks()).toBe(4); // el rechazo no se cachea: se vuelve a preguntar cada vez
+    if (mode === "jwt") expect(JSON.parse(spy.checks[0])).toEqual({ p_tenant: TENANT_A });
+  });
+
+  test.each(["jwt", "filter"] as const)("%s: si la consulta de estado falla (red/HTTP), también rechaza (falla cerrado)", async (mode) => {
+    freshClock();
+    const { db, state, spy } = makeDb(mode);
+    state.fail = "http";
+    await expect(db.from("leads").select("id")).rejects.toBeInstanceOf(TenantInactiveError);
+    state.fail = "network";
+    await expect(db.from("leads").select("id")).rejects.toBeInstanceOf(TenantInactiveError);
+    expect(spy.calls).toHaveLength(0);
+  });
+
+  test.each(["jwt", "filter"] as const)("%s: 'activa' se cachea ≤ 10 s por ONG; 'no activa' nunca", async (mode) => {
+    const t0 = freshClock();
+    const { db, state, checks } = makeDb(mode, false);
+    await expect(db.from("leads").select("id")).rejects.toBeInstanceOf(TenantInactiveError);
+    state.active = true;
+    await db.from("leads").select("id"); // el rechazo anterior no quedó cacheado
+    const asked = checks();
+    state.active = false;
+    vi.setSystemTime(t0 + 9_000);
+    await db.from("leads").select("id"); // dentro de los 10 s: usa la caché
+    expect(checks()).toBe(asked);
+    vi.setSystemTime(t0 + 11_000);
+    await expect(db.from("leads").select("id")).rejects.toBeInstanceOf(TenantInactiveError);
   });
 });
