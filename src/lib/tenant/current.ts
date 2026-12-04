@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { cache } from "react";
-import { PLATFORM_TENANT_ID } from "./constants";
+import { PLATFORM_TENANT_ID, PLATFORM_TENANT_NAME, PLATFORM_TENANT_SLUG } from "./constants";
 import { hostConfigFromEnv } from "./host";
 import type { ResolvedTenant } from "./host-cache";
 import { readSignedTenant, tenantHeaderSecret } from "./signed-header";
@@ -13,9 +13,6 @@ export class TenantResolutionError extends Error {
     this.name = "TenantResolutionError";
   }
 }
-
-const PLATFORM_SLUG = "_platform";
-const PLATFORM_NAME = "MiONG";
 
 /**
  * ONG del request, leída del header que firmó el proxy y verificada contra el `Host` real.
@@ -44,7 +41,7 @@ export const getTenant = cache(async (): Promise<ResolvedTenant> => {
   const isPlatformId = tenant.id === PLATFORM_TENANT_ID;
   const isPlatformHost = tenant.host === platformHost;
   if (isPlatformId !== isPlatformHost) throw new TenantResolutionError("getTenant: ONG y host no coinciden");
-  if (isPlatformId) return { id: PLATFORM_TENANT_ID, slug: PLATFORM_SLUG, name: PLATFORM_NAME, host: tenant.host };
+  if (isPlatformId) return { id: PLATFORM_TENANT_ID, slug: PLATFORM_TENANT_SLUG, name: PLATFORM_TENANT_NAME, host: tenant.host };
   return tenant;
 });
 

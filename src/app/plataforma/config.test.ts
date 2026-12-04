@@ -23,7 +23,11 @@ describe("panel de plataforma: cabeceras y proxy", () => {
     expect(list.map((r) => r.source)).toEqual(expect.arrayContaining(["/recuperar", "/invitacion/:token*"]));
   });
 
-  it("el proxy cubre /admin y /plataforma", () => {
-    expect(proxyConfig.matcher).toEqual(["/admin", "/admin/:path*", "/plataforma", "/plataforma/:path*"]);
+  it("el proxy cubre /admin y /plataforma (matcher negativo: todo menos estáticos)", () => {
+    expect(proxyConfig.matcher).toHaveLength(1);
+    // El patrón `/(...)` de Next equivale a esta regex anclada.
+    const re = new RegExp(`^${proxyConfig.matcher[0]}$`);
+    for (const p of ["/admin", "/admin/leads", "/plataforma", "/plataforma/login", "/", "/api/cron/x"]) expect(re.test(p), p).toBe(true);
+    for (const p of ["/_next/static/x.js", "/_next/image", "/favicon.ico", "/logo.svg", "/robots.txt"]) expect(re.test(p), p).toBe(false);
   });
 });

@@ -63,8 +63,7 @@ describe("hostCache", () => {
   });
 
   test("muchos not_found no desalojan ONG reales; los not_found tienen su propio límite", () => {
-    let t = 0;
-    const cache = createHostCache({ ttlMs: 30_000, negativeTtlMs: 5_000, maxEntries: 3, maxNegativeEntries: 2, now: () => t });
+    const cache = createHostCache({ ttlMs: 30_000, negativeTtlMs: 5_000, maxEntries: 3, maxNegativeEntries: 2, now: () => 0 });
     cache.set("a.test", tenant("a", "a.test"));
     for (let i = 0; i < 50; i++) cache.set(`x${i}.test`, { kind: "not_found" });
     expect(cache.get("a.test")).toBeDefined();

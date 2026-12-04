@@ -1,14 +1,154 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/session";
+import { PLATFORM_TENANT_ID, PLATFORM_TENANT_NAME, PLATFORM_TENANT_SLUG } from "@/lib/tenant/constants";
+import { hostConfigFromEnv, type HostConfig } from "@/lib/tenant/host";
+import type { ResolvedTenant } from "@/lib/tenant/host-cache";
+import { resolveHost } from "@/lib/tenant/lookup";
+import { stripTenantHeaders, tenantHeaderSecret, writeTenantHeaders } from "@/lib/tenant/signed-header";
 
-// Next.js 16: middleware.ts ahora es proxy.ts (export `proxy`).
-export async function proxy(request: NextRequest) {
-  return updateSession(request);
+// Next.js 16: middleware.ts ahora es proxy.ts (export `proxy`), y corre en Node.js.
+// Guías: node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/proxy.md (matcher negativo,
+// orden de ejecución, nota de Server Functions, headers de request con NextResponse.next({ request: { headers } }))
+// y node_modules/next/dist/docs/01-app/03-api-reference/04-functions/next-response.md (rewrite, redirect, next).
+
+const PLATFORM_PREFIX = "/plataforma";
+// Rutas técnicas: no se resuelven por Host (el cron llega por el dominio de Vercel y Meta por uno fijo).
+// Cada handler resuelve su ONG por su cuenta.
+const TECHNICAL_PREFIXES = ["/api/cron", "/api/webhooks"];
+// Panel y cuenta: nunca se guardan en una caché compartida.
+const PRIVATE_PREFIXES = ["/admin", "/plataforma", "/login", "/recuperar", "/invitacion", "/acceso-denegado"];
+
+const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+const underAny = (path: string, prefixes: string[]) => prefixes.some((p) => underPrefix(path, p));
+// Recursos internos de Next (HMR en desarrollo, chunks fuera de _next/static): pasan sin chequeo de rutas ni sesión.
+const isFrameworkPath = (path: string) => path.startsWith("/_next/") || path.startsWith("/__nextjs");
+
+/** Headers del request sin ningún `x-tenant-*` del cliente. */
+function cleanHeaders(request: NextRequest): Headers {
+  const h = new Headers(request.headers);
+  stripTenantHeaders(h);
+  return h;
+}
+
+/**
+ * 404 uniforme: host desconocido, ONG suspendida, dominio sin verificar o ruta de otro tipo de host.
+ * Siempre la misma respuesta, para no revelar si una ONG existe. GET/HEAD muestran la página 404 de Next;
+ * el resto (p. ej. un Server Action) recibe un 404 directo: reescrito, Next intentaría ejecutar la acción
+ * y respondería 400 (verificado con `next start`).
+ */
+function notFound(request: NextRequest): NextResponse {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const res = NextResponse.rewrite(new URL("/_not-found", request.url), { status: 404, request: { headers: cleanHeaders(request) } });
+  res.headers.set("Cache-Control", "private, no-store");
+  return res;
+}
+
+/** 503 genérico: falla cerrado, sin detalles en el cuerpo. */
+function unavailable(): NextResponse {
+  return new NextResponse("Servicio no disponible", {
+    status: 503,
+    headers: { "Cache-Control": "private, no-store", "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+/** Panel y cuenta (y todo el host de plataforma): privado. El resto de una ONG: `Vary: Host` sin pisar el que haya. */
+function withCacheHeaders(res: NextResponse, path: string, platform: boolean): NextResponse {
+  if (platform || underAny(path, PRIVATE_PREFIXES)) {
+    res.headers.set("Cache-Control", "private, no-store");
+    return res;
+  }
+  const vary = res.headers.get("Vary");
+  if (!vary || !/(^|,)\s*host\s*(,|$)/i.test(vary)) res.headers.append("Vary", "Host");
+  return res;
+}
+
+/**
+ * Resuelve la ONG por el `Host` y la pasa firmada al resto del request. Orden:
+ * 1. borra siempre los `x-tenant-*` del cliente;
+ * 2. /api/cron/* y /api/webhooks/* siguen sin resolver Host;
+ * 3. resolveHost: not_found → 404; redirect (slug viejo) → 308 conservando path y query; error de base → 503;
+ * 4. host de plataforma: solo /plataforma/* (y `/` → /plataforma); host de ONG: /plataforma/* → 404;
+ * 5. firma los headers; 6. updateSession con la ONG resuelta; 7. cabeceras de caché.
+ * Los Server Actions son POST a la ruta donde viven: pasan por acá y quedan firmados (igual se verifica en cada uno).
+ */
+export async function proxy(request: NextRequest): Promise<NextResponse> {
+  const path = request.nextUrl.pathname;
+
+  if (underAny(path, TECHNICAL_PREFIXES)) {
+    return NextResponse.next({ request: { headers: cleanHeaders(request) } });
+  }
+
+  let cfg: HostConfig;
+  let secret: string;
+  try {
+    cfg = hostConfigFromEnv();
+    secret = tenantHeaderSecret();
+  } catch {
+    // Log fijo, sin el mensaje (que nombra variables) ni datos del request.
+    console.error("[proxy] falta configuración de ruteo");
+    return unavailable();
+  }
+
+  let resolution: Awaited<ReturnType<typeof resolveHost>>;
+  try {
+    resolution = await resolveHost(request.headers.get("host"), cfg);
+  } catch {
+    // Base caída: no se cae a otra ONG ni se filtra el error.
+    console.error("[proxy] no se pudo resolver el Host");
+    return unavailable();
+  }
+
+  if (resolution.kind === "not_found") return notFound(request);
+  if (resolution.kind === "redirect") {
+    const target = `${resolution.location}${path}${request.nextUrl.search}`;
+    return withCacheHeaders(NextResponse.redirect(target, 308), path, false);
+  }
+
+  const platform = resolution.kind === "platform";
+  let rewriteTo: string | null = null;
+  if (!isFrameworkPath(path)) {
+    if (platform) {
+      if (path === "/") rewriteTo = PLATFORM_PREFIX;
+      else if (!underPrefix(path, PLATFORM_PREFIX)) return notFound(request);
+    } else if (underPrefix(path, PLATFORM_PREFIX)) {
+      return notFound(request);
+    }
+  }
+
+  const tenant: ResolvedTenant =
+    resolution.kind === "platform"
+      ? { id: PLATFORM_TENANT_ID, slug: PLATFORM_TENANT_SLUG, name: PLATFORM_TENANT_NAME, host: resolution.host }
+      : resolution.tenant;
+
+  const sign = (h: Headers) => {
+    writeTenantHeaders(h, tenant, secret); // borra antes todo x-tenant-*
+    return h;
+  };
+
+  if (isFrameworkPath(path)) return NextResponse.next({ request: { headers: sign(cleanHeaders(request)) } });
+
+  const session = await updateSession(request, { tenantId: tenant.id, platform });
+  const effectivePath = rewriteTo ?? path;
+  // Redirección de sesión (a /login, /plataforma/login): se devuelve tal cual, con sus cookies y sin firmar.
+  if (session.headers.has("location")) return withCacheHeaders(session, effectivePath, platform);
+
+  // Headers firmados sobre el request ya actualizado por updateSession (cookies refrescadas incluidas).
+  const headers = sign(new Headers(request.headers));
+  const res = rewriteTo
+    ? NextResponse.rewrite(new URL(rewriteTo, request.url), { request: { headers } })
+    : NextResponse.next({ request: { headers } });
+  // Lo que haya escrito updateSession en la respuesta: cookies y headers propios (no los internos de Next).
+  session.cookies.getAll().forEach((c) => res.cookies.set(c));
+  session.headers.forEach((value, key) => {
+    if (key === "set-cookie" || key.startsWith("x-middleware-")) return;
+    res.headers.set(key, value);
+  });
+  return withCacheHeaders(res, effectivePath, platform);
 }
 
 export const config = {
-  // /admin: refresca sesión, exige la ONG de la request y protege el back-office.
-  // /plataforma: refresca la sesión y exige que haya una (salvo /plataforma/login); sin chequeo de ONG.
-  // El permiso real del panel de plataforma (tenant `_platform`, platform_admins y MFA) lo exige requirePlatformAdmin.
-  matcher: ["/admin", "/admin/:path*", "/plataforma", "/plataforma/:path*"],
+  // Matcher negativo de proxy.md: todo menos estáticos e imágenes. Los Server Actions de cualquier ruta pasan.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml)$).*)"],
 };
