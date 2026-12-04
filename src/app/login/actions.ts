@@ -1,7 +1,12 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { authenticate, ipFromForwardedFor } from "@/lib/identity/login";
 import { createServerClient } from "@/lib/supabase/server";
+
+const ERROR_CREDENCIALES = "Email o contraseña incorrectos.";
+const ERROR_BLOQUEO = "Demasiados intentos. Probá de nuevo en unos minutos.";
 
 export async function signIn(
   _prev: { error?: string } | undefined,
@@ -19,8 +24,23 @@ export async function signIn(
   } = await supabase.auth.getUser();
   if (user) redirect("/admin");
 
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return { error: "Email o contraseña incorrectos." };
+  // La IP solo se usa para el throttle: nunca se devuelve ni se loguea.
+  let ip = ipFromForwardedFor((await headers()).get("x-forwarded-for"));
+  if (!ip) {
+    // Sin IP en producción no se puede limitar por IP: se falla cerrado.
+    if (process.env.NODE_ENV === "production") return { error: ERROR_BLOQUEO };
+    ip = "0.0.0.0";
+  }
+
+  let result: Awaited<ReturnType<typeof authenticate>>;
+  try {
+    result = await authenticate({ email, password, ip });
+  } catch {
+    // Sin detalles: el mensaje del error podría incluir datos del usuario.
+    console.error("[login] authenticate lanzó");
+    return { error: ERROR_CREDENCIALES };
+  }
+  if (!result.ok) return { error: result.error === "bloqueado" ? ERROR_BLOQUEO : ERROR_CREDENCIALES };
 
   // No redirigimos acá: el cliente anima la salida de la card y navega a /admin.
   return { success: true };
