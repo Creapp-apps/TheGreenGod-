@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, Eye, EyeOff, KeyRound, Loader2, Pencil, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Loader2, Mail, Pencil, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import {
   createUser,
   deleteUser,
@@ -58,6 +58,11 @@ function Row({
           {user.full_name || "Sin nombre"} {isMe && <span className="text-xs font-normal text-neutral-500">(vos)</span>}
         </p>
         <p className="text-xs text-neutral-500">{user.email ?? "—"}</p>
+        {user.invite_pending && (
+          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+            <Mail className="size-3" aria-hidden="true" /> Invitación pendiente
+          </span>
+        )}
       </td>
       <td className="px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +135,7 @@ export function RolesTable({ users, currentUserId }: { users: OrgUser[]; current
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-neutral-600">
-          Creá las cuentas del equipo, definí su email de ingreso y contraseña, y asigná el rol de cada persona. Los cambios rigen desde su próximo movimiento en el sistema.
+          Creá las cuentas del equipo y asigná el rol de cada persona. Por defecto le mandamos una invitación por email para que elija su contraseña. Los cambios rigen desde su próximo movimiento en el sistema.
         </p>
         <button
           type="button"
@@ -257,18 +262,46 @@ function PasswordField({ value, onChange, label }: { value: string; onChange: (v
   );
 }
 
+/** Botón para copiar un texto al portapapeles. */
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          /* sin permiso de portapapeles: el texto igual se puede seleccionar */
+        }
+      }}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs hover:bg-neutral-100"
+    >
+      <Copy className="size-3.5" aria-hidden="true" /> {copied ? "Copiado" : label}
+    </button>
+  );
+}
+
+type Created =
+  | { kind: "password"; email: string; password: string }
+  | { kind: "invited"; email: string }
+  | { kind: "link"; email: string; link: string };
+
 function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [invite, setInvite] = useState(true);
   const [role, setRole] = useState<Role>("administracion");
   const [matricula, setMatricula] = useState("");
   const [refeps, setRefeps] = useState("");
   const [especialidad, setEspecialidad] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<Created | null>(null);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -277,12 +310,16 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
       const res = await createUser({
         email,
         full_name: name,
-        password,
         role,
+        invite,
+        password: invite ? undefined : password,
         doctor: role === "medico" ? { matricula, refeps, especialidad } : undefined,
       });
       if (!res.ok) return setError(roleErrorMessage(res.error));
-      setCreated({ email: email.trim().toLowerCase(), password });
+      const shown = email.trim().toLowerCase();
+      if (!invite) setCreated({ kind: "password", email: shown, password });
+      else if (res.inviteLink) setCreated({ kind: "link", email: shown, link: res.inviteLink });
+      else setCreated({ kind: "invited", email: shown });
       router.refresh();
     });
   }
@@ -291,12 +328,33 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
     <Modal title="Crear usuario" titleId="cu-title" onClose={onClose} busy={pending}>
       {created ? (
         <div className="space-y-3">
-          <p className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">Listo: la cuenta ya puede ingresar al sistema.</p>
-          <dl className="space-y-1 rounded-md border border-neutral-200 p-3 text-sm">
-            <div className="flex justify-between gap-3"><dt className="text-neutral-500">Email</dt><dd className="select-all font-medium">{created.email}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-neutral-500">Contraseña</dt><dd className="select-all font-mono font-medium">{created.password}</dd></div>
-          </dl>
-          <p className="text-xs text-neutral-500">Anotala ahora: por seguridad no se vuelve a mostrar. Si hace falta, podés definir una nueva desde “Editar”.</p>
+          {created.kind === "password" && (
+            <>
+              <p className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">Listo: la cuenta ya puede ingresar al sistema.</p>
+              <dl className="space-y-1 rounded-md border border-neutral-200 p-3 text-sm">
+                <div className="flex justify-between gap-3"><dt className="text-neutral-500">Email</dt><dd className="select-all font-medium">{created.email}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-neutral-500">Contraseña</dt><dd className="select-all font-mono font-medium">{created.password}</dd></div>
+              </dl>
+              <p className="text-xs text-neutral-500">Anotala ahora: por seguridad no se vuelve a mostrar. Si hace falta, podés definir una nueva desde “Editar”.</p>
+            </>
+          )}
+          {created.kind === "invited" && (
+            <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
+              Listo: le mandamos la invitación a <span className="font-medium">{created.email}</span>. Tiene 24 horas para elegir su contraseña desde el enlace.
+            </p>
+          )}
+          {created.kind === "link" && (
+            <div className="space-y-2">
+              <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+                La cuenta quedó creada. No pudimos enviar el mail: copiá este enlace y mandáselo a la persona.
+              </p>
+              <div className="flex items-center gap-2 rounded-md border border-neutral-200 p-2">
+                <code className="min-w-0 flex-1 select-all break-all text-xs">{created.link}</code>
+                <CopyButton value={created.link} label="Copiar enlace" />
+              </div>
+              <p className="text-xs text-neutral-500">El enlace es para {created.email}, sirve una sola vez y vence en 24 horas. No se vuelve a mostrar.</p>
+            </div>
+          )}
           <button type="button" onClick={onClose} className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100">
             Cerrar
           </button>
@@ -311,7 +369,18 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
             <span className="text-neutral-600">Email de ingreso</span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} required autoComplete="off" />
           </label>
-          <PasswordField value={password} onChange={setPassword} label="Contraseña" />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={invite} onChange={(e) => setInvite(e.target.checked)} className="mt-0.5 size-4 accent-neutral-900" />
+            <span>
+              <span className="font-medium">Enviar invitación por email</span>
+              <span className="block text-xs text-neutral-500">
+                {invite
+                  ? "La persona recibe un enlace para elegir su contraseña (vence en 24 horas)."
+                  : "Definís vos la contraseña inicial y se la comunicás a la persona."}
+              </span>
+            </span>
+          </label>
+          {!invite && <PasswordField value={password} onChange={setPassword} label="Contraseña" />}
           <div className="space-y-1 text-sm">
             <span className="text-neutral-600">Rol</span>
             <Select aria-label="Rol" value={role} onChange={(v) => setRole(v as Role)} options={roleOptions(false)} />
@@ -409,17 +478,23 @@ function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void 
           .
         </p>
       )}
-      <div className="space-y-2 border-t border-neutral-200 pt-4">
-        <PasswordField value={password} onChange={setPassword} label="Contraseña nueva" />
-        <button
-          type="button"
-          disabled={pending || password.length < PASSWORD_MIN}
-          onClick={() => run(() => setUserPassword(user.id, password), "Contraseña cambiada. Comunicásela a la persona.", () => setPassword(""))}
-          className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40"
-        >
-          <KeyRound className="size-4" aria-hidden="true" /> Cambiar contraseña
-        </button>
-      </div>
+      {user.invite_pending ? (
+        <p className="border-t border-neutral-200 pt-4 text-sm text-neutral-600">
+          Tiene la invitación pendiente: la contraseña la elige la persona desde el enlace que le mandamos.
+        </p>
+      ) : (
+        <div className="space-y-2 border-t border-neutral-200 pt-4">
+          <PasswordField value={password} onChange={setPassword} label="Contraseña nueva" />
+          <button
+            type="button"
+            disabled={pending || password.length < PASSWORD_MIN}
+            onClick={() => run(() => setUserPassword(user.id, password), "Contraseña cambiada. Comunicásela a la persona.", () => setPassword(""))}
+            className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40"
+          >
+            <KeyRound className="size-4" aria-hidden="true" /> Cambiar contraseña
+          </button>
+        </div>
+      )}
       {msg && (
         <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>
           {msg.text}

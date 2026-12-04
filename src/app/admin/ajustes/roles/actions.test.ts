@@ -10,39 +10,64 @@ const h = vi.hoisted(() => ({
   actor: "p1",
   profiles: [] as unknown[],
   doctorRows: [] as { id: string }[], // fichas inactivas con el mismo nombre (candidatas a reutilizar)
-  authCreate: { error: null as null | { message: string }, id: "new1" },
-  created: [] as unknown[],
   authUpdates: [] as { id: string; attrs: unknown }[],
-  authDeleted: [] as string[],
-  authDeleteError: null as null | { message: string },
   authUpdateError: null as null | { message: string },
   ops: [] as unknown[],
-  upsertError: null as null | { code: string; message: string },
   insertDoctorError: null as null | { code: string; message: string },
+}));
+
+// users.ts (alias, tenant_users, invitación) se prueba en src/lib/identity/users.test.ts; acá se simula.
+type CreateInput = {
+  loginEmail: string;
+  fullName: string;
+  role: string;
+  invite: boolean;
+  password?: string;
+  prepare?: () => Promise<{ doctorId: string | null; undo: () => Promise<void> } | null>;
+};
+const u = vi.hoisted(() => ({
+  createCalls: [] as { tenantId: string; input: unknown }[],
+  createResult: null as null | Record<string, unknown>,
+  failAfterPrepare: false,
+  changeCalls: [] as unknown[][],
+  changeResult: { ok: true } as { ok: boolean; error?: string },
+  deleteCalls: [] as unknown[][],
+  deleteResult: { ok: true } as { ok: boolean; error?: string },
+  pending: new Set<string>(),
+  dirCalls: [] as string[],
+  directory: new Map<string, { loginEmail: string | null; lastSignInAt: string | null; invitePending: boolean }>(),
+}));
+vi.mock("@/lib/identity/users", () => ({
+  createTenantUser: async (tenantId: string, input: CreateInput) => {
+    u.createCalls.push({ tenantId, input });
+    if (u.createResult) return u.createResult;
+    const prep = input.prepare ? await input.prepare() : { doctorId: null, undo: async () => {} };
+    if (!prep) return { ok: false, error: "error" };
+    if (u.failAfterPrepare) {
+      await prep.undo();
+      return { ok: false, error: "error" };
+    }
+    return { ok: true, userId: "new1" };
+  },
+  changeLoginEmail: async (...a: unknown[]) => (u.changeCalls.push(a), u.changeResult),
+  deleteTenantUser: async (...a: unknown[]) => (u.deleteCalls.push(a), u.deleteResult),
+  hasPendingInvite: async (_t: string, id: string) => u.pending.has(id),
+  tenantUserDirectory: async (t: string) => (u.dirCalls.push(t), u.directory),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
-  requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true })),
+  requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true, tenantId: TGG })),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     auth: {
       admin: {
-        createUser: async (attrs: unknown) => {
-          h.created.push(attrs);
-          return h.authCreate.error ? { data: null, error: h.authCreate.error } : { data: { user: { id: h.authCreate.id } }, error: null };
-        },
         updateUserById: async (id: string, attrs: unknown) => {
           h.authUpdates.push({ id, attrs });
           return { error: h.authUpdateError };
         },
-        deleteUser: async (id: string) => {
-          h.authDeleted.push(id);
-          return { error: h.authDeleteError };
-        },
-        listUsers: async () => ({ data: { users: [] }, error: null }),
       },
     },
     from: (table: string) => {
@@ -52,10 +77,6 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.eq = (c: string, v: unknown) => {
         o.filters.push([c, v]);
         return b;
-      };
-      b.upsert = async (p: unknown) => {
-        h.ops.push({ ...o, op: "upsert", payload: p });
-        return { error: h.upsertError };
       };
       b.insert = (p: unknown) => {
         o.op = "insert";
@@ -91,7 +112,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { createUser, deleteUser, setUserActive, setUserPassword, setUserRole, updateUserDetails } from "./actions";
+import { createUser, deleteUser, listOrgUsers, setUserActive, setUserPassword, setUserRole, updateUserDetails } from "./actions";
 
 const ops = (table: string, op: string) => (h.ops as Op[]).filter((x) => x.table === table && x.op === op);
 
@@ -106,16 +127,23 @@ beforeEach(() => {
     { id: "xp", role: "presidente", active: true, doctor_id: null, full_name: "Pres Otra", tenant_id: OTRA },
   ] satisfies Profile[];
   h.doctorRows = [];
-  h.authCreate = { error: null, id: "new1" };
-  h.created = [];
   h.authUpdates = [];
-  h.authDeleted = [];
-  h.authDeleteError = null;
   h.authUpdateError = null;
   h.ops = [];
-  h.upsertError = null;
   h.insertDoctorError = null;
+  u.createCalls = [];
+  u.createResult = null;
+  u.failAfterPrepare = false;
+  u.changeCalls = [];
+  u.changeResult = { ok: true };
+  u.deleteCalls = [];
+  u.deleteResult = { ok: true };
+  u.pending = new Set();
+  u.dirCalls = [];
+  u.directory = new Map();
 });
+
+const created = (i = 0) => u.createCalls[i] as { tenantId: string; input: CreateInput };
 
 const PW = "unaclavelarga1";
 const base = { email: "a@b.com", full_name: "Ana Gómez", password: PW };
@@ -123,67 +151,75 @@ const base = { email: "a@b.com", full_name: "Ana Gómez", password: PW };
 describe("createUser", () => {
   test("email mal formado", async () => {
     expect(await createUser({ ...base, email: "x", role: "tesoreria" })).toEqual({ ok: false, error: "email_invalido" });
-    expect(h.created).toHaveLength(0);
-  });
-  test("contraseña corta o demasiado larga", async () => {
-    expect(await createUser({ ...base, password: "corta", role: "tesoreria" })).toEqual({ ok: false, error: "password_corta" });
-    expect(await createUser({ ...base, password: "a".repeat(80), role: "tesoreria" })).toEqual({ ok: false, error: "password_larga" });
-    expect(h.created).toHaveLength(0);
+    expect(u.createCalls).toHaveLength(0);
   });
   test("no se crea con rol paciente", async () => {
     expect(await createUser({ ...base, role: "paciente" })).toEqual({ ok: false, error: "rol_invalido" });
   });
   test("un Médico necesita nombre (es el de su ficha)", async () => {
     expect(await createUser({ ...base, full_name: "  ", role: "medico" })).toEqual({ ok: false, error: "medico_requiere_nombre" });
-    expect(h.created).toHaveLength(0);
+    expect(u.createCalls).toHaveLength(0);
   });
-  test("email ya registrado", async () => {
-    h.authCreate.error = { message: "A user with this email address has already been registered" };
+  test("por defecto invita: no pide contraseña y la ONG sale del perfil de la sesión", async () => {
+    expect(await createUser({ email: " Ana@Club.com ", full_name: " Ana ", role: "tesoreria" })).toEqual({ ok: true, invited: true });
+    expect(created()).toEqual({
+      tenantId: TGG,
+      input: expect.objectContaining({ loginEmail: "ana@club.com", fullName: "Ana", role: "tesoreria", invite: true, password: undefined }),
+    });
+  });
+  test("con invitación, la contraseña que venga se ignora", async () => {
+    await createUser({ ...base, role: "tesoreria" });
+    expect(created().input).toMatchObject({ invite: true, password: undefined });
+  });
+  test("si el mail no salió, devuelve el enlace para copiarlo", async () => {
+    u.createResult = { ok: true, userId: "new1", inviteLink: "https://x/invitacion/abc" };
+    expect(await createUser({ ...base, role: "tesoreria" })).toEqual({ ok: true, invited: true, inviteLink: "https://x/invitacion/abc" });
+  });
+  test("sin invitación: exige una contraseña válida y la usa", async () => {
+    expect(await createUser({ ...base, invite: false, password: undefined, role: "tesoreria" })).toEqual({ ok: false, error: "password_corta" });
+    expect(await createUser({ ...base, invite: false, password: "corta", role: "tesoreria" })).toEqual({ ok: false, error: "password_corta" });
+    expect(await createUser({ ...base, invite: false, password: "a".repeat(80), role: "tesoreria" })).toEqual({ ok: false, error: "password_larga" });
+    expect(u.createCalls).toHaveLength(0);
+    expect(await createUser({ ...base, invite: false, role: "tesoreria" })).toEqual({ ok: true, invited: false });
+    expect(created().input).toMatchObject({ invite: false, password: PW });
+  });
+  test("email ya registrado en la ONG", async () => {
+    u.createResult = { ok: false, error: "ya_existe" };
     expect(await createUser({ ...base, role: "tesoreria" })).toEqual({ ok: false, error: "ya_existe" });
-    expect(ops("profiles", "upsert")).toHaveLength(0);
   });
-  test("rol común: crea con email confirmado, sin ficha de médico", async () => {
-    expect(await createUser({ email: " Ana@Club.com ", full_name: "Ana", password: PW, role: "tesoreria" })).toEqual({ ok: true });
-    expect(h.created[0]).toMatchObject({ email: "ana@club.com", password: PW, email_confirm: true });
-    expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "tesoreria", doctor_id: null, active: true });
+  test("rol común: sin ficha de médico", async () => {
+    await createUser({ ...base, role: "tesoreria" });
+    expect(created().input.prepare).toBeUndefined();
     expect(ops("doctors", "insert")).toHaveLength(0);
   });
-  test("rol Médico: crea también su ficha profesional y la vincula", async () => {
+  test("rol Médico: crea su ficha profesional en la ONG y se la pasa a la cuenta", async () => {
     const r = await createUser({ ...base, role: "medico", doctor: { matricula: " MN 123 ", especialidad: "Endocannabinología", refeps: "" } });
-    expect(r).toEqual({ ok: true });
+    expect(r).toEqual({ ok: true, invited: true });
     expect(ops("doctors", "insert")[0].payload).toMatchObject({
       full_name: "Ana Gómez",
       matricula: "MN 123",
       refeps: null,
       especialidad: "Endocannabinología",
       active: true,
+      tenant_id: TGG,
     });
-    expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "medico", doctor_id: "newdoc" });
   });
-  test("la cuenta nace con app_metadata.tenant_id de la ONG (nunca en user_metadata)", async () => {
-    expect(await createUser({ ...base, role: "tesoreria" })).toEqual({ ok: true });
-    expect(h.created[0]).toMatchObject({ app_metadata: { tenant_id: TGG } });
-    expect((h.created[0] as { user_metadata: Record<string, unknown> }).user_metadata).not.toHaveProperty("tenant_id");
-  });
-  test("el upsert del rol va a la misma ONG (converge con el perfil que crea el trigger)", async () => {
-    await createUser({ ...base, role: "tesoreria" });
-    expect(ops("profiles", "upsert")[0].payload).toMatchObject({ id: "new1", role: "tesoreria", tenant_id: TGG });
-  });
-  test("la ficha del Médico nace en la ONG", async () => {
-    await createUser({ ...base, role: "medico" });
-    expect(ops("doctors", "insert")[0].payload).toMatchObject({ tenant_id: TGG });
-  });
-  test("si no se puede crear la ficha, se deshace la cuenta", async () => {
+  test("si no se puede crear la ficha, no queda la cuenta", async () => {
     h.insertDoctorError = { code: "XX", message: "boom" };
     expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "error" });
-    expect(h.authDeleted).toEqual(["new1"]);
-    expect(ops("profiles", "upsert")).toHaveLength(0);
   });
-  test("si falla fijar el rol, se deshace la cuenta y la ficha", async () => {
-    h.upsertError = { code: "23505", message: "duplicate key" };
+  test("si falla después de crear la ficha, la ficha nueva se borra", async () => {
+    u.failAfterPrepare = true;
     expect(await createUser({ ...base, role: "medico" })).toEqual({ ok: false, error: "error" });
-    expect(h.authDeleted).toEqual(["new1"]);
     expect(ops("doctors", "delete")).toHaveLength(1);
+    expect(ops("doctors", "delete")[0].filters).toContainEqual(["tenant_id", TGG]);
+  });
+  test("si falla después de reutilizar una ficha inactiva, vuelve a quedar inactiva", async () => {
+    h.doctorRows = [{ id: "viejo" }];
+    u.failAfterPrepare = true;
+    await createUser({ ...base, role: "medico" });
+    expect(ops("doctors", "delete")).toHaveLength(0);
+    expect(ops("doctors", "update").map((x) => x.payload)).toEqual([{ active: true }, { active: false }]);
   });
 });
 
@@ -245,16 +281,19 @@ describe("setUserActive", () => {
 });
 
 describe("updateUserDetails / setUserPassword / deleteUser", () => {
-  test("cambia email y nombre; el nombre del médico se refleja en su ficha", async () => {
+  test("cambia el email de ingreso (login_email) y el nombre; no toca el email de Auth (el alias)", async () => {
     expect(await updateUserDetails("m1", { full_name: " Nuevo ", email: "NUEVO@x.com" })).toEqual({ ok: true });
-    expect(h.authUpdates[0]).toMatchObject({ id: "m1", attrs: { email: "nuevo@x.com", email_confirm: true } });
+    expect(u.changeCalls).toEqual([[TGG, "m1", "nuevo@x.com"]]);
+    expect(h.authUpdates).toHaveLength(0);
     expect(ops("profiles", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
     expect(ops("doctors", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
   });
-  test("email inválido o repetido", async () => {
+  test("email inválido o repetido en la ONG", async () => {
     expect(await updateUserDetails("a1", { full_name: "N", email: "mal" })).toEqual({ ok: false, error: "email_invalido" });
-    h.authUpdateError = { message: "Email address already registered" };
+    expect(u.changeCalls).toHaveLength(0);
+    u.changeResult = { ok: false, error: "ya_existe" };
     expect(await updateUserDetails("a1", { full_name: "N", email: "otro@x.com" })).toEqual({ ok: false, error: "ya_existe" });
+    expect(ops("profiles", "update")).toHaveLength(0);
   });
   test("usuario inexistente", async () => {
     expect(await updateUserDetails("zz", { full_name: "N", email: "n@x.com" })).toEqual({ ok: false, error: "no_encontrado" });
@@ -265,19 +304,24 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
     expect(await setUserPassword("a1", PW)).toEqual({ ok: true });
     expect(h.authUpdates[0]).toMatchObject({ id: "a1", attrs: { password: PW } });
   });
+  test("con una invitación pendiente no se fija contraseña (la elige la persona desde el enlace)", async () => {
+    u.pending.add("a1");
+    expect(await setUserPassword("a1", PW)).toEqual({ ok: false, error: "invitacion_pendiente" });
+    expect(h.authUpdates).toHaveLength(0);
+  });
   test("eliminar: no a uno mismo ni al último Presidente", async () => {
     expect(await deleteUser("p1")).toEqual({ ok: false, error: "propio_rol" });
     h.actor = "a1";
     expect(await deleteUser("p1")).toEqual({ ok: false, error: "ultimo_presidente" });
-    expect(h.authDeleted).toHaveLength(0);
+    expect(u.deleteCalls).toHaveLength(0);
   });
   test("eliminar a un médico desactiva su ficha (el historial queda)", async () => {
     expect(await deleteUser("m1")).toEqual({ ok: true });
-    expect(h.authDeleted).toEqual(["m1"]);
+    expect(u.deleteCalls).toEqual([[TGG, "m1"]]);
     expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
   });
   test("con historial en el sistema no se puede borrar", async () => {
-    h.authDeleteError = { message: "Database error deleting user" };
+    u.deleteResult = { ok: false, error: "tiene_historial" };
     expect(await deleteUser("a1")).toEqual({ ok: false, error: "tiene_historial" });
     expect(ops("doctors", "update")).toHaveLength(0);
   });
@@ -285,9 +329,21 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
 
 describe("usuarios de otra ONG", () => {
   test("la lista solo trae perfiles de la ONG", async () => {
-    const { listOrgUsers } = await import("./actions");
-    const ids = (await listOrgUsers()).map((u) => u.id);
+    const ids = (await listOrgUsers()).map((x) => x.id);
     expect(ids.sort()).toEqual(["a1", "m1", "p1"]);
+    expect(u.dirCalls).toEqual([TGG]);
+  });
+  test("muestra el email de ingreso real, el último ingreso y si la invitación está pendiente", async () => {
+    u.directory = new Map([
+      ["p1", { loginEmail: "pres@club.com", lastSignInAt: "2026-12-01T10:00:00Z", invitePending: false }],
+      ["a1", { loginEmail: "adm@club.com", lastSignInAt: null, invitePending: true }],
+    ]);
+    const list = await listOrgUsers();
+    expect(list.find((x) => x.id === "p1")).toMatchObject({ email: "pres@club.com", last_sign_in_at: "2026-12-01T10:00:00Z", invite_pending: false });
+    expect(list.find((x) => x.id === "a1")).toMatchObject({ email: "adm@club.com", invite_pending: true });
+    // sin fila en tenant_users: sin email (nunca el alias)
+    expect(list.find((x) => x.id === "m1")).toMatchObject({ email: null, last_sign_in_at: null, invite_pending: false });
+    expect(JSON.stringify(list)).not.toContain("miong.invalid");
   });
   test("no se pueden editar, ni cambiar la contraseña, ni borrar, ni bloquear", async () => {
     expect(await updateUserDetails("x1", { full_name: "N", email: "n@x.com" })).toEqual({ ok: false, error: "no_encontrado" });
@@ -296,7 +352,8 @@ describe("usuarios de otra ONG", () => {
     expect(await setUserActive("x1", false)).toEqual({ ok: false, error: "no_encontrado" });
     expect(await setUserRole("x1", "administracion")).toEqual({ ok: false, error: "no_encontrado" });
     expect(h.authUpdates).toHaveLength(0);
-    expect(h.authDeleted).toHaveLength(0);
+    expect(u.deleteCalls).toHaveLength(0);
+    expect(u.changeCalls).toHaveLength(0);
     expect(ops("profiles", "update")).toHaveLength(0);
     expect(ops("doctors", "update")).toHaveLength(0);
   });

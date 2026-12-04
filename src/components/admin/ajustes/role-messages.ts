@@ -9,6 +9,7 @@ const ERRORS: Record<string, string> = {
   propio_rol: "No podés cambiar ni desactivar tu propia cuenta.",
   ultimo_presidente: "Tiene que quedar al menos un Presidente activo.",
   no_encontrado: "No encontramos al usuario.",
+  invitacion_pendiente: "Esta persona todavía tiene la invitación pendiente: la contraseña la elige ella desde el enlace.",
 };
 
 export function roleErrorMessage(code?: string): string {

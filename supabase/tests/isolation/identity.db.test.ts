@@ -322,6 +322,51 @@ describe("con las ONG de prueba sembradas", () => {
     });
   });
 
+  describe("último presidente por ONG (Task 7)", () => {
+    /** Error de Postgres (código y mensaje) que lanza `p`, o null si no falla. */
+    const pgError = async (p: Promise<unknown>) => {
+      try {
+        await p;
+        return null;
+      } catch (e) {
+        return { code: (e as { code?: string }).code, message: (e as Error).message };
+      }
+    };
+
+    test("desactivar, degradar o borrar al único presidente de A falla aunque B tenga presidentes", async () => {
+      const presA = uid("A", "presidente");
+      const presB = uid("B", "presidente");
+      // B tiene un presidente activo (y otro más, para que no quede duda de que B no salva a A)
+      await inTx(async () => {
+        const { rows } = await db.query(
+          "select tenant_id, count(*)::int as n from public.profiles where role = 'presidente' and active and tenant_id = any($1) group by tenant_id",
+          [[TENANTS.A.id, TENANTS.B.id]],
+        );
+        expect(Object.fromEntries(rows.map((r) => [r.tenant_id, r.n]))).toEqual({ [TENANTS.A.id]: 1, [TENANTS.B.id]: 1 });
+      });
+      const attempts = [
+        "update public.profiles set active = false where id = $1",
+        "update public.profiles set role = 'administracion' where id = $1",
+        "delete from public.profiles where id = $1",
+        // borrar el usuario de Auth (lo que hace deleteTenantUser) borra el perfil en cascada: también falla
+        "delete from auth.users where id = $1",
+      ];
+      for (const sql of attempts) {
+        const err = await inTx(async () => {
+          await db.query("update public.profiles set role = 'presidente', active = true where id = $1", [uid("B", "administracion")]);
+          return pgError(db.query(sql, [presA]));
+        });
+        expect(err, sql).toMatchObject({ code: "P0001", message: "ultimo_presidente" });
+      }
+      // en B, con dos presidentes, sí se puede degradar a uno
+      const okB = await inTx(async () => {
+        await db.query("update public.profiles set role = 'presidente', active = true where id = $1", [uid("B", "administracion")]);
+        return pgError(db.query("update public.profiles set active = false where id = $1", [presB]));
+      });
+      expect(okB).toBeNull();
+    });
+  });
+
   describe("(e) login_email en minúsculas", () => {
     test("un login_email con mayúsculas viola el check (23514)", async () => {
       await inTx(async () => {

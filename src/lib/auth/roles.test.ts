@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   sub: "u1" as string | null,
+  appMeta: { tenant_id: "00000000-0000-4000-8000-000000000001" } as Record<string, unknown> | undefined,
   profile: null as null | Record<string, unknown>,
   extraColumnsMissing: false,
   transientError: false,
@@ -17,7 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
-    auth: { getClaims: async () => ({ data: state.sub ? { claims: { sub: state.sub, email: "a@b.c" } } : null }) },
+    auth: { getClaims: async () => ({ data: state.sub ? { claims: { sub: state.sub, email: "a@b.c", app_metadata: state.appMeta } } : null }) },
     from: () => {
       let cols = "";
       const b: Record<string, unknown> = {};
@@ -44,6 +45,7 @@ import { canProfile, getSessionProfile, requireAnyPermission, requirePermission,
 
 beforeEach(() => {
   state.sub = "u1";
+  state.appMeta = { tenant_id: "00000000-0000-4000-8000-000000000001" };
   state.profile = null;
   state.extraColumnsMissing = false;
   state.transientError = false;
@@ -68,6 +70,23 @@ describe("getSessionProfile", () => {
     state.profile = { id: "u1", role: "agente", full_name: "Ana" };
     const p = await getSessionProfile();
     expect(p).toMatchObject({ role: "administracion", doctor_id: null, active: true });
+  });
+});
+
+describe("ONG del perfil (claims.app_metadata.tenant_id)", () => {
+  test("el perfil trae tenantId del JWT", async () => {
+    state.profile = prof({ role: "presidente" });
+    expect(await getSessionProfile()).toMatchObject({ tenantId: "00000000-0000-4000-8000-000000000001" });
+  });
+  test("sin tenant_id, o si no es un uuid, no hay perfil (nunca se asume la ONG por defecto)", async () => {
+    state.profile = prof({ role: "presidente" });
+    state.appMeta = undefined;
+    expect(await getSessionProfile()).toBeNull();
+    state.appMeta = {};
+    expect(await getSessionProfile()).toBeNull();
+    state.appMeta = { tenant_id: "no-es-uuid" };
+    expect(await getSessionProfile()).toBeNull();
+    await expect(requirePermission("roles")).rejects.toThrow("REDIRECT:/acceso-denegado");
   });
 });
 
@@ -105,7 +124,7 @@ describe("requireStaff / requirePermission", () => {
 describe("canProfile", () => {
   test("falso con perfil nulo o inactivo", () => {
     expect(canProfile(null, "bandeja")).toBe(false);
-    expect(canProfile({ id: "1", role: "presidente", full_name: null, doctor_id: null, active: false }, "bandeja")).toBe(false);
-    expect(canProfile({ id: "1", role: "presidente", full_name: null, doctor_id: null, active: true }, "bandeja")).toBe(true);
+    expect(canProfile({ id: "1", role: "presidente", full_name: null, doctor_id: null, active: false, tenantId: "t" }, "bandeja")).toBe(false);
+    expect(canProfile({ id: "1", role: "presidente", full_name: null, doctor_id: null, active: true, tenantId: "t" }, "bandeja")).toBe(true);
   });
 });
