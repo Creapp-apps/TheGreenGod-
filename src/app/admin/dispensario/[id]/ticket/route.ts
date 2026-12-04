@@ -1,6 +1,5 @@
 import { requirePermission } from "@/lib/auth/roles";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createServerClient } from "@/lib/supabase/server";
+import { getTenantDb } from "@/lib/tenant/db";
 import { getClubTz } from "@/lib/time/zone";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { formatTicketNumber, sumByUnit, type Dispensation } from "@/lib/dispensario/dispensation";
@@ -16,11 +15,12 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  await requirePermission("dispensario");
+  // La ONG sale de la sesión verificada: una dispensa de otra ONG no existe para esta sesión (404).
+  const { tenantId } = await requirePermission("dispensario");
   const { id } = await params;
   if (!UUID.test(id)) return new Response("Not found", { status: 404 });
 
-  const db = await createServerClient();
+  const db = getTenantDb(tenantId);
   const { data } = await db
     .from("dispensations")
     .select("id,ticket_number,member_id,member_name,member_dni,strain_id,strain_name,product,quantity,unit,notes,dispensed_at,dispensed_by,voided_at,void_reason")
@@ -29,7 +29,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!data) return new Response("Not found", { status: 404 });
   const d = { ...(data as Dispensation), quantity: Number((data as Dispensation).quantity) };
 
-  const tz = await getClubTz();
+  const tz = await getClubTz(db);
   const from = await monthStartUtc(new Date(d.dispensed_at), tz);
   const [{ data: month }, { data: org }] = await Promise.all([
     db
@@ -38,7 +38,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .eq("member_id", d.member_id)
       .gte("dispensed_at", from.toISOString())
       .lte("dispensed_at", d.dispensed_at),
-    createAdminClient().from("business_settings").select("value").eq("key", ORG_SETTINGS_KEY).maybeSingle(),
+    db.from("business_settings").select("value").eq("key", ORG_SETTINGS_KEY).maybeSingle(),
   ]);
 
   const bytes = await buildTicketPdf({

@@ -21,12 +21,6 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
 
 export const PENDING_MIGRATION: readonly { file: string; task: number }[] = [
   // Task 14 — panel, Catálogo y Médicos
-  // Task 15 — panel, Socios, Leads, Turnos, Insumos y ticket
-  { file: "src/app/admin/socios/actions.ts", task: 15 },
-  { file: "src/app/admin/leads-lista/actions.ts", task: 15 },
-  { file: "src/app/admin/turnos/actions.ts", task: 15 },
-  { file: "src/app/admin/finanzas/insumos/actions.ts", task: 15 },
-  { file: "src/app/admin/dispensario/[id]/ticket/route.ts", task: 15 },
   // Task 16 — bandeja, bot y webhook
   { file: "src/app/admin/actions.ts", task: 16 },
   { file: "src/app/admin/conversation-actions.ts", task: 16 },

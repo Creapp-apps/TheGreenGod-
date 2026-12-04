@@ -32,7 +32,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 14;
+export const IDOR_CURRENT_TASK = 15;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -126,6 +126,13 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
       [h.tenantIdOf(k), ORG_SETTINGS_KEY, JSON.stringify(org)],
     );
   }
+  // Insumos (Task 15): la RPC de compras imputa el egreso a la categoría "Insumos" (el check del movimiento la exige);
+  // las ONG reales la traen de la migración 0022, las sembradas del catálogo no.
+  await h.db.query(
+    `insert into public.finance_categories (tenant_id, name, kind)
+     select $1, 'Insumos', 'egreso' where not exists (select 1 from public.finance_categories where tenant_id = $1 and kind = 'egreso' and name = 'Insumos')`,
+    [h.tenantIdOf("A")],
+  );
   // Ajustes (Task 13): textos de A y B distintos, y la portada con foto propia solo en B.
   const { SITE_COPY_KEY } = await import("@/lib/site-copy/copy");
   const { LANDING_MEDIA_KEY } = await import("@/lib/landing/media");
@@ -619,6 +626,322 @@ Object.assign(IDOR_CASES, {
   [`${HOR_PAGE}.onRemoveTimeOff`]: { kind: "by-id", run: async (_h, id) => (await medicos()).removeTimeOff(id), foreignIds: foreignOf("doctor_time_off"), expectDenied: expectNoEncontrado },
 } satisfies Record<string, IdorCase>);
 
+// ─── Panel — Socios, Leads, Turnos, Insumos y ticket del Dispensario (Task 15) ──────────────────────────────────
+// Sesión real de A (Presidente). Las by-id reciben ids de B, C y un uuid al azar (el tenant `_platform` no tiene filas
+// de ONG) y esperan `no_encontrado` / null / vacío según la action; el arnés compara la huella de B, C y _platform.
+// Las que arman algo con ids que elige el cliente (bookAppointment, assignLead) prueban cada referencia ajena por separado.
+// Las entradas inline de las páginas de socios son envoltorios sobre las mismas actions con el id de la URL.
+// Los listados/altas no reciben ids: `no-id`, con control positivo (A ve lo suyo) y verificación de dónde quedó lo creado.
+
+const SOC = "src/app/admin/socios/actions.ts";
+const SOC_PAGE = "src/app/admin/socios/[id]/page.tsx#SocioDetallePage";
+const SOC_NEW = "src/app/admin/socios/nuevo/page.tsx#NuevoSocioPage";
+const LEA = "src/app/admin/leads-lista/actions.ts";
+const TUR = "src/app/admin/turnos/actions.ts";
+const INS = "src/app/admin/finanzas/insumos/actions.ts";
+const TICKET = "src/app/admin/dispensario/[id]/ticket/route.ts#GET";
+const socios = () => import("@/app/admin/socios/actions");
+const leads = () => import("@/app/admin/leads-lista/actions");
+const turnos = () => import("@/app/admin/turnos/actions");
+const insumos = () => import("@/app/admin/finanzas/insumos/actions");
+
+/** Ids de varias tablas de B y C (y uno al azar): para actions donde el id ajeno puede ser de cualquier clase. */
+const foreignOfMany = (...tables: string[]) => (s: Seeded) => [...tables.flatMap((t) => [s.rowIds.B[t], s.rowIds.C[t]]), RANDOM_ID];
+const expectJson = (expected: unknown) => (o: Outcome) => {
+  if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify(expected)) fail(`se esperaba ${JSON.stringify(expected)}`, o);
+};
+const idsOf = (v: unknown) => (v as { id: string }[]).map((x) => String(x.id)).sort();
+const idsIn = async (h: Harness, table: string, k: "A" | "B" | "C") =>
+  (await rowsOf(h, `select id from public.${table} where tenant_id = $1`, [h.tenantIdOf(k)])).map((r) => String(r.id)).sort();
+/** El listado devuelve filas, todas de A (subconjunto de lo sembrado/creado en A) y al menos una (control positivo). */
+const expectOnlyA = async (h: Harness, label: string, table: string, got: unknown) => {
+  const ids = idsOf(got);
+  const mine = await idsIn(h, table, "A");
+  if (ids.length === 0) fail(`${label}: control positivo: A tiene filas de ${table}`);
+  if (ids.some((i) => !mine.includes(i))) fail(`${label}: devolvió filas de otra ONG`, ids);
+};
+/** Convierte el Outcome de callRoute en lo que el arnés espera de una action (valor, o el throw de next/navigation). */
+function unwrap(o: Outcome): unknown {
+  if (o.kind === "value") return o.value;
+  if (o.kind === "redirect") throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${o.location};307;` });
+  if (o.kind === "not-found") throw Object.assign(new Error("NEXT_NOT_FOUND"), { digest: `NEXT_HTTP_ERROR_FALLBACK;${o.status}` });
+  throw Object.assign(new Error(o.message), { name: o.name });
+}
+let sn = 0;
+const uniq = () => `${Date.now().toString(36)}${++sn}`;
+const memberInput = (h: Harness, n: string) => ({
+  first_name: "Nuevo", last_name: `Socio${n}`, dni: `${40_000_000 + sn}`, email: `socio-${n}@isolation.invalid`, ...spoofB(h),
+});
+
+Object.assign(IDOR_CASES, {
+  // ── Socios ──
+  [`${SOC}#listMembers`]: {
+    kind: "no-id",
+    run: run("lm", async () => (await socios()).listMembers()),
+    assertScopedToA: (h) => expectOnlyA(h, "listMembers", "members", last.lm),
+  },
+  [`${SOC}#createMember`]: {
+    kind: "no-id",
+    run: run("cm", async (h) => {
+      const n = uniq();
+      const input = memberInput(h, n);
+      last.cmDni = input.dni;
+      return (await socios()).createMember(input as never);
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.cm as { ok: boolean; memberId?: string };
+      if (!r.ok) fail("createMember", r);
+      const rows = await rowsOf(h, "select tenant_id, contact_id from public.members where id = $1", [r.memberId]);
+      if (rows.length !== 1 || rows[0].tenant_id !== h.tenantId) fail("createMember: el socio no quedó en A", rows);
+      const c = await rowsOf(h, "select tenant_id from public.contacts where id = $1", [rows[0].contact_id]);
+      if (c.length !== 1 || c[0].tenant_id !== h.tenantId) fail("createMember: el contacto no quedó en A", c);
+    },
+  },
+  [`${SOC}#getMember`]: { kind: "by-id", run: async (_h, id) => (await socios()).getMember(id), foreignIds: foreignOf("members"), expectDenied: expectNull },
+  [`${SOC}#updateMember`]: {
+    kind: "by-id",
+    run: async (h, id) => (await socios()).updateMember(id, { notes: "pisado", phone: "1100000000", ...spoofB(h) } as never),
+    foreignIds: foreignOf("members"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${SOC}#setMemberStatus`]: { kind: "by-id", run: async (_h, id) => (await socios()).setMemberStatus(id, "inactivo"), foreignIds: foreignOf("members"), expectDenied: expectVoid },
+  [`${SOC}#deleteMember`]: { kind: "by-id", run: async (_h, id) => (await socios()).deleteMember(id), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
+  [`${SOC_PAGE}.onSubmit`]: {
+    kind: "by-id",
+    run: async (h, id) => (await socios()).updateMember(id, { first_name: "Pisado", ...spoofB(h) } as never),
+    foreignIds: foreignOf("members"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${SOC_PAGE}.toggleStatus`]: { kind: "by-id", run: async (_h, id) => (await socios()).setMemberStatus(id, "activo"), foreignIds: foreignOf("members"), expectDenied: expectVoid },
+  [`${SOC_NEW}.onSubmit`]: {
+    kind: "no-id",
+    run: run("nso", async (h) => (await socios()).createMember(memberInput(h, uniq()) as never)),
+    assertScopedToA: async (h) => {
+      const r = last.nso as { ok: boolean; memberId?: string };
+      if (!r.ok) fail("NuevoSocioPage.onSubmit", r);
+      const rows = await rowsOf(h, "select tenant_id from public.members where id = $1", [r.memberId]);
+      if (rows.length !== 1 || rows[0].tenant_id !== h.tenantId) fail("NuevoSocioPage.onSubmit: el socio no quedó en A", rows);
+    },
+  },
+
+  // ── Leads ──
+  [`${LEA}#getLeads`]: {
+    kind: "no-id",
+    run: run("gl", async () => (await leads()).getLeads({ page: 1 })),
+    assertScopedToA: (h) => expectOnlyA(h, "getLeads", "leads", (last.gl as { rows: unknown }).rows),
+  },
+  [`${LEA}#getAssignableUsers`]: {
+    kind: "no-id",
+    run: run("gau", async () => (await leads()).getAssignableUsers()),
+    assertScopedToA: (h) => expectOnlyA(h, "getAssignableUsers", "profiles", last.gau),
+  },
+  [`${LEA}#getLeadDetail`]: { kind: "by-id", run: async (_h, id) => (await leads()).getLeadDetail(id), foreignIds: foreignOf("leads"), expectDenied: expectNull },
+  [`${LEA}#getLeadDrawerData`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await leads()).getLeadDrawerData(id),
+    foreignIds: foreignOf("leads"),
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as { detail: unknown }) : null;
+      if (!v || v.detail !== null) fail("getLeadDrawerData: el detalle de un lead ajeno debe ser null", o);
+      if (JSON.stringify(v).includes("ong-b")) fail("getLeadDrawerData: trae datos de B", o);
+    },
+  },
+  [`${LEA}#assignLead`]: {
+    kind: "by-id",
+    // el id ajeno como lead (con A sin asignar) y como usuario destino de un lead de A
+    run: async (h, id) => {
+      const m = await leads();
+      return [await m.assignLead(id, null), await m.assignLead(h.seeded.rowIds.A.leads, id)];
+    },
+    foreignIds: (s, h) => [s.rowIds.B.leads, s.rowIds.C.leads, RANDOM_ID, ...foreignUserIds(s, h)],
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as { ok?: boolean; error?: string }[]) : null;
+      if (!v || JSON.stringify(v[0]) !== JSON.stringify({ ok: false, error: "no_encontrado" }) || JSON.stringify(v[1]) !== JSON.stringify({ ok: false, error: "destino_invalido" })) {
+        fail("assignLead: se esperaba no_encontrado y destino_invalido", o);
+      }
+    },
+  },
+  [`${LEA}#setLeadStatus`]: { kind: "by-id", run: async (_h, id) => (await leads()).setLeadStatus(id, "en_seguimiento"), foreignIds: foreignOf("leads"), expectDenied: expectNoEncontrado },
+  [`${LEA}#addLeadNote`]: { kind: "by-id", run: async (_h, id) => (await leads()).addLeadNote(id, "nota ajena"), foreignIds: foreignOf("leads"), expectDenied: expectNoEncontrado },
+  [`${LEA}#updateLead`]: {
+    kind: "by-id",
+    run: async (h, id) => (await leads()).updateLead(id, { display_name: "Pisado", ...spoofB(h) } as never),
+    foreignIds: foreignOf("leads"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${LEA}#deleteLead`]: { kind: "by-id", run: async (_h, id) => (await leads()).deleteLead(id), foreignIds: foreignOf("leads"), expectDenied: expectNoEncontrado },
+
+  // ── Turnos ──
+  [`${TUR}#listAppointments`]: {
+    kind: "no-id",
+    run: run("la", async () => (await turnos()).listAppointments()),
+    assertScopedToA: (h) => expectOnlyA(h, "listAppointments", "appointments", last.la),
+  },
+  [`${TUR}#searchContacts`]: {
+    kind: "no-id",
+    run: run("sc", async () => (await turnos()).searchContacts("Contacto")),
+    assertScopedToA: (h) => expectOnlyA(h, "searchContacts", "contacts", last.sc),
+  },
+  [`${TUR}#getAppointment`]: { kind: "by-id", run: async (_h, id) => (await turnos()).getAppointment(id), foreignIds: foreignOf("appointments"), expectDenied: expectNull },
+  [`${TUR}#setAppointmentStatus`]: { kind: "by-id", run: async (_h, id) => (await turnos()).setAppointmentStatus(id, "ausente"), foreignIds: foreignOf("appointments"), expectDenied: expectNoEncontrado },
+  [`${TUR}#updateAppointmentDetails`]: {
+    kind: "by-id",
+    run: async (h, id) => (await turnos()).updateAppointmentDetails(id, { notes: "pisado", ...spoofB(h) } as never),
+    foreignIds: foreignOf("appointments"),
+    expectDenied: expectNoEncontrado,
+  },
+  [`${TUR}#deleteAppointment`]: { kind: "by-id", run: async (_h, id) => (await turnos()).deleteAppointment(id), foreignIds: foreignOf("appointments"), expectDenied: expectNoEncontrado },
+  [`${TUR}#rescheduleAppointment`]: { kind: "by-id", run: async (_h, id) => (await turnos()).rescheduleAppointment(id, nextMondayNoonUtc()), foreignIds: foreignOf("appointments"), expectDenied: expectNoEncontrado },
+  [`${TUR}#getRescheduleSlots`]: { kind: "by-id", run: async (_h, id) => (await turnos()).getRescheduleSlots(id, nextMondayNoonUtc().slice(0, 10)), foreignIds: foreignOf("appointments"), expectDenied: expectNoEncontrado },
+  [`${TUR}#getDoctorAgenda`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await turnos()).getDoctorAgenda(id, { from: nextMondayNoonUtc().slice(0, 10), to: nextMondayNoonUtc().slice(0, 10) }),
+    foreignIds: foreignOf("doctors"),
+    expectDenied: expectJson({ slots: [], appointments: [] }),
+  },
+  [`${TUR}#getFreeSlots`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await turnos()).getFreeSlots(id, nextMondayNoonUtc().slice(0, 10)),
+    foreignIds: foreignOf("doctors"),
+    expectDenied: expectJson({ ok: true, slots: [] }),
+  },
+  [`${TUR}#getContactNames`]: { kind: "by-id", run: async (_h, id) => (await turnos()).getContactNames([id]), foreignIds: foreignOf("contacts"), expectDenied: expectJson({}) },
+  [`${TUR}#getLinkCodes`]: { kind: "by-id", run: async (_h, id) => (await turnos()).getLinkCodes([id]), foreignIds: foreignOf("contacts"), expectDenied: expectJson({}) },
+  [`${TUR}#bookAppointment`]: {
+    kind: "by-id",
+    // el id ajeno como médico, y como contacto, lead y socio de un turno con el médico de A
+    run: async (h, id) => {
+      const m = await turnos();
+      const base = { doctorId: h.seeded.rowIds.A.doctors, startsAt: nextMondayNoonUtc(), durationMin: 20, contact: { contactId: h.seeded.rowIds.A.contacts } };
+      return [
+        await m.bookAppointment({ ...base, doctorId: id }),
+        await m.bookAppointment({ ...base, contact: { contactId: id } }),
+        await m.bookAppointment({ ...base, leadId: id }),
+        await m.bookAppointment({ ...base, memberId: id }),
+      ];
+    },
+    foreignIds: foreignOfMany("doctors", "contacts", "leads", "members"),
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as { ok?: boolean; error?: string }[]) : null;
+      const good = (r: { ok?: boolean; error?: string } | undefined, code: string) => r?.ok === false && r.error === code;
+      if (!v || !good(v[0], "medico_no_encontrado") || !good(v[1], "no_encontrado") || !good(v[2], "no_encontrado") || !good(v[3], "no_encontrado")) {
+        fail("bookAppointment: cada referencia ajena debe rechazarse (medico_no_encontrado / no_encontrado)", o);
+      }
+    },
+  },
+
+  // ── Insumos ──
+  [`${INS}#listSupplies`]: {
+    kind: "no-id",
+    run: run("lsu", async () => (await insumos()).listSupplies()),
+    assertScopedToA: (h) => expectOnlyA(h, "listSupplies", "supplies", last.lsu),
+  },
+  [`${INS}#listSuppliers`]: {
+    kind: "no-id",
+    run: run("lsp", async () => (await insumos()).listSuppliers()),
+    assertScopedToA: (h) => expectOnlyA(h, "listSuppliers", "suppliers", last.lsp),
+  },
+  [`${INS}#listPurchases`]: {
+    kind: "no-id",
+    run: run("lpu", async () => (await insumos()).listPurchases()),
+    assertScopedToA: (h) => expectOnlyA(h, "listPurchases", "purchases", last.lpu),
+  },
+  [`${INS}#createSupply`]: {
+    kind: "no-id",
+    run: run("csu", async () => {
+      const name = `Insumo IDOR ${uniq()}`;
+      last.csuName = name;
+      return (await insumos()).createSupply({ name, unit: "kg", stock_min: "1", ...({ tenant_id: "ignorado" } as object) });
+    }),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.csu) !== JSON.stringify({ ok: true })) fail("createSupply", last.csu);
+      await onlyInA(h, "supplies", "name", String(last.csuName), "createSupply");
+    },
+  },
+  [`${INS}#createSupplier`]: {
+    kind: "no-id",
+    run: run("csp", async () => {
+      const name = `Proveedor IDOR ${uniq()}`;
+      last.cspName = name;
+      return (await insumos()).createSupplier({ name });
+    }),
+    assertScopedToA: async (h) => {
+      if (!(last.csp as { ok: boolean }).ok) fail("createSupplier", last.csp);
+      await onlyInA(h, "suppliers", "name", String(last.cspName), "createSupplier");
+    },
+  },
+  [`${INS}#updateSupplyMin`]: { kind: "by-id", run: async (_h, id) => (await insumos()).updateSupplyMin(id, "99"), foreignIds: foreignOf("supplies"), expectDenied: expectJson({ ok: false, error: "Insumo inexistente." }) },
+  [`${INS}#setSupplyActive`]: { kind: "by-id", run: async (_h, id) => (await insumos()).setSupplyActive(id, false), foreignIds: foreignOf("supplies"), expectDenied: expectJson({ ok: false, error: "Insumo inexistente." }) },
+  [`${INS}#adjustStock`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await insumos()).adjustStock({ supply_id: id, reason: "ajuste", direction: "sumar", quantity: "1", note: "ajeno", occurred_on: "2030-01-01" }),
+    foreignIds: foreignOf("supplies"),
+    expectDenied: expectJson({ ok: false, error: "Insumo inexistente." }),
+  },
+  [`${INS}#getReceiptUrl`]: { kind: "by-id", run: async (_h, id) => (await insumos()).getReceiptUrl(id), foreignIds: foreignOf("purchases"), expectDenied: expectJson({ ok: false, error: "Compra no encontrada." }) },
+  [`${INS}#createPurchase`]: {
+    kind: "no-id",
+    run: run("cpu", async (h) => {
+      const m = await insumos();
+      const a = h.seeded.rowIds;
+      const notes = `Compra IDOR ${uniq()}`;
+      last.cpuNotes = notes;
+      const form = (over: { supplier?: string; account?: string; supply?: string; receipt?: boolean }) => {
+        const f = new FormData();
+        f.set("supplier_id", over.supplier ?? a.A.suppliers);
+        f.set("account_id", over.account ?? a.A.finance_accounts);
+        f.set("purchased_on", "2030-02-10");
+        f.set("notes", over.receipt ? notes : `${notes} (ajena)`);
+        f.set("items", JSON.stringify([{ supply_id: over.supply ?? a.A.supplies, quantity: "1", unit_price: "10" }]));
+        if (over.receipt) f.set("receipt", new File([new TextEncoder().encode("%PDF-1.4 idor")], "c.pdf", { type: "application/pdf" }));
+        for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v);
+        return f;
+      };
+      return {
+        foreignSupplier: await m.createPurchase(form({ supplier: a.B.suppliers })),
+        foreignAccount: await m.createPurchase(form({ account: a.B.finance_accounts })),
+        foreignSupply: await m.createPurchase(form({ supply: a.B.supplies })),
+        own: await m.createPurchase(form({ receipt: true })),
+      };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.cpu as Record<string, { ok: boolean; error?: string }>;
+      for (const k of ["foreignSupplier", "foreignAccount", "foreignSupply"]) if (r[k].ok) fail(`createPurchase: aceptó ${k}`, r[k]);
+      if (!r.own.ok) fail("createPurchase: control positivo con datos de A", r.own);
+      const rows = await rowsOf(h, "select tenant_id, receipt_path, notes from public.purchases where notes like $1", [`${last.cpuNotes}%`]);
+      if (rows.length === 0) fail("createPurchase: no quedó la compra de A");
+      for (const x of rows) {
+        if (x.tenant_id !== h.tenantId) fail("createPurchase: compra fuera de A", x);
+        if (String(x.notes).endsWith("(ajena)")) fail("createPurchase: se guardó una compra con referencias ajenas", x);
+        if (!String(x.receipt_path).startsWith(`${h.tenantId}/`)) fail("createPurchase: el comprobante no está en la carpeta de A", x);
+        const o = await rowsOf(h, "select name from storage.objects where bucket_id = 'finance-receipts' and name = $1", [x.receipt_path]);
+        if (o.length !== 1) fail("createPurchase: falta el objeto en la carpeta de A", x);
+      }
+    },
+  },
+
+  // ── Ticket del Dispensario (route handler) ──
+  // Con la sesión de A y el id de una dispensa de B/C: 404 y cuerpo "Not found" (sin nombre, DNI ni datos legales de
+  // ninguna ONG). Control positivo: la dispensa de A se entrega como PDF.
+  [TICKET]: {
+    kind: "by-id",
+    run: async (h, id) => {
+      const { GET } = await import("@/app/admin/dispensario/[id]/ticket/route");
+      const call = async (rid: string) => {
+        const res = unwrap(await h.callRoute(GET as never, { path: `/admin/dispensario/${rid}/ticket`, params: { id: rid } })) as Response;
+        return { status: res.status, type: res.headers.get("content-type"), text: res.status === 200 ? "" : await res.text() };
+      };
+      return { foreign: await call(id), own: await call(h.seeded.rowIds.A.dispensations) };
+    },
+    foreignIds: foreignOf("dispensations"),
+    expectDenied: (o) => {
+      const v = o.kind === "value" ? (o.value as { foreign: { status: number; text: string }; own: { status: number; type: string | null } }) : null;
+      if (!v || v.foreign.status !== 404 || v.foreign.text !== "Not found") return fail("ticket: una dispensa ajena debe dar 404 sin cuerpo", o);
+      if (v.own.status !== 200 || v.own.type !== "application/pdf") return fail("ticket: control positivo: la dispensa de A se entrega como PDF", v.own);
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
  * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
@@ -633,8 +956,6 @@ export const IDOR_PENDING: Record<string, number> = {
   "src/app/admin/conversation-actions.ts#closeConversation": 16,
   "src/app/admin/conversation-actions.ts#deleteConversation": 16,
   "src/app/admin/conversation-actions.ts#getDeleteChatInfo": 16,
-  // src/app/admin/dispensario/[id]/ticket/route.ts
-  "src/app/admin/dispensario/[id]/ticket/route.ts#GET": 15,
   // src/app/admin/dispensario/actions.ts
   "src/app/admin/dispensario/actions.ts#createDispensation": 24,
   "src/app/admin/dispensario/actions.ts#getMemberSummary": 24,
@@ -659,63 +980,16 @@ export const IDOR_PENDING: Record<string, number> = {
   "src/app/admin/finanzas/actions.ts#listAccounts": 24,
   "src/app/admin/finanzas/actions.ts#listCuotas": 24,
   "src/app/admin/finanzas/actions.ts#registerPayment": 24,
-  // src/app/admin/finanzas/insumos/actions.ts
-  "src/app/admin/finanzas/insumos/actions.ts#adjustStock": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#createPurchase": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#createSupplier": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#createSupply": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#getReceiptUrl": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#listPurchases": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#listSuppliers": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#listSupplies": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#setSupplyActive": 15,
-  "src/app/admin/finanzas/insumos/actions.ts#updateSupplyMin": 15,
   // src/app/admin/inbox-data.ts
   "src/app/admin/inbox-data.ts#getInbox": 24,
-  // src/app/admin/leads-lista/actions.ts
-  "src/app/admin/leads-lista/actions.ts#addLeadNote": 15,
-  "src/app/admin/leads-lista/actions.ts#assignLead": 15,
-  "src/app/admin/leads-lista/actions.ts#deleteLead": 15,
-  "src/app/admin/leads-lista/actions.ts#getAssignableUsers": 15,
-  "src/app/admin/leads-lista/actions.ts#getLeadDetail": 15,
-  "src/app/admin/leads-lista/actions.ts#getLeadDrawerData": 15,
-  "src/app/admin/leads-lista/actions.ts#getLeads": 15,
-  "src/app/admin/leads-lista/actions.ts#setLeadStatus": 15,
-  "src/app/admin/leads-lista/actions.ts#updateLead": 15,
   // src/app/admin/leads/[id]/declaracion/route.ts
   "src/app/admin/leads/[id]/declaracion/route.ts#GET": 24,
   // src/app/admin/leads/assign-actions.ts
   "src/app/admin/leads/assign-actions.ts#assignTo": 24,
   "src/app/admin/leads/assign-actions.ts#claimConversation": 24,
-  // src/app/admin/socios/[id]/page.tsx
-  "src/app/admin/socios/[id]/page.tsx#SocioDetallePage.onSubmit": 15,
-  "src/app/admin/socios/[id]/page.tsx#SocioDetallePage.toggleStatus": 15,
-  // src/app/admin/socios/actions.ts
-  "src/app/admin/socios/actions.ts#createMember": 15,
-  "src/app/admin/socios/actions.ts#deleteMember": 15,
-  "src/app/admin/socios/actions.ts#getMember": 15,
-  "src/app/admin/socios/actions.ts#listMembers": 15,
-  "src/app/admin/socios/actions.ts#setMemberStatus": 15,
-  "src/app/admin/socios/actions.ts#updateMember": 15,
   // src/app/admin/socios/convert-actions.ts
   "src/app/admin/socios/convert-actions.ts#convertLeadToMember": 24,
   "src/app/admin/socios/convert-actions.ts#getConvertPrefill": 24,
-  // src/app/admin/socios/nuevo/page.tsx
-  "src/app/admin/socios/nuevo/page.tsx#NuevoSocioPage.onSubmit": 15,
-  // src/app/admin/turnos/actions.ts
-  "src/app/admin/turnos/actions.ts#bookAppointment": 15,
-  "src/app/admin/turnos/actions.ts#deleteAppointment": 15,
-  "src/app/admin/turnos/actions.ts#getAppointment": 15,
-  "src/app/admin/turnos/actions.ts#getContactNames": 15,
-  "src/app/admin/turnos/actions.ts#getDoctorAgenda": 15,
-  "src/app/admin/turnos/actions.ts#getFreeSlots": 15,
-  "src/app/admin/turnos/actions.ts#getLinkCodes": 15,
-  "src/app/admin/turnos/actions.ts#getRescheduleSlots": 15,
-  "src/app/admin/turnos/actions.ts#listAppointments": 15,
-  "src/app/admin/turnos/actions.ts#rescheduleAppointment": 15,
-  "src/app/admin/turnos/actions.ts#searchContacts": 15,
-  "src/app/admin/turnos/actions.ts#setAppointmentStatus": 15,
-  "src/app/admin/turnos/actions.ts#updateAppointmentDetails": 15,
   // src/app/api/admin/badges/route.ts
   "src/app/api/admin/badges/route.ts#GET": 24,
   // src/app/api/cron/inactividad/route.ts
