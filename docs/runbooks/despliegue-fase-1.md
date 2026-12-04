@@ -79,3 +79,7 @@ Las migraciones 0001 a 0034 no se editan. Si en staging la 0029 falla en `alter 
 4. Si no se puede mover la extensión, **no despliegues**: hace falta una migración nueva (0035) que trate ese caso, revisada y ensayada.
 
 Hacé este ensayo en staging. Nunca descubras este problema en producción.
+
+## Config de Auth del proyecto hospedado
+
+Signup desactivado, MFA TOTP activado y Confirm email desactivado se replican a mano en el dashboard: ver `auth-config-hospedado.md`.
