@@ -49,7 +49,8 @@ describe("tenant_id en el catálogo", () => {
     }
   });
 
-  test("(e) cada tabla tiene su índice (tenant_id) y sus dos triggers", async () => {
+  // 0041 borró `<t>_tenant_default` (fallback): queda solo el trigger que impide cambiar tenant_id.
+  test("(e) cada tabla tiene su índice (tenant_id) y su trigger de tenant_id inmutable (sin trigger de fallback)", async () => {
     for (const t of tables) {
       const idx = await db.query(
         "select indexdef from pg_indexes where schemaname='public' and tablename=$1 and indexname=$2",
@@ -63,7 +64,7 @@ describe("tenant_id en el catálogo", () => {
         [t, [`${t}_tenant_default`, `${t}_tenant_immutable`]],
       );
       const byName = Object.fromEntries(trg.rows.map((r) => [r.tgname, r.def as string]));
-      expect(byName[`${t}_tenant_default`], t).toMatch(/BEFORE INSERT .*tenant_default_fallback\(\)/);
+      expect(byName[`${t}_tenant_default`], t).toBeUndefined();
       expect(byName[`${t}_tenant_immutable`], t).toMatch(/BEFORE UPDATE OF tenant_id .*forbid_tenant_change\(\)/);
     }
   });
@@ -112,19 +113,19 @@ describe("comportamiento de los triggers", () => {
     expect(r.rowCount).toBe(1);
   });
 
-  test("(c) insert sin tenant_id con dos ONG activas falla: tenant_id requerido", async () => {
+  test("(c) insert de service_role sin tenant_id falla (null en tenant_id)", async () => {
     const r = await serviceRest().insert("suppliers", { name: "sin-tenant" });
     expect(r.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(r.error ?? r.rows)).toMatch(/tenant_id requerido/);
+    expect(JSON.stringify(r.error ?? r.rows)).toMatch(/null value in column \\"tenant_id\\"/);
   });
 
-  test("(c) con TGG como única ONG no cancelada el insert sin tenant_id cae en TGG", async () => {
+  // Antes de 0041 el fallback lo mandaba a TGG; ahora falla igual que con varias ONG.
+  test("(c) con TGG como única ONG no cancelada, el insert sin tenant_id también falla (sin fallback)", async () => {
     await db.query("begin");
     try {
       await onlyTgg(db);
       await db.query("set local role service_role");
-      const { rows } = await db.query("insert into public.suppliers (name) values ('solo-tgg') returning tenant_id");
-      expect(rows[0].tenant_id).toBe(TGG);
+      await expect(db.query("insert into public.suppliers (name) values ('solo-tgg')")).rejects.toThrow(/tenant_id/);
     } finally {
       await db.query("rollback");
     }
@@ -247,7 +248,7 @@ describe("handle_new_user: perfil en el tenant correcto (fail closed)", () => {
     try {
       await onlyTggPlusProvisioningE();
       const id = await newUser("zz-e3@isolation.invalid");
-      // tenant explícito: con E en provisioning el fallback ya no elige TGG (0034)
+      // tenant explícito (desde 0041 no hay fallback)
       await db.query("insert into public.profiles (id, role, tenant_id) values ($1, 'paciente', $2)", [id, TGG]);
       await expect(
         db.query("update auth.users set raw_app_meta_data = $2 where id = $1", [id, JSON.stringify({ tenant_id: E })]),
@@ -268,16 +269,19 @@ describe("handle_new_user: perfil en el tenant correcto (fail closed)", () => {
     }
   });
 
-  test("upsert de profiles con TGG como única ONG no cancelada sigue cayendo en TGG", async () => {
+  // Antes de 0041 este upsert sin tenant_id caía en TGG por el fallback. Ahora falla: el perfil lo crea el trigger de
+  // auth (con app_metadata) o el servidor con tenant_id explícito.
+  test("upsert de profiles sin tenant_id con TGG como única ONG no cancelada: falla (sin fallback)", async () => {
     await db.query("begin");
     try {
       await onlyTgg(db);
       const id = await newUser("zz-ups@isolation.invalid");
-      await db.query(
-        "insert into public.profiles (id, full_name, role) values ($1, 'U', 'paciente') on conflict (id) do update set full_name = excluded.full_name, role = excluded.role",
-        [id],
-      );
-      expect((await db.query("select tenant_id from public.profiles where id = $1", [id])).rows).toEqual([{ tenant_id: TGG }]);
+      await expect(
+        db.query(
+          "insert into public.profiles (id, full_name, role) values ($1, 'U', 'paciente') on conflict (id) do update set full_name = excluded.full_name, role = excluded.role",
+          [id],
+        ),
+      ).rejects.toThrow(/tenant_id/);
     } finally {
       await db.query("rollback");
     }

@@ -8,7 +8,8 @@ import type { Client } from "pg";
 // - Storage: la cobertura de un bucket es por coincidencia de texto (id del bucket + foldername); no
 //   valida que el prefijo sea la ONG ni mira buckets.public (los públicos se leen sin RLS).
 // - Privilegios: no se controlan grants de columna, secuencias ni los de `authenticated` sobre tablas. Sí se controla
-//   EXECUTE de funciones de public para `authenticated` y `tenant_service` contra exec.allowlist.json.
+//   EXECUTE de funciones de public para `authenticated` y `tenant_service` contra exec.allowlist.json, y los
+//   privilegios y políticas de `tenant_service` sobre tablas y vistas de public contra tenant-service-grants.json.
 // - Funciones definer: no se verifica que "verifiquen la ONG" en su cuerpo (spec §12.2), solo parámetros
 //   de tenant y search_path. (btree_gist vive en `extensions` desde 0029: sus funciones ya no cuentan en anon_privilege.)
 
@@ -24,7 +25,9 @@ export type GapKind =
   | "anon_privilege"
   | "view_bypasses_rls"
   | "unexpected_execute"
-  | "stale_execute_allowlist";
+  | "stale_execute_allowlist"
+  | "unexpected_tenant_service_grant"
+  | "missing_tenant_service_grant";
 
 export type Gap = { kind: GapKind; object: string };
 
@@ -82,6 +85,23 @@ export async function executableFunctions(db: Client, role: string): Promise<str
     [role],
   );
   return rows.map((r) => r.sig);
+}
+
+const TS_OPS = ["select", "insert", "update", "delete"] as const;
+type TsOp = (typeof TS_OPS)[number];
+const TS_GRANTS_PATH = new URL("./tenant-service-grants.json", import.meta.url);
+
+/**
+ * Privilegios que necesita tenant_service por tabla (versionado; 0040 se genera desde acá y usage-scan.test.ts
+ * lo compara con el código). La guardia exige que la base tenga exactamente esto: ni más ni menos.
+ */
+export function loadTenantServiceGrants(): Record<string, TsOp[]> {
+  return JSON.parse(readFileSync(TS_GRANTS_PATH, "utf8"));
+}
+
+/** ¿tenant_service tiene `op` sobre `table` según tenant-service-grants.json (lo que usa el código)? */
+export function tenantServiceCan(table: string, op: TsOp): boolean {
+  return (loadTenantServiceGrants()[table] ?? []).includes(op);
 }
 
 type PolicyRow = { tablename: string; policyname: string; permissive: string; cmd: string; roles: string[]; qual: string | null; with_check: string | null };
@@ -192,6 +212,44 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     const allowed = new Set(allow[role] ?? []);
     for (const f of now) if (!allowed.has(f)) add("unexpected_execute", `public.${f}@${role}`);
     for (const f of allowed) if (!now.includes(f)) add("stale_execute_allowlist", `public.${f}@${role}`);
+  }
+
+  // tenant_service: privilegios y políticas iguales a tenant-service-grants.json (0040). Por tabla o vista de public
+  // y comando: GRANT del comando ⇔ está en el JSON ⇔ hay una política permisiva `tenant_service_<cmd>` de ese
+  // comando, acotada por tenant_id. Cualquier otra política para tenant_service (p. ej. FOR ALL) también se reporta.
+  const tsGrants = loadTenantServiceGrants();
+  const rels = await db.query<{ name: string; s: boolean; i: boolean; u: boolean; d: boolean; other: boolean }>(`
+    select c.relname as name,
+           has_table_privilege('tenant_service', c.oid, 'select') as s, has_table_privilege('tenant_service', c.oid, 'insert') as i,
+           has_table_privilege('tenant_service', c.oid, 'update') as u, has_table_privilege('tenant_service', c.oid, 'delete') as d,
+           has_table_privilege('tenant_service', c.oid, 'truncate,references,trigger') as other
+    from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')`);
+  const tsPolicies = policies.rows.filter((p) => p.roles.includes("tenant_service"));
+  for (const r of rels.rows) {
+    const want = new Set(tsGrants[r.name] ?? []);
+    const has: Record<TsOp, boolean> = { select: r.s, insert: r.i, update: r.u, delete: r.d };
+    if (r.other) add("unexpected_tenant_service_grant", `public.${r.name}:truncate/references/trigger`);
+    for (const op of TS_OPS) {
+      const pol = tsPolicies.find(
+        (p) =>
+          p.tablename === r.name &&
+          p.policyname === `tenant_service_${op}` &&
+          p.permissive === "PERMISSIVE" &&
+          p.cmd === op.toUpperCase() &&
+          /tenant_id/.test(`${p.qual ?? ""} ${p.with_check ?? ""}`) &&
+          !(op === "insert" ? isTrivial(p.with_check) : isTrivial(p.qual)),
+      );
+      if (has[op] && !want.has(op)) add("unexpected_tenant_service_grant", `public.${r.name}:${op}`);
+      if (want.has(op) && (!has[op] || !pol)) add("missing_tenant_service_grant", `public.${r.name}:${op}`);
+    }
+  }
+  for (const p of tsPolicies) {
+    const op = p.cmd.toLowerCase() as TsOp;
+    const ok = TS_OPS.includes(op) && p.policyname === `tenant_service_${op}` && (tsGrants[p.tablename] ?? []).includes(op);
+    if (!ok) add("unexpected_tenant_service_grant", `public.${p.tablename}:policy ${p.policyname}`);
+  }
+  for (const t of Object.keys(tsGrants)) {
+    if (!rels.rows.some((r) => r.name === t)) add("missing_tenant_service_grant", `public.${t}:no existe`);
   }
 
   return [...gaps.values()].sort((a, b) => gapKey(a).localeCompare(gapKey(b)));

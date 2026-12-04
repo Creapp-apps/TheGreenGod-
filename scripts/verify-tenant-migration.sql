@@ -1,4 +1,4 @@
--- Verificación de integridad de la migración multi-ONG (0026–0038). SOLO LECTURA.
+-- Verificación de integridad de la migración multi-ONG (0026–0041). SOLO LECTURA.
 --
 -- Uso (base local):
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < scripts/verify-tenant-migration.sql
@@ -272,6 +272,26 @@ begin
     and conname in ('tenant_domains_verified_status_ck', 'tenant_domains_primary_verified_ck', 'tenant_domains_hostname_ck');
   if n = 3 then raise notice 'PASS  3 checks de tenant_domains (estado, primario verificado, hostname) validados';
   else raise notice 'FAIL  checks de tenant_domains validados: % de 3', n; fails := fails + 1; end if;
+
+  -- ---------- 10. tenant_service con permisos mínimos (0040) y sin fallback (0041) ----------
+  select string_agg(tablename, ', ' order by tablename) into bad
+  from pg_policies where schemaname = 'public' and (policyname = 'tenant_service_all' or ('tenant_service' = any(roles) and cmd = 'ALL'));
+  if bad is null then raise notice 'PASS  ninguna política FOR ALL para tenant_service (0040)';
+  else raise notice 'FAIL  políticas FOR ALL de tenant_service en: %', bad; fails := fails + 1; end if;
+
+  select string_agg(c.relname, ', ' order by c.relname) into bad
+  from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+    and (c.relname = any (platform) or c.relname = 'tenant_users' or c.relkind <> 'r')
+    and has_table_privilege('tenant_service', c.oid, 'select,insert,update,delete,truncate,references,trigger');
+  if bad is null then raise notice 'PASS  tenant_service sin privilegios en tablas de plataforma, tenant_users ni vistas';
+  else raise notice 'FAIL  tenant_service con privilegios en: %', bad; fails := fails + 1; end if;
+
+  select count(*) into n from pg_proc
+  where pronamespace = 'public'::regnamespace and proname in ('sole_active_tenant', 'tenant_default_fallback');
+  select count(*) into m from pg_trigger where not tgisinternal and tgname like '%\_tenant\_default';
+  if n = 0 and m = 0 then raise notice 'PASS  sin fallback de ONG única (funciones y triggers *_tenant_default borrados, 0041)';
+  else raise notice 'FAIL  quedan % funciones y % triggers del fallback', n, m; fails := fails + 1; end if;
 
   -- ---------- resultado ----------
   if fails = 0 then

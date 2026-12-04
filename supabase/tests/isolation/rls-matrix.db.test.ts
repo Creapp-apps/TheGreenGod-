@@ -6,7 +6,7 @@ import { can, type Permission } from "@/lib/auth/permissions";
 import { getDb } from "./db";
 import { pkColumn } from "./fresh";
 import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANTS, type RoleKey, type Seeded, type TenantKey } from "./fixtures";
-import { collectIsolationGaps, PLATFORM_TABLES } from "./guard";
+import { collectIsolationGaps, PLATFORM_TABLES, tenantServiceCan } from "./guard";
 import { localEnv, restAs, serviceRest, signJwt, signTenantServiceJwt, type RestResult } from "./rest";
 
 // Matriz de aislamiento (spec §6.2, §12.3) por la API real (GoTrue + PostgREST), migración 0029.
@@ -73,21 +73,25 @@ async function eachTableRole(roles: RoleKey[], fn: (t: string, r: RoleKey, fails
 }
 
 describe("catálogo: RLS forzada, tenant_isolation y privilegios", () => {
-  test("cada tabla de tenant tiene RLS activada+forzada, tenant_isolation restrictiva y tenant_service_all acotada", async () => {
+  test("cada tabla de tenant tiene RLS activada+forzada, tenant_isolation restrictiva y las políticas de tenant_service acotadas", async () => {
     const fails: string[] = [];
     for (const t of tables) {
       const { rows: c } = await db.query("select relrowsecurity r, relforcerowsecurity f from pg_class where oid = $1::regclass", [`public.${t}`]);
       if (!c[0].r || !c[0].f) fails.push(`${t}: RLS r=${c[0].r} f=${c[0].f}`);
       const { rows: p } = await db.query(
-        "select policyname, permissive, roles::text[] roles, cmd, qual, with_check from pg_policies where schemaname='public' and tablename=$1 and policyname in ('tenant_isolation','tenant_service_all')",
+        "select policyname, permissive, roles::text[] roles, cmd, qual, with_check from pg_policies where schemaname='public' and tablename=$1 and (policyname = 'tenant_isolation' or 'tenant_service' = any(roles))",
         [t],
       );
       const iso = p.find((x) => x.policyname === "tenant_isolation");
       if (!iso || iso.permissive !== "RESTRICTIVE" || iso.cmd !== "ALL" || iso.roles.join() !== "public" || !/current_tenant_id/.test(iso.qual) || !/current_tenant_id/.test(iso.with_check))
         fails.push(`${t}: tenant_isolation inválida ${JSON.stringify(iso)}`);
-      const ts = p.find((x) => x.policyname === "tenant_service_all");
-      if (!ts || ts.permissive !== "PERMISSIVE" || ts.roles.join() !== "tenant_service" || !/current_tenant_id/.test(ts.qual) || !/current_tenant_id/.test(ts.with_check))
-        fails.push(`${t}: tenant_service_all inválida ${JSON.stringify(ts)}`);
+      // 0040: una política permisiva por comando que usa el código, acotada a la ONG del token; nunca FOR ALL
+      for (const ts of p.filter((x) => x.policyname !== "tenant_isolation")) {
+        const cond = ts.cmd === "INSERT" ? ts.with_check : ts.qual;
+        if (ts.permissive !== "PERMISSIVE" || ts.roles.join() !== "tenant_service" || ts.cmd === "ALL" || !/current_tenant_id/.test(cond ?? ""))
+          fails.push(`${t}: política de tenant_service inválida ${JSON.stringify(ts)}`);
+        if (ts.cmd === "UPDATE" && !/current_tenant_id/.test(ts.with_check ?? "")) fails.push(`${t}: ${ts.policyname} sin with check`);
+      }
     }
     report(fails);
   });
@@ -356,6 +360,11 @@ describe("tenant_service (JWT firmado por el servidor)", () => {
       const api = restAs(signTenantServiceJwt(TENANTS[k].id, 300));
       for (const t of tables) {
         const r = await api.select(t, "select=*");
+        // 0040: donde el código no lee por getTenantDb, tenant_service no lee nada
+        if (!tenantServiceCan(t, "select")) {
+          if (r.status !== 403 || r.rows.length) fails.push(`${k}/${t}: esperado 403 (sin select), ${r.status} ${r.rows.length}`);
+          continue;
+        }
         const ids = r.rows.map((x) => String((x as Record<string, unknown>)[pkOf[t]]));
         if (r.status !== 200 || tenantsIn(r).some((x) => x !== TENANTS[k].id) || !ids.includes(idOf(k, t)))
           fails.push(`${k}/${t}: ${r.status} ${tenantsIn(r)} propia=${ids.includes(idOf(k, t))} ${r.error ?? ""}`);

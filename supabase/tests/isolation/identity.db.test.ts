@@ -78,13 +78,7 @@ describe("tenant _platform", () => {
     expect(rows).toEqual([{ slug: "_platform", status: "active" }]);
   });
 
-  test("no rompe el fallback: con TGG y _platform vivas, sole_active_tenant() sigue siendo TGG", async () => {
-    await inTx(async () => {
-      await db.query("update public.tenants set status = 'cancelled' where id not in ($1, $2)", [TGG, PLATFORM_TENANT]);
-      const { rows } = await db.query("select public.sole_active_tenant() as t");
-      expect(rows[0].t).toBe(TGG);
-    });
-  });
+  // El fallback de ONG única (sole_active_tenant) se retiró en 0041: ver tenant-service-trim.db.test.ts.
 });
 
 describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () => {
@@ -346,13 +340,17 @@ describe("con las ONG de prueba sembradas", () => {
       expect(fails).toEqual([]);
     });
 
-    test("tenant_service lee solo las filas de su ONG y no escribe", async () => {
+    // 0040: tenant_users la usa solo el cliente de plataforma (identity/*), nunca getTenantDb → tenant_service no la toca.
+    test("tenant_service no lee ni escribe tenant_users", async () => {
       const api = restAs(signTenantServiceJwt(TENANTS.A.id, 600));
       const sel = await api.select("tenant_users", "select=tenant_id");
-      expect(sel.status).toBe(200);
-      expect(new Set((sel.rows as { tenant_id: string }[]).map((x) => x.tenant_id))).toEqual(new Set([TENANTS.A.id]));
+      expect(sel.status).toBe(403);
+      expect(sel.error ?? "").toMatch(/permission denied/);
       const up = await api.update("tenant_users", `auth_user_id=eq.${uid("A", "paciente")}`, { login_email: "otro@ong.test" });
       expect(up.rows.length).toBe(0);
+      expect(up.error ?? "").toMatch(/permission denied/);
+      const { rows } = await db.query("select login_email from public.tenant_users where auth_user_id = $1", [uid("A", "paciente")]);
+      expect(rows).toEqual([{ login_email: seedEmail("A", "paciente") }]);
     });
   });
 

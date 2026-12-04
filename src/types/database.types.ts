@@ -1127,9 +1127,6 @@ isOneToOne: false
 "set_primary_domain":
 { Args: { "p_domain_id": string }; Returns: undefined
                            },
-"sole_active_tenant":
-{ Args: Record<PropertyKey, never>; Returns: string
-                           },
 "tenant_is_active":
 { Args: { "p_tenant": string }; Returns: boolean
                            },

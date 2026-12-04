@@ -8,7 +8,8 @@ import { PLATFORM_TENANT_ID } from "./constants";
 /**
  * Cliente de datos de UNA ONG (§6.3, §20 Q-B). Dos implementaciones tras la misma interfaz:
  * - plan A (`jwt`): cliente con la clave anónima y un JWT HS256 de 30 s con `role = tenant_service` y claim
- *   `tenant_id`. PostgREST adopta el rol y la RLS de la base aísla (política `tenant_service_all`, migración 0029).
+ *   `tenant_id`. PostgREST adopta el rol y la RLS de la base aísla (políticas `tenant_service_<comando>`, 0040: solo
+ *   los comandos que usa el código, ver supabase/tests/isolation/tenant-service-grants.json).
  * - plan B (`filter`): cliente de plataforma envuelto; agrega `tenant_id=eq.<ONG>` a select/update/delete.
  * En los dos, insert/upsert llevan `tenant_id` de la ONG en cada fila y lanzan si una fila trae otro.
  * Falla cerrado: sin TENANT_DB_MODE válido, sin secreto, o con tenant inválido o `_platform` → lanza.

@@ -192,7 +192,7 @@ export async function listMembers(filter?: {
   const supabase = getTenantDb(profile.tenantId);
   let ownContacts: string[] | null = null;
   if (scope !== "all") {
-    ownContacts = [...(await patientContactIds(supabase as never, scope))];
+    ownContacts = [...(await patientContactIds(supabase, scope))];
     if (ownContacts.length === 0) return [];
   }
   let query = supabase
@@ -239,7 +239,7 @@ export async function getMember(
     .maybeSingle();
   if (!data) return null;
   const m = data as unknown as Omit<MemberDetail, "lead">;
-  if (scope !== "all" && !(await patientContactIds(supabase as never, scope)).has((data as { contact_id: string }).contact_id)) {
+  if (scope !== "all" && !(await patientContactIds(supabase, scope)).has((data as { contact_id: string }).contact_id)) {
     return null;
   }
   return { ...m, lead: m.source_lead_id ? { id: m.source_lead_id } : null };

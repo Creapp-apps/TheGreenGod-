@@ -206,6 +206,24 @@ describe("meta: la guardia se pone roja ante una migración futura incompleta (t
     expect(nuevas).toContain("stale_execute_allowlist:public.is_staff()@authenticated");
   });
 
+  // tenant_service contra tenant-service-grants.json (0040): case_events solo tiene insert; contacts no tiene delete.
+  test.each([
+    ["DELETE de más en una tabla donde solo inserta", "grant delete on public.case_events to tenant_service", "unexpected_tenant_service_grant:public.case_events:delete"],
+    [
+      "política FOR ALL para tenant_service (aunque no haya GRANT nuevo)",
+      `create policy tenant_service_all on public.contacts as permissive for all to tenant_service
+         using (tenant_id = (select public.current_tenant_id())) with check (tenant_id = (select public.current_tenant_id()))`,
+      "unexpected_tenant_service_grant:public.contacts:policy tenant_service_all",
+    ],
+    ["SELECT en una tabla sin uso (finance_categories)", "grant select on public.finance_categories to tenant_service", "unexpected_tenant_service_grant:public.finance_categories:select"],
+    ["SELECT en una vista", "grant select on public.supply_stock to tenant_service", "unexpected_tenant_service_grant:public.supply_stock:select"],
+    ["TRUNCATE (saltea la RLS)", "grant truncate on public.contacts to tenant_service", "unexpected_tenant_service_grant:public.contacts:truncate/references/trigger"],
+    ["quitar un GRANT que el código usa", "revoke insert on public.case_events from tenant_service", "missing_tenant_service_grant:public.case_events:insert"],
+    ["borrar la política de un comando que el código usa", "drop policy tenant_service_update on public.contacts", "missing_tenant_service_grant:public.contacts:update"],
+  ])("tenant_service: %s → la guardia lo reporta", async (_n, sql, gap) => {
+    expect(await inTx(sql, newGaps)).toContain(gap);
+  });
+
   test("una función nueva sin grants no queda ejecutable por authenticated (default privileges de 0034)", async () => {
     const nuevas = await inTx("create function public.zz_future_fn() returns int language sql set search_path = public as $$ select 1 $$", newGaps);
     expect(nuevas.filter((k) => k.includes("zz_future_fn"))).toEqual([]);

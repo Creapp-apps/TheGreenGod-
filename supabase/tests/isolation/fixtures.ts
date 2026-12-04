@@ -20,8 +20,8 @@ export const TENANTS: Record<TenantKey, { id: string; slug: string; status: "act
 const TGG_ID = "00000000-0000-4000-8000-000000000001";
 
 /**
- * Deja a TGG como la única ONG no cancelada: la condición del fallback `sole_active_tenant()` desde 0034
- * (una ONG suspendida o en `provisioning` ya cuenta como segunda ONG). Dentro de una transacción que se
+ * Deja a TGG como la única ONG no cancelada (era la condición del fallback de ONG única, retirado en 0041; los tests
+ * la usan para probar que sin fallback igual falla). Dentro de una transacción que se
  * revierte, alcanza con llamarla; fuera de una transacción, llamar a la función que devuelve (en un finally).
  */
 export async function onlyTgg(db: Client): Promise<() => Promise<void>> {

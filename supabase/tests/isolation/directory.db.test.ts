@@ -100,9 +100,9 @@ describe("funciones de plataforma visibles a authenticated", () => {
   const canExecute = async (role: string, sig: string) =>
     (await db.query("select has_function_privilege($1, $2, 'execute') as ok", [role, sig])).rows[0].ok as boolean;
 
-  test("sole_active_tenant(): authenticated ya no la ejecuta (solo la usa el trigger definer tenant_default_fallback)", async () => {
-    expect(await canExecute("authenticated", "public.sole_active_tenant()")).toBe(false);
-    expect(await canExecute("service_role", "public.sole_active_tenant()")).toBe(true);
+  test("sole_active_tenant(): ya no existe (0041 retiró el fallback)", async () => {
+    const { rows } = await db.query("select to_regprocedure('public.sole_active_tenant()') as f");
+    expect(rows[0].f).toBeNull();
   });
 
   test("tenant_is_active(uuid): authenticated la sigue ejecutando (la llama current_tenant_id, que es invoker)", async () => {

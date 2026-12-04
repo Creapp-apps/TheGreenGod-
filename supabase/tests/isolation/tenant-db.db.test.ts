@@ -1,8 +1,10 @@
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { getTenantDb, signTenantServiceToken, TENANT_TABLES, TenantInactiveError, type TenantDb, type TenantTable } from "@/lib/tenant/db";
+import { embeddedTables } from "@/lib/tenant/usage-scan";
 import { getDb } from "./db";
 import { cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { tenantServiceCan } from "./guard";
 import { localEnv, restAs } from "./rest";
 import { SEEDED_TABLES } from "./seed-catalog";
 
@@ -75,6 +77,11 @@ describe("getTenantDb — contrato común (PostgREST real)", () => {
     const tdb = tenantDb(mode, A);
     for (const t of TABLES) {
       const { data, error } = await tdb.from(t).select("tenant_id");
+      // 0040: en el plan A, tenant_service no lee las tablas que el código no lee (el plan B usa service_role)
+      if (mode === "jwt" && !tenantServiceCan(t, "select")) {
+        expect(error?.code, t).toBe("42501");
+        continue;
+      }
       expect(error, t).toBeNull();
       const rows = (data ?? []) as { tenant_id: string }[];
       expect(rows.length, t).toBeGreaterThanOrEqual(1);
@@ -104,19 +111,29 @@ describe("getTenantDb — contrato común (PostgREST real)", () => {
     expect(await fingerprint(B)).toBe(before);
   }, T);
 
+  // doctors: el código hace los cuatro comandos (tenant-service-grants.json), así que funciona igual en los dos planes.
   test.each(MODES)("%s: lecturas y escrituras propias funcionan (insert → select → update → delete)", async (mode) => {
+    expect(["select", "insert", "update", "delete"].every((op) => tenantServiceCan("doctors", op as "select"))).toBe(true);
     const tdb = tenantDb(mode, A);
     const name = `Contrato ${mode} ${Date.now()}`;
-    const ins = await tdb.from("contacts").insert({ display_name: name }).select("id, tenant_id").single();
+    const ins = await tdb.from("doctors").insert({ full_name: name }).select("id, tenant_id").single();
     expect(ins.error).toBeNull();
     expect(ins.data?.tenant_id).toBe(A);
     const id = ins.data!.id;
-    const upd = await tdb.from("contacts").update({ display_name: `${name} (editado)` }).eq("id", id).select("display_name");
-    expect(upd.data).toEqual([{ display_name: `${name} (editado)` }]);
-    const del = await tdb.from("contacts").delete().eq("id", id).select("id");
+    const upd = await tdb.from("doctors").update({ full_name: `${name} (editado)` }).eq("id", id).select("full_name");
+    expect(upd.data).toEqual([{ full_name: `${name} (editado)` }]);
+    const del = await tdb.from("doctors").delete().eq("id", id).select("id");
     expect(del.data).toEqual([{ id }]);
-    const { rows } = await db.query("select count(*)::int as n from public.contacts where id = $1", [id]);
+    const { rows } = await db.query("select count(*)::int as n from public.doctors where id = $1", [id]);
     expect(rows[0].n).toBe(0);
+  }, T);
+
+  test("jwt: un comando que el código no usa falla aunque la fila sea propia (contacts no se borra; 0040)", async () => {
+    expect(tenantServiceCan("contacts", "delete")).toBe(false);
+    const del = await tenantDb("jwt", A).from("contacts").delete().eq("id", seeded.rowIds.A.contacts).select("id");
+    expect(del.error?.code).toBe("42501");
+    const { rows } = await db.query("select count(*)::int as n from public.contacts where id = $1", [seeded.rowIds.A.contacts]);
+    expect(rows[0].n).toBe(1);
   }, T);
 
   test.each(MODES)("%s: tenant_id ajeno en el cuerpo → rechazado antes de enviar; B intacto", async (mode) => {
@@ -230,7 +247,11 @@ describe("select con embebidos — los dos planes", () => {
     const tdb = tenantDb(mode, A);
     for (const [table, sel] of USED) {
       const { error } = await tdb.from(table).select(sel as never);
-      expect(error, `${table}: ${sel}`).toBeNull();
+      // 0040: en el plan A solo andan si tenant_service lee todas las tablas del select (algunos de estos selects
+      // los hace el cliente de sesión, no getTenantDb: finanzas)
+      const all = [table, ...embeddedTables(sel)];
+      if (mode === "jwt" && !all.every((t) => tenantServiceCan(t, "select"))) expect(error?.code, `${table}: ${sel}`).toBe("42501");
+      else expect(error, `${table}: ${sel}`).toBeNull();
     }
   }, T);
 });

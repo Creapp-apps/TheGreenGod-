@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
 import { pkColumn } from "./fresh";
 import { asUser, cleanupTenants, ROLE_KEYS, seedTenants, TENANTS, type Seeded, type TenantKey } from "./fixtures";
-import { PLATFORM_TABLES } from "./guard";
+import { PLATFORM_TABLES, tenantServiceCan } from "./guard";
 import { localEnv, restAs, serviceRest, signTenantServiceJwt, type RestResult } from "./rest";
 
 // Casos de borde del aislamiento (spec §12.3): filtros que intentan ampliar, orden/paginación, conteos,
@@ -75,6 +75,11 @@ describe("filtros, orden y paginación que intentan ampliar", () => {
       for (const [who, api] of Object.entries(apis)) {
         for (const q of queries) {
           const r = await api.select(t, q);
+          // 0040: tenant_service no lee las tablas que el código no lee por getTenantDb (permiso denegado, sin filas)
+          if (who === "tenant_service" && !tenantServiceCan(t, "select")) {
+            if (r.status !== 403 || r.rows.length || !/permission denied/.test(r.error ?? "")) fails.push(`${t} ${who} ${q}: esperado 403, ${r.status} ${r.error ?? ""}`);
+            continue;
+          }
           if (r.status !== 200) fails.push(`${t} ${who} ${q}: status ${r.status} ${r.error ?? ""}`);
           if (tenantsIn(r).some((x) => x !== A)) fails.push(`${t} ${who} ${q}: ${tenantsIn(r)}`);
           // control positivo: las consultas de orden/paginación e in.(A,B,C) sí traen filas propias

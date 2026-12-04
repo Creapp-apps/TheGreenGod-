@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { getDb } from "./db";
-import { asUser, cleanupTenants, onlyTgg, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
 import { PLATFORM_TABLES } from "./guard";
 import { serviceRest } from "./rest";
 
@@ -307,28 +307,26 @@ describe("(f) un expediente activo por contacto y por ONG", () => {
   });
 });
 
-describe("upserts de la app con claves por ONG (PostgREST real, TGG como única ONG no cancelada)", () => {
+// Desde 0041 no hay fallback de ONG única: la app (getTenantDb) pone tenant_id en cada fila, igual que acá.
+describe("upserts de la app con claves por ONG (PostgREST real, tenant_id en la fila como lo pone getTenantDb)", () => {
   test("business_settings sin onConflict (PK) e inbox con tenant_id,channel,external_id / tenant_id,external_id", async () => {
     const key = `seed_upsert_${tag()}`;
     const ext = `ext-up-${tag()}`;
     const svc = serviceRest();
-    // PostgREST no ve una transacción abierta: el cambio de estado se confirma y se deshace en el finally
-    let restore: () => Promise<void> = async () => {};
     try {
-      restore = await onlyTgg(db);
-      expect((await svc.upsert("business_settings", { key, value: { v: 1 } })).error).toBeUndefined();
-      const r2 = await svc.upsert("business_settings", { key, value: { v: 2 } });
+      expect((await svc.upsert("business_settings", { tenant_id: TGG, key, value: { v: 1 } })).error).toBeUndefined();
+      const r2 = await svc.upsert("business_settings", { tenant_id: TGG, key, value: { v: 2 } });
       expect(r2.error).toBeUndefined();
       const { rows } = await db.query("select tenant_id, value from public.business_settings where key = $1", [key]);
       expect(rows).toEqual([{ tenant_id: TGG, value: { v: 2 } }]);
 
-      const conv1 = await svc.upsert("conversations", { channel: "whatsapp", external_id: ext }, "tenant_id,channel,external_id");
+      const conv1 = await svc.upsert("conversations", { tenant_id: TGG, channel: "whatsapp", external_id: ext }, "tenant_id,channel,external_id");
       expect(conv1.error).toBeUndefined();
-      const conv2 = await svc.upsert("conversations", { channel: "whatsapp", external_id: ext, contact_name: "N" }, "tenant_id,channel,external_id");
+      const conv2 = await svc.upsert("conversations", { tenant_id: TGG, channel: "whatsapp", external_id: ext, contact_name: "N" }, "tenant_id,channel,external_id");
       expect(conv2.error).toBeUndefined();
       const convId = (conv1.rows[0] as { id: string }).id;
       expect((conv2.rows[0] as { id: string }).id).toBe(convId);
-      const m = { conversation_id: convId, direction: "in", external_id: ext };
+      const m = { tenant_id: TGG, conversation_id: convId, direction: "in", external_id: ext };
       expect((await svc.upsert("messages", m, "tenant_id,external_id")).error).toBeUndefined();
       expect((await svc.upsert("messages", m, "tenant_id,external_id")).error).toBeUndefined();
       const { rows: msgs } = await db.query("select count(*)::int n from public.messages where external_id = $1", [ext]);
@@ -337,7 +335,6 @@ describe("upserts de la app con claves por ONG (PostgREST real, TGG como única 
       await db.query("delete from public.messages where external_id = $1", [ext]);
       await db.query("delete from public.conversations where external_id = $1", [ext]);
       await db.query("delete from public.business_settings where key = $1", [key]);
-      await restore();
     }
   });
 });

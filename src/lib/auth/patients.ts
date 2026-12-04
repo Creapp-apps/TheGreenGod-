@@ -1,8 +1,6 @@
-type Db = {
-  from: (t: string) => {
-    select: (c: string) => { eq: (col: string, v: string) => PromiseLike<{ data: unknown; error: unknown }> };
-  };
-};
+import type { TenantDb } from "@/lib/tenant/db";
+
+type Db = Pick<TenantDb, "from">;
 
 /** Contactos que son "pacientes" de un médico: tienen un turno o un expediente asignado a él. */
 export async function patientContactIds(db: Db, doctorId: string): Promise<Set<string>> {

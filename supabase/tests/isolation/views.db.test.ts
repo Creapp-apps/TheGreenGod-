@@ -66,7 +66,7 @@ describe("vistas del catálogo", () => {
     expect((await collectIsolationGaps(db)).filter((g) => g.kind === "view_bypasses_rls")).toEqual([]);
   });
 
-  test("cada rol de A, B y C y tenant_service: solo filas de su ONG (C nada)", async () => {
+  test("cada rol de A, B y C: solo filas de su ONG (C nada); tenant_service: permiso denegado", async () => {
     const fails: string[] = [];
     const callers: [string, TenantKey, Rest][] = [];
     for (const k of TENANT_KEYS) {
@@ -76,6 +76,11 @@ describe("vistas del catálogo", () => {
     for (const v of views) {
       for (const [who, k, api] of callers) {
         const res = await api.select(v.name, "select=*");
+        // 0040: tenant_service no lee vistas (getTenantDb no las usa): permiso denegado, sin filas
+        if (who.endsWith("tenant_service")) {
+          if (res.status !== 403 || res.rows.length) fails.push(`${v.name} ${who}: esperado 403, ${res.status} ${res.rows.length}`);
+          continue;
+        }
         if (res.status >= 300) {
           fails.push(`${v.name} ${who}: ${res.status} ${res.error}`);
           continue;

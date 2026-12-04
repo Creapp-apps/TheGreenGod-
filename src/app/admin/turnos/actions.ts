@@ -309,7 +309,7 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
   ids = Array.isArray(ids) ? ids.filter(isUuid) : [];
   if (ids.length === 0) return {};
   if (scope !== "all") {
-    const own = await patientContactIds(supabase as never, scope);
+    const own = await patientContactIds(supabase, scope);
     ids = ids.filter((id) => own.has(id));
     if (ids.length === 0) return {};
   }
@@ -328,7 +328,7 @@ export async function getLinkCodes(contactIds: string[]): Promise<Record<string,
   contactIds = Array.isArray(contactIds) ? contactIds.filter(isUuid) : [];
   if (contactIds.length === 0) return {};
   if (scope !== "all") {
-    const own = await patientContactIds(supabase as never, scope);
+    const own = await patientContactIds(supabase, scope);
     contactIds = contactIds.filter((id) => own.has(id));
     if (contactIds.length === 0) return {};
   }

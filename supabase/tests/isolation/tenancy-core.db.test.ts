@@ -145,7 +145,7 @@ describe("tablas de plataforma", () => {
 
   test("las funciones nuevas no son ejecutables por anon", async () => {
     const keys = (await collectIsolationGaps(db)).map(gapKey);
-    for (const f of ["tenant_is_active", "current_tenant_id", "forbid_tenant_change", "tenant_default_fallback", "next_tenant_counter"]) {
+    for (const f of ["tenant_is_active", "current_tenant_id", "forbid_tenant_change", "next_tenant_counter"]) {
       expect(keys).not.toContain(`anon_privilege:public.${f}`);
     }
   });
@@ -195,20 +195,12 @@ describe("next_tenant_counter", () => {
 });
 
 describe("triggers auxiliares", () => {
-  test("forbid_tenant_change y tenant_default_fallback", async () => {
+  test("forbid_tenant_change", async () => {
     await db.query("begin");
     try {
       await db.query("create temp table zz_t (id int, tenant_id uuid) on commit drop");
       await db.query("create trigger a before update on zz_t for each row execute function public.forbid_tenant_change()");
-      await db.query("create trigger b before insert on zz_t for each row execute function public.tenant_default_fallback()");
-      // varias ONG activas y sin claim: debe exigir tenant
-      await db.query("savepoint s1");
-      await expect(db.query("insert into zz_t (id) values (1)")).rejects.toThrow(/tenant_id requerido/);
-      await db.query("rollback to savepoint s1");
-      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", app_metadata: { tenant_id: TENANTS.A.id } })]);
-      await db.query("insert into zz_t (id) values (2)");
-      const { rows } = await db.query("select tenant_id from zz_t where id = 2");
-      expect(rows[0].tenant_id).toBe(TENANTS.A.id);
+      await db.query("insert into zz_t (id, tenant_id) values (2, $1)", [TENANTS.A.id]);
       await expect(db.query("update zz_t set tenant_id = $1 where id = 2", [TENANTS.B.id])).rejects.toThrow(/no se puede modificar/);
     } finally {
       await db.query("rollback");
@@ -216,24 +208,18 @@ describe("triggers auxiliares", () => {
   });
 });
 
-describe("fallback bajo roles reales", () => {
-  const claims = JSON.stringify({ role: "authenticated" }); // sin app_metadata
-
-  /**
-   * one: TGG es la única ONG no cancelada. two: A y B activas. provisioning / suspended: TGG activa + una
-   * segunda ONG en ese estado (desde 0034 cuenta como segunda ONG: el fallback ya no elige TGG).
-   */
-  async function insertAs(role: "authenticated" | "anon", activeCount: "one" | "two" | "provisioning" | "suspended"): Promise<string | Error> {
+// 0041 retiró el fallback de ONG única (tenant_default_fallback + sole_active_tenant). Lo que queda es el default de
+// la columna, `default public.current_tenant_id()`, igual en todas las tablas de negocio (0027).
+describe("sin fallback (0041): tenant_id sale del JWT o el insert falla", () => {
+  /** one: TGG es la única ONG no cancelada (antes, el fallback la elegía). two: A y B activas. */
+  async function insertAs(role: "authenticated" | "anon", activeCount: "one" | "two", appTenant?: string): Promise<string | Error> {
     await db.query("begin");
     try {
-      await db.query("create temp table zz_f (id int, tenant_id uuid) on commit drop");
+      await db.query("create temp table zz_f (id int, tenant_id uuid not null default public.current_tenant_id()) on commit drop");
       await db.query("grant all on zz_f to anon, authenticated");
-      await db.query("create trigger b before insert on zz_f for each row execute function public.tenant_default_fallback()");
-      if (activeCount !== "two") await onlyTgg(db);
-      if (activeCount === "provisioning" || activeCount === "suspended") {
-        await db.query("update public.tenants set status = $2 where id = $1", [TENANTS.C.id, activeCount]);
-      }
-      await db.query("select set_config('request.jwt.claims', $1, true)", [claims]);
+      if (activeCount === "one") await onlyTgg(db);
+      const claims = appTenant ? { role, app_metadata: { tenant_id: appTenant } } : { role };
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
       await db.query(`set local role ${role}`);
       try {
         const { rows } = await db.query("insert into zz_f (id) values (1) returning tenant_id");
@@ -246,46 +232,25 @@ describe("fallback bajo roles reales", () => {
     }
   }
 
-  test.each(["authenticated", "anon"] as const)("%s con una sola ONG activa: usa la única", async (role) => {
-    expect(await insertAs(role, "one")).toBe(TGG);
+  test("authenticated con la ONG en el JWT: el default pone esa ONG (TGG sola o A con varias activas)", async () => {
+    expect(await insertAs("authenticated", "one", TGG)).toBe(TGG);
+    expect(await insertAs("authenticated", "two", TENANTS.A.id)).toBe(TENANTS.A.id);
   });
 
-  test.each(["authenticated", "anon"] as const)("%s con dos ONG activas: tenant_id requerido", async (role) => {
-    const r = await insertAs(role, "two");
-    expect(r).toBeInstanceOf(Error);
-    expect((r as Error).message).toMatch(/tenant_id requerido/);
-  });
-
-  // 0034: una segunda ONG en provisioning o suspendida ya no deja a TGG como "única": falla cerrado.
   test.each([
-    ["authenticated", "provisioning"],
-    ["anon", "provisioning"],
-    ["authenticated", "suspended"],
-    ["anon", "suspended"],
-  ] as const)("%s con TGG activa y otra ONG en %s: tenant_id requerido (no cae en TGG)", async (role, state) => {
-    const r = await insertAs(role, state);
+    ["authenticated", "one"],
+    ["anon", "one"],
+    ["authenticated", "two"],
+    ["anon", "two"],
+  ] as const)("%s sin ONG en el JWT (%s): falla por tenant_id null, nunca cae en TGG", async (role, n) => {
+    const r = await insertAs(role, n);
     expect(r).toBeInstanceOf(Error);
-    expect((r as Error).message).toMatch(/tenant_id requerido/);
+    expect((r as Error).message).toMatch(/tenant_id/);
   });
 
-  test("sole_active_tenant: TGG solo si es la única ONG no cancelada", async () => {
-    await db.query("begin");
-    try {
-      const sole = async () => (await db.query("select public.sole_active_tenant() as t")).rows[0].t;
-      expect(await sole()).toBeNull(); // A y B activas, C suspendida
-      await onlyTgg(db);
-      expect(await sole()).toBe(TGG);
-      await db.query("update public.tenants set status = 'provisioning' where id = $1", [TENANTS.C.id]);
-      expect(await sole()).toBeNull();
-      await db.query("update public.tenants set status = 'suspended' where id = $1", [TENANTS.C.id]);
-      expect(await sole()).toBeNull();
-      await db.query("update public.tenants set status = 'cancelled' where id = $1", [TENANTS.C.id]);
-      expect(await sole()).toBe(TGG);
-      await db.query("update public.tenants set status = 'suspended' where id = $1", [TGG]);
-      expect(await sole()).toBeNull(); // TGG suspendida: no hay a quién asignar
-    } finally {
-      await db.query("rollback");
-    }
+  test("ninguna tabla tiene ya un trigger que complete tenant_id", async () => {
+    const { rows } = await db.query("select tgrelid::regclass::text t, tgname from pg_trigger where not tgisinternal and tgname like '%\\_tenant\\_default'");
+    expect(rows).toEqual([]);
   });
 });
 
@@ -294,15 +259,15 @@ describe("privilegios de ejecución", () => {
     const { rows } = await db.query("select has_function_privilege($1, $2, 'execute') as ok", [role, sig]);
     return rows[0].ok;
   }
-  test.each(["forbid_tenant_change()", "tenant_default_fallback()"])("authenticated no ejecuta %s", async (sig) => {
-    expect(await canExecute("authenticated", `public.${sig}`)).toBe(false);
+  test("authenticated no ejecuta forbid_tenant_change()", async () => {
+    expect(await canExecute("authenticated", "public.forbid_tenant_change()")).toBe(false);
   });
-  test.each(["current_tenant_id()", "tenant_is_active(uuid)", "next_tenant_counter(text)", "sole_active_tenant()"])("anon no ejecuta %s", async (sig) => {
+  test.each(["current_tenant_id()", "tenant_is_active(uuid)", "next_tenant_counter(text)"])("anon no ejecuta %s", async (sig) => {
     expect(await canExecute("anon", `public.${sig}`)).toBe(false);
   });
-  test("sole_active_tenant(): desde 0036 solo service_role (authenticated no; la llama el trigger definer)", async () => {
-    expect(await canExecute("authenticated", "public.sole_active_tenant()")).toBe(false);
-    expect(await canExecute("service_role", "public.sole_active_tenant()")).toBe(true);
+  test("sole_active_tenant() y tenant_default_fallback() ya no existen (0041)", async () => {
+    const { rows } = await db.query("select to_regprocedure('public.sole_active_tenant()') a, to_regprocedure('public.tenant_default_fallback()') b");
+    expect(rows[0]).toEqual({ a: null, b: null });
   });
   test("next_tenant_counter(text): desde 0034 solo service_role (authenticated no)", async () => {
     expect(await canExecute("authenticated", "public.next_tenant_counter(text)")).toBe(false);
