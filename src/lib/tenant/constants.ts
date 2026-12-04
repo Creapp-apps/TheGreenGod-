@@ -2,6 +2,9 @@
 // En la Fase 1 el servidor usa esta ONG; la Fase 3 la reemplaza por la ONG resuelta en cada request.
 export const DEFAULT_TENANT_ID = "00000000-0000-4000-8000-000000000001";
 export const DEFAULT_TENANT_SLUG = "the-green-god";
+// Hasta F5: integraciones por ONG. Las credenciales de Meta (WhatsApp/Instagram) viven en variables de entorno
+// y pertenecen a esta ONG; el webhook de Meta y los crons no tienen Host ni sesión, así que quedan atados a ella.
+export const LEGACY_INTEGRATION_TENANT_ID = DEFAULT_TENANT_ID;
 // Tenant técnico `_platform` (migración 0035): ahí viven los superadmins. No es una ONG ni tiene datos de ONG.
 export const PLATFORM_TENANT_ID = "00000000-0000-4000-8000-0000000000ff";
 // Slug y nombre con los que el proxy firma el host de plataforma (getTenant los devuelve tal cual).

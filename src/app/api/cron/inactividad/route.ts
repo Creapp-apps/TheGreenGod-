@@ -9,8 +9,11 @@ import { freshSession } from "@/lib/bot/state-machine";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessage } from "@/lib/meta/send";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
+import { getTenantDb } from "@/lib/tenant/db";
 
+// Sin Host ni sesión: hasta la Fase 5 (integraciones por ONG) opera SOLO la ONG dueña de las credenciales de
+// WhatsApp (LEGACY_INTEGRATION_TENANT_ID), siempre por getTenantDb.
 // Reloj de inactividad del bot: a los 30 min sin respuesta avisa; 5 min después cierra.
 // Cada paso se RECLAMA con un único UPDATE condicional, así dos ejecuciones simultáneas
 // no mandan el mismo mensaje dos veces. No se registran ids, textos ni teléfonos.
@@ -55,7 +58,7 @@ async function deliver(c: Candidate, m: OutMessage): Promise<Delivery> {
     return "sendFailed";
   }
   try {
-    await recordOutbound({ conversationId: c.id, text: renderPlainText(m), messageExternalId: messageId });
+    await recordOutbound(LEGACY_INTEGRATION_TENANT_ID, { conversationId: c.id, text: renderPlainText(m), messageExternalId: messageId });
   } catch {
     console.error("[cron inactividad] falló un registro");
     return "recordFailed";
@@ -68,7 +71,7 @@ export async function GET(request: Request) {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const db = createAdminClient();
+  const db = getTenantDb(LEGACY_INTEGRATION_TENANT_ID);
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const waitingLimit = new Date(now - NUDGE_AFTER_MS).toISOString();

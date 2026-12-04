@@ -1,4 +1,4 @@
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import type { Channel } from "./types";
 
 export type InboundMessage = {
@@ -16,11 +16,12 @@ export type InboundMessage = {
 
 // Guarda un mensaje entrante: upsert de la conversación (sin vista previa ni
 // marcas) + insert del mensaje + actualización de la conversación si es nuevo.
-// Idempotente por messages.external_id. Usa service_role (lo llama el webhook).
+// Idempotente por messages.external_id. Todo va por getTenantDb(tenantId): la ONG la resuelve el webhook
+// (resolveInboundTenant), nunca el texto del mensaje.
 // Devuelve true si el mensaje es NUEVO, false si era un duplicado ignorado
 // (el bot solo corre con mensajes nuevos).
-export async function recordInbound(msg: InboundMessage): Promise<boolean> {
-  const admin = createAdminClient();
+export async function recordInbound(tenantId: string, msg: InboundMessage): Promise<boolean> {
+  const admin = getTenantDb(tenantId);
   const at = msg.at ?? new Date();
   const preview = msg.text ?? (msg.mediaType ? `[${msg.mediaType}]` : "");
 
@@ -40,7 +41,7 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
         ...(msg.contactName ? { contact_name: msg.contactName } : null),
         ...(msg.contactHandle ? { contact_handle: msg.contactHandle } : null),
       },
-      // Unicidad por ONG (0028): tenant_id lo completa el default/fallback de la tabla.
+      // Unicidad por ONG (0028): getTenantDb completa tenant_id en la fila.
       { onConflict: "tenant_id,channel,external_id" },
     )
     .select("id, unread, last_inbound_at")
@@ -109,7 +110,7 @@ export async function recordInbound(msg: InboundMessage): Promise<boolean> {
 }
 
 // Registra un mensaje saliente ya enviado (lo usa el envío desde el panel).
-export async function recordOutbound(params: {
+export async function recordOutbound(tenantId: string, params: {
   conversationId: string;
   text?: string | null;
   mediaUrl?: string | null;
@@ -117,7 +118,10 @@ export async function recordOutbound(params: {
   messageExternalId?: string | null;
   status?: string;
 }): Promise<void> {
-  const admin = createAdminClient();
+  const admin = getTenantDb(tenantId);
+  // messages.conversation_id es una FK simple: se verifica que la conversación sea de ESTA ONG antes de escribir.
+  const { data: conv } = await admin.from("conversations").select("id").eq("id", params.conversationId).maybeSingle();
+  if (!conv) throw new Error("recordOutbound: conversación no encontrada");
   const at = new Date().toISOString();
   await admin.from("messages").insert({
     conversation_id: params.conversationId,

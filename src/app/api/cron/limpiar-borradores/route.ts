@@ -2,25 +2,20 @@ export const runtime = "nodejs"; // usa node:crypto (cron-auth)
 
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { listActiveTenantIds } from "@/lib/platform/tenants";
+import { getTenantDb } from "@/lib/tenant/db";
 
 // Los borradores contienen datos de salud (diagnóstico): no deben quedar vencidos
 // (minimización de datos, Ley 25.326). Vercel Cron llama con Bearer ${CRON_SECRET}.
+// Recorre las ONG ACTIVAS (lista desde el cliente de plataforma) y limpia cada una con getTenantDb(id): los
+// borrados llevan su tenant_id y una ONG que falla no frena a las demás.
 
 const TOKENLESS_TTL_MS = 48 * 60 * 60 * 1000;
+const T = "asociacion_borradores";
 
-export async function GET(request: Request) {
-  if (!isCronAuthorized(request)) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const db = createAdminClient();
-  const now = Date.now();
-  const nowIso = new Date(now).toISOString();
-  const oldIso = new Date(now - TOKENLESS_TTL_MS).toISOString();
-  const T = "asociacion_borradores";
-
-  // Tres borrados secuenciales (sin repetir filas: cada uno ve lo que dejó el anterior).
+/** Tres borrados secuenciales (sin repetir filas: cada uno ve lo que dejó el anterior). Lanza ante un error. */
+async function cleanTenant(tenantId: string, nowIso: string, oldIso: string): Promise<number> {
+  const db = getTenantDb(tenantId);
   const steps = [
     // usados (aunque `data` no se haya limpiado)
     () => db.from(T).delete().not("used_at", "is", null).select("id"),
@@ -29,17 +24,45 @@ export async function GET(request: Request) {
     // abandonados que nunca llegaron a un link
     () => db.from(T).delete().is("token_hash", null).lt("created_at", oldIso).select("id"),
   ];
-
   let deleted = 0;
   for (const step of steps) {
     const { data, error } = await step();
-    if (error) {
-      console.error("[cron limpiar-borradores] error", error.message);
-      return NextResponse.json({ error: "delete_failed", deleted }, { status: 500 });
-    }
+    if (error) throw new Error(error.message);
     deleted += data?.length ?? 0;
   }
+  return deleted;
+}
 
-  console.log(`[cron limpiar-borradores] borrados: ${deleted}`);
-  return NextResponse.json({ deleted });
+export async function GET(request: Request) {
+  if (!isCronAuthorized(request)) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const oldIso = new Date(now - TOKENLESS_TTL_MS).toISOString();
+
+  let tenantIds: string[];
+  try {
+    tenantIds = await listActiveTenantIds();
+  } catch {
+    console.error("[cron limpiar-borradores] no se pudo listar las ONG");
+    return NextResponse.json({ error: "list_failed", deleted: 0 }, { status: 500 });
+  }
+
+  let deleted = 0;
+  let failed = 0;
+  for (const tenantId of tenantIds) {
+    try {
+      deleted += await cleanTenant(tenantId, nowIso, oldIso);
+    } catch (e) {
+      // Una ONG que falla no frena a las demás. Sin ids ni textos en el log.
+      failed++;
+      console.error("[cron limpiar-borradores] falló una ONG", e instanceof Error ? e.message : "error");
+    }
+  }
+
+  console.log(`[cron limpiar-borradores] ONG: ${tenantIds.length}, borrados: ${deleted}, con error: ${failed}`);
+  // 500 si alguna falló (Vercel lo marca), pero después de intentar todas.
+  return NextResponse.json({ deleted, failed }, { status: failed > 0 ? 500 : 200 });
 }

@@ -1,6 +1,6 @@
-import type { createAdminClient } from "@/lib/supabase/admin";
+import type { TenantDb } from "@/lib/tenant/db";
 
-type Db = ReturnType<typeof createAdminClient>;
+type Db = Pick<TenantDb, "from">;
 
 export const REDACTED_TEXT = "[dato de salud omitido]";
 
@@ -26,15 +26,15 @@ export async function redactInboundText(
     if (error) return false;
     const id = (data as { id: string } | null)?.id;
     if (!id) return true;
-    const run = async (table: string, patch: Record<string, string>, rowId: string) => {
+    const run = async (update: () => PromiseLike<{ error: unknown }>) => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const r = await db.from(table).update(patch).eq("id", rowId);
+        const r = await update();
         if (!r.error) return true;
       }
       return false;
     };
-    const m = await run("messages", { text: REDACTED_TEXT }, id);
-    const c = await run("conversations", { last_message_preview: REDACTED_TEXT }, conversationId);
+    const m = await run(() => db.from("messages").update({ text: REDACTED_TEXT }).eq("id", id));
+    const c = await run(() => db.from("conversations").update({ last_message_preview: REDACTED_TEXT }).eq("id", conversationId));
     return m && c;
   } catch {
     return false;

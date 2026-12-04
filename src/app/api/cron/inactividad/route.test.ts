@@ -57,12 +57,14 @@ function makeDb() {
 
 const sendMessage = vi.fn();
 const recordOutbound = vi.fn();
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeDb() }));
+const getTenantDb = vi.fn();
+vi.mock("@/lib/tenant/db", () => ({ getTenantDb: (...a: any[]) => getTenantDb(...a) }));
 vi.mock("@/lib/meta/send", () => ({ sendMessage: (...a: any[]) => sendMessage(...a) }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: (...a: any[]) => recordOutbound(...a) }));
 
 import { GET } from "./route";
 import { COPY } from "@/lib/bot/copy";
+import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -93,6 +95,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   process.env.CRON_SECRET = "s3cret";
   dbCalls = 0;
+  getTenantDb.mockReset().mockImplementation(() => makeDb());
   beforeRelease = null;
   table = [];
   sendMessage.mockReset().mockResolvedValue({ ok: true, messageId: "w1" });
@@ -111,8 +114,22 @@ describe("GET /api/cron/inactividad", () => {
     delete process.env.CRON_SECRET;
     expect((await GET(req("Bearer "))).status).toBe(401);
     expect(dbCalls).toBe(0);
+    expect(getTenantDb).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
     expect(table[0].bot_nudged_at).toBeNull();
+  });
+
+  it("opera solo sobre LEGACY_INTEGRATION_TENANT_ID y la respuesta no incluye credenciales ni ids", async () => {
+    process.env.META_GRAPH_TOKEN = "tok-secreto";
+    table = [conv()];
+    const res = await run();
+    const text = JSON.stringify(await res.json());
+    expect(getTenantDb.mock.calls.every(([id]) => id === LEGACY_INTEGRATION_TENANT_ID)).toBe(true);
+    expect(getTenantDb).toHaveBeenCalled();
+    expect(recordOutbound.mock.calls.every(([id]) => id === LEGACY_INTEGRATION_TENANT_ID)).toBe(true);
+    expect(text).toBe('{"nudged":1,"closed":0}');
+    expect(text).not.toContain("tok-secreto");
+    delete process.env.META_GRAPH_TOKEN;
   });
 
   describe("aviso", () => {
@@ -124,6 +141,7 @@ describe("GET /api/cron/inactividad", () => {
       expect(sendMessage).toHaveBeenCalledTimes(1);
       expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadAviso });
       expect(recordOutbound).toHaveBeenCalledWith(
+        LEGACY_INTEGRATION_TENANT_ID,
         expect.objectContaining({ conversationId: "c1", text: COPY.inactividadAviso, messageExternalId: "w1" }),
       );
       expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
@@ -294,6 +312,7 @@ describe("GET /api/cron/inactividad", () => {
       expect(sendMessage).toHaveBeenCalledTimes(1);
       expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadCierre });
       expect(recordOutbound).toHaveBeenCalledWith(
+        LEGACY_INTEGRATION_TENANT_ID,
         expect.objectContaining({ conversationId: "c1", text: COPY.inactividadCierre }),
       );
     });

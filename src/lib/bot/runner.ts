@@ -1,4 +1,4 @@
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
@@ -11,6 +11,7 @@ import {
   bookAppointmentCore, listAvailableDays, listBookableDoctors, listSlotsForDay, loadClubTz,
 } from "@/lib/turnos/public-booking";
 import type { LeadStatus } from "@/lib/crm/types";
+import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
 import { nodeMessage, nodeOptions } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
@@ -31,7 +32,8 @@ import {
   type BotSession,
 } from "./state-machine";
 
-type Db = ReturnType<typeof createAdminClient>;
+// Cliente de datos de UNA ONG: el bot nunca recibe un cliente sin tenant (ver runBot).
+type Db = TenantDb;
 
 export type RunnerDeps = {
   db: Db;
@@ -82,7 +84,7 @@ const CONV_COLS =
 
 const isTurnoState = (s: BotStateId) => s.startsWith("t_");
 
-/** TurnoDeps reales sobre el cliente admin y la TZ del club. */
+/** TurnoDeps reales sobre el cliente de la ONG y su TZ. */
 export function buildTurnoDeps(db: Db, tz: string): TurnoDeps {
   return {
     listDoctors: () => listBookableDoctors(db),
@@ -170,13 +172,17 @@ function inboxText(m: OutMessage): string {
 }
 
 export async function runBot(
+  tenantId: string,
   conversationId: string,
   inboundText: string | null,
   optionId?: string | null,
   deps: Partial<RunnerDeps> = {},
   inboundMessageId: string | null = null,
 ): Promise<void> {
-  const db = deps.db ?? createAdminClient();
+  // La ONG sale de la conversación resuelta por el webhook, nunca de texto del usuario. Un cliente inyectado
+  // tiene que ser de ESA ONG: si no, se rechaza (el bot no corre con un cliente sin tenant o de otra ONG).
+  if (deps.db && deps.db.tenantId !== tenantId) throw new Error("runBot: el cliente de datos no es de la ONG indicada");
+  const db = deps.db ?? getTenantDb(tenantId);
   const now = deps.now ?? (() => new Date());
   let turnoDeps = deps.turno;
   const getTurno = async () => (turnoDeps ??= buildTurnoDeps(db, await loadClubTz(db)));
@@ -409,7 +415,7 @@ export async function runBot(
 
   const recordSent = async () => {
     for (const { m, messageId } of sent) {
-      await recordOutbound({ conversationId: conv.id, text: inboxText(m), messageExternalId: messageId });
+      await recordOutbound(tenantId, { conversationId: conv.id, text: inboxText(m), messageExternalId: messageId });
     }
   };
 
@@ -427,7 +433,7 @@ export async function runBot(
   const needsLead = Object.keys(leadUpdate).length > 0;
   let { contact_id: contactId, lead_id: leadId } = conv;
   const nowIso = now().toISOString();
-  const convPatch: Record<string, unknown> = {
+  const convPatch: TablesUpdate<"conversations"> = {
     bot_state: JSON.stringify(toStored(session, nowIso)),
     bot_active: !handoff,
     // Espera de respuesta (para el aviso de inactividad); toda persistencia limpia el aviso enviado.
@@ -493,21 +499,21 @@ export async function runBot(
   await recordSent();
 }
 
-/** Resuelve la conversación por canal+external_id y corre el bot. */
+/** Resuelve la conversación (de la ONG indicada) por canal+external_id y corre el bot. */
 export async function maybeRunBot(
+  tenantId: string,
   channel: Channel,
   externalId: string,
   inboundText: string | null,
   optionId?: string | null,
   inboundMessageId?: string | null,
 ): Promise<void> {
-  const admin = createAdminClient();
-  const { data } = await admin
+  const { data } = await getTenantDb(tenantId)
     .from("conversations")
     .select("id")
     .eq("channel", channel)
     .eq("external_id", externalId)
     .maybeSingle();
   if (!data) return;
-  await runBot((data as { id: string }).id, inboundText, optionId, {}, inboundMessageId ?? null);
+  await runBot(tenantId, (data as { id: string }).id, inboundText, optionId, {}, inboundMessageId ?? null);
 }

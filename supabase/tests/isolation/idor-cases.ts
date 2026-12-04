@@ -32,7 +32,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 15;
+export const IDOR_CURRENT_TASK = 17;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -160,6 +160,12 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
       );
     }
   }
+  // Bandeja (Task 16): las conversaciones de B y C quedan tomadas por una persona y con mensajes sin leer, así
+  // cerrar/marcar leído de una conversación ajena sería un cambio visible en la huella (no un no-op trivial).
+  await h.db.query(
+    `update public.conversations set unread = 3, handled_by = 'human', bot_active = false where tenant_id = any($1::uuid[])`,
+    [[h.tenantIdOf("B"), h.tenantIdOf("C")]],
+  );
   for (const [k, token, dni] of [["A", PUBLIC_TOKEN_A, DNI_A], ["B", PUBLIC_TOKEN_B, DNI_B]] as const) {
     const r = await h.db.query(
       `update public.asociacion_borradores set token_hash = $2, expires_at = now() + interval '1 day', used_at = null, data = $3::jsonb
@@ -942,20 +948,197 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Bandeja, bot y webhook de Meta (Task 16) y crons (Task 17) ─────────────────────────────────────────────────
+const ADM = "src/app/admin/actions.ts";
+const CONV = "src/app/admin/conversation-actions.ts";
+const WEBHOOK = "src/app/api/webhooks/meta/route.ts";
+const CRON = "src/app/api/cron";
+const inbox = () => import("@/app/admin/actions");
+const convActions = () => import("@/app/admin/conversation-actions");
+const foreignConvs = (s: Seeded) => [s.rowIds.B.conversations, s.rowIds.C.conversations, RANDOM_ID];
+
+const expectCloseFailed = expectJson({ ok: false, error: "No se pudo cerrar el chat." });
+const expectDeleteFailed = expectJson({ ok: false, error: "No se pudo eliminar el chat." });
+
+/** Corre `fn` con CRON_SECRET puesto y lo restaura. */
+async function withCronSecret<T>(secret: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.CRON_SECRET;
+  if (secret === undefined) delete process.env.CRON_SECRET;
+  else process.env.CRON_SECRET = secret;
+  try {
+    return await fn();
+  } finally {
+    if (prev === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prev;
+  }
+}
+const statusOf = (o: Outcome): number => {
+  if (o.kind !== "value" || !(o.value instanceof Response)) return fail("se esperaba una Response", o);
+  return o.value.status;
+};
+
+/** Un cron: sin cabecera, con un secret equivocado o sin CRON_SECRET configurado → 401 y nada cambia en ninguna ONG. */
+async function assertCron401(h: Harness, handler: (req: Request) => unknown, path: string): Promise<void> {
+  const before = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+  const call = (headers: Record<string, string>) => h.callRoute(handler as never, { method: "GET", path, headers });
+  await withCronSecret("idor-cron-secret", async () => {
+    if (statusOf(await call({})) !== 401) fail(`${path}: sin Authorization debe dar 401`);
+    if (statusOf(await call({ authorization: "Bearer otro-secreto" })) !== 401) fail(`${path}: secret equivocado debe dar 401`);
+    if (statusOf(await call({ authorization: "Bearer " })) !== 401) fail(`${path}: Bearer vacío debe dar 401`);
+  });
+  // sin CRON_SECRET en el entorno: falla cerrado aunque la cabecera diga cualquier cosa
+  await withCronSecret(undefined, async () => {
+    if (statusOf(await call({ authorization: "Bearer undefined" })) !== 401) fail(`${path}: sin CRON_SECRET debe dar 401`);
+    if (statusOf(await call({ authorization: "Bearer " })) !== 401) fail(`${path}: sin CRON_SECRET y Bearer vacío debe dar 401`);
+  });
+  const after = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+  if (JSON.stringify(before) !== JSON.stringify(after)) fail(`${path}: un request sin secret válido cambió datos`);
+}
+
+Object.assign(IDOR_CASES, {
+  // ── Bandeja ──
+  [`${ADM}#getConversationMessages`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await inbox()).getConversationMessages(id),
+    foreignIds: foreignConvs,
+    expectDenied: expectJson([]),
+  },
+  [`${ADM}#markConversationRead`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await inbox()).markConversationRead(id),
+    foreignIds: foreignConvs,
+    expectDenied: expectVoid,
+  },
+  [`${ADM}#sendReply`]: {
+    kind: "by-id",
+    // nada sale a Meta: la conversación ajena no se encuentra antes de cualquier envío
+    run: async (_h, id) => (await inbox()).sendReply(id, "mensaje ajeno"),
+    foreignIds: foreignConvs,
+    expectDenied: expectNoEncontrado,
+  },
+  [`${ADM}#assignConversation`]: {
+    kind: "by-id",
+    // el id ajeno como conversación (a un usuario de A) y como usuario destino de una conversación de A
+    run: async (h, id) => {
+      const m = await inbox();
+      return [await m.assignConversation(id, h.userId), await m.assignConversation(h.seeded.rowIds.A.conversations, id)];
+    },
+    foreignIds: (s, h) => [...foreignConvs(s), ...foreignUserIds(s, h)],
+    expectDenied: (o) => {
+      if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify([undefined, undefined])) fail("assignConversation: se esperaba void sin efecto", o);
+    },
+  },
+  [`${CONV}#closeConversation`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await convActions()).closeConversation(id),
+    foreignIds: foreignConvs,
+    expectDenied: expectCloseFailed,
+  },
+  [`${CONV}#deleteConversation`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await convActions()).deleteConversation(id),
+    foreignIds: foreignConvs,
+    expectDenied: expectDeleteFailed,
+  },
+  [`${CONV}#getDeleteChatInfo`]: {
+    kind: "by-id",
+    // el borrador de B tiene un link vigente (seedPublicFixtures): la respuesta no debe revelarlo
+    run: async (_h, id) => (await convActions()).getDeleteChatInfo(id),
+    foreignIds: foreignConvs,
+    expectDenied: expectJson({ ok: true, pendingSigningLink: false }),
+  },
+
+  // ── Webhook de Meta: sin Host ni sesión; hasta la Fase 5 atado a LEGACY_INTEGRATION_TENANT_ID ──
+  [`${WEBHOOK}#GET`]: {
+    kind: "public",
+    reason: "verificación del webhook de Meta: compara hub.verify_token con META_VERIFY_TOKEN y devuelve el challenge; no lee ni escribe datos de ninguna ONG",
+  },
+  [`${WEBHOOK}#POST`]: {
+    kind: "fixed-tenant",
+    reason: "webhook de Meta sin Host ni sesión: verifica X-Hub-Signature-256 y resuelve la ONG por phone_number_id/page id contra las variables de entorno (LEGACY_INTEGRATION_TENANT_ID hasta la Fase 5); una cuenta desconocida se descarta",
+    assert: async (h) => {
+      const { POST } = await import("@/app/api/webhooks/meta/route");
+      const msgId = `wamid.idor-${uniq()}`;
+      const phone = "5491100000999";
+      const raw = JSON.stringify({
+        object: "whatsapp_business_account",
+        // tenant_id/slug de B en el payload: se ignoran
+        ...spoofB(h),
+        entry: [{ ...spoofB(h), changes: [{ field: "messages", value: {
+          metadata: { phone_number_id: "idor-phone-desconocido" },
+          contacts: [{ wa_id: phone, profile: { name: "Intruso" } }],
+          messages: [{ from: phone, id: msgId, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "hola" } }],
+        } }] }],
+      });
+      const send = (signature?: string) => h.callRoute(POST as never, { method: "POST", path: "/api/webhooks/meta", body: raw, headers: signature ? { "x-hub-signature-256": signature } : {} });
+      const before = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+      // firma ausente o inválida → 401
+      if (statusOf(await send()) !== 401) fail("webhook: sin firma debe dar 401");
+      if (statusOf(await send(`sha256=${"0".repeat(64)}`)) !== 401) fail("webhook: firma inválida debe dar 401");
+      // con la firma correcta (solo si el entorno tiene el secreto) y una cuenta de Meta desconocida: 200 y se descarta
+      const { META_APP_SECRET } = await import("@/lib/meta/config");
+      if (META_APP_SECRET) {
+        const sig = `sha256=${(await import("node:crypto")).createHmac("sha256", META_APP_SECRET).update(raw).digest("hex")}`;
+        if (statusOf(await send(sig)) !== 200) fail("webhook: cuenta desconocida firmada debe responder 200 (y descartarse)");
+      }
+      const { resolveInboundTenant } = await import("@/lib/meta/tenant");
+      if (resolveInboundTenant(JSON.parse(raw)) !== null) fail("webhook: una cuenta de Meta desconocida no debe resolver a ninguna ONG");
+      // ninguna ONG recibió el contacto ni el mensaje
+      await noRows(h, "select tenant_id from public.conversations where external_id = $1", [phone], "webhook: se creó una conversación para una cuenta desconocida");
+      await noRows(h, "select tenant_id from public.messages where external_id = $1", [msgId], "webhook: se guardó un mensaje de una cuenta desconocida");
+      const after = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+      if (JSON.stringify(before) !== JSON.stringify(after)) fail("webhook: un request sin efecto cambió datos de alguna ONG");
+    },
+  },
+
+  // ── Crons: sin Host ni sesión; CRON_SECRET obligatorio y falla cerrado ──
+  [`${CRON}/inactividad/route.ts#GET`]: {
+    kind: "fixed-tenant",
+    reason: "cron sin Host ni sesión: opera solo la ONG dueña de las credenciales de WhatsApp (LEGACY_INTEGRATION_TENANT_ID) por getTenantDb hasta la Fase 5; sin CRON_SECRET válido responde 401",
+    assert: async (h) => {
+      const { GET } = await import("@/app/api/cron/inactividad/route");
+      await assertCron401(h, GET, "/api/cron/inactividad");
+      // con el secret válido corre sobre la ONG legada: las demás ONG y `_platform` quedan intactas (el arnés lo verifica)
+      const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/inactividad", headers: { authorization: "Bearer idor-cron-secret" } }));
+      if (statusOf(out) !== 200) fail("inactividad: con el secret válido debe responder 200", out);
+      const body = JSON.stringify(await (out as { value: Response }).value.json());
+      if (!/^\{"nudged":\d+,"closed":\d+\}$/.test(body)) fail("inactividad: la respuesta solo lleva contadores", body);
+      if ((await rowsOf(h, "select id from public.conversations where tenant_id = $1 and bot_nudged_at is not null", [h.tenantId])).length) fail("inactividad: tocó conversaciones de A");
+    },
+  },
+  [`${CRON}/instagram-sync/route.ts#GET`]: {
+    kind: "fixed-tenant",
+    reason: "cron sin Host ni sesión: sondea Instagram con las credenciales de entorno y escribe solo en la ONG dueña de esas credenciales (LEGACY_INTEGRATION_TENANT_ID) hasta la Fase 5; sin CRON_SECRET válido responde 401",
+    assert: async (h) => {
+      const { GET } = await import("@/app/api/cron/instagram-sync/route");
+      await assertCron401(h, GET, "/api/cron/instagram-sync");
+      const prev = process.env.IG_POLLING;
+      process.env.IG_POLLING = "off"; // sin red: con el secret válido solo se comprueba que responde y no filtra credenciales
+      try {
+        const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/instagram-sync", headers: { authorization: "Bearer idor-cron-secret" } }));
+        if (statusOf(out) !== 200) fail("instagram-sync: con el secret válido debe responder 200", out);
+        if (JSON.stringify(await (out as { value: Response }).value.json()) !== '{"skipped":true}') fail("instagram-sync: respuesta inesperada");
+      } finally {
+        if (prev === undefined) delete process.env.IG_POLLING;
+        else process.env.IG_POLLING = prev;
+      }
+    },
+  },
+  [`${CRON}/limpiar-borradores/route.ts#GET`]: {
+    kind: "fixed-tenant",
+    reason: "cron sin Host ni sesión: lista las ONG activas desde el cliente de plataforma y limpia cada una con getTenantDb(id) (una que falla no frena a las demás); sin CRON_SECRET válido responde 401 sin tocar la base",
+    assert: async (h) => {
+      const { GET } = await import("@/app/api/cron/limpiar-borradores/route");
+      await assertCron401(h, GET, "/api/cron/limpiar-borradores");
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
  * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
  */
 export const IDOR_PENDING: Record<string, number> = {
-  // src/app/admin/actions.ts
-  "src/app/admin/actions.ts#assignConversation": 16,
-  "src/app/admin/actions.ts#getConversationMessages": 16,
-  "src/app/admin/actions.ts#markConversationRead": 16,
-  "src/app/admin/actions.ts#sendReply": 16,
-  // src/app/admin/conversation-actions.ts
-  "src/app/admin/conversation-actions.ts#closeConversation": 16,
-  "src/app/admin/conversation-actions.ts#deleteConversation": 16,
-  "src/app/admin/conversation-actions.ts#getDeleteChatInfo": 16,
   // src/app/admin/dispensario/actions.ts
   "src/app/admin/dispensario/actions.ts#createDispensation": 24,
   "src/app/admin/dispensario/actions.ts#getMemberSummary": 24,
@@ -992,15 +1175,6 @@ export const IDOR_PENDING: Record<string, number> = {
   "src/app/admin/socios/convert-actions.ts#getConvertPrefill": 24,
   // src/app/api/admin/badges/route.ts
   "src/app/api/admin/badges/route.ts#GET": 24,
-  // src/app/api/cron/inactividad/route.ts
-  "src/app/api/cron/inactividad/route.ts#GET": 17,
-  // src/app/api/cron/instagram-sync/route.ts
-  "src/app/api/cron/instagram-sync/route.ts#GET": 17,
-  // src/app/api/cron/limpiar-borradores/route.ts
-  "src/app/api/cron/limpiar-borradores/route.ts#GET": 17,
-  // src/app/api/webhooks/meta/route.ts
-  "src/app/api/webhooks/meta/route.ts#GET": 16,
-  "src/app/api/webhooks/meta/route.ts#POST": 16,
   // src/app/invitacion/[token]/actions.ts
   "src/app/invitacion/[token]/actions.ts#setPassword": 24,
   // src/app/login/actions.ts

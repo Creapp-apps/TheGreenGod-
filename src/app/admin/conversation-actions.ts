@@ -2,8 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import { closedConversationPatch } from "@/lib/inbox/close-chat";
 
 type Result = { ok: boolean; error?: string };
@@ -18,8 +17,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export async function closeConversation(conversationId: string): Promise<Result> {
   const me = await requirePermission("bandeja");
-  const supabase = await createServerClient();
   const failed = { ok: false, error: "No se pudo cerrar el chat." };
+  // Cliente de la ONG de la sesión: una conversación de otra ONG no se ve ni se toca.
+  if (!UUID.test(conversationId)) return failed;
+  const supabase = getTenantDb(me.tenantId);
 
   // 1) Lectura con la guardia: solo chats tomados por una persona (nunca uno que atiende el bot).
   const { data: conv, error: readErr } = await supabase
@@ -28,7 +29,7 @@ export async function closeConversation(conversationId: string): Promise<Result>
     .eq("id", conversationId)
     .or(TAKEN_FILTER)
     .maybeSingle();
-  // RLS que bloquea, chat inexistente o atendido por el bot: sin fila.
+  // chat de otra ONG, inexistente o atendido por el bot: sin fila.
   if (readErr || !conv) return failed;
 
   // 2) Lead primero: si falla, no se toca la conversación (nada queda a medias).
@@ -76,13 +77,13 @@ export async function closeConversation(conversationId: string): Promise<Result>
 /**
  * "Eliminar chat": borra la conversación (los mensajes y el borrador de asociación caen
  * por cascade). Solo admin. Leads, contactos y socios NO se borran. Sin policy de DELETE para
- * authenticated: va por service_role tras validar el rol.
+ * authenticated: va por getTenantDb (acotado a la ONG de la sesión) tras validar el rol.
  */
 export async function deleteConversation(conversationId: string): Promise<Result> {
   // Solo admin, igual que deleteLead.
-  await requirePermission("eliminar");
-  if (!conversationId) return { ok: false, error: "No se pudo eliminar el chat." };
-  const { data, error } = await createAdminClient()
+  const me = await requirePermission("eliminar");
+  if (!UUID.test(conversationId)) return { ok: false, error: "No se pudo eliminar el chat." };
+  const { data, error } = await getTenantDb(me.tenantId)
     .from("conversations")
     .delete()
     .eq("id", conversationId)
@@ -104,11 +105,11 @@ export type DeleteChatInfo =
  * solo un booleano: nunca el token ni datos del borrador.
  */
 export async function getDeleteChatInfo(conversationId: string): Promise<DeleteChatInfo> {
-  await requirePermission("eliminar");
+  const me = await requirePermission("eliminar");
   const failed = { ok: false as const, error: "No se pudo cargar la información." };
   if (!UUID.test(conversationId)) return failed;
-  // asociacion_borradores no tiene policies: solo service_role, tras validar el rol.
-  const { data, error } = await createAdminClient()
+  // asociacion_borradores no tiene policies: va por getTenantDb (acotado a la ONG), tras validar el rol.
+  const { data, error } = await getTenantDb(me.tenantId)
     .from("asociacion_borradores")
     .select("id")
     .eq("conversation_id", conversationId)

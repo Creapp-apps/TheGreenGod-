@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const recordInbound = vi.hoisted(() => vi.fn());
 vi.mock("./inbox", () => ({ recordInbound }));
 vi.mock("@/lib/bot/runner", () => ({ maybeRunBot: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/tenant/db", () => ({ getTenantDb: vi.fn() }));
 vi.mock("./ig-profile", () => ({ fetchIgProfile: vi.fn(async () => null) }));
 
 import { handleEvent } from "./receive";
+import { maybeRunBot } from "@/lib/bot/runner";
+
+const TA = "11111111-1111-4111-8111-111111111111";
 
 const waPayload = (id: string) => ({
   object: "whatsapp_business_account",
@@ -37,9 +41,10 @@ describe("handleEvent", () => {
   beforeEach(() => recordInbound.mockReset());
 
   test("WhatsApp text entrante llama recordInbound una vez", async () => {
-    await handleEvent(waPayload("wamid.1"));
+    await handleEvent(TA, waPayload("wamid.1"));
     expect(recordInbound).toHaveBeenCalledTimes(1);
     expect(recordInbound).toHaveBeenCalledWith(
+      TA,
       expect.objectContaining({
         channel: "whatsapp",
         externalId: "5491155550000",
@@ -47,6 +52,27 @@ describe("handleEvent", () => {
         text: "hola",
       }),
     );
+  });
+});
+
+describe("handleEvent: la ONG llega por parámetro y se usa en todo", () => {
+  beforeEach(() => {
+    recordInbound.mockReset().mockResolvedValue(true);
+    vi.mocked(maybeRunBot).mockReset();
+  });
+
+  test("el bot corre con la misma ONG que guardó el mensaje; ids de ONG del payload se ignoran", async () => {
+    const OTRA = "22222222-2222-4222-8222-222222222222";
+    const payload = { ...waPayload("wamid.7"), tenant_id: OTRA, entry: [{ ...waPayload("wamid.7").entry[0], tenant_id: OTRA }] };
+    await handleEvent(TA, payload);
+    expect(recordInbound.mock.calls[0][0]).toBe(TA);
+    expect(vi.mocked(maybeRunBot).mock.calls[0][0]).toBe(TA);
+    expect(JSON.stringify([...recordInbound.mock.calls, ...vi.mocked(maybeRunBot).mock.calls])).not.toContain(OTRA);
+  });
+
+  test("objetos que no son mensajería (page, otros) se ignoran sin escribir", async () => {
+    await handleEvent(TA, { object: "page", entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m", text: "x" } }] }] });
+    expect(recordInbound).not.toHaveBeenCalled();
   });
 });
 
@@ -75,7 +101,7 @@ describe("recordInbound idempotencia (admin mockeado)", () => {
         return { upsert: messagesUpsert };
       }),
     };
-    vi.doMock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin }));
+    vi.doMock("@/lib/tenant/db", () => ({ getTenantDb: () => admin }));
     vi.doUnmock("./inbox");
     const real = await vi.importActual<typeof import("./inbox")>("./inbox");
 
@@ -85,8 +111,8 @@ describe("recordInbound idempotencia (admin mockeado)", () => {
       messageExternalId: "wamid.dup",
       text: "hola",
     };
-    await real.recordInbound(msg);
-    await real.recordInbound(msg);
+    await real.recordInbound(TA, msg);
+    await real.recordInbound(TA, msg);
 
     expect(messagesUpsert).toHaveBeenCalledTimes(2);
     for (const call of messagesUpsert.mock.calls) {
@@ -115,10 +141,10 @@ describe("recordInbound detección NEW", () => {
           : { upsert: () => ({ select: async () => ({ data: selectData, error: null }) }) },
       ),
     };
-    vi.doMock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin }));
+    vi.doMock("@/lib/tenant/db", () => ({ getTenantDb: () => admin }));
     vi.doUnmock("./inbox");
     const real = await vi.importActual<typeof import("./inbox")>("./inbox");
-    const res = await real.recordInbound({ channel: "whatsapp", externalId: "1", messageExternalId: "m", text: "hola" });
+    const res = await real.recordInbound(TA, { channel: "whatsapp", externalId: "1", messageExternalId: "m", text: "hola" });
     return { res, update };
   }
 

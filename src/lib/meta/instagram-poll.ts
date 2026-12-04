@@ -1,7 +1,8 @@
 import { GRAPH_BASE, IG_USER_ID, META_GRAPH_TOKEN } from "./config";
 import { handleEvent } from "./receive";
 import { fetchIgProfile } from "./ig-profile";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
+import { getTenantDb } from "@/lib/tenant/db";
 
 // Respaldo del webhook de Instagram: si Meta no empuja los mensajes, los traemos
 // consultando la API de conversaciones. Cada mensaje se convierte al mismo payload
@@ -78,7 +79,7 @@ export async function pollInstagram(now = Date.now()): Promise<number> {
   const all = (json.data ?? []).flatMap((c) => c.messages?.data ?? []);
   const fresh = pickInbound(all, IG_USER_ID, now);
   for (const m of fresh) {
-    await handleEvent(toWebhookPayload(IG_USER_ID, m));
+    await handleEvent(LEGACY_INTEGRATION_TENANT_ID, toWebhookPayload(IG_USER_ID, m));
   }
   await backfillIgNames();
   return fresh.length;
@@ -86,7 +87,8 @@ export async function pollInstagram(now = Date.now()): Promise<number> {
 
 /** Completa nombre/@usuario de conversaciones viejas (unas pocas por corrida). */
 async function backfillIgNames(limit = 8): Promise<void> {
-  const admin = createAdminClient();
+  // Hasta la Fase 5 el sondeo usa las credenciales de la ONG legada: solo toca sus conversaciones.
+  const admin = getTenantDb(LEGACY_INTEGRATION_TENANT_ID);
   const { data } = await admin
     .from("conversations")
     .select("id, external_id")

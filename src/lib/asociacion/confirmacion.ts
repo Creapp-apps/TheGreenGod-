@@ -7,7 +7,7 @@ import { sendMessage } from "@/lib/meta/send";
 import type { Channel } from "@/lib/meta/types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = { from: (t: any) => any };
+type Db = { from: (t: any) => any; tenantId?: string };
 
 // Meta rechaza texto libre pasadas 24 h del último mensaje del paciente: dejamos 1 h de margen.
 export const VENTANA_MS = 23 * 3600_000;
@@ -18,14 +18,20 @@ export type ConfirmacionDeps = {
   now: () => Date;
 };
 
-const defaults: ConfirmacionDeps = { send: sendMessage, record: recordOutbound, now: () => new Date() };
+/** Dependencias reales: la bandeja se escribe en la ONG del cliente de datos (getTenantDb expone `tenantId`). */
+function realDeps(tenantId: string): ConfirmacionDeps {
+  return { send: sendMessage, record: (p) => recordOutbound(tenantId, p), now: () => new Date() };
+}
 
 export async function enviarConfirmacionFirma(
   db: Db,
   conversationId: string,
-  deps: ConfirmacionDeps = defaults,
+  injected?: ConfirmacionDeps,
 ): Promise<"sent" | "skipped" | "failed"> {
   try {
+    // Sin deps inyectadas hace falta la ONG del cliente: sin ella no se envía nada (falla cerrado).
+    if (!injected && !db.tenantId) throw new Error("sin ONG");
+    const deps = injected ?? realDeps(db.tenantId as string);
     const { data: conv } = await db
       .from("conversations")
       .select("channel, external_id, last_inbound_at")

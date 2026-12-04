@@ -709,7 +709,9 @@ function Thread({
         setError(
           res.error === "ventana_24h"
             ? "Pasaron más de 24 h desde el último mensaje del contacto. En WhatsApp solo podés enviar plantillas aprobadas."
-            : (res.error ?? "No se pudo enviar el mensaje."),
+            : res.error === "no_encontrado"
+              ? "Esta conversación ya no existe."
+              : (res.error ?? "No se pudo enviar el mensaje."),
         );
         return;
       }

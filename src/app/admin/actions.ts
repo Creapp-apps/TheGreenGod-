@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import { sendText } from "@/lib/meta/send";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { requirePermission } from "@/lib/auth/roles";
@@ -22,21 +21,16 @@ export type Message = {
 
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-async function getUser() {
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
 export async function getConversationMessages(
   conversationId: string,
 ): Promise<Message[]> {
-  await requirePermission("bandeja");
-  const { supabase, user } = await getUser();
-  if (!user) return [];
-  const { data } = await supabase
+  const me = await requirePermission("bandeja");
+  if (!isUuid(conversationId)) return [];
+  // getTenantDb acota la lectura a la ONG de la sesión: una conversación ajena devuelve vacío.
+  const { data } = await getTenantDb(me.tenantId)
     .from("messages")
     .select("id,direction,text,media_url,media_type,status,created_at")
     .eq("conversation_id", conversationId)
@@ -47,10 +41,9 @@ export async function getConversationMessages(
 export async function markConversationRead(
   conversationId: string,
 ): Promise<void> {
-  await requirePermission("bandeja");
-  const { supabase, user } = await getUser();
-  if (!user) return;
-  await supabase
+  const me = await requirePermission("bandeja");
+  if (!isUuid(conversationId)) return;
+  await getTenantDb(me.tenantId)
     .from("conversations")
     .update({ unread: 0 })
     .eq("id", conversationId);
@@ -66,17 +59,17 @@ export async function sendReply(
 
   const body = withSignature(signer, text.trim());
 
-  await requirePermission("bandeja");
-  const { user } = await getUser();
-  if (!user) return { ok: false, error: "No autenticado." };
+  const me = await requirePermission("bandeja");
+  if (!isUuid(conversationId)) return { ok: false, error: "no_encontrado" };
 
-  const admin = createAdminClient();
+  const admin = getTenantDb(me.tenantId);
+  // Conversación de OTRA ONG (o inexistente): no_encontrado y no se manda nada a Meta.
   const { data: conv } = await admin
     .from("conversations")
     .select("id, channel, external_id, last_inbound_at")
     .eq("id", conversationId)
-    .single();
-  if (!conv) return { ok: false, error: "Conversación inexistente." };
+    .maybeSingle();
+  if (!conv) return { ok: false, error: "no_encontrado" };
   if (!CHANNELS.includes(conv.channel as Channel)) {
     return { ok: false, error: "Canal no soportado." };
   }
@@ -106,7 +99,7 @@ export async function sendReply(
 
   // El mensaje ya salió: un fallo al registrarlo no debe tirar la acción.
   try {
-    await recordOutbound({
+    await recordOutbound(me.tenantId, {
       conversationId,
       text: body,
       messageExternalId: sent.messageId ?? null,
@@ -123,14 +116,13 @@ export async function assignConversation(
   conversationId: string,
   userId: string,
 ): Promise<void> {
-  await requirePermission("bandeja");
-  const { supabase } = await getUser();
-  // Solo se asigna a quien opera la bandeja (no a Médicos, Tesorería, Pacientes ni inexistentes).
-  const { data: target } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-  if (!can(normalizeRole((target as { role: string } | null)?.role), "bandeja")) return;
-  await supabase
-    .from("conversations")
-    .update({ assigned_to: userId })
-    .eq("id", conversationId);
+  const me = await requirePermission("bandeja");
+  if (!isUuid(conversationId) || !isUuid(userId)) return;
+  const db = getTenantDb(me.tenantId);
+  // Solo se asigna a quien opera la bandeja EN ESTA ONG (no a Médicos, Tesorería, Pacientes, inexistentes ni
+  // usuarios de otra ONG: getTenantDb acota el perfil a la ONG de la sesión).
+  const { data: target } = await db.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (!target || !can(normalizeRole((target as { role: string }).role), "bandeja")) return;
+  await db.from("conversations").update({ assigned_to: userId }).eq("id", conversationId);
   revalidatePath("/admin/leads");
 }

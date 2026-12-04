@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { META_VERIFY_TOKEN } from "@/lib/meta/config";
 import { verifySignature } from "@/lib/meta/verify";
 import { handleEvent } from "@/lib/meta/receive";
+import { resolveInboundTenant } from "@/lib/meta/tenant";
 
 // Verificación del webhook (Meta hace un GET al configurarlo).
 export async function GET(request: Request) {
@@ -35,8 +36,15 @@ export async function POST(request: Request) {
     return new Response("Bad JSON", { status: 400 });
   }
 
+  // Sin Host ni sesión: la ONG sale de los ids de la cuenta del payload (ya firmado). Desconocida => se descarta.
+  const tenantId = resolveInboundTenant(payload);
+  if (!tenantId) {
+    console.warn("[meta webhook] payload descartado: cuenta de Meta sin ONG asociada");
+    return NextResponse.json({ received: true });
+  }
+
   try {
-    await handleEvent(payload);
+    await handleEvent(tenantId, payload);
   } catch (err) {
     // No devolvemos error a Meta: logueamos y seguimos.
     console.error("[meta webhook]", err);

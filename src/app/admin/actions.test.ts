@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const sendText = vi.hoisted(() => vi.fn());
 const recordOutbound = vi.hoisted(() => vi.fn());
@@ -8,31 +8,39 @@ const state = vi.hoisted(() => ({
   updateError: null as { message: string } | null,
 }));
 
-const requirePermission = vi.hoisted(() => vi.fn(async () => ({})));
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const C1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+const CB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+const scoped = vi.hoisted(() => ({ fake: null as unknown, ids: [] as string[] }));
+const requirePermission = vi.hoisted(() => vi.fn(async () => ({ tenantId: "11111111-1111-4111-8111-111111111111" })));
 vi.mock("@/lib/auth/roles", () => ({ requirePermission }));
 vi.mock("@/lib/meta/send", () => ({ sendText }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({
-  createServerClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
-  }),
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/tenant/db", async (orig) => ({
+  ...(await orig<object>()),
+  getTenantDb: (id: string) => {
+    scoped.ids.push(id);
+    return scoped.fake ?? memDb();
+  },
 }));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({ single: async () => ({ data: state.conv }) }),
-      }),
-      update: (patch: Record<string, unknown>) => {
-        updates.push(patch);
-        return { eq: async () => ({ error: state.updateError }) };
-      },
+const memDb = () => ({
+  from: () => ({
+    select: () => ({
+      eq: () => ({ maybeSingle: async () => ({ data: state.conv }) }),
     }),
+    update: (patch: Record<string, unknown>) => {
+      updates.push(patch);
+      return { eq: async () => ({ error: state.updateError }) };
+    },
   }),
-}));
+});
 
-import { sendReply, getConversationMessages, markConversationRead } from "./actions";
+import { assertAllScoped } from "@/lib/tenant/testing/instrumented";
+import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
+import { assignConversation, sendReply, getConversationMessages, markConversationRead } from "./actions";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -51,7 +59,7 @@ describe("sendReply", () => {
       external_id: "549115",
       last_inbound_at: hoursAgo(25),
     };
-    const res = await sendReply("c1", "hola");
+    const res = await sendReply(C1, "hola");
     expect(res).toEqual({ ok: false, error: "ventana_24h" });
     expect(sendText).not.toHaveBeenCalled();
     expect(updates).toHaveLength(0);
@@ -64,10 +72,11 @@ describe("sendReply", () => {
       external_id: "549115",
       last_inbound_at: hoursAgo(1),
     };
-    const res = await sendReply("c1", "hola");
+    const res = await sendReply(C1, "hola");
     expect(res.ok).toBe(true);
     expect(sendText).toHaveBeenCalledWith("whatsapp", "549115", "hola");
     expect(recordOutbound).toHaveBeenCalledTimes(1);
+    expect(recordOutbound.mock.calls[0][0]).toBe(A); // la ONG de la sesión
     expect(updates).toContainEqual({ handled_by: "human", bot_active: false });
   });
 
@@ -78,7 +87,7 @@ describe("sendReply", () => {
       external_id: "igsid",
       last_inbound_at: hoursAgo(100),
     };
-    const res = await sendReply("c2", "hola");
+    const res = await sendReply(C1, "hola");
     expect(res.ok).toBe(true);
     expect(sendText).toHaveBeenCalledTimes(1);
   });
@@ -91,7 +100,7 @@ describe("sendReply", () => {
       external_id: "igsid",
       last_inbound_at: hoursAgo(1),
     };
-    const res = await sendReply("c3", "hola");
+    const res = await sendReply(C1, "hola");
     expect(res).toEqual({ ok: false, error: "No se pudo tomar la conversación." });
     expect(sendText).not.toHaveBeenCalled();
   });
@@ -99,7 +108,7 @@ describe("sendReply", () => {
   test("WhatsApp con last_inbound_at null o inválido se bloquea", async () => {
     for (const v of [null, "no-es-fecha"]) {
       state.conv = { id: "c4", channel: "whatsapp", external_id: "549", last_inbound_at: v };
-      expect(await sendReply("c4", "hola")).toEqual({ ok: false, error: "ventana_24h" });
+      expect(await sendReply(C1, "hola")).toEqual({ ok: false, error: "ventana_24h" });
     }
     expect(sendText).not.toHaveBeenCalled();
   });
@@ -107,7 +116,7 @@ describe("sendReply", () => {
   test("si recordOutbound tira, igual devuelve ok", async () => {
     recordOutbound.mockRejectedValue(new Error("x"));
     state.conv = { id: "c5", channel: "instagram", external_id: "ig", last_inbound_at: hoursAgo(1) };
-    expect((await sendReply("c5", "hola")).ok).toBe(true);
+    expect((await sendReply(C1, "hola")).ok).toBe(true);
   });
 
   test("si sendText falla el bot queda apagado (ya tomó el humano)", async () => {
@@ -118,7 +127,7 @@ describe("sendReply", () => {
       external_id: "psid",
       last_inbound_at: hoursAgo(1),
     };
-    const res = await sendReply("c2", "hola");
+    const res = await sendReply(C1, "hola");
     expect(res).toEqual({ ok: false, error: "boom" });
     expect(updates).toContainEqual({ handled_by: "human", bot_active: false });
   });
@@ -128,11 +137,82 @@ describe("permiso de bandeja", () => {
   test("sendReply, lectura y marcado exigen bandeja; sin permiso no envía ni consulta", async () => {
     requirePermission.mockRejectedValue(new Error("REDIRECT:/acceso-denegado"));
     sendText.mockClear();
-    await expect(sendReply("c1", "hola")).rejects.toThrow("REDIRECT");
-    await expect(getConversationMessages("c1")).rejects.toThrow("REDIRECT");
-    await expect(markConversationRead("c1")).rejects.toThrow("REDIRECT");
+    await expect(sendReply(C1, "hola")).rejects.toThrow("REDIRECT");
+    await expect(getConversationMessages(C1)).rejects.toThrow("REDIRECT");
+    await expect(markConversationRead(C1)).rejects.toThrow("REDIRECT");
     expect(requirePermission).toHaveBeenCalledWith("bandeja");
     expect(sendText).not.toHaveBeenCalled();
-    requirePermission.mockResolvedValue({});
+    requirePermission.mockResolvedValue({ tenantId: A });
+  });
+});
+
+describe("aislamiento por ONG (getTenantDb real sobre fetch simulado)", () => {
+  beforeEach(() => {
+    sendText.mockReset().mockResolvedValue({ ok: true, messageId: "wamid.x" });
+    recordOutbound.mockReset().mockResolvedValue(undefined);
+    scoped.ids = [];
+    updates.length = 0;
+  });
+  afterEach(() => {
+    scoped.fake = null;
+  });
+
+  test("responder a una conversación de B -> no_encontrado, nada a Meta y nada escrito", async () => {
+    const f = fakeRestTenantDb(A, () => []); // el filtro por ONG no encuentra la conversación de B
+    scoped.fake = f.db;
+    expect(await sendReply(CB, "hola")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(sendText).not.toHaveBeenCalled();
+    expect(recordOutbound).not.toHaveBeenCalled();
+    expect(f.requests.filter((r) => r.method !== "GET")).toEqual([]);
+    assertAllScoped(f.requests, A);
+    expect(scoped.ids).toEqual([A]);
+  });
+
+  test("id que no es uuid: no_encontrado sin consultar", async () => {
+    const f = fakeRestTenantDb(A, () => []);
+    scoped.fake = f.db;
+    expect(await sendReply("../x", "hola")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await getConversationMessages("x")).toEqual([]);
+    await markConversationRead("x");
+    await assignConversation("x", "y");
+    expect(f.requests).toEqual([]);
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  test("responder a una conversación de A: todo acotado a A y el mensaje se registra en A", async () => {
+    const f = fakeRestTenantDb(A, (table, method) =>
+      table === "conversations" && method === "GET" ? [{ id: C1, channel: "instagram", external_id: "ig", last_inbound_at: null }] : [],
+    );
+    scoped.fake = f.db;
+    expect(await sendReply(C1, "hola")).toEqual({ ok: true });
+    expect(sendText).toHaveBeenCalledWith("instagram", "ig", "hola");
+    expect(recordOutbound.mock.calls[0][0]).toBe(A);
+    assertAllScoped(f.requests, A);
+  });
+
+  test("lecturas y marcado van por la ONG de la sesión", async () => {
+    const f = fakeRestTenantDb(A, () => []);
+    scoped.fake = f.db;
+    await getConversationMessages(CB);
+    await markConversationRead(CB);
+    assertAllScoped(f.requests, A);
+    expect(scoped.ids).toEqual([A, A]);
+  });
+
+  test("assignConversation: un usuario de otra ONG no existe para la ONG de la sesión -> no se asigna", async () => {
+    const f = fakeRestTenantDb(A, () => []); // profiles de A: no está
+    scoped.fake = f.db;
+    await assignConversation(C1, "cccccccc-cccc-4ccc-8ccc-ccccccccccc1");
+    expect(f.requests.filter((r) => r.method !== "GET")).toEqual([]);
+    assertAllScoped(f.requests, A);
+  });
+
+  test("assignConversation: usuario de la bandeja de A -> se asigna con el filtro de A", async () => {
+    const f = fakeRestTenantDb(A, (table, method) => (table === "profiles" && method === "GET" ? [{ role: "presidente" }] : []));
+    scoped.fake = f.db;
+    await assignConversation(C1, "cccccccc-cccc-4ccc-8ccc-ccccccccccc1");
+    expect(f.requests.map((r) => r.method)).toEqual(["GET", "PATCH"]);
+    assertAllScoped(f.requests, A);
+    expect(JSON.stringify(f.requests)).not.toContain(B);
   });
 });

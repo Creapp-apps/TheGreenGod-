@@ -4,25 +4,37 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Row = Record<string, any>;
-let table: Row[] = [];
-let deleteCalls = 0;
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const C = "33333333-3333-4333-8333-333333333333";
+// borradores por ONG
+let tables: Record<string, Row[]> = {};
+let deleteCalls: string[] = []; // tenant de cada delete()
+let failTenant: string | null = null;
+let activeIds: string[] = [];
+let listFails = false;
+const tenantDbCalls: string[] = [];
 
-function makeDb() {
+// Fake: cada ONG ve solo sus filas, como getTenantDb (que agrega el filtro tenant_id).
+function makeDb(tenantId: string) {
   return {
+    tenantId,
     from(t: string) {
       if (t !== "asociacion_borradores") throw new Error("tabla inesperada " + t);
       const filters: Array<(r: Row) => boolean> = [];
       let isDelete = false;
       const run = () => {
-        const hit = table.filter((r) => filters.every((f) => f(r)));
+        if (isDelete && failTenant === tenantId) return { data: null, error: { message: "boom" } };
+        const rows = tables[tenantId] ?? [];
+        const hit = rows.filter((r) => filters.every((f) => f(r)));
         if (isDelete) {
-          table = table.filter((r) => !hit.includes(r));
+          tables[tenantId] = rows.filter((r) => !hit.includes(r));
           return { data: hit.map((r) => ({ id: r.id })), error: null };
         }
         return { data: hit, error: null };
       };
       const b: any = {
-        delete: () => ((isDelete = true), deleteCalls++, b),
+        delete: () => ((isDelete = true), deleteCalls.push(tenantId), b),
         not: (c: string, op: string, v: any) => (
           op === "is" && v === null && filters.push((r) => (r[c] ?? null) !== null), b
         ),
@@ -36,7 +48,13 @@ function makeDb() {
   };
 }
 
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeDb() }));
+vi.mock("@/lib/tenant/db", () => ({ getTenantDb: (id: string) => (tenantDbCalls.push(id), makeDb(id)) }));
+vi.mock("@/lib/platform/tenants", () => ({
+  listActiveTenantIds: async () => {
+    if (listFails) throw new Error("boom");
+    return activeIds;
+  },
+}));
 
 import { GET } from "./route";
 
@@ -49,21 +67,30 @@ function req(auth?: string) {
   });
 }
 
+const seed = () => [
+  { id: "used", used_at: iso(-1), expires_at: iso(5), token_hash: "h", created_at: iso(-2), data: { dx: "x" } },
+  { id: "expired", used_at: null, expires_at: iso(-1), token_hash: "h", created_at: iso(-10), data: {} },
+  { id: "oldtokenless", used_at: null, expires_at: null, token_hash: null, created_at: iso(-49), data: {} },
+  { id: "live", used_at: null, expires_at: iso(5), token_hash: "h", created_at: iso(-2), data: {} },
+  { id: "freshtokenless", used_at: null, expires_at: null, token_hash: null, created_at: iso(-1), data: {} },
+];
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   process.env.CRON_SECRET = "s3cret";
-  deleteCalls = 0;
-  table = [
-    { id: "used", used_at: iso(-1), expires_at: iso(5), token_hash: "h", created_at: iso(-2), data: { dx: "x" } },
-    { id: "expired", used_at: null, expires_at: iso(-1), token_hash: "h", created_at: iso(-10), data: {} },
-    { id: "oldtokenless", used_at: null, expires_at: null, token_hash: null, created_at: iso(-49), data: {} },
-    { id: "live", used_at: null, expires_at: iso(5), token_hash: "h", created_at: iso(-2), data: {} },
-    { id: "freshtokenless", used_at: null, expires_at: null, token_hash: null, created_at: iso(-1), data: {} },
-  ];
+  deleteCalls = [];
+  tenantDbCalls.length = 0;
+  failTenant = null;
+  listFails = false;
+  activeIds = [A];
+  tables = { [A]: seed(), [B]: seed(), [C]: seed() };
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   delete process.env.CRON_SECRET;
 });
 
@@ -71,14 +98,16 @@ describe("GET /api/cron/limpiar-borradores", () => {
   it("sin cabecera -> 401 y no borra", async () => {
     const res = await GET(req());
     expect(res.status).toBe(401);
-    expect(deleteCalls).toBe(0);
-    expect(table).toHaveLength(5);
+    expect(deleteCalls).toEqual([]);
+    expect(tenantDbCalls).toEqual([]);
+    expect(tables[A]).toHaveLength(5);
   });
 
-  it("secret incorrecto -> 401", async () => {
+  it("secret incorrecto -> 401 sin tocar la base", async () => {
     const res = await GET(req("Bearer nope"));
     expect(res.status).toBe(401);
-    expect(deleteCalls).toBe(0);
+    expect(deleteCalls).toEqual([]);
+    expect(tenantDbCalls).toEqual([]);
   });
 
   it("CRON_SECRET vacío o ausente -> 401 aun con 'Bearer '", async () => {
@@ -86,14 +115,52 @@ describe("GET /api/cron/limpiar-borradores", () => {
     expect((await GET(req("Bearer "))).status).toBe(401);
     delete process.env.CRON_SECRET;
     expect((await GET(req("Bearer "))).status).toBe(401);
-    expect(deleteCalls).toBe(0);
-    expect(table).toHaveLength(5);
+    expect(deleteCalls).toEqual([]);
+    expect(tenantDbCalls).toEqual([]);
+    expect(tables[A]).toHaveLength(5);
   });
 
   it("secret válido borra solo usados, vencidos y sin token viejos", async () => {
     const res = await GET(req("Bearer s3cret"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: 3 });
-    expect(table.map((r) => r.id).sort()).toEqual(["freshtokenless", "live"]);
+    expect(await res.json()).toEqual({ deleted: 3, failed: 0 });
+    expect(tables[A].map((r) => r.id).sort()).toEqual(["freshtokenless", "live"]);
+  });
+
+  it("recorre solo las ONG activas y cada borrado va por getTenantDb de esa ONG", async () => {
+    activeIds = [A, C]; // B está suspendida: no figura en la lista
+    const res = await GET(req("Bearer s3cret"));
+    expect(await res.json()).toEqual({ deleted: 6, failed: 0 });
+    expect([...new Set(tenantDbCalls)].sort()).toEqual([A, C]);
+    expect(new Set(deleteCalls)).toEqual(new Set([A, C]));
+    expect(tables[B]).toHaveLength(5); // ONG suspendida: intacta
+    expect(tables[A]).toHaveLength(2);
+    expect(tables[C]).toHaveLength(2);
+  });
+
+  it("una ONG que falla no frena a las otras: se procesan todas y la respuesta marca el error", async () => {
+    activeIds = [A, B, C];
+    failTenant = A;
+    const res = await GET(req("Bearer s3cret"));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ deleted: 6, failed: 1 });
+    expect(tables[A]).toHaveLength(5);
+    expect(tables[B]).toHaveLength(2);
+    expect(tables[C]).toHaveLength(2);
+    // el log no trae ids de ONG
+    expect(JSON.stringify((console.error as any).mock.calls)).not.toContain(A);
+  });
+
+  it("si no se puede listar las ONG: 500 sin borrar nada", async () => {
+    listFails = true;
+    const res = await GET(req("Bearer s3cret"));
+    expect(res.status).toBe(500);
+    expect(deleteCalls).toEqual([]);
+  });
+
+  it("sin ONG activas: 200 con 0 borrados", async () => {
+    activeIds = [];
+    const res = await GET(req("Bearer s3cret"));
+    expect(await res.json()).toEqual({ deleted: 0, failed: 0 });
   });
 });
