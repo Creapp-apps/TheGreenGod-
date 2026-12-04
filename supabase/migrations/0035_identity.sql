@@ -18,8 +18,9 @@
 --      Reglas (ver el comentario de la tabla login_throttle).
 --    - backfill_tenant_users(): de un solo uso; se crea, se ejecuta y se borra en esta migración (ver abajo).
 --
--- Alias: u_<auth uuid>@t-<12 hex>.id.miong.invalid, donde <12 hex> son los primeros 12 hex del uuid de la ONG sin
--- guiones (igual que src/lib/identity/alias.ts).
+-- Alias: u_<uuid aleatorio>@t-<12 hex>.id.miong.invalid. El uuid es aleatorio (gen_random_uuid()) e independiente
+-- del id de Auth, igual que createTenantUser: el alias no se puede adivinar a partir del id. <12 hex> son los
+-- primeros 12 hex del uuid de la ONG sin guiones (igual que src/lib/identity/alias.ts).
 --
 -- Sesiones abiertas: el JWT ya emitido sigue valiendo (el sub no cambia) pero trae el email viejo hasta que se
 -- refresca. Después de esta migración, el login con el email real deja de andar hasta que la Task 6 (login por
@@ -267,7 +268,7 @@ declare
   orphans integer;
 begin
   for r in
-    select u.id, u.email, p.tenant_id
+    select u.id, u.email, p.tenant_id, p.active
     from auth.users u
     join public.profiles p on p.id = u.id
     where not exists (select 1 from public.tenant_users tu where tu.auth_user_id = u.id)
@@ -277,11 +278,13 @@ begin
       raise notice 'backfill_tenant_users: el usuario % no tiene email (no se toca)', r.id;
       continue;
     end if;
-    v_alias := 'u_' || r.id::text || '@t-' || left(replace(r.tenant_id::text, '-', ''), 12) || '.id.miong.invalid';
+    -- uuid aleatorio, no el id de Auth (mismo criterio que createTenantUser)
+    v_alias := 'u_' || gen_random_uuid()::text || '@t-' || left(replace(r.tenant_id::text, '-', ''), 12) || '.id.miong.invalid';
 
     -- primero se guarda el email real: el swap lo pisa
-    insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email)
-    values (r.id, r.tenant_id, lower(btrim(r.email)), v_alias);
+    -- un perfil desactivado queda también deshabilitado para el login por ONG
+    insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email, disabled_at)
+    values (r.id, r.tenant_id, lower(btrim(r.email)), v_alias, case when r.active is false then now() end);
 
     update auth.users
     set email = v_alias,
@@ -295,9 +298,9 @@ begin
         updated_at = now()
     where id = r.id;
 
+    -- provider_id no se toca: GoTrue guarda ahí el id del usuario y lo busca así (cambio de email, updateUserById)
     update auth.identities
-    set provider_id = v_alias,
-        identity_data = coalesce(identity_data, '{}'::jsonb) || jsonb_build_object('email', v_alias),
+    set identity_data = coalesce(identity_data, '{}'::jsonb) || jsonb_build_object('email', v_alias),
         updated_at = now()
     where user_id = r.id and provider = 'email';
 

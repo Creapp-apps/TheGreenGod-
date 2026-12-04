@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { buildAlias } from "@/lib/identity/alias";
+import { buildAlias, isAlias } from "@/lib/identity/alias";
 import { hashToken } from "@/lib/identity/tokens";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, ROLE_KEYS, seedEmail, seedTenants, TENANT_KEYS, TENANTS, type Seeded } from "./fixtures";
@@ -128,9 +128,17 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
       const { rows: n } = await db.query("select public.backfill_tenant_users() as n");
       expect(n[0].n).toBeGreaterThanOrEqual(1);
 
-      const alias = buildAlias(TGG, id);
-      const { rows: tu } = await db.query("select tenant_id, login_email, alias_email from public.tenant_users where auth_user_id = $1", [id]);
-      expect(tu).toEqual([{ tenant_id: TGG, login_email: realEmail.toLowerCase(), alias_email: alias }]);
+      const { rows: tu } = await db.query(
+        "select tenant_id, login_email, alias_email, disabled_at from public.tenant_users where auth_user_id = $1",
+        [id],
+      );
+      expect(tu).toHaveLength(1);
+      const alias = tu[0].alias_email as string;
+      expect({ ...tu[0], alias_email: undefined }).toEqual({ tenant_id: TGG, login_email: realEmail.toLowerCase(), alias_email: undefined, disabled_at: null });
+      // formato de alias de la ONG, con un uuid aleatorio (no el id de Auth: no se puede adivinar)
+      expect(isAlias(alias)).toBe(true);
+      expect(alias.endsWith(buildAlias(TGG, id).split("@")[1])).toBe(true);
+      expect(alias).not.toContain(id);
       const { rows: u } = await db.query(
         `select email, encrypted_password, raw_user_meta_data ->> 'email' as meta_email,
                 email_change, email_change_token_new, email_change_token_current
@@ -145,7 +153,8 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
         "select provider_id, identity_data ->> 'email' as email from auth.identities where user_id = $1 and provider = 'email'",
         [id],
       );
-      expect(idn).toEqual([{ provider_id: alias, email: alias }]);
+      // provider_id sigue siendo el id del usuario (GoTrue lo busca así); solo cambia el email de identity_data
+      expect(idn).toEqual([{ provider_id: id, email: alias }]);
 
       // el usuario sin perfil sigue igual
       const { rows: o } = await db.query(
@@ -166,6 +175,27 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
       await dropBackfill();
       await admin.auth.admin.deleteUser(id);
       await admin.auth.admin.deleteUser(orphanId);
+    }
+  });
+
+  test("usuario previo con perfil desactivado: su fila de tenant_users nace con disabled_at", async () => {
+    const { data, error } = await admin.auth.admin.createUser({
+      email: "iso-legacy-off@isolation.invalid",
+      password: PASS,
+      email_confirm: true,
+      app_metadata: { tenant_id: TGG },
+    });
+    if (error || !data.user) throw new Error(`createUser: ${error?.message}`);
+    const id = data.user.id;
+    try {
+      await db.query("update public.profiles set active = false where id = $1", [id]);
+      await createBackfill();
+      await db.query("select public.backfill_tenant_users()");
+      const { rows } = await db.query("select disabled_at is not null as off from public.tenant_users where auth_user_id = $1", [id]);
+      expect(rows).toEqual([{ off: true }]);
+    } finally {
+      await dropBackfill();
+      await admin.auth.admin.deleteUser(id);
     }
   });
 

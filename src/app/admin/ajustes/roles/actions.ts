@@ -317,5 +317,7 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   await setDoctorActiveFlag(db, me.tenantId, doctorId, active);
   if (banError) console.error("[roles] no se pudo (des)bloquear el inicio de sesión", { message: banError.message });
   revalidatePath("/admin/ajustes/roles");
+  // El perfil ya cambió, pero el bloqueo del login quedó a medias: se avisa para que el Presidente reintente.
+  if (banError || duError) return { ok: false, error: "error" };
   return { ok: true };
 }

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   authUpdateError: null as null | { message: string },
   ops: [] as unknown[],
   insertDoctorError: null as null | { code: string; message: string },
+  tenantUsersUpdateError: null as null | { code: string },
 }));
 
 // users.ts (alias, tenant_users, invitación) se prueba en src/lib/identity/users.test.ts; acá se simula.
@@ -101,7 +102,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.then = (res: (v: unknown) => unknown) => {
         if (o.op !== "select") {
           h.ops.push({ ...o });
-          return Promise.resolve({ error: null }).then(res);
+          const error = table === "tenant_users" && o.op === "update" ? h.tenantUsersUpdateError : null;
+          return Promise.resolve({ error }).then(res);
         }
         if (table === "doctors") return Promise.resolve({ data: h.doctorRows, error: null }).then(res);
         // como la base con service_role: devuelve todas las ONG salvo que la consulta filtre
@@ -132,6 +134,7 @@ beforeEach(() => {
   h.authUpdateError = null;
   h.ops = [];
   h.insertDoctorError = null;
+  h.tenantUsersUpdateError = null;
   u.createCalls = [];
   u.createResult = null;
   u.failAfterPrepare = false;
@@ -293,6 +296,14 @@ describe("setUserActive", () => {
   });
   test("no puede desactivarse a sí mismo", async () => {
     expect(await setUserActive("p1", false)).toEqual({ ok: false, error: "propio_rol" });
+  });
+  test("si falla el bloqueo de Auth, devuelve error (para que la UI avise y se reintente)", async () => {
+    h.authUpdateError = { message: "boom" };
+    expect(await setUserActive("a1", false)).toEqual({ ok: false, error: "error" });
+  });
+  test("si falla tenant_users.disabled_at, devuelve error", async () => {
+    h.tenantUsersUpdateError = { code: "XX000" };
+    expect(await setUserActive("a1", false)).toEqual({ ok: false, error: "error" });
   });
 });
 

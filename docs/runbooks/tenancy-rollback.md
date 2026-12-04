@@ -14,7 +14,11 @@ Las dos se ensayaron en local el 2026-12-03 (ver "Ensayo"). Los bloques de la Fa
 ## Antes de empezar (los dos caminos)
 
 1. **Ventana de mantenimiento.** Pausá el proyecto en Vercel o publicá una página de mantenimiento. Nadie escribe durante la reversa.
-2. **El código va junto con la base.** Volvé a publicar el código **anterior a la Fase 1** (el que no usa `tenantPath` ni pone `app_metadata.tenant_id` al crear usuarios). Código nuevo con base vieja, o al revés, no funciona.
+2. **El código va junto con la base.** Publicá el código que corresponde al punto al que volvés:
+   - **Reversa completa (hasta 0025):** el código **anterior a la Fase 1** (el que no usa `tenantPath` ni pone `app_metadata.tenant_id` al crear usuarios).
+   - **Reversa solo de la Fase 2 (hasta 0034):** el código **anterior a la Fase 2**, es decir, el de la Fase 1 (ver "Fase 2: antes de revertir 0035").
+
+   Código nuevo con base vieja, o al revés, no funciona.
 3. **Respaldo nuevo** de la base y del storage justo antes de revertir (`docs/runbooks/backup-restore.md`). Si la reversa sale mal, se vuelve a este respaldo.
 4. Corré `scripts/verify-tenant-migration.sql` y guardá la salida (conteos por tabla).
 
@@ -72,7 +76,7 @@ En un entorno real, cada bloque se corre a mano con `psql -v ON_ERROR_STOP=1`, r
 
 ### Volver a aplicar hacia adelante
 
-`supabase migration up` (en local) aplica de nuevo 0026 a 0037 sobre los datos existentes (0035 vuelve a pasar a todos los usuarios a alias, sin tocar la contraseña). Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y todos tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token).
+`supabase migration up` (en local) aplica de nuevo 0026 a 0037 sobre los datos existentes (0035 vuelve a pasar a todos los usuarios a alias, sin tocar la contraseña). Antes, como en la primera vez, hay que mover los archivos de storage (`storage-prefijo-ong.md`). Después: `scripts/verify-tenant-migration.sql` tiene que dar `RESULTADO: PASS`, y quienes tenían sesión de antes de 0032 tienen que volver a iniciar sesión (sin eso ven "Acceso denegado" hasta que se renueva el token). Las sesiones no se cortan por 0035: el usuario y la ONG del token no cambian.
 
 ## Ensayo (2026-12-03, Supabase local)
 
@@ -115,21 +119,22 @@ Qué **no** quedó probado:
 - **Restauración sobre el mismo proyecto:** el camino A se ensayó restaurando en una base nueva, no pisando la base del proyecto. En Supabase hospedado eso se hace desde el panel (plan Pro) o en un proyecto nuevo.
 - **Proyecto hospedado:** no se tocó. Tampoco se probó la reversa con datos de una segunda ONG, porque no es posible: los bloques 0028 y 0027 cortan.
 
-## Ensayo de la Fase 2 (2026-12-04, Supabase local)
+## Ensayo de la Fase 2 (2026-12-04, Supabase local; repetido después de los ajustes finales de 0035)
 
 **1. Cada bloque por separado, con un usuario real de TGG.** Base en 0034 y un usuario creado por GoTrue con su email real y contraseña (como los de producción). Después, `supabase migration up` (0035–0037) y los bloques 0037, 0036 y 0035 uno por uno. El esquema se compara con `supabase db reset --version 00NN`, igual que en la Fase 1.
 
 ```text
-antes:      presi-legacy@example.com  provider_id = id del usuario  hash=9e21186c…
+antes:      presi-legacy@example.com  provider_id = id del usuario  hash=738bca98…
             login con el email real: 200
-con 0035:   u_08ca8f42-…@t-000000000000.id.miong.invalid  hash=9e21186c… (el mismo)
+con 0035:   u_cd652d82-…@t-000000000000.id.miong.invalid  (uuid aleatorio: no contiene el id del usuario)
+            provider_id = id del usuario (sin cambios)  hash=738bca98… (el mismo)
             login con el alias: 200   login con el email real: 400
 reversa 0037: esquema idéntico a 0036
 reversa 0036: esquema idéntico a 0035
 reversa 0035: esquema idéntico a 0034
-después:    presi-legacy@example.com  meta.email y identities con el email real, provider_id = id  hash=9e21186c…
+después:    presi-legacy@example.com  meta.email e identities con el email real, provider_id = id  hash=738bca98…
             login con el email real: 200   login con el alias: 400
-reaplicar:  supabase migration up → 0037, el usuario vuelve al alias y entra con él (200)
+reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (otro uuid aleatorio) y entra con él (200)
 ```
 
 **2. Ensayo completo con datos** (`scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local`, ahora de 0037 a 0026). Con 0035–0037 aplicadas, `verify` da `RESULTADO: PASS (0 FAIL)` y la reversa 0037..0026 deja el esquema idéntico a 0025. La huella de datos de TGG queda igual a la de antes de migrar, incluido `auth.users` (id, email y `app_metadata`). Como en la Fase 1, la única diferencia es `updated_at` en `doctors` y `strains`. Los respaldos pre y post se restauran con conteos y md5 idénticos (30 y 34 tablas).
@@ -146,10 +151,12 @@ Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y s
 
 **El código va junto con la base.** Sin 0035 no existe `tenant_users`: el login por ONG, la invitación, la recuperación y `ajustes/roles` de la Fase 2 dejan de andar. Hay que volver a publicar el código de la Fase 1 (el que entra con el email real en Auth) **en la misma ventana**.
 
+**No uses el Instant Rollback de Vercel solo.** Con 0035 aplicada, volver al código anterior desde Vercel (Instant Rollback o redeploy de un commit viejo) **deja a todos afuera**: el código viejo busca el email real en Auth y Auth ya tiene el alias. Con 0035 aplicada no se revierte solo el código: o se revierte también la base (este bloque), o se queda el código de la Fase 2.
+
 Qué hace el bloque 0035 con los usuarios:
 
-- Cada usuario cuyo email en Auth es su alias vuelve a tener su **email real** (`tenant_users.login_email`) en `auth.users.email`, en `raw_user_meta_data.email` y en `auth.identities` (`identity_data.email`; `provider_id` vuelve al id del usuario, como lo guarda GoTrue). **La contraseña no cambia**: entran con su email real y la misma contraseña.
-- Todos tienen que volver a iniciar sesión (el JWT viejo trae el alias como email).
+- Cada usuario cuyo email en Auth es su alias vuelve a tener su **email real** (`tenant_users.login_email`) en `auth.users.email`, en `raw_user_meta_data.email` y en `auth.identities` (`identity_data.email`; `provider_id` no cambia: siempre fue el id del usuario). **La contraseña no cambia**: entran con su email real y la misma contraseña.
+- Las sesiones abiertas **siguen andando**: el JWT conserva el mismo usuario (`sub`) y la misma ONG (`app_metadata.tenant_id`). Solo el email que trae el JWT sigue siendo el alias hasta que se renueva (hasta 1 hora); el código de la Fase 1 podría mostrarlo en pantalla en ese rato.
 
 Qué **no** se revierte:
 
@@ -226,9 +233,9 @@ set email = tu.login_email,
 from public.tenant_users tu
 where tu.auth_user_id = u.id and u.email = tu.alias_email;
 
+-- provider_id no se toca: 0035 tampoco lo cambia (es el id del usuario, como lo guarda GoTrue)
 update auth.identities i
-set provider_id = i.user_id::text,
-    identity_data = coalesce(i.identity_data, '{}'::jsonb) || jsonb_build_object('email', tu.login_email),
+set identity_data = coalesce(i.identity_data, '{}'::jsonb) || jsonb_build_object('email', tu.login_email),
     updated_at = now()
 from public.tenant_users tu
 where i.user_id = tu.auth_user_id and i.provider = 'email';

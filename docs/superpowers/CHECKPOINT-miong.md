@@ -1,6 +1,6 @@
 # Checkpoint — MiONG multi-tenant (cierre de Fase 2)
 
-Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Último commit de código: `bcd00b0` (tests de la Task 12); después viene el commit de este checkpoint y del informe · 62 commits sobre `main` · **nada pusheado, sin PR**.
+Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Commits de cierre: `bcd00b0` (tests de la Task 12), `b877ce9` (informe y checkpoint) y la ola final de correcciones de la revisión de rama (ver `git log`) · 63 commits sobre `main` · **nada pusheado, sin PR**.
 
 (Hasta la Fase 1 este archivo se llamaba `CHECKPOINT-miong-fase-1.md`.)
 
@@ -8,11 +8,11 @@ Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Último commit de código: `bc
 
 - Fases 0, 1 y 2 completas. Cada tarea tuvo su revisión; la Fase 2 cerró con los tests de la Task 12.
 - Migraciones 0026–0034 (Fase 1: datos separados por ONG) y **0035–0037 (Fase 2: identidad por ONG)**:
-  - 0035: `tenant_users` y alias en Auth (los usuarios existentes pasan a alias **conservando la contraseña**), `platform_admins`, `password_resets`, `login_throttle`, tenant `_platform`.
+  - 0035: `tenant_users` y alias en Auth con uuid aleatorio (los usuarios existentes pasan a alias **conservando la contraseña**; `provider_id` de identities no se toca), `platform_admins`, `password_resets`, `login_throttle`, tenant `_platform`.
   - 0036: el directorio de perfiles lo lee solo el front office.
   - 0037: `_platform` no recibe perfiles.
 - App de la Fase 2: login por ONG, invitación y recuperación con enlaces propios, límite de intentos, `ajustes/roles` por ONG, superadmin con TOTP obligatorio en `/plataforma`.
-- Tests (corridos al cierre, después de `pnpm db:reset`): `pnpm test:db` **19 archivos / 373** · `pnpm test` **129 / 1491** · tsc 0 errores · lint 0 errores (15 warnings previos) · `gaps.baseline.json` = `[]`.
+- Tests (corridos al cierre, después de `pnpm db:reset`): `pnpm test:db` **19 archivos / 374** · `pnpm test` **130 / 1495** · tsc 0 errores · lint 0 errores (15 warnings previos) · `gaps.baseline.json` = `[]`.
 - Reversa de 0035–0037 ensayada en local: esquema idéntico y el usuario vuelve a entrar con su email real y la misma contraseña. El ensayo completo va de 0037 a 0026.
 
 ## Documentos clave
@@ -29,13 +29,15 @@ Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Último commit de código: `bc
 
 1. Revisión final de la rama para la Fase 2 (la hace el controlador).
 2. Decidir con el usuario: ¿PR ahora (Fases 0–2) o seguir con la **Fase 3** en la misma rama? El usuario pidió **un solo PR** para toda la transformación. Push y PR solo con su OK; el PR termina con la línea de atribución de Claude Code.
-3. **Fase 3:** proxy por Host, `getTenant()` firmado, dominios y subdominios, `getTenantDb` en lugar de `createAdminClient`, lint de lista blanca, auditoría de cachés. Salida: §12.5–12.7 completas. Arrastra de la Fase 2: invitación y recuperación del superadmin por el host de plataforma, y revisar `auth.identities.provider_id` (0035 lo deja en el alias; GoTrue usa el id).
+3. **Fase 3:** proxy por Host, `getTenant()` firmado, dominios y subdominios, `getTenantDb` en lugar de `createAdminClient`, lint de lista blanca, auditoría de cachés. Salida: §12.5–12.7 completas. Arrastra de la Fase 2: invitación y recuperación del superadmin por el host de plataforma.
+4. **PUERTA DE LA FASE 3 (antes de la segunda ONG):** `getProfile`/`getSessionProfile` tiene que comparar la ONG del JWT con la ONG resuelta del pedido y, si no coinciden, negar y hacer `signOut` local. Hoy solo lo hace el proxy; los route handlers y las Server Actions fuera de su matcher no lo tienen.
 
 ## Bloqueos de release (no desplegar sin esto)
 
-- **0035 sale junto con el login por alias** (misma ventana, app en mantenimiento). Después, todos vuelven a iniciar sesión (mismo email y contraseña).
-- **Correo (P2):** sin `RESEND_API_KEY` (y dominio verificado) no sale ningún mail en producción; Roles muestra el enlace para copiarlo. Falta `SITE_URL` en Vercel.
-- **Config de Auth a mano** en el hospedado: signup desactivado, TOTP activado, Confirm email desactivado.
+- **0035 sale junto con el login por alias** (misma ventana, app en mantenimiento). Las sesiones abiertas no se cortan (mismo usuario y ONG en el token). **No usar el Instant Rollback de Vercel con 0035 aplicada**: el código viejo deja a todos afuera.
+- **Correo (P2):** sin `RESEND_API_KEY` y `MAIL_FROM` (dominio verificado en Resend) no sale ningún mail en producción; Roles muestra el enlace para copiarlo. Falta `SITE_URL` en Vercel.
+- **Config de Auth a mano** en el hospedado: signup desactivado, TOTP activado, Confirm email desactivado y Rate Limits de sign-in por IP (≤ 30 cada 5 minutos).
+- En staging: confirmar que el rol de migración puede hacer `UPDATE` sobre `auth.users` y `auth.identities` (si no, la 0035 aborta).
 - **`.env.local` apunta al proyecto hospedado**: un `pnpm dev` sin overrides escribe en producción.
 - **Ninguna segunda fila en `public.tenants` hasta la Fase 3** (además de TGG y `_platform`).
 - Supabase Free sin backups automáticos.

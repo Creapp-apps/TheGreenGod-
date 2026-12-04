@@ -90,17 +90,24 @@ La Fase 2 se despliega **igual que la Fase 1**: en una ventana de mantenimiento,
 
 ### Por qué base y código van juntos
 
-La 0035 cambia el email de cada usuario en Auth por un **alias** (`u_<id>@t-<…>.id.miong.invalid`). El email real queda guardado en `tenant_users.login_email` y **la contraseña no cambia**. El login nuevo traduce el email real al alias. Por eso:
+La 0035 cambia el email de cada usuario en Auth por un **alias** (`u_<uuid aleatorio>@t-<…>.id.miong.invalid`; el uuid no es el id del usuario). El email real queda guardado en `tenant_users.login_email` y **la contraseña no cambia**. El login nuevo traduce el email real al alias. Por eso:
 
 - **Código viejo con base nueva:** nadie puede entrar (Auth ya no conoce el email real).
 - **Código nuevo con base vieja:** nadie puede entrar (no existe `tenant_users`).
 
+**Cuidado con el Instant Rollback de Vercel.** Si después de aplicar 0035 algo falla y alguien vuelve al código anterior desde Vercel (Instant Rollback o redeploy de un commit viejo), **todos quedan afuera**: el código viejo busca el email real y Auth ya tiene el alias. Con 0035 aplicada no se revierte solo el código: o se revierte también la base (`tenancy-rollback.md`, bloques 0037–0035, con el código de la Fase 1), o se arregla hacia adelante con el código de la Fase 2.
+
 ### Antes del día del despliegue
 
-1. Ensayo en staging, de punta a punta (como en la Fase 1).
-2. **Config de Auth a mano** en el proyecto hospedado (`auth-config-hospedado.md`): signup desactivado, TOTP activado, Confirm email desactivado.
-3. **Variables de entorno en Vercel:** `SITE_URL` (base de los enlaces de invitación y recuperación; sin ella, en producción no se arman los enlaces) y `RESEND_API_KEY` con el dominio verificado en Resend. **Sin `RESEND_API_KEY` no sale ningún mail**: la pantalla de Roles muestra el enlace de invitación para copiarlo y mandarlo por otro medio, y "Olvidé mi contraseña" no le llega a nadie.
-4. Avisá a los usuarios: **entran con el mismo email y la misma contraseña de siempre**, pero tienen que volver a iniciar sesión.
+1. Ensayo en staging, de punta a punta (como en la Fase 1). En ese ensayo confirmá que **el rol que corre las migraciones en el hospedado puede hacer `UPDATE` sobre `auth.users` y `auth.identities`**: la 0035 los modifica (en local corre como `postgres` y anda; en el hospedado no se probó). Si no puede, la 0035 aborta entera y no deja nada a medias.
+2. **Config de Auth a mano** en el proyecto hospedado (`auth-config-hospedado.md`): signup desactivado, TOTP activado, Confirm email desactivado y **límite de intentos de inicio de sesión por IP** (Rate Limits) al menos tan estricto como el local.
+3. **Variables de entorno en Vercel:**
+   - `SITE_URL`: base de los enlaces de invitación y recuperación. Sin ella, en producción no se arman los enlaces.
+   - `RESEND_API_KEY`: la clave de Resend, con el dominio verificado.
+   - `MAIL_FROM`: el remitente, una dirección del dominio verificado en Resend (por ejemplo `no-reply@…`). Sin ella, el mail no sale aunque esté la clave.
+
+   **Sin `RESEND_API_KEY` y `MAIL_FROM` no sale ningún mail**: la pantalla de Roles muestra el enlace de invitación para copiarlo y mandarlo por otro medio, y "Olvidé mi contraseña" no le llega a nadie.
+4. Avisá a los usuarios: **entran con el mismo email y la misma contraseña de siempre**. Las sesiones abiertas siguen andando (ver abajo).
 
 ### El día del despliegue
 
@@ -116,8 +123,13 @@ La 0035 cambia el email de cada usuario en Auth por un **alias** (`u_<id>@t-<…
 
 4. Publicá el código de la Fase 2.
 5. Prueba rápida: entrar como presidente con el **email real** y la contraseña de siempre; en Ajustes → Roles, ver que la lista muestra emails reales (nunca un `…miong.invalid`); crear un usuario de prueba con invitación y borrarlo.
-6. Crear el superadmin: `scripts/create-platform-admin.ts` (ver el informe de la Fase 2). Al entrar a `/plataforma` le pide registrar el TOTP.
-7. Abrí la app.
+6. Verificá el límite de intentos de Auth (`auth-config-hospedado.md`, "Verificación").
+7. Crear el superadmin con `scripts/create-platform-admin.ts … --yes-hosted` y, **en la misma sesión**, abrir el enlace de invitación, elegir la contraseña, entrar por `/plataforma/login` y registrar el TOTP. El enlace es un secreto: no lo pegues en chats ni tickets; si se filtra o vence, borrá ese usuario y crealo de nuevo.
+8. Abrí la app.
+
+### Las sesiones abiertas en la Fase 2
+
+Las sesiones **no se cortan** con la 0035. El token de cada usuario conserva el mismo usuario (`sub`) y la misma ONG (`app_metadata.tenant_id`). Lo único que cambia es el email que trae el token: pasa a ser el alias cuando el token se renueva. El código de la Fase 2 nunca lo muestra (`requireUser` oculta cualquier alias). Para volver a entrar después de cerrar sesión, se usa el email real y la contraseña de siempre.
 
 ### Crear un usuario de una ONG fuera de la app (después de la Fase 2)
 
@@ -130,7 +142,7 @@ El camino de "Crear el primer presidente" de arriba **ya no alcanza**: un usuari
    begin;
    with u as (
      select id, lower(email) as real_email,
-            'u_' || id || '@t-' || left(replace(raw_app_meta_data ->> 'tenant_id', '-', ''), 12) || '.id.miong.invalid' as alias,
+            'u_' || gen_random_uuid() || '@t-' || left(replace(raw_app_meta_data ->> 'tenant_id', '-', ''), 12) || '.id.miong.invalid' as alias,
             (raw_app_meta_data ->> 'tenant_id')::uuid as tenant_id
      from auth.users where email = 'presidente@ejemplo.org'
    )
