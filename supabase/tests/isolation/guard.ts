@@ -46,13 +46,14 @@ export const PLATFORM_TABLES: readonly string[] = [
 
 /**
  * Funciones definer con parámetro de tenant aceptadas. tenant_is_active solo devuelve un booleano de estado de la ONG.
- * tenant_user_for_login y login_throttle_hit (0035) son de plataforma: solo service_role las ejecuta (identity.db.test.ts
+ * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035) son de plataforma: solo service_role las ejecuta (identity.db.test.ts
  * lo verifica) y el servidor les pasa la ONG que resolvió del pedido, nunca una que elija el usuario.
  */
 export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
   "tenant_is_active(uuid)",
   "tenant_user_for_login(uuid, text)",
   "login_throttle_hit(uuid, text, inet)",
+  "login_throttle_locked_until(uuid, text, inet)",
 ];
 
 /** Roles cuyo EXECUTE sobre funciones de public se compara con la lista permitida. */

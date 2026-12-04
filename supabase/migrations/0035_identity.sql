@@ -11,15 +11,12 @@
 --    sole_active_tenant() no lo cuenta (si no, el fallback de TGG dejaría de funcionar).
 -- 4) Funciones de plataforma (security definer, search_path fijo, solo service_role):
 --    - tenant_user_for_login(p_tenant, p_email): alias del usuario activo de esa ONG, o null.
---    - login_throttle_hit(p_tenant, p_email, p_ip): registra un fallo de login de forma atómica y devuelve hasta
---      cuándo queda bloqueado (null si no). Política: 5 fallos en 15 min por (ONG, email, IP) bloquean 15 min,
---      y cada fallo extra duplica el bloqueo hasta 24 h; además, 20 fallos en 15 min de una IP en la ONG
---      bloquean 15 min. Un bloqueo vencido hace más de 24 h, o una ventana vencida sin bloqueo, empieza de cero.
---      El éxito lo limpia el servidor borrando la fila (Task 5).
---    - backfill_tenant_users(): todo usuario con perfil recibe su fila en tenant_users (login_email = su email en
---      minúsculas) y su email de Auth pasa al alias, por SQL (auth.users + auth.identities en la misma
---      transacción; conserva el hash de la contraseña, spike F2-S1). Usuarios sin perfil o sin email: no se tocan
---      (NOTICE). Idempotente: los que ya tienen fila no se tocan (devuelve 0 al repetirla).
+--    - login_throttle_locked_until(p_tenant, p_email, p_ip): hasta cuándo está bloqueado el intento (null si no).
+--      El servidor la consulta ANTES de llamar a GoTrue (Task 5).
+--    - login_throttle_hit(p_tenant, p_email, p_ip): registra un fallo de forma atómica, DESPUÉS de un intento
+--      fallido, y devuelve lo mismo que login_throttle_locked_until.
+--      Reglas (ver el comentario de la tabla login_throttle).
+--    - backfill_tenant_users(): de un solo uso; se crea, se ejecuta y se borra en esta migración (ver abajo).
 --
 -- Alias: u_<auth uuid>@t-<12 hex>.id.miong.invalid, donde <12 hex> son los primeros 12 hex del uuid de la ONG sin
 -- guiones (igual que src/lib/identity/alias.ts).
@@ -112,16 +109,26 @@ create table public.password_resets (
 );
 create index password_resets_user_idx on public.password_resets (tenant_id, auth_user_id);
 
+-- Anti-fuerza-bruta. Ventanas FIJAS de 15 min: una ventana empieza con el primer fallo (window_start) y cuenta
+-- todos los fallos hasta que vence; el fallo siguiente a una ventana vencida empieza una nueva con failures = 1.
+-- Dos tipos de fila:
+--   a) por (ONG, email, IP): 5 fallos en la ventana bloquean 15 min desde el último fallo. Cada fallo extra
+--      duplica el bloqueo (6.º → 30 min, 7.º → 1 h…) hasta 24 h. Mientras hay bloqueo, la cuenta no se reinicia;
+--      se reinicia cuando el bloqueo venció hace más de 24 h. El login correcto borra esta fila (Task 5).
+--   b) por (ONG, IP), con login_email = '*' (ningún email normalizado puede ser '*', porque exige '@'): 20 fallos
+--      en la ventana, con cualquier email, bloquean 15 min desde el último fallo (last_failure_at). Así un ataque
+--      que prueba un email distinto por intento (password spraying) también queda bloqueado. Un login correcto no
+--      la borra.
 create table public.login_throttle (
   tenant_id uuid not null references public.tenants (id) on delete cascade,
   login_email text not null check (login_email = lower(login_email)),
   ip inet not null,
   failures int not null default 0,
   window_start timestamptz not null default now(),
+  last_failure_at timestamptz not null default now(),
   locked_until timestamptz,
   primary key (tenant_id, login_email, ip)
 );
-create index login_throttle_ip_idx on public.login_throttle (tenant_id, ip, window_start);
 
 alter table public.platform_admins enable row level security;
 alter table public.platform_admins force row level security;
@@ -150,6 +157,22 @@ as $$
     and tu.disabled_at is null
 $$;
 
+create or replace function public.login_throttle_locked_until(p_tenant uuid, p_email text, p_ip inet)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  -- el mayor entre el bloqueo propio (ONG, email, IP) y el bloqueo de la IP en la ONG ('*'); null si no hay
+  select max(l.locked_until)
+  from public.login_throttle l
+  where l.tenant_id = p_tenant
+    and l.ip = p_ip
+    and l.login_email in (lower(btrim(p_email)), '*')
+    and l.locked_until > now()
+$$;
+
 create or replace function public.login_throttle_hit(p_tenant uuid, p_email text, p_ip inet)
 returns timestamptz
 language plpgsql
@@ -160,12 +183,15 @@ as $$
 declare
   v_email text := lower(btrim(p_email));
   v_failures int;
-  v_locked timestamptz;
-  v_ip_total int;
+  v_ip_failures int;
 begin
-  -- atómico: el upsert toma el lock de la fila; los SET leen la fila anterior
-  insert into public.login_throttle as t (tenant_id, login_email, ip, failures, window_start, locked_until)
-  values (p_tenant, v_email, p_ip, 1, now(), null)
+  if v_email = '*' then
+    raise exception 'login_throttle_hit: email inválido';
+  end if;
+
+  -- a) fila del email. Atómico: el upsert bloquea la fila y los SET leen sus valores anteriores.
+  insert into public.login_throttle as t (tenant_id, login_email, ip, failures, window_start, last_failure_at)
+  values (p_tenant, v_email, p_ip, 1, now(), now())
   on conflict (tenant_id, login_email, ip) do update set
     failures = case
       when (t.locked_until is null and t.window_start < now() - interval '15 minutes')
@@ -178,31 +204,56 @@ begin
     locked_until = case
       when (t.locked_until is null and t.window_start < now() - interval '15 minutes')
         or t.locked_until < now() - interval '24 hours' then null
-      else t.locked_until end
-  returning t.failures, t.locked_until into v_failures, v_locked;
+      else t.locked_until end,
+    last_failure_at = now()
+  returning t.failures into v_failures;
 
   if v_failures >= 5 then
-    -- 15 min, ×2 por cada fallo extra, hasta 24 h (exponente acotado: 15 min × 2^7 ya supera 24 h)
-    v_locked := greatest(coalesce(v_locked, now()),
-      now() + least(interval '15 minutes' * power(2, least(v_failures - 5, 7)), interval '24 hours'));
-  end if;
-
-  select coalesce(sum(l.failures), 0) into v_ip_total
-  from public.login_throttle l
-  where l.tenant_id = p_tenant and l.ip = p_ip and l.window_start > now() - interval '15 minutes';
-  if v_ip_total >= 20 then
-    v_locked := greatest(coalesce(v_locked, now()), now() + interval '15 minutes');
-  end if;
-
-  if v_locked is not null then
-    update public.login_throttle set locked_until = v_locked
+    -- 15 min × 2^(fallos − 5), hasta 24 h (el exponente se acota: 15 min × 2^7 ya pasa las 24 h)
+    update public.login_throttle
+    set locked_until = now() + least(interval '15 minutes' * power(2, least(v_failures - 5, 7)), interval '24 hours')
     where tenant_id = p_tenant and login_email = v_email and ip = p_ip;
   end if;
 
-  return case when v_locked > now() then v_locked end;
+  -- b) fila de la IP en la ONG. La ventana se reinicia solo si venció y no hay un bloqueo vigente.
+  insert into public.login_throttle as t (tenant_id, login_email, ip, failures, window_start, last_failure_at)
+  values (p_tenant, '*', p_ip, 1, now(), now())
+  on conflict (tenant_id, login_email, ip) do update set
+    failures = case
+      when t.window_start < now() - interval '15 minutes' and (t.locked_until is null or t.locked_until <= now()) then 1
+      else t.failures + 1 end,
+    window_start = case
+      when t.window_start < now() - interval '15 minutes' and (t.locked_until is null or t.locked_until <= now()) then now()
+      else t.window_start end,
+    locked_until = case
+      when t.window_start < now() - interval '15 minutes' and (t.locked_until is null or t.locked_until <= now()) then null
+      else t.locked_until end,
+    last_failure_at = now()
+  returning t.failures into v_ip_failures;
+
+  if v_ip_failures >= 20 then
+    update public.login_throttle
+    set locked_until = last_failure_at + interval '15 minutes'
+    where tenant_id = p_tenant and login_email = '*' and ip = p_ip;
+  end if;
+
+  return public.login_throttle_locked_until(p_tenant, v_email, p_ip);
 end;
 $$;
 
+revoke execute on function public.tenant_user_for_login(uuid, text), public.login_throttle_hit(uuid, text, inet),
+  public.login_throttle_locked_until(uuid, text, inet) from public, anon, authenticated, tenant_service;
+grant execute on function public.tenant_user_for_login(uuid, text), public.login_throttle_hit(uuid, text, inet),
+  public.login_throttle_locked_until(uuid, text, inet) to service_role;
+
+-- ---------- 5) Backfill (de un solo uso) ----------
+-- Todo usuario con perfil recibe su fila en tenant_users (login_email = su email en minúsculas) y su email de Auth
+-- pasa al alias, por SQL: auth.users + auth.identities en la misma transacción. Así se conserva el hash de la
+-- contraseña (spike F2-S1). También se vacía cualquier cambio de email pendiente, para que no pise el alias.
+-- Usuarios sin perfil o sin email: no se tocan (NOTICE). Los que ya tienen fila tampoco (correrla de nuevo da 0).
+-- La función se borra al final de la migración. identity.db.test.ts la recrea desde este archivo (entre los
+-- marcadores) para probar exactamente este código.
+-- <backfill_tenant_users>
 create or replace function public.backfill_tenant_users()
 returns integer
 language plpgsql
@@ -237,6 +288,10 @@ begin
         raw_user_meta_data =
           (case when jsonb_typeof(raw_user_meta_data) = 'object' then raw_user_meta_data else '{}'::jsonb end)
           || jsonb_build_object('email', v_alias),
+        -- cadena vacía, como las deja GoTrue: un cambio de email pendiente no puede revertir el alias
+        email_change = '',
+        email_change_token_new = '',
+        email_change_token_current = '',
         updated_at = now()
     where id = r.id;
 
@@ -255,11 +310,10 @@ begin
 end;
 $$;
 
-revoke execute on function public.tenant_user_for_login(uuid, text), public.login_throttle_hit(uuid, text, inet),
-  public.backfill_tenant_users() from public, anon, authenticated, tenant_service;
-grant execute on function public.tenant_user_for_login(uuid, text), public.login_throttle_hit(uuid, text, inet),
-  public.backfill_tenant_users() to service_role;
+revoke execute on function public.backfill_tenant_users() from public, anon, authenticated, tenant_service;
+-- </backfill_tenant_users>
 
 select public.backfill_tenant_users();
+drop function public.backfill_tenant_users();
 
 commit;

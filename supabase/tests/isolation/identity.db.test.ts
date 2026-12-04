@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -43,6 +44,19 @@ async function pgCode(p: Promise<unknown>): Promise<string | null> {
   }
 }
 
+/**
+ * La migración crea backfill_tenant_users(), la ejecuta y la borra. Para probar exactamente ese código, el test la
+ * recrea desde el archivo de la migración (entre los marcadores <backfill_tenant_users>).
+ */
+const BACKFILL_SQL = (() => {
+  const sql = readFileSync(new URL("../../migrations/0035_identity.sql", import.meta.url), "utf8");
+  const m = sql.match(/-- <backfill_tenant_users>\n([\s\S]*?)-- <\/backfill_tenant_users>/);
+  if (!m) throw new Error("0035_identity.sql sin los marcadores de backfill_tenant_users");
+  return m[1];
+})();
+const createBackfill = () => db.query(BACKFILL_SQL);
+const dropBackfill = () => db.query("drop function if exists public.backfill_tenant_users()");
+
 beforeAll(async () => {
   db = await getDb();
   const env = localEnv();
@@ -80,6 +94,11 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
     expect(rows).toEqual([]);
   });
 
+  test("la migración no deja la función de backfill", async () => {
+    const { rows } = await db.query("select to_regprocedure('public.backfill_tenant_users()') as f");
+    expect(rows[0].f).toBeNull();
+  });
+
   test("usuario previo (GoTrue): queda con alias, conserva la contraseña y entra solo con el alias", async () => {
     const realEmail = "Iso-Legacy-Identity@Isolation.Invalid";
     const { data, error } = await admin.auth.admin.createUser({
@@ -95,6 +114,12 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
     if (orphan.error || !orphan.data.user) throw new Error(`createUser orphan: ${orphan.error?.message}`);
     const orphanId = orphan.data.user.id;
     try {
+      // un cambio de email pendiente no debe sobrevivir al swap (podría revertir el alias)
+      await db.query(
+        "update auth.users set email_change = 'pendiente@isolation.invalid', email_change_token_new = 'tok-new', email_change_token_current = 'tok-cur' where id = $1",
+        [id],
+      );
+      await createBackfill();
       const before = (await db.query("select encrypted_password from auth.users where id = $1", [id])).rows[0];
       const { rows: n } = await db.query("select public.backfill_tenant_users() as n");
       expect(n[0].n).toBeGreaterThanOrEqual(1);
@@ -103,10 +128,14 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
       const { rows: tu } = await db.query("select tenant_id, login_email, alias_email from public.tenant_users where auth_user_id = $1", [id]);
       expect(tu).toEqual([{ tenant_id: TGG, login_email: realEmail.toLowerCase(), alias_email: alias }]);
       const { rows: u } = await db.query(
-        "select email, encrypted_password, raw_user_meta_data ->> 'email' as meta_email from auth.users where id = $1",
+        `select email, encrypted_password, raw_user_meta_data ->> 'email' as meta_email,
+                email_change, email_change_token_new, email_change_token_current
+           from auth.users where id = $1`,
         [id],
       );
       expect(u[0].email).toBe(alias);
+      expect(u[0].meta_email).toBe(alias);
+      expect([u[0].email_change, u[0].email_change_token_new, u[0].email_change_token_current]).toEqual(["", "", ""]);
       expect(u[0].encrypted_password).toBe(before.encrypted_password);
       const { rows: idn } = await db.query(
         "select provider_id, identity_data ->> 'email' as email from auth.identities where user_id = $1 and provider = 'email'",
@@ -130,14 +159,16 @@ describe("(a) backfill: usuarios con perfil pasan a alias + tenant_users", () =>
       const old = await anonClient().auth.signInWithPassword({ email: realEmail, password: PASS });
       expect(old.error).not.toBeNull();
     } finally {
+      await dropBackfill();
       await admin.auth.admin.deleteUser(id);
       await admin.auth.admin.deleteUser(orphanId);
     }
   });
 
-  test("backfill_tenant_users no la ejecutan authenticated, anon ni tenant_service", async () => {
+  test("mientras existe, backfill_tenant_users no la ejecutan authenticated, anon ni tenant_service", async () => {
     for (const role of ["anon", "authenticated", "tenant_service"]) {
       await inTx(async () => {
+        await createBackfill();
         await db.query(`set local role ${role}`);
         expect(await pgCode(db.query("select public.backfill_tenant_users()")), role).toBe("42501");
       });
@@ -333,7 +364,7 @@ describe("con las ONG de prueba sembradas", () => {
     });
   });
 
-  describe("login_throttle_hit", () => {
+  describe("login_throttle_hit y login_throttle_locked_until", () => {
     test("cuenta fallos por (ONG, email, IP): el 5.º bloquea; otra IP u otra ONG no se ve afectada", async () => {
       await inTx(async () => {
         const hit = async (tenant: string, email: string, ip: string) =>
@@ -351,24 +382,115 @@ describe("con las ONG de prueba sembradas", () => {
       });
     });
 
+    const hit = async (tenant: string, email: string, ip: string) =>
+      (await db.query("select public.login_throttle_hit($1, $2, $3::inet) as t", [tenant, email, ip])).rows[0].t as Date | null;
+    const lockedUntil = async (tenant: string, email: string, ip: string) =>
+      (await db.query("select public.login_throttle_locked_until($1, $2, $3::inet) as t", [tenant, email, ip])).rows[0].t as Date | null;
+    /** Minutos que faltan hasta `d` (redondeado). */
+    const minsLeft = (d: Date | null) => (d === null ? null : Math.round((d.getTime() - Date.now()) / 60_000));
+    const setRow = (tenant: string, email: string, ip: string, set: string) =>
+      db.query(`update public.login_throttle set ${set} where tenant_id = $1 and login_email = $2 and ip = $3::inet`, [tenant, email, ip]);
+
+    test("login_throttle_locked_until refleja el bloqueo propio antes del próximo intento", async () => {
+      await inTx(async () => {
+        expect(await lockedUntil(TENANTS.A.id, "y@ong.test", "10.1.0.1")).toBeNull();
+        for (let i = 0; i < 4; i++) await hit(TENANTS.A.id, "y@ong.test", "10.1.0.1");
+        expect(await lockedUntil(TENANTS.A.id, "y@ong.test", "10.1.0.1")).toBeNull();
+        const locked = await hit(TENANTS.A.id, "Y@Ong.Test", "10.1.0.1");
+        expect(minsLeft(locked)).toBe(15);
+        expect((await lockedUntil(TENANTS.A.id, "y@ong.test", "10.1.0.1"))?.getTime()).toBe(locked!.getTime());
+      });
+    });
+
+    test("backoff ×2: el 6.º fallo, con el bloqueo anterior ya vencido, bloquea 30 min; el 7.º, 1 h", async () => {
+      await inTx(async () => {
+        for (let i = 0; i < 5; i++) await hit(TENANTS.A.id, "b@ong.test", "10.2.0.1");
+        // el bloqueo de 15 min venció hace 1 min (se corre el reloj de la fila hacia atrás)
+        await setRow(TENANTS.A.id, "b@ong.test", "10.2.0.1", "window_start = now() - interval '20 minutes', locked_until = now() - interval '1 minute'");
+        expect(await lockedUntil(TENANTS.A.id, "b@ong.test", "10.2.0.1")).toBeNull();
+        expect(minsLeft(await hit(TENANTS.A.id, "b@ong.test", "10.2.0.1"))).toBe(30);
+        await setRow(TENANTS.A.id, "b@ong.test", "10.2.0.1", "locked_until = now() - interval '1 minute'");
+        expect(minsLeft(await hit(TENANTS.A.id, "b@ong.test", "10.2.0.1"))).toBe(60);
+      });
+    });
+
+    test("tope de 24 h", async () => {
+      await inTx(async () => {
+        await hit(TENANTS.A.id, "c@ong.test", "10.3.0.1");
+        await setRow(TENANTS.A.id, "c@ong.test", "10.3.0.1", "failures = 40, locked_until = now() - interval '1 minute'");
+        expect(minsLeft(await hit(TENANTS.A.id, "c@ong.test", "10.3.0.1"))).toBe(24 * 60);
+      });
+    });
+
+    test("con la ventana vencida y sin bloqueo, la cuenta vuelve a empezar", async () => {
+      await inTx(async () => {
+        for (let i = 0; i < 4; i++) await hit(TENANTS.A.id, "d@ong.test", "10.4.0.1");
+        await setRow(TENANTS.A.id, "d@ong.test", "10.4.0.1", "window_start = now() - interval '16 minutes'");
+        expect(await hit(TENANTS.A.id, "d@ong.test", "10.4.0.1")).toBeNull();
+        const { rows } = await db.query("select failures from public.login_throttle where tenant_id = $1 and login_email = 'd@ong.test'", [TENANTS.A.id]);
+        expect(rows).toEqual([{ failures: 1 }]);
+      });
+    });
+
+    test("un bloqueo vencido hace más de 24 h también reinicia la cuenta", async () => {
+      await inTx(async () => {
+        for (let i = 0; i < 5; i++) await hit(TENANTS.A.id, "e@ong.test", "10.5.0.1");
+        await setRow(TENANTS.A.id, "e@ong.test", "10.5.0.1", "window_start = now() - interval '2 days', locked_until = now() - interval '25 hours'");
+        expect(await hit(TENANTS.A.id, "e@ong.test", "10.5.0.1")).toBeNull();
+      });
+    });
+
+    test("20 fallos de una IP con emails distintos bloquean la IP 15 min, también para un email nuevo; otra IP u otra ONG no", async () => {
+      await inTx(async () => {
+        const ip = "10.6.0.1";
+        for (let i = 1; i <= 19; i++) expect(await hit(TENANTS.A.id, `spray${i}@ong.test`, ip), `fallo ${i}`).toBeNull();
+        expect(minsLeft(await hit(TENANTS.A.id, "spray20@ong.test", ip))).toBe(15);
+        // un email que nunca falló, desde esa IP, ya está bloqueado ANTES de intentar
+        expect(minsLeft(await lockedUntil(TENANTS.A.id, "nuevo@ong.test", ip))).toBe(15);
+        // ningún email individual llegó a 5 fallos: el bloqueo es solo el de la IP
+        const { rows } = await db.query("select count(*)::int n from public.login_throttle where tenant_id = $1 and ip = $2::inet and login_email <> '*' and locked_until is not null", [
+          TENANTS.A.id,
+          ip,
+        ]);
+        expect(rows[0].n).toBe(0);
+        expect(await lockedUntil(TENANTS.A.id, "nuevo@ong.test", "10.6.0.2")).toBeNull();
+        expect(await lockedUntil(TENANTS.B.id, "nuevo@ong.test", ip)).toBeNull();
+        expect(await hit(TENANTS.B.id, "spray1@ong.test", ip)).toBeNull();
+      });
+    });
+
+    test("la ventana por IP es fija: fallos de hace más de 15 min no suman", async () => {
+      await inTx(async () => {
+        const ip = "10.7.0.1";
+        for (let i = 1; i <= 19; i++) await hit(TENANTS.A.id, `old${i}@ong.test`, ip);
+        await setRow(TENANTS.A.id, "*", ip, "window_start = now() - interval '16 minutes'");
+        expect(await hit(TENANTS.A.id, "old20@ong.test", ip)).toBeNull();
+        const { rows } = await db.query("select failures from public.login_throttle where tenant_id = $1 and login_email = '*' and ip = $2::inet", [TENANTS.A.id, ip]);
+        expect(rows).toEqual([{ failures: 1 }]);
+      });
+    });
+
     test("el email se guarda en minúsculas", async () => {
       await inTx(async () => {
         await db.query("select public.login_throttle_hit($1, 'MAYUS@Ong.Test', '10.0.0.9'::inet)", [TENANTS.A.id]);
-        const { rows } = await db.query("select login_email from public.login_throttle where tenant_id = $1 and ip = '10.0.0.9'", [TENANTS.A.id]);
+        const { rows } = await db.query("select login_email from public.login_throttle where tenant_id = $1 and ip = '10.0.0.9' and login_email <> '*'", [
+          TENANTS.A.id,
+        ]);
         expect(rows).toEqual([{ login_email: "mayus@ong.test" }]);
       });
     });
 
-    test("solo service_role la ejecuta", async () => {
+    test.each(["login_throttle_hit", "login_throttle_locked_until"])("solo service_role ejecuta %s", async (fn) => {
+      const call = () => db.query(`select public.${fn}($1, 'x@y.z', '10.0.0.1'::inet)`, [TENANTS.A.id]);
       for (const role of ["anon", "authenticated", "tenant_service"]) {
         await inTx(async () => {
           await db.query(`set local role ${role}`);
-          expect(await pgCode(db.query("select public.login_throttle_hit($1, 'x@y.z', '10.0.0.1'::inet)", [TENANTS.A.id])), role).toBe("42501");
+          expect(await pgCode(call()), role).toBe("42501");
         });
       }
       await inTx(async () => {
         await db.query("set local role service_role");
-        expect(await pgCode(db.query("select public.login_throttle_hit($1, 'x@y.z', '10.0.0.1'::inet)", [TENANTS.A.id]))).toBeNull();
+        expect(await pgCode(call())).toBeNull();
       });
     });
   });
