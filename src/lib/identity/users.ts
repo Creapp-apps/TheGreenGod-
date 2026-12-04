@@ -321,3 +321,36 @@ export async function tenantUserDirectory(tenantId: string): Promise<Map<string,
   await Promise.all(Array.from({ length: Math.min(AUTH_CONCURRENCY, ids.length) }, worker));
   return out;
 }
+
+const BAN_FOREVER = "876000h"; // ~100 años: equivale a "bloqueado" para el inicio de sesión
+
+async function isMemberOf(db: Db, tenantId: string, userId: string): Promise<boolean> {
+  const { data } = await db.from("tenant_users").select("auth_user_id").eq("tenant_id", tenantId).eq("auth_user_id", userId).maybeSingle();
+  return !!data;
+}
+
+/** Define la contraseña de un usuario de la ONG (no_encontrado si no pertenece a ella). */
+export async function setTenantUserPassword(tenantId: string, userId: string, password: string): Promise<UserResult> {
+  const db = createAdminClient();
+  if (!(await isMemberOf(db, tenantId, userId))) return { ok: false, error: "no_encontrado" };
+  const { error } = await db.auth.admin.updateUserById(userId, { password });
+  return error ? { ok: false, error: "error" } : { ok: true };
+}
+
+/**
+ * Bloquea o habilita el inicio de sesión de un usuario de la ONG: ban de Auth + tenant_users.disabled_at (que mira
+ * el login por ONG). `ok` es false si alguno de los dos pasos falló (el llamador avisa para reintentar).
+ */
+export async function setTenantUserAccess(tenantId: string, userId: string, active: boolean): Promise<UserResult> {
+  const db = createAdminClient();
+  if (!(await isMemberOf(db, tenantId, userId))) return { ok: false, error: "no_encontrado" };
+  const { error: banError } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
+  const { error: duError } = await db
+    .from("tenant_users")
+    .update({ disabled_at: active ? null : new Date().toISOString() })
+    .eq("tenant_id", tenantId)
+    .eq("auth_user_id", userId);
+  if (duError) console.error("[users] no se pudo actualizar disabled_at", { code: duError.code });
+  if (banError) console.error("[users] no se pudo (des)bloquear el inicio de sesión", { message: banError.message });
+  return banError || duError ? { ok: false, error: "error" } : { ok: true };
+}

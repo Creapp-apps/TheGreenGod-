@@ -20,12 +20,6 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
 ];
 
 export const PENDING_MIGRATION: readonly { file: string; task: number }[] = [
-  // Task 13 — panel, Ajustes
-  { file: "src/app/admin/ajustes/roles/actions.ts", task: 13 },
-  { file: "src/app/admin/ajustes/actions.ts", task: 13 },
-  { file: "src/app/admin/ajustes/textos/actions.ts", task: 13 },
-  { file: "src/app/admin/ajustes/imagenes/actions.ts", task: 13 },
-  { file: "src/app/admin/ajustes/documentos/actions.ts", task: 13 },
   // Task 14 — panel, Catálogo y Médicos
   { file: "src/app/admin/catalogo/actions.ts", task: 14 },
   { file: "src/app/admin/medicos/actions.ts", task: 14 },

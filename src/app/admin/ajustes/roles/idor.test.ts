@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   ops: [] as { table: string; op: string; filters: [string, string, unknown][]; payload?: unknown }[],
   auth: [] as { fn: string; id?: string; attrs?: unknown }[],
   headerReads: 0,
+  dbIds: [] as string[],
   seq: 0,
 }));
 
@@ -116,6 +117,20 @@ vi.mock("@/lib/supabase/admin", () => {
   };
 });
 
+// Las actions piden los datos de la ONG a getTenantDb(tenantId de la sesión): acá devuelve el mismo simulador en
+// memoria (sin el filtro automático de ONG de db.ts: así `unscoped()` exige que la propia action ya acote a A).
+// getTenantDb real (filtros, insert/upsert con tenant_id) se prueba en src/lib/tenant/db.test.ts.
+vi.mock("@/lib/tenant/db", async (orig) => {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  return {
+    ...(await orig<object>()),
+    getTenantDb: (tenantId: string) => {
+      h.dbIds.push(tenantId);
+      return { tenantId, mode: "filter", from: createAdminClient().from };
+    },
+  };
+});
+
 import * as actions from "./actions";
 
 /** Tablas con datos de la ONG: toda operación debe llevar tenant_id = A (filtro o columna del insert). */
@@ -187,6 +202,7 @@ beforeEach(() => {
   h.ops = [];
   h.auth = [];
   h.headerReads = 0;
+  h.dbIds = [];
   h.seq = 0;
 });
 
@@ -256,6 +272,7 @@ describe("IDOR de /admin/ajustes/roles (cliente admin simulado; users.ts y reset
     expect(await actions.setUserActive("ta", false)).toEqual({ ok: true });
     expect(await actions.deleteUser("ta")).toEqual({ ok: true });
     expect(unscoped()).toEqual([]);
+    expect(new Set(h.dbIds)).toEqual(new Set([A]));
     expect(h.auth.every((c) => c.id === "ta")).toBe(true);
     expect(h.headerReads).toBe(0);
   });

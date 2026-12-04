@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import { createServerClient } from "@/lib/supabase/server";
 import {
   formatCuit,
@@ -28,7 +28,7 @@ export async function getOrgSettings(): Promise<OrgSettings> {
 export async function saveOrgSettings(
   input: OrgSettingsInput,
 ): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
-  await requirePermission("ajustes");
+  const { tenantId } = await requirePermission("ajustes");
 
   const parsed = orgSchema.safeParse(input);
   if (!parsed.success) {
@@ -42,10 +42,11 @@ export async function saveOrgSettings(
 
   const value: OrgSettings = { ...parsed.data, cuit: parsed.data.cuit ? formatCuit(parsed.data.cuit) : null };
 
-  // business_settings solo se escribe con service_role (sin policies de escritura).
-  const { error } = await createAdminClient()
+  // business_settings no tiene policies de escritura para usuarios: se escribe con getTenantDb, con la ONG de la
+  // sesión verificada (nunca del cuerpo), después de validar el rol.
+  const { error } = await getTenantDb(tenantId)
     .from("business_settings")
-    .upsert({ key: ORG_SETTINGS_KEY, value, updated_at: new Date().toISOString() });
+    .upsert({ tenant_id: tenantId, key: ORG_SETTINGS_KEY, value, updated_at: new Date().toISOString() }, { onConflict: "tenant_id,key" });
   if (error) {
     console.error("[ajustes] saveOrgSettings falló", error);
     return { ok: false, error: "error_guardar" };

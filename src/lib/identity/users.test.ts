@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   createdAttrs: [] as Row[],
   deleted: [] as string[],
+  updated: [] as { id: string; attrs: Row }[],
   listCalls: [] as { page: number; perPage: number }[],
   getCalls: [] as string[],
   inFlight: 0,
@@ -69,6 +70,10 @@ vi.mock("@/lib/supabase/admin", () => ({
             const key = t === "profiles" ? "id" : "auth_user_id";
             h.tables[t] = table(t).filter((r) => r[key] !== id);
           }
+          return { error: null };
+        },
+        updateUserById: async (id: string, attrs: Row) => {
+          h.updated.push({ id, attrs });
           return { error: null };
         },
         getUserById: async (id: string) => {
@@ -156,7 +161,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { hashToken } from "./tokens";
-import { changeLoginEmail, createTenantUser, deleteTenantUser, hasPendingInvite, loginEmailOf, tenantUserDirectory } from "./users";
+import { changeLoginEmail, createTenantUser, deleteTenantUser, hasPendingInvite, loginEmailOf, setTenantUserAccess, setTenantUserPassword, tenantUserDirectory } from "./users";
 
 const ALIAS_RE = /^u_[0-9a-f-]{36}@t-[0-9a-f]{12}\.id\.miong\.invalid$/;
 const base = { loginEmail: " Ana@Club.com ", fullName: "Ana", role: "tesoreria" as const, invite: true };
@@ -566,5 +571,32 @@ describe("tenantUserDirectory / hasPendingInvite", () => {
   test("la invitación de otra ONG no cuenta", async () => {
     await createTenantUser(B, base);
     expect(await hasPendingInvite(A, "auth-1")).toBe(false);
+  });
+});
+
+describe("setTenantUserPassword / setTenantUserAccess", () => {
+  beforeEach(() => {
+    h.updated = [];
+  });
+  test("solo actúan sobre usuarios de la ONG: uno de otra ONG da no_encontrado y no toca Auth", async () => {
+    await createTenantUser(B, base);
+    expect(await setTenantUserPassword(A, "auth-1", "unaclavelarga1")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await setTenantUserAccess(A, "auth-1", false)).toEqual({ ok: false, error: "no_encontrado" });
+    expect(h.updated).toEqual([]);
+    expect(rows("tenant_users")[0].disabled_at ?? null).toBeNull();
+  });
+  test("contraseña: la fija en Auth", async () => {
+    await createTenantUser(A, base);
+    expect(await setTenantUserPassword(A, "auth-1", "unaclavelarga1")).toEqual({ ok: true });
+    expect(h.updated).toEqual([{ id: "auth-1", attrs: { password: "unaclavelarga1" } }]);
+  });
+  test("acceso: bloquear pone ban y disabled_at; habilitar los limpia", async () => {
+    await createTenantUser(A, base);
+    expect(await setTenantUserAccess(A, "auth-1", false)).toEqual({ ok: true });
+    expect(h.updated[0]).toEqual({ id: "auth-1", attrs: { ban_duration: "876000h" } });
+    expect(rows("tenant_users")[0].disabled_at).toEqual(expect.any(String));
+    expect(await setTenantUserAccess(A, "auth-1", true)).toEqual({ ok: true });
+    expect(h.updated[1].attrs).toEqual({ ban_duration: "none" });
+    expect(rows("tenant_users")[0].disabled_at).toBeNull();
   });
 });

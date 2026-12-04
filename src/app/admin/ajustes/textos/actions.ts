@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import { createServerClient } from "@/lib/supabase/server";
 import { SITE_COPY_KEY, parseOverrides, type CopyOverrides } from "@/lib/site-copy/copy";
 import { FAQ_LIMITS, FIELD_BY_KEY, type FaqItem } from "@/lib/site-copy/schema";
@@ -20,10 +20,10 @@ export async function getCopyOverrides(): Promise<CopyOverrides> {
 /**
  * Guarda todos los cambios de una vez. `fields` trae el valor actual de cada campo editado;
  * lo vacío o igual al original se descarta (vuelve al texto original). business_settings solo se
- * escribe con service_role, después de validar el rol.
+ * escribe con getTenantDb (ONG de la sesión), después de validar el rol.
  */
 export async function saveSiteCopy(input: { fields: Record<string, string>; faq: FaqItem[] | null }): Promise<Result> {
-  await requirePermission("ajustes");
+  const { tenantId } = await requirePermission("ajustes");
 
   const fieldErrors: Record<string, string> = {};
   for (const [key, raw] of Object.entries(input.fields ?? {})) {
@@ -44,9 +44,9 @@ export async function saveSiteCopy(input: { fields: Record<string, string>; faq:
   if (Object.keys(fieldErrors).length > 0) return { ok: false, error: "datos_invalidos", fieldErrors };
 
   const value = parseOverrides({ fields: input.fields, faq });
-  const { error } = await createAdminClient()
+  const { error } = await getTenantDb(tenantId)
     .from("business_settings")
-    .upsert({ key: SITE_COPY_KEY, value, updated_at: new Date().toISOString() });
+    .upsert({ tenant_id: tenantId, key: SITE_COPY_KEY, value, updated_at: new Date().toISOString() }, { onConflict: "tenant_id,key" });
   if (error) {
     console.error("[textos] saveSiteCopy falló", error);
     return { ok: false, error: "error_guardar" };

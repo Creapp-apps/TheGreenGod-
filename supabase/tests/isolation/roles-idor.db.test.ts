@@ -80,7 +80,11 @@ const spoof = { tenant_id: tid("B"), tenantId: tid("B"), slug: "ong-b", "x-tenan
 beforeAll(async () => {
   const env = localEnv();
   process.env.NEXT_PUBLIC_SUPABASE_URL = env.API_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = env.ANON_KEY;
   process.env.SUPABASE_SERVICE_ROLE_KEY = env.SERVICE_ROLE_KEY;
+  // getTenantDb: plan A por defecto en local; TENANT_DB_MODE=filter en el entorno corre la misma suite con el plan B
+  process.env.SUPABASE_JWT_SECRET = env.JWT_SECRET;
+  process.env.TENANT_DB_MODE = process.env.TENANT_DB_MODE === "filter" ? "filter" : "jwt";
   process.env.SITE_URL = "http://localhost:3000";
   delete process.env.RESEND_API_KEY; // mailer de consola: nunca sale un mail real
   db = await getDb();

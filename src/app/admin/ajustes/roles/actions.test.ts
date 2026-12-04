@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   ops: [] as unknown[],
   insertDoctorError: null as null | { code: string; message: string },
   tenantUsersUpdateError: null as null | { code: string },
+  dbIds: [] as string[],
 }));
 
 // users.ts (alias, tenant_users, invitación) se prueba en src/lib/identity/users.test.ts; acá se simula.
@@ -54,6 +55,21 @@ vi.mock("@/lib/identity/users", () => ({
   changeLoginEmail: async (...a: unknown[]) => (u.changeCalls.push(a), u.changeResult),
   deleteTenantUser: async (...a: unknown[]) => (u.deleteCalls.push(a), u.deleteResult),
   hasPendingInvite: async (_t: string, id: string) => u.pending.has(id),
+  // Auth y tenant_users: se registran como antes (authUpdates / ops de tenant_users) para conservar las aserciones.
+  setTenantUserPassword: async (_t: string, id: string, password: string) => {
+    h.authUpdates.push({ id, attrs: { password } });
+    return h.authUpdateError ? { ok: false, error: "error" } : { ok: true };
+  },
+  setTenantUserAccess: async (t: string, id: string, active: boolean) => {
+    h.authUpdates.push({ id, attrs: { ban_duration: active ? "none" : "876000h" } });
+    h.ops.push({
+      table: "tenant_users",
+      op: "update",
+      payload: { disabled_at: active ? null : new Date().toISOString() },
+      filters: [["tenant_id", t], ["auth_user_id", id]],
+    });
+    return h.authUpdateError || h.tenantUsersUpdateError ? { ok: false, error: "error" } : { ok: true };
+  },
   tenantUserDirectory: async (t: string) => (u.dirCalls.push(t), u.directory),
 }));
 
@@ -62,16 +78,13 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
   requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true, tenantId: ONG_SESION })),
 }));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    auth: {
-      admin: {
-        updateUserById: async (id: string, attrs: unknown) => {
-          h.authUpdates.push({ id, attrs });
-          return { error: h.authUpdateError };
-        },
-      },
-    },
+// Los datos de la ONG van por getTenantDb(tenantId de la sesión): no queda ningún cliente admin en las actions.
+vi.mock("@/lib/tenant/db", () => ({
+  getTenantDb: (tenantId: string) => {
+    h.dbIds.push(tenantId);
+    return {
+      tenantId,
+      mode: "filter",
     from: (table: string) => {
       const o: Op = { table, op: "select", filters: [] };
       const b: Record<string, unknown> = {};
@@ -112,7 +125,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       return b;
     },
-  }),
+    };
+  },
 }));
 
 import { createUser, deleteUser, listOrgUsers, setUserActive, setUserPassword, setUserRole, updateUserDetails } from "./actions";
@@ -133,6 +147,7 @@ beforeEach(() => {
   h.authUpdates = [];
   h.authUpdateError = null;
   h.ops = [];
+  h.dbIds = [];
   h.insertDoctorError = null;
   h.tenantUsersUpdateError = null;
   u.createCalls = [];

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { ROLES, type Role } from "@/lib/auth/permissions";
 import { validateRoleChange } from "@/lib/auth/role-rules";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { validatePassword } from "@/lib/auth/password-rules";
 import { normalizeEmail } from "@/lib/identity/email";
 import {
@@ -12,6 +12,8 @@ import {
   createTenantUser,
   deleteTenantUser,
   hasPendingInvite,
+  setTenantUserAccess,
+  setTenantUserPassword,
   tenantUserDirectory,
 } from "@/lib/identity/users";
 
@@ -37,10 +39,8 @@ export type CreateUserResult = RoleActionResult & {
   inviteLink?: string;
 };
 
-const BAN_FOREVER = "876000h"; // ~100 años: equivale a "bloqueado" para el inicio de sesión
-
-// El cliente admin (service_role) ve todas las ONG: cada consulta y escritura filtra por la ONG de la sesión
-// (profile.tenantId, del JWT). Fase 3: getTenantDb reemplaza al cliente admin.
+// profiles y doctors van por getTenantDb(profile.tenantId): la ONG sale de la sesión verificada. Todo lo de Auth y
+// tenant_users pasa por identity/users.ts.
 
 type ProfileRow = { id: string; role: Role; active: boolean; doctor_id: string | null; full_name: string | null };
 
@@ -49,7 +49,7 @@ async function loadProfiles(db: Db, tenantId: string): Promise<ProfileRow[]> {
   return (data ?? []) as ProfileRow[];
 }
 
-type Db = ReturnType<typeof createAdminClient>;
+type Db = TenantDb;
 
 export type DoctorExtras = { matricula?: string; refeps?: string; especialidad?: string };
 
@@ -102,7 +102,7 @@ async function setDoctorActiveFlag(db: Db, tenantId: string, doctorId: string | 
 
 export async function listOrgUsers(): Promise<OrgUser[]> {
   const { tenantId } = await requirePermission("roles");
-  const db = createAdminClient();
+  const db = getTenantDb(tenantId);
   const [profiles, directory, doctors] = await Promise.all([
     loadProfiles(db, tenantId),
     tenantUserDirectory(tenantId),
@@ -154,7 +154,7 @@ export async function createUser(input: {
   const full_name = input.full_name.trim();
   if (input.role === "medico" && !full_name) return { ok: false, error: "medico_requiere_nombre" };
 
-  const db = createAdminClient();
+  const db = getTenantDb(tenantId);
   // Rol Médico: se crea (o reutiliza) su ficha profesional junto con la cuenta; si algo falla después, se deshace.
   // Se pasan los usuarios de la ONG para no reutilizar una ficha que ya está vinculada a otra cuenta.
   const prepare =
@@ -196,7 +196,7 @@ export async function updateUserDetails(
   const email = normalizeEmail(input.email);
   if (!email) return { ok: false, error: "email_invalido" };
   const full_name = input.full_name.trim() || null;
-  const db = createAdminClient();
+  const db = getTenantDb(tenantId);
   const users = await loadProfiles(db, tenantId);
   const target = users.find((u) => u.id === userId);
   if (!target) return { ok: false, error: "no_encontrado" };
@@ -227,19 +227,17 @@ export async function setUserPassword(userId: string, password: string): Promise
   const { tenantId } = await requirePermission("roles");
   const pw = validatePassword(password);
   if (pw) return { ok: false, error: pw === "corta" ? "password_corta" : "password_larga" };
-  const db = createAdminClient();
+  const db = getTenantDb(tenantId);
   const users = await loadProfiles(db, tenantId);
   if (!users.some((u) => u.id === userId)) return { ok: false, error: "no_encontrado" };
   if (await hasPendingInvite(tenantId, userId)) return { ok: false, error: "invitacion_pendiente" };
-  const { error } = await db.auth.admin.updateUserById(userId, { password });
-  if (error) return { ok: false, error: "error" };
-  return { ok: true };
+  return setTenantUserPassword(tenantId, userId, password);
 }
 
 /** Elimina la cuenta. Si tiene historial en el sistema no se puede: hay que desactivarla. */
 export async function deleteUser(userId: string): Promise<RoleActionResult> {
   const me = await requirePermission("roles");
-  const db = createAdminClient();
+  const db = getTenantDb(me.tenantId);
   const users = await loadProfiles(db, me.tenantId);
   // Mismas protecciones que desactivar: no la propia y nunca el último Presidente.
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newActive: false, users });
@@ -256,7 +254,7 @@ export async function deleteUser(userId: string): Promise<RoleActionResult> {
 export async function setUserRole(userId: string, role: Role): Promise<RoleActionResult> {
   const me = await requirePermission("roles");
   if (!ROLES.includes(role)) return { ok: false, error: "rol_invalido" };
-  const db = createAdminClient();
+  const db = getTenantDb(me.tenantId);
   const users = await loadProfiles(db, me.tenantId);
 
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newRole: role, users });
@@ -293,7 +291,7 @@ export async function setUserRole(userId: string, role: Role): Promise<RoleActio
 
 export async function setUserActive(userId: string, active: boolean): Promise<RoleActionResult> {
   const me = await requirePermission("roles");
-  const db = createAdminClient();
+  const db = getTenantDb(me.tenantId);
   const users = await loadProfiles(db, me.tenantId);
 
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newActive: active, users });
@@ -307,17 +305,10 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   }
   // Desactivar también bloquea el inicio de sesión (ban de Auth + tenant_users.disabled_at, que mira el login
   // por ONG); reactivar lo habilita.
-  const { error: banError } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : BAN_FOREVER });
-  const { error: duError } = await db
-    .from("tenant_users")
-    .update({ disabled_at: active ? null : new Date().toISOString() })
-    .eq("tenant_id", me.tenantId)
-    .eq("auth_user_id", userId);
-  if (duError) console.error("[roles] no se pudo actualizar disabled_at", { code: duError.code });
+  const access = await setTenantUserAccess(me.tenantId, userId, active);
   await setDoctorActiveFlag(db, me.tenantId, doctorId, active);
-  if (banError) console.error("[roles] no se pudo (des)bloquear el inicio de sesión", { message: banError.message });
   revalidatePath("/admin/ajustes/roles");
   // El perfil ya cambió, pero el bloqueo del login quedó a medias: se avisa para que el Presidente reintente.
-  if (banError || duError) return { ok: false, error: "error" };
+  if (!access.ok) return { ok: false, error: "error" };
   return { ok: true };
 }

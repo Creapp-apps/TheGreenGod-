@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 // Rutas de storage de las acciones de subida: todas bajo la carpeta de la ONG (`<TGG>/…`, migración 0031).
+// Ajustes (imágenes y documentos) ya migró a getTenantStorage: sus rutas se prueban en src/app/admin/ajustes/**/actions.test.ts.
 const TGG = "00000000-0000-4000-8000-000000000001";
 const ID = "11111111-1111-4111-8111-111111111111";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -59,8 +60,6 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient("ad
 
 import { deleteDoctor, removeDoctorPhoto, uploadDoctorPhoto } from "./medicos/actions";
 import { deleteStrain, removeStrainImage, uploadStrainImage } from "./catalogo/actions";
-import { listLandingImages, uploadLandingImage } from "./ajustes/imagenes/actions";
-import { deleteOrgDocument, getOrgDocumentUrl, uploadOrgDocument } from "./ajustes/documentos/actions";
 import { createPurchase, getReceiptUrl } from "./finanzas/insumos/actions";
 
 const webp = () => new File([new Uint8Array([1, 2, 3])], "x.webp", { type: "image/webp" });
@@ -96,23 +95,6 @@ describe("rutas de storage con prefijo de ONG", () => {
     expect(paths("remove")).toEqual([`${TGG}/${ID}.webp`, `${TGG}/${ID}.webp`]);
   });
 
-  test("biblioteca de la portada: sube y lista solo la carpeta de la ONG", async () => {
-    const up = await uploadLandingImage(form({ image: webp() }));
-    expect(up.ok).toBe(true);
-    expect(paths("upload")[0]).toMatch(new RegExp(`^${TGG}/\\d+-[0-9a-f]{8}\\.webp$`));
-    const lib = await listLandingImages();
-    expect(paths("list")).toEqual([TGG]);
-    expect(lib[0].src).toBe(`https://x.supabase.co/storage/v1/object/public/landing-media/${TGG}/1-abc.webp`);
-  });
-
-  test("documento de la organización: se sube y se guarda con <TGG>/", async () => {
-    const file = new File([new Uint8Array([1])], "estatuto.pdf", { type: "application/pdf" });
-    const docKey = (await import("@/lib/org/documents")).ORG_DOC_KEYS.values().next().value as string;
-    const r = await uploadOrgDocument(form({ doc_key: docKey, file }));
-    expect(r.ok).toBe(true);
-    expect(paths("upload")[0]).toMatch(new RegExp(`^${TGG}/${docKey}/[0-9a-f-]{36}\\.pdf$`));
-  });
-
   test("comprobante de compra: se sube bajo <TGG>/<mes>/", async () => {
     const receipt = new File([new Uint8Array([1])], "c.pdf", { type: "application/pdf" });
     const r = await createPurchase(
@@ -129,23 +111,6 @@ describe("rutas de storage con prefijo de ONG", () => {
 });
 
 describe("firmar o borrar con service_role solo rutas de la propia ONG", () => {
-  test("documento: firma la ruta propia", async () => {
-    rows.file_path = `${TGG}/estatuto/a.pdf`;
-    const r = await getOrgDocumentUrl(ID);
-    expect(r.ok).toBe(true);
-    expect(paths("sign")).toEqual([`${TGG}/estatuto/a.pdf`]);
-  });
-
-  test.each([["de otra ONG", `${B}/estatuto/a.pdf`], ["sin prefijo", "estatuto/a.pdf"], ["con ..", `${TGG}/../${B}/a.pdf`]])(
-    "documento con ruta %s: no firma ni borra",
-    async (_n, path) => {
-      rows.file_path = path;
-      expect((await getOrgDocumentUrl(ID)).ok).toBe(false);
-      expect((await deleteOrgDocument(ID)).ok).toBe(false);
-      expect(ops).toEqual([]);
-    },
-  );
-
   test("comprobante: firma la ruta propia y rechaza la de otra ONG", async () => {
     rows.receipt_path = `${TGG}/2026-11/c.pdf`;
     expect((await getReceiptUrl(ID)).ok).toBe(true);

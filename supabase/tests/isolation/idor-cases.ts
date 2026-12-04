@@ -32,7 +32,7 @@ export type IdorCase =
   | { kind: "fixed-tenant"; reason: string; assert: (h: Harness) => Promise<void> };
 
 /** Última tarea del plan cerrada. Un pendiente de una tarea ≤ esta hace fallar el test (se olvidó migrarlo). */
-export const IDOR_CURRENT_TASK = 12;
+export const IDOR_CURRENT_TASK = 13;
 
 /** Tareas del plan de la Fase 3 que cubren IDOR (las únicas válidas en IDOR_PENDING). */
 export const IDOR_ALLOWED_TASKS: readonly number[] = [11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24];
@@ -102,6 +102,9 @@ export const PUBLIC_TOKEN_B = "idor-token-borrador-de-B-0123456789";
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const ORG_A = { legal_name: "Asociación IDOR A", cuit: "20-12345678-6" };
 const ORG_B = { legal_name: "Asociación IDOR B", cuit: "20-12345678-6" };
+const COPY_KEY = "hero.headline";
+const COPY_A = "Titulo propio de A";
+const COPY_B = "Titulo propio de B";
 const DNI_A = "30333444";
 const DNI_B = "30111222";
 const FIRMA =
@@ -121,6 +124,22 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
       `insert into public.business_settings (tenant_id, key, value) values ($1, $2, $3::jsonb)
        on conflict (tenant_id, key) do update set value = excluded.value`,
       [h.tenantIdOf(k), ORG_SETTINGS_KEY, JSON.stringify(org)],
+    );
+  }
+  // Ajustes (Task 13): textos de A y B distintos, y la portada con foto propia solo en B.
+  const { SITE_COPY_KEY } = await import("@/lib/site-copy/copy");
+  const { LANDING_MEDIA_KEY } = await import("@/lib/landing/media");
+  const copy = (t: string) => ({ fields: { [COPY_KEY]: t }, faq: null });
+  const landingB = { hero: { src: `http://127.0.0.1/storage/v1/object/public/landing-media/${h.tenantIdOf("B")}/b.webp`, overlay: 0.4, blur: 0, fx: 50, fy: 50, zoom: 1 } };
+  for (const [k, key, value] of [
+    ["A", SITE_COPY_KEY, copy(COPY_A)],
+    ["B", SITE_COPY_KEY, copy(COPY_B)],
+    ["B", LANDING_MEDIA_KEY, landingB],
+  ] as const) {
+    await h.db.query(
+      `insert into public.business_settings (tenant_id, key, value) values ($1, $2, $3::jsonb)
+       on conflict (tenant_id, key) do update set value = excluded.value`,
+      [h.tenantIdOf(k), key, JSON.stringify(value)],
     );
   }
   for (const [k, token, dni] of [["A", PUBLIC_TOKEN_A, DNI_A], ["B", PUBLIC_TOKEN_B, DNI_B]] as const) {
@@ -285,6 +304,211 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Panel — Ajustes (Task 13): sesión real de A (Presidente) ───────────────────────────────────────────────────
+// Los listados/altas no reciben ids: son `no-id` (el arnés las corre en normal y spoof-client y compara las huellas
+// de B, C y _platform). Las que reciben un id de documento son `by-id` con los documentos de B y C.
+
+const AJ = "src/app/admin/ajustes";
+const ajustes = () => import("@/app/admin/ajustes/actions");
+const textos = () => import("@/app/admin/ajustes/textos/actions");
+const imagenes = () => import("@/app/admin/ajustes/imagenes/actions");
+const documentos = () => import("@/app/admin/ajustes/documentos/actions");
+const ORG_AJ = { legal_name: "Asociación Ajustes A", cuit: "20-12345678-6", contact_email: "contacto-a@isolation.invalid" };
+const TEXT_AJ = "Titulo guardado en A";
+const NOT_FOUND_DOC = { ok: false, error: "No se encontró el archivo." };
+
+/** Usuarios creados por los casos de createUser: el arnés los borra al final (no son de los sembrados `iso-*`). */
+export const idorCreatedUserIds: string[] = [];
+export async function cleanupIdorFixtures(h: Harness): Promise<void> {
+  if (idorCreatedUserIds.length === 0) return;
+  await h.db.query("delete from auth.identities where user_id = any($1::uuid[])", [idorCreatedUserIds]);
+  await h.db.query("delete from auth.users where id = any($1::uuid[])", [idorCreatedUserIds]);
+}
+let newUsers = 0;
+const settingOf = async (h: Harness, k: "A" | "B" | "C", key: string) =>
+  (await rowsOf(h, "select value from public.business_settings where tenant_id = $1 and key = $2", [h.tenantIdOf(k), key]))[0]?.value as Record<string, unknown> | undefined;
+const pdfForm = (h: Harness) => {
+  const f = new FormData();
+  f.set("doc_key", "estatuto");
+  f.set("file", new File([new TextEncoder().encode("%PDF-1.4 idor")], "idor.pdf", { type: "application/pdf" }));
+  for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v);
+  return f;
+};
+const webpForm = () => {
+  const f = new FormData();
+  f.set("image", new File([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])], "x.webp", { type: "image/webp" }));
+  return f;
+};
+
+/** Ids de documentos de B y C (sembrados) y uno al azar (el tenant `_platform` no tiene documentos). */
+const foreignDocIds = (s: Seeded) => [s.rowIds.B.org_documents, s.rowIds.C.org_documents, "99999999-9999-4999-8999-999999999999"];
+const expectDocNotFound = (o: Outcome) => {
+  if (o.kind !== "value" || JSON.stringify(o.value) !== JSON.stringify(NOT_FOUND_DOC)) fail("se esperaba 'No se encontró el archivo.'", o);
+};
+
+Object.assign(IDOR_CASES, {
+  [`${AJ}/actions.ts#getOrgSettings`]: {
+    kind: "no-id",
+    run: run("gos", async () => (await ajustes()).getOrgSettings()),
+    assertScopedToA: async () => {
+      const r = last.gos as { legal_name: string | null };
+      if (r.legal_name !== ORG_A.legal_name && r.legal_name !== ORG_AJ.legal_name) fail("getOrgSettings: no es la organización de A", r);
+    },
+  },
+  [`${AJ}/actions.ts#saveOrgSettings`]: {
+    kind: "no-id",
+    run: run("sos", async (h) => (await ajustes()).saveOrgSettings({ ...ORG_AJ, ...spoofB(h) } as never)),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.sos) !== JSON.stringify({ ok: true })) fail("saveOrgSettings", last.sos);
+      const { ORG_SETTINGS_KEY } = await import("@/lib/org/settings");
+      const a = await settingOf(h, "A", ORG_SETTINGS_KEY);
+      if (a?.legal_name !== ORG_AJ.legal_name) fail("saveOrgSettings: A no quedó con lo guardado", a);
+      if ((await settingOf(h, "B", ORG_SETTINGS_KEY))?.legal_name !== ORG_B.legal_name) fail("saveOrgSettings: pisó la organización de B");
+    },
+  },
+  [`${AJ}/textos/actions.ts#getCopyOverrides`]: {
+    kind: "no-id",
+    run: run("gco", async () => (await textos()).getCopyOverrides()),
+    assertScopedToA: async () => {
+      const r = JSON.stringify(last.gco);
+      if (r.includes(COPY_B)) fail("getCopyOverrides: devolvió los textos de B", r);
+      if (!r.includes(COPY_A) && !r.includes(TEXT_AJ)) fail("getCopyOverrides: control positivo: debería traer los textos de A", r);
+    },
+  },
+  [`${AJ}/textos/actions.ts#saveSiteCopy`]: {
+    kind: "no-id",
+    run: run("ssc", async (h) => (await textos()).saveSiteCopy({ fields: { [COPY_KEY]: TEXT_AJ }, faq: null, ...spoofB(h) } as never)),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.ssc) !== JSON.stringify({ ok: true })) fail("saveSiteCopy", last.ssc);
+      const { SITE_COPY_KEY } = await import("@/lib/site-copy/copy");
+      const a = JSON.stringify(await settingOf(h, "A", SITE_COPY_KEY));
+      if (!a.includes(TEXT_AJ)) fail("saveSiteCopy: A no quedó con lo guardado", a);
+      if (!JSON.stringify(await settingOf(h, "B", SITE_COPY_KEY)).includes(COPY_B)) fail("saveSiteCopy: pisó los textos de B");
+    },
+  },
+  [`${AJ}/imagenes/actions.ts#getLandingMediaAdmin`]: {
+    kind: "no-id",
+    run: run("glm", async () => (await imagenes()).getLandingMediaAdmin()),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.glm).includes(h.tenantIdOf("B"))) fail("getLandingMediaAdmin: devolvió la portada de B", last.glm);
+    },
+  },
+  [`${AJ}/imagenes/actions.ts#listLandingImages`]: {
+    kind: "no-id",
+    run: run("lli", async () => (await imagenes()).listLandingImages()),
+    assertScopedToA: async (h) => {
+      const text = JSON.stringify(last.lli);
+      for (const k of ["B", "C"] as const) if (text.includes(h.tenantIdOf(k))) fail(`listLandingImages: devolvió fotos de ${k}`, text);
+    },
+  },
+  [`${AJ}/imagenes/actions.ts#saveLandingSlot`]: {
+    kind: "no-id",
+    run: run("sls", async (h) => {
+      const m = await imagenes();
+      const slot = (src: string) => ({ src, overlay: 0.3, blur: 0, fx: 50, fy: 50, zoom: 1, ...spoofB(h) });
+      // la foto de la carpeta de B no se acepta; una incluida sí se guarda, en A
+      const foreign = await m.saveLandingSlot("hero", slot(`https://x.test/storage/v1/object/public/landing-media/${h.tenantIdOf("B")}/b.webp`) as never);
+      const own = await m.saveLandingSlot("intro", slot("/landing/idor-a.webp") as never);
+      return { foreign, own };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.sls as { foreign: unknown; own: unknown };
+      if (JSON.stringify(r.foreign) !== JSON.stringify({ ok: false, error: "imagen_no_permitida" })) fail("saveLandingSlot: la foto de B no debe aceptarse", r.foreign);
+      if (JSON.stringify(r.own) !== JSON.stringify({ ok: true })) fail("saveLandingSlot: control positivo", r.own);
+      const a = JSON.stringify(await settingOf(h, "A", "landing_media"));
+      if (!a.includes("/landing/idor-a.webp") || a.includes(h.tenantIdOf("B"))) fail("saveLandingSlot: A no quedó solo con su foto", a);
+    },
+  },
+  [`${AJ}/imagenes/actions.ts#resetLandingSlot`]: {
+    kind: "no-id",
+    run: run("rls", async () => (await imagenes()).resetLandingSlot("hero")),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.rls) !== JSON.stringify({ ok: true })) fail("resetLandingSlot", last.rls);
+      // el hero de B (sembrado) sigue ahí
+      if (!JSON.stringify(await settingOf(h, "B", "landing_media")).includes("b.webp")) fail("resetLandingSlot: tocó la portada de B");
+    },
+  },
+  [`${AJ}/imagenes/actions.ts#uploadLandingImage`]: {
+    kind: "no-id",
+    run: run("uli", async () => (await imagenes()).uploadLandingImage(webpForm())),
+    assertScopedToA: async (h) => {
+      const r = last.uli as { ok: boolean; url?: string };
+      if (!r.ok || !r.url?.includes(`/landing-media/${h.tenantId}/`)) fail("uploadLandingImage: no quedó en la carpeta de A", r);
+      const name = decodeURIComponent(String(r.url).split("/landing-media/")[1]);
+      const rows = await rowsOf(h, "select name from storage.objects where bucket_id = 'landing-media' and name = $1", [name]);
+      if (rows.length !== 1) fail("uploadLandingImage: no existe el objeto subido", name);
+    },
+  },
+  [`${AJ}/documentos/actions.ts#listOrgDocuments`]: {
+    kind: "no-id",
+    run: run("lod", async () => (await documentos()).listOrgDocuments()),
+    assertScopedToA: async (h) => {
+      const ids = (last.lod as { id: string }[]).map((d) => d.id);
+      const mine = (await rowsOf(h, "select id from public.org_documents where tenant_id = $1", [h.tenantId])).map((r) => String(r.id));
+      if (ids.length === 0) fail("listOrgDocuments: control positivo: A tiene un documento sembrado");
+      if (ids.some((i) => !mine.includes(i))) fail("listOrgDocuments: devolvió documentos de otra ONG", ids);
+    },
+  },
+  [`${AJ}/documentos/actions.ts#uploadOrgDocument`]: {
+    kind: "no-id",
+    run: run("uod", async (h) => (await documentos()).uploadOrgDocument(pdfForm(h))),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.uod) !== JSON.stringify({ ok: true })) fail("uploadOrgDocument", last.uod);
+      const docs = await rowsOf(h, "select tenant_id, file_path from public.org_documents where file_name = 'idor.pdf'", []);
+      if (docs.length === 0) fail("uploadOrgDocument: no se guardó el registro");
+      for (const d of docs) {
+        if (d.tenant_id !== h.tenantId || !String(d.file_path).startsWith(`${h.tenantId}/estatuto/`)) fail("uploadOrgDocument: registro fuera de A", d);
+        const o = await rowsOf(h, "select name from storage.objects where bucket_id = 'org-documents' and name = $1", [d.file_path]);
+        if (o.length !== 1) fail("uploadOrgDocument: falta el objeto en la carpeta de A", d);
+      }
+    },
+  },
+  [`${AJ}/documentos/actions.ts#deleteOrgDocument`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await documentos()).deleteOrgDocument(id),
+    foreignIds: foreignDocIds,
+    expectDenied: expectDocNotFound,
+  },
+  [`${AJ}/documentos/actions.ts#getOrgDocumentUrl`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await documentos()).getOrgDocumentUrl(id),
+    foreignIds: foreignDocIds,
+    expectDenied: expectDocNotFound,
+  },
+  [`${ROLES}#listOrgUsers`]: {
+    kind: "no-id",
+    run: run("lou", async () => (await roles()).listOrgUsers()),
+    assertScopedToA: async (h) => {
+      const ids = (last.lou as { id: string }[]).map((u) => u.id).sort();
+      const mine = (await rowsOf(h, "select id from public.profiles where tenant_id = $1", [h.tenantId])).map((r) => String(r.id)).sort();
+      if (ids.length === 0 || JSON.stringify(ids) !== JSON.stringify(mine)) fail("listOrgUsers: no son exactamente los usuarios de A", ids);
+      if (JSON.stringify(last.lou).includes("miong.invalid")) fail("listOrgUsers: expone el alias de Auth");
+    },
+  },
+  [`${ROLES}#createUser`]: {
+    kind: "no-id",
+    run: run("cu", async (h) => {
+      const email = `idor-nuevo-${++newUsers}@ong.test`;
+      const res = await (await roles()).createUser({ email, full_name: "Nuevo IDOR", role: "tesoreria", invite: false, password: PW, ...spoofB(h) } as never);
+      last.cuEmail = email;
+      return res;
+    }),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.cu) !== JSON.stringify({ ok: true, invited: false })) fail("createUser", last.cu);
+      const rows = await rowsOf(
+        h,
+        `select tu.auth_user_id, tu.tenant_id, p.tenant_id as profile_tenant, u.raw_app_meta_data ->> 'tenant_id' as jwt_tenant
+           from public.tenant_users tu join public.profiles p on p.id = tu.auth_user_id join auth.users u on u.id = tu.auth_user_id
+          where tu.login_email = $1`,
+        [last.cuEmail],
+      );
+      if (rows.length !== 1) fail("createUser: no quedó exactamente una cuenta", rows);
+      idorCreatedUserIds.push(String(rows[0].auth_user_id));
+      if ([rows[0].tenant_id, rows[0].profile_tenant, rows[0].jwt_tenant].some((t) => t !== h.tenantId)) fail("createUser: la cuenta no nació en A", rows[0]);
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Entrypoints sin caso todavía, con la tarea del plan que los cubre (tabla "Inventario de service_role" y
  * Task 24 del plan). Se generó del inventario el 2026-12-04; cada tarea borra sus filas al agregar los casos.
@@ -295,26 +519,6 @@ export const IDOR_PENDING: Record<string, number> = {
   "src/app/admin/actions.ts#getConversationMessages": 16,
   "src/app/admin/actions.ts#markConversationRead": 16,
   "src/app/admin/actions.ts#sendReply": 16,
-  // src/app/admin/ajustes/actions.ts
-  "src/app/admin/ajustes/actions.ts#getOrgSettings": 13,
-  "src/app/admin/ajustes/actions.ts#saveOrgSettings": 13,
-  // src/app/admin/ajustes/documentos/actions.ts
-  "src/app/admin/ajustes/documentos/actions.ts#deleteOrgDocument": 13,
-  "src/app/admin/ajustes/documentos/actions.ts#getOrgDocumentUrl": 13,
-  "src/app/admin/ajustes/documentos/actions.ts#listOrgDocuments": 13,
-  "src/app/admin/ajustes/documentos/actions.ts#uploadOrgDocument": 13,
-  // src/app/admin/ajustes/imagenes/actions.ts
-  "src/app/admin/ajustes/imagenes/actions.ts#getLandingMediaAdmin": 13,
-  "src/app/admin/ajustes/imagenes/actions.ts#listLandingImages": 13,
-  "src/app/admin/ajustes/imagenes/actions.ts#resetLandingSlot": 13,
-  "src/app/admin/ajustes/imagenes/actions.ts#saveLandingSlot": 13,
-  "src/app/admin/ajustes/imagenes/actions.ts#uploadLandingImage": 13,
-  // src/app/admin/ajustes/roles/actions.ts
-  "src/app/admin/ajustes/roles/actions.ts#createUser": 13,
-  "src/app/admin/ajustes/roles/actions.ts#listOrgUsers": 13,
-  // src/app/admin/ajustes/textos/actions.ts
-  "src/app/admin/ajustes/textos/actions.ts#getCopyOverrides": 13,
-  "src/app/admin/ajustes/textos/actions.ts#saveSiteCopy": 13,
   // src/app/admin/catalogo/actions.ts
   "src/app/admin/catalogo/actions.ts#deleteStrain": 14,
   "src/app/admin/catalogo/actions.ts#getStrain": 14,
