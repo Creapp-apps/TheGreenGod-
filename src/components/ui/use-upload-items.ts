@@ -3,10 +3,8 @@
 import { useCallback, useState } from "react";
 import type { UploadedFile } from "@/components/ui/file-upload-card";
 
-let seq = 0;
-
 /** Id único para un archivo en vuelo. */
-export const nextUploadId = (prefix = "up") => `${prefix}-${++seq}`;
+export const nextUploadId = (prefix = "up") => `${prefix}-${globalThis.crypto.randomUUID()}`;
 
 /** Cola de archivos en vuelo para el FileUploadCard: quien sube informa el avance real con `patch`. */
 export function useUploadItems() {
