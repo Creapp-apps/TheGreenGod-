@@ -4,7 +4,7 @@ import { useId, useMemo, useRef, useState, useTransition, type CSSProperties } f
 import { useRouter } from "next/navigation";
 import { Loader2, Upload } from "lucide-react";
 import { removeBrandLogo, saveBranding, uploadBrandLogo } from "@/app/admin/ajustes/marca/actions";
-import { DISPLAY_NAME_MAX, TAGLINE_MAX } from "@/app/admin/ajustes/marca/limits";
+import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { brandCssVars } from "@/lib/brand/css";
 import { derivePalette, fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssue, type PaletteKey } from "@/lib/brand/palette";
@@ -48,7 +48,7 @@ const LOGOS: { kind: LogoKind; label: string; hint: string }[] = [
 ];
 
 const SAVE_ERRORS = {
-  invalido: "Revisá los datos: el nombre es obligatorio (hasta 60 caracteres), el lema tiene hasta 140 y cada color tiene que ser válido.",
+  invalido: `Revisá los datos: el nombre es obligatorio (hasta ${BRAND_NAME_MAX} caracteres), el lema tiene hasta ${BRAND_TAGLINE_MAX} y cada color tiene que ser válido.`,
   guardar: "No pudimos guardar. Probá de nuevo.",
 } as const;
 
@@ -57,7 +57,8 @@ const input =
 const btn =
   "rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600";
 
-const ratioText = (n: number) => n.toFixed(1).replace(".", ",");
+/** Razón de contraste con 2 decimales. Si no llega al mínimo se redondea hacia abajo, para que nunca parezca cumplirlo. */
+export const ratioText = (n: number, belowMin = false) => ((belowMin ? Math.floor(n * 100) / 100 : Math.round(n * 100) / 100).toFixed(2)).replace(".", ",");
 
 export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorInitial; maxLogoBytes: number }) {
   const router = useRouter();
@@ -76,8 +77,8 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
   const allHex = COLORS.every(({ key }) => isHex(palette[key]));
   const issues = useMemo(() => (allHex ? validatePalette(palette) : []), [allHex, palette]);
   const vars = useMemo(() => (allHex ? (brandCssVars(palette) as CSSProperties) : undefined), [allHex, palette]);
-  const nameOk = name.trim().length > 0 && name.trim().length <= DISPLAY_NAME_MAX;
-  const taglineOk = tagline.trim().length <= TAGLINE_MAX;
+  const nameOk = name.trim().length > 0 && name.trim().length <= BRAND_NAME_MAX;
+  const taglineOk = tagline.trim().length <= BRAND_TAGLINE_MAX;
 
   const setColor = (key: PaletteKey, value: string) => {
     setServerIssues(null);
@@ -154,22 +155,22 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
   const canSave = nameOk && taglineOk && allHex && !pending;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-      <div className="space-y-6">
-        <section className="grid gap-4 rounded-lg border border-neutral-200 p-4 sm:grid-cols-2">
+    <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="@container min-w-0 space-y-6">
+        <section className="grid gap-4 rounded-lg border border-neutral-200 p-4 @xl:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor={`${uid}-name`} className="text-xs font-medium text-neutral-600">
               Nombre visible *
             </label>
-            <input id={`${uid}-name`} className={input} value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} aria-invalid={!nameOk} />
-            <p className="text-xs text-neutral-500">Aparece en el sitio, los comprobantes, los documentos y los mails. Hasta {DISPLAY_NAME_MAX} caracteres.</p>
+            <input id={`${uid}-name`} className={input} value={name} maxLength={BRAND_NAME_MAX} onChange={(e) => setName(e.target.value)} aria-invalid={!nameOk} />
+            <p className="text-xs text-neutral-500">Aparece en el sitio, los comprobantes, los documentos y los mails. Hasta {BRAND_NAME_MAX} caracteres.</p>
           </div>
           <div className="space-y-1">
             <label htmlFor={`${uid}-tagline`} className="text-xs font-medium text-neutral-600">
               Lema
             </label>
-            <input id={`${uid}-tagline`} className={input} value={tagline} maxLength={TAGLINE_MAX} onChange={(e) => setTagline(e.target.value)} aria-invalid={!taglineOk} />
-            <p className="text-xs text-neutral-500">Una frase corta debajo del nombre. Opcional, hasta {TAGLINE_MAX} caracteres.</p>
+            <input id={`${uid}-tagline`} className={input} value={tagline} maxLength={BRAND_TAGLINE_MAX} onChange={(e) => setTagline(e.target.value)} aria-invalid={!taglineOk} />
+            <p className="text-xs text-neutral-500">Una frase corta debajo del nombre. Opcional, hasta {BRAND_TAGLINE_MAX} caracteres.</p>
           </div>
         </section>
 
@@ -193,7 +194,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
             </button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @xl:grid-cols-2">
             {COLORS.map(({ key, label }) => {
               const valid = isHex(palette[key]);
               return (
@@ -237,7 +238,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
               <ul className="list-disc space-y-0.5 pl-5">
                 {shownIssues.map((i) => (
                   <li key={i.pair}>
-                    {PAIR_LABEL[i.pair]}: contraste {ratioText(i.ratio)} a 1 (mínimo {ratioText(i.min)}).
+                    {PAIR_LABEL[i.pair]}: contraste {ratioText(i.ratio, true)} a 1 (mínimo {ratioText(i.min)}).
                   </li>
                 ))}
               </ul>
@@ -264,7 +265,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
               PNG, JPG o WebP de hasta {Math.round(maxLogoBytes / 1000)} KB y 4096 px por lado. No se aceptan SVG. Cada logo se guarda apenas lo subís.
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @xl:grid-cols-2">
             {LOGOS.map(({ kind, label, hint }) => (
               <LogoField
                 key={kind}
@@ -299,13 +300,13 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
         </div>
       </div>
 
-      <aside aria-label="Vista previa" className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+      <aside aria-label="Vista previa" className="order-first space-y-4 2xl:sticky 2xl:top-4 2xl:order-last 2xl:self-start">
         <h3 className="text-sm font-semibold">Vista previa</h3>
         {vars ? (
-          <>
+          <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_14rem] 2xl:grid-cols-1">
             <Preview vars={vars} name={name.trim() || "Tu ONG"} tagline={tagline.trim()} logo={logos.mark} wide label="Escritorio" />
             <Preview vars={vars} name={name.trim() || "Tu ONG"} tagline={tagline.trim()} logo={logos.mark} label="Celular" />
-          </>
+          </div>
         ) : (
           <p className="text-sm text-neutral-500">Corregí los colores marcados para ver la vista previa.</p>
         )}
@@ -343,11 +344,11 @@ function LogoField({
       <label htmlFor={id} className="text-xs font-medium text-neutral-600">
         {label}
       </label>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-neutral-50">
           <BrandGlyph name={name} url={url} className="size-full" />
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
           <input
             ref={ref}
             id={id}
@@ -384,7 +385,7 @@ function Preview({ vars, name, tagline, logo, wide, label }: { vars: CSSProperti
   return (
     <figure className="space-y-1">
       <figcaption className="text-xs font-medium text-neutral-500">{label}</figcaption>
-      <div style={vars} className={`overflow-hidden rounded-lg border border-pub-line bg-white text-pub-ink ${wide ? "w-full" : "mx-auto w-56"}`}>
+      <div style={vars} className={`overflow-hidden rounded-lg border border-pub-line bg-white text-pub-ink ${wide ? "w-full" : "mx-auto w-56 max-w-full"}`}>
         <div className="flex items-center gap-2 border-b border-pub-line px-3 py-2">
           <span className="size-6 shrink-0">
             <BrandGlyph name={name} url={logo} className="size-full" />

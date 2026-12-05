@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
 import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
 import { derivePalette, validatePalette } from "@/lib/brand/palette";
+import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 
 const h = vi.hoisted(() => ({
   deny: false,
@@ -112,8 +113,10 @@ describe("saveBranding", () => {
     expect(Object.keys(body).some((k) => k.includes("logo"))).toBe(false);
   });
 
-  test("límites: nombre de más de 60, lema de más de 140 o nombre vacío → invalido", async () => {
-    for (const bad of [{ displayName: "x".repeat(61) }, { tagline: "x".repeat(141) }, { displayName: "   " }, { displayName: "‮​" }]) {
+  test("límites compartidos (los mismos que muestra la UI y valida la capa de datos): el tope entra, uno más → invalido", async () => {
+    expect(await saveBranding({ ...OK, displayName: "x".repeat(BRAND_NAME_MAX), tagline: "y".repeat(BRAND_TAGLINE_MAX) })).toEqual({ ok: true });
+    fake.requests.length = 0;
+    for (const bad of [{ displayName: "x".repeat(BRAND_NAME_MAX + 1) }, { tagline: "x".repeat(BRAND_TAGLINE_MAX + 1) }, { displayName: "   " }, { displayName: "‮​" }]) {
       expect(await saveBranding({ ...OK, ...bad }), JSON.stringify(bad)).toEqual({ ok: false, error: "invalido" });
     }
     expect(writes()).toEqual([]);

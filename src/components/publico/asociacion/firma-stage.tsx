@@ -160,7 +160,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
 
             {!read && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-[#fbf8ef] via-[#fbf8ef]/90 to-transparent pt-10 pb-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1f5a43] px-3 py-1 text-xs font-medium text-white shadow">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-pub-green-700 px-3 py-1 text-xs font-medium text-white shadow">
                   <ChevronsDown className="size-3.5 motion-safe:animate-bounce" aria-hidden="true" />
                   Seguí leyendo para firmar
                 </span>

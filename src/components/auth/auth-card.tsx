@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BrandLogo, type BrandLogoProps } from "@/components/auth/brand-logo";
+import { BrandLogoFrame, type BrandLogoProps } from "@/components/auth/brand-logo";
 
 /** Marco de las pantallas de acceso (recuperar, invitación): mismo fondo, card y logo que /login. */
 export function AuthCard({ brand, title, subtitle, children }: { brand: BrandLogoProps; title: string; subtitle?: string; children: ReactNode }) {
@@ -7,15 +7,11 @@ export function AuthCard({ brand, title, subtitle, children }: { brand: BrandLog
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-pub-mist px-4 py-10 font-pub-sans">
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,rgba(44,117,84,0.16),transparent_70%),radial-gradient(40%_35%_at_85%_100%,rgba(184,242,74,0.12),transparent_70%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_srgb,var(--color-pub-green-600)_16%,transparent),transparent_70%),radial-gradient(40%_35%_at_85%_100%,color-mix(in_srgb,var(--color-pub-lime)_12%,transparent),transparent_70%)]"
       />
-      <div className="tgg-rise relative w-full max-w-[420px] rounded-[28px] bg-white p-4 sm:border sm:border-pub-line sm:p-8 sm:shadow-[0_24px_60px_-28px_rgba(23,68,50,0.35)]">
+      <div className="tgg-rise relative w-full max-w-[420px] rounded-[28px] bg-white p-4 sm:border sm:border-pub-line sm:p-8 sm:shadow-[0_24px_60px_-28px_color-mix(in_srgb,var(--color-pub-green-800)_35%,transparent)]">
         <div className="flex flex-col items-center gap-4 text-center">
-          <div className="relative flex size-24 items-center justify-center rounded-full bg-gradient-to-b from-pub-green-100 to-transparent">
-            <div className="flex size-[76px] items-center justify-center rounded-full bg-white shadow-xs ring-1 ring-inset ring-pub-line">
-              <BrandLogo brand={brand} />
-            </div>
-          </div>
+          <BrandLogoFrame brand={brand} />
           <div className="space-y-1.5">
             <h1 className="font-(family-name:--font-pub-serif) text-[30px] font-semibold leading-9 text-pub-ink">{title}</h1>
             {subtitle ? <p className="text-sm text-pub-muted">{subtitle}</p> : null}

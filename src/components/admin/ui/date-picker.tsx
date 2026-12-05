@@ -121,7 +121,7 @@ export function DatePicker({
         <Popover.Positioner sideOffset={6} align="start" className="z-[70] outline-none">
           <Popover.Popup
             className={cn(
-              "admin-theme w-[17.5rem] origin-[var(--transform-origin)] rounded-xl border border-neutral-200 bg-white p-3 shadow-[0_12px_32px_-12px_rgba(23,68,50,0.35)] outline-none",
+              "admin-theme w-[17.5rem] origin-[var(--transform-origin)] rounded-xl border border-neutral-200 bg-white p-3 shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--color-pub-green-800)_35%,transparent)] outline-none",
               "transition-[opacity,transform] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
             )}
           >

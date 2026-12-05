@@ -156,7 +156,7 @@ export function DialMenu({
         className={cn(
           "relative grid size-12 shrink-0 place-items-center rounded-full border transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-pub-lime",
           centered || e.highlight ? "border-pub-lime bg-pub-lime text-pub-night" : "border-pub-line-dark bg-pub-night-2 text-pub-on-night",
-          e.highlight && "shadow-[0_0_0_4px_rgba(184,242,74,0.22)]",
+          e.highlight && "shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-pub-lime)_22%,transparent)]",
           e.id === activeId && !centered && !e.highlight && "border-pub-lime/70 text-pub-lime",
         )}
       >

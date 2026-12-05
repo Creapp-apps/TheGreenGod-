@@ -50,7 +50,7 @@
   --color-pub-green-100: var(--color-pub-night-2);
   --color-pub-green-600: var(--color-pub-lime);
   --color-pub-green-700: var(--color-pub-lime);
-  --color-pub-green-800: #8fcf2a;
+  --color-pub-green-800: color-mix(in srgb, var(--color-pub-lime) 80%, black);
   color: var(--color-pub-on-night);
 }
 
@@ -63,7 +63,7 @@
   --color-m-accent: var(--color-pub-lime);
   --color-m-ink: var(--color-pub-ink);
   --color-m-body: var(--color-pub-muted);
-  --color-m-subtle: #6b8077;
+  --color-m-subtle: color-mix(in srgb, var(--color-pub-muted) 85%, white);
   --color-m-surface: var(--color-pub-mist);
   --color-m-line: var(--color-pub-line);
   --color-m-bar: #fafcfb;
@@ -85,19 +85,36 @@
 /* Panel /admin: reasigna la escala neutral de Tailwind a la paleta verde del sitio.
    Todo lo que usa neutral-* (botones, bordes, hovers, tabs) hereda el tema sin tocar cada componente. */
 .admin-theme {
-  --color-neutral-50: #f6faf7;
-  --color-neutral-100: #f1f6f3;
-  --color-neutral-200: #d3e1d8;
-  --color-neutral-300: #b9cfc0;
-  --color-neutral-400: #8aa496;
-  --color-neutral-500: #4f645a;
-  --color-neutral-600: #46594f;
-  --color-neutral-700: #2f4a3c;
-  --color-neutral-800: #174432;
-  --color-neutral-900: #1f5a43;
-  --color-neutral-950: #14261e;
-  --background: #f6faf7;
-  --foreground: #14261e;
+  /* Todo sale de la paleta de la ONG (--color-pub-*, que inyecta BrandStyle); sin marca propia, la base de MiONG. */
+  --color-neutral-50: color-mix(in srgb, var(--color-pub-mist) 40%, white);
+  --color-neutral-100: var(--color-pub-mist);
+  --color-neutral-200: var(--color-pub-line);
+  --color-neutral-300: color-mix(in srgb, var(--color-pub-line) 70%, var(--color-pub-muted));
+  --color-neutral-400: color-mix(in srgb, var(--color-pub-line) 40%, var(--color-pub-muted));
+  --color-neutral-500: color-mix(in srgb, var(--color-pub-muted) 85%, white);
+  --color-neutral-600: var(--color-pub-muted);
+  --color-neutral-700: color-mix(in srgb, var(--color-pub-green-800) 70%, var(--color-pub-muted));
+  --color-neutral-800: var(--color-pub-green-800);
+  --color-neutral-900: var(--color-pub-green-700);
+  --color-neutral-950: var(--color-pub-ink);
+  /* Los verdes fijos del panel (emerald/green/lime) también siguen la marca. */
+  --color-emerald-50: color-mix(in srgb, var(--color-pub-green-100) 40%, white);
+  --color-emerald-100: var(--color-pub-green-100);
+  --color-emerald-200: color-mix(in srgb, var(--color-pub-green-100) 70%, var(--color-pub-green-600));
+  --color-emerald-300: color-mix(in srgb, var(--color-pub-green-100) 40%, var(--color-pub-green-600));
+  --color-emerald-600: var(--color-pub-green-600);
+  --color-emerald-700: var(--color-pub-green-700);
+  --color-emerald-800: var(--color-pub-green-800);
+  --color-emerald-900: color-mix(in srgb, var(--color-pub-green-800) 70%, black);
+  --color-emerald-950: var(--color-pub-ink);
+  --color-green-50: var(--color-emerald-50);
+  --color-green-100: var(--color-emerald-100);
+  --color-green-200: var(--color-emerald-200);
+  --color-green-600: var(--color-emerald-600);
+  --color-green-700: var(--color-emerald-700);
+  --color-lime-300: var(--color-pub-lime);
+  --background: color-mix(in srgb, var(--color-pub-mist) 40%, white);
+  --foreground: var(--color-pub-ink);
   background: var(--background);
   color: var(--foreground);
 }
@@ -110,7 +127,7 @@
 /* Sobre-scroll (rebote en iOS/Mac): el sitio público es verde, así que el fondo detrás también. */
 html:has(.pub-root),
 html:has(.pub-root) body {
-  background: #0f2a1e;
+  background: var(--color-pub-night);
 }
 
 @layer base {
@@ -151,8 +168,8 @@ html:has(.pub-root) body {
 /* CTAs del hero: animación constante para que sean lo primero que se ve. */
 @keyframes cta-spin { to { transform: rotate(360deg); } }
 @keyframes cta-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(184, 242, 74, 0.55), 0 12px 44px -12px rgba(184, 242, 74, 0.4); }
-  50% { box-shadow: 0 0 0 16px rgba(184, 242, 74, 0), 0 12px 64px -6px rgba(184, 242, 74, 0.6); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-pub-lime) 55%, transparent), 0 12px 44px -12px color-mix(in srgb, var(--color-pub-lime) 40%, transparent); }
+  50% { box-shadow: 0 0 0 16px color-mix(in srgb, var(--color-pub-lime) 0%, transparent), 0 12px 64px -6px color-mix(in srgb, var(--color-pub-lime) 60%, transparent); }
 }
 @keyframes cta-shine {
   0% { transform: translateX(-130%) skewX(-20deg); }
@@ -307,15 +324,15 @@ html[data-splash="out"] .tgg-splash {
 }
 /* Pestaña de la rueda: late con un aro lima que se expande, para que se descubra y se recuerde. */
 @keyframes tgg-dial-pulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(184, 242, 74, 0.55), 0 10px 25px -10px rgba(0, 0, 0, 0.4); }
-  50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(184, 242, 74, 0), 0 10px 25px -10px rgba(0, 0, 0, 0.4); }
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-pub-lime) 55%, transparent), 0 10px 25px -10px rgba(0, 0, 0, 0.4); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 10px color-mix(in srgb, var(--color-pub-lime) 0%, transparent), 0 10px 25px -10px rgba(0, 0, 0, 0.4); }
 }
 .tgg-dial-pulse {
   animation: tgg-dial-pulse 2s ease-in-out infinite;
   transform-origin: left center;
 }
 @media (prefers-reduced-motion: reduce) {
-  .tgg-dial-pulse { animation: none; box-shadow: 0 0 0 3px rgba(184, 242, 74, 0.45); }
+  .tgg-dial-pulse { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-pub-lime) 45%, transparent); }
 }
 @keyframes tgg-breathe {
   0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
@@ -368,7 +385,7 @@ html[data-splash="out"] .tgg-splash {
   filter: brightness(1.5);
 }
 .tgg-core-ring {
-  background: conic-gradient(from 0deg, transparent 0deg, rgba(184, 242, 74, 0.95) 90deg, transparent 200deg);
+  background: conic-gradient(from 0deg, transparent 0deg, color-mix(in srgb, var(--color-pub-lime) 95%, transparent) 90deg, transparent 200deg);
   animation: tgg-core-ring 2.4s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {

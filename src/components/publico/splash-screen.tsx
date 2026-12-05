@@ -57,10 +57,10 @@ export function SplashScreen() {
           <img
             src={(brand.wordmarkUrl ?? brand.markUrl)!}
             alt={brand.name}
-            className="h-auto max-h-[40vh] w-[min(72vw,460px)] object-contain drop-shadow-[0_0_48px_rgba(184,242,74,0.28)]"
+            className="h-auto max-h-[40vh] w-[min(72vw,460px)] object-contain drop-shadow-[0_0_48px_color-mix(in_srgb,var(--color-pub-lime)_28%,transparent)]"
           />
         ) : (
-          <h2 className="max-w-[80vw] text-center font-pub-serif text-5xl font-semibold text-pub-on-night drop-shadow-[0_0_48px_rgba(184,242,74,0.28)]">{brand.name}</h2>
+          <h2 className="max-w-[80vw] text-center font-pub-serif text-5xl font-semibold text-pub-on-night drop-shadow-[0_0_48px_color-mix(in_srgb,var(--color-pub-lime)_28%,transparent)]">{brand.name}</h2>
         )}
         <p className="tgg-splash-tag mt-2 text-sm font-medium uppercase tracking-[0.3em] text-pub-on-night-dim">
           Tu ONG más cerca

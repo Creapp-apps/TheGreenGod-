@@ -224,7 +224,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
                   aria-hidden
                   className="cta-anim absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2"
                   style={{
-                    background: "conic-gradient(from 0deg, transparent 0 55%, var(--color-pub-lime) 80%, #eaffb0 92%, transparent 100%)",
+                    background: "conic-gradient(from 0deg, transparent 0 55%, var(--color-pub-lime) 80%, color-mix(in srgb, var(--color-pub-lime), white 55%) 92%, transparent 100%)",
                     animation: "cta-spin 3.6s linear infinite",
                   }}
                 />
@@ -264,7 +264,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
           className={`${DISPLAY} pointer-events-none absolute inset-x-0 bottom-[3vh] z-10 whitespace-nowrap text-center text-[14.4vw] font-semibold leading-[.82] tracking-[-.005em] will-change-transform max-md:bottom-[11vh]`}
         >
           <span className="relative inline-block">
-            <span className="text-transparent [-webkit-text-stroke:2px_rgba(234,244,236,.9)]">{c("hero.brand")}<span className="sr-only">, {plain(c("hero.headline")).replace(/[.]+$/, "").toLowerCase()}</span></span>
+            <span className="text-transparent [-webkit-text-stroke:2px_color-mix(in_srgb,var(--color-pub-on-night)_90%,transparent)]">{c("hero.brand")}<span className="sr-only">, {plain(c("hero.headline")).replace(/[.]+$/, "").toLowerCase()}</span></span>
             <span aria-hidden data-title-fill className="absolute inset-0 text-pub-lime [clip-path:inset(0_100%_0_0)] motion-reduce:[clip-path:none]">{c("hero.brand")}</span>
           </span>
         </h1>
@@ -272,7 +272,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
         {/* Niebla verde que sube */}
         <div data-fog aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[170%] motion-reduce:hidden">
           <div className="absolute inset-0 bg-[linear-gradient(to_top,var(--color-pub-night)_0,var(--color-pub-night)_58%,color-mix(in_srgb,var(--color-pub-night)_92%,transparent)_68%,color-mix(in_srgb,var(--color-pub-night)_60%,transparent)_80%,transparent_100%)]" />
-          <div data-fog-b className="absolute inset-x-[-20%] top-[8%] h-[34%] bg-[radial-gradient(60%_60%_at_30%_60%,rgba(44,117,84,.5),transparent_70%),radial-gradient(50%_55%_at_75%_40%,rgba(184,242,74,.12),transparent_70%)] blur-2xl" />
+          <div data-fog-b className="absolute inset-x-[-20%] top-[8%] h-[34%] bg-[radial-gradient(60%_60%_at_30%_60%,color-mix(in_srgb,var(--color-pub-green-600)_50%,transparent),transparent_70%),radial-gradient(50%_55%_at_75%_40%,color-mix(in_srgb,var(--color-pub-lime)_12%,transparent),transparent_70%)] blur-2xl" />
         </div>
       </section>
 
@@ -306,7 +306,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
           </p>
           <p className="mt-4 text-[17px] leading-[1.6] text-pub-on-night-dim">{c("club.note")}</p>
         </div>
-        <div data-club-img className="absolute inset-0 z-[1] [clip-path:inset(54%_5%_10%_5%)] md:[clip-path:inset(15%_4.5%_15%_39%)] motion-reduce:[clip-path:none]">
+        <div data-club-img className="absolute inset-0 z-[1] bg-gradient-to-br from-pub-night-2 to-pub-green-800/40 [clip-path:inset(54%_5%_10%_5%)] md:[clip-path:inset(15%_4.5%_15%_39%)] motion-reduce:[clip-path:none]">
           <div data-club-photo className="absolute inset-0">
             <FocalImage src={intro.src} cfg={intro} alt="Planta de cannabis en el cuarto de cultivo del club" />
           </div>

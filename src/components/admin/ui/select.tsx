@@ -88,7 +88,7 @@ export function Select({
         >
           <BaseSelect.Popup
             className={cn(
-              "admin-theme max-h-[min(18rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-1 shadow-[0_12px_32px_-12px_rgba(23,68,50,0.35)] outline-none",
+              "admin-theme max-h-[min(18rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-1 shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--color-pub-green-800)_35%,transparent)] outline-none",
               "origin-[var(--transform-origin)] transition-[opacity,transform] duration-150",
               "data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
             )}

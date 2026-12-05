@@ -8,6 +8,7 @@ import { rethrowTenantDenial } from "@/lib/tenant/request-db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import type { Database } from "@/types/database.types";
 import { BRAND_ASSET_BUCKET, BRAND_ASSET_KINDS, isBrandAssetPath, type BrandAssetKind } from "./assets";
+import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "./limits";
 import { BASE_PALETTE, MIONG_BRAND } from "./defaults";
 import { fixPalette, isHex, type BrandPalette, type PaletteKey } from "./palette";
 
@@ -60,8 +61,6 @@ export const LOGO_COLUMNS: Readonly<Record<BrandAssetKind, keyof BrandingRow>> =
 
 
 const PALETTE_KEYS = Object.keys(COLOR_COLUMNS) as PaletteKey[];
-const DISPLAY_NAME_MAX = 80;
-const TAGLINE_MAX = 160;
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
@@ -201,13 +200,13 @@ function buildPatch(tenantId: string, input: BrandingInput, current: BrandingRow
   if (input.displayName !== undefined) {
     if (input.displayName !== null && typeof input.displayName !== "string") return null;
     const v = text(input.displayName);
-    if (v !== null && v.length > DISPLAY_NAME_MAX) return null;
+    if (v !== null && v.length > BRAND_NAME_MAX) return null;
     patch.display_name = v;
   }
   if (input.tagline !== undefined) {
     if (input.tagline !== null && typeof input.tagline !== "string") return null;
     const v = text(input.tagline);
-    if (v !== null && v.length > TAGLINE_MAX) return null;
+    if (v !== null && v.length > BRAND_TAGLINE_MAX) return null;
     patch.tagline = v;
   }
 

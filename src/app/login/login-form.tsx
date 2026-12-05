@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { AUTH_LINK } from "@/components/auth/auth-card";
-import { BrandLogo } from "@/components/auth/brand-logo";
+import { BrandLogoFrame } from "@/components/auth/brand-logo";
 import { Button, TextInput } from "@/components/mobile";
 import type { BrandLogoProps } from "@/components/auth/brand-logo";
 import { signIn } from "./actions";
@@ -45,16 +45,12 @@ export function LoginForm({ brand }: { brand: BrandLogoProps }) {
       {/* Resplandor verde de fondo, sutil */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,rgba(44,117,84,0.16),transparent_70%),radial-gradient(40%_35%_at_85%_100%,rgba(184,242,74,0.12),transparent_70%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_srgb,var(--color-pub-green-600)_16%,transparent),transparent_70%),radial-gradient(40%_35%_at_85%_100%,color-mix(in_srgb,var(--color-pub-lime)_12%,transparent),transparent_70%)]"
       />
 
-      <div className={`relative w-full max-w-[420px] rounded-[28px] bg-white p-4 sm:border sm:border-pub-line sm:p-8 sm:shadow-[0_24px_60px_-28px_rgba(23,68,50,0.35)] ${leaving ? "tgg-leave" : "tgg-rise"}`}>
+      <div className={`relative w-full max-w-[420px] rounded-[28px] bg-white p-4 sm:border sm:border-pub-line sm:p-8 sm:shadow-[0_24px_60px_-28px_color-mix(in_srgb,var(--color-pub-green-800)_35%,transparent)] ${leaving ? "tgg-leave" : "tgg-rise"}`}>
         <div className="flex flex-col items-center gap-4 text-center">
-          <div style={rise(0.1)} className="tgg-rise relative flex size-24 items-center justify-center rounded-full bg-gradient-to-b from-pub-green-100 to-transparent">
-            <div className="flex size-[76px] items-center justify-center rounded-full bg-white ring-1 ring-inset ring-pub-line shadow-xs">
-              <BrandLogo brand={brand} />
-            </div>
-          </div>
+          <BrandLogoFrame brand={brand} style={rise(0.1)} className="tgg-rise" />
 
           <div style={rise(0.2)} className="tgg-rise space-y-1.5">
             <h1 className="font-(family-name:--font-pub-serif) text-[30px] font-semibold leading-9 text-pub-ink">

@@ -8,7 +8,7 @@ import { fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssu
 import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import { rethrowTenantDenial } from "@/lib/tenant/request-db";
 import { getTenantStorage } from "@/lib/tenant/storage";
-import { DISPLAY_NAME_MAX, TAGLINE_MAX } from "./limits";
+import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 import { LOGO_ERROR_MESSAGES, LOGO_GENERIC_ERROR, LOGO_MISSING_FILE } from "./messages";
 
 // Reglas de esta pantalla (solo Presidente: permiso `marca`):
@@ -44,8 +44,8 @@ const paletteSchema = z.object({
 
 const inputSchema = z.object({
   // Largo en el valor recibido (después de recortar), no en el saneado: un nombre pasado de largo se rechaza.
-  displayName: z.string().trim().min(1).max(DISPLAY_NAME_MAX),
-  tagline: z.string().trim().max(TAGLINE_MAX).nullable(),
+  displayName: z.string().trim().min(1).max(BRAND_NAME_MAX),
+  tagline: z.string().trim().max(BRAND_TAGLINE_MAX).nullable(),
   palette: paletteSchema,
 });
 
@@ -54,9 +54,9 @@ export async function saveBranding(input: SaveBrandingInput): Promise<SaveBrandi
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "invalido" };
 
-  const displayName = sanitizeMetaText(parsed.data.displayName, DISPLAY_NAME_MAX);
+  const displayName = sanitizeMetaText(parsed.data.displayName, BRAND_NAME_MAX);
   if (displayName === "") return { ok: false, error: "invalido" };
-  const tagline = parsed.data.tagline === null ? null : sanitizeMetaText(parsed.data.tagline, TAGLINE_MAX) || null;
+  const tagline = parsed.data.tagline === null ? null : sanitizeMetaText(parsed.data.tagline, BRAND_TAGLINE_MAX) || null;
   const palette = { ...parsed.data.palette } as BrandPalette;
 
   const issues = validatePalette(palette);

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export function PlatformCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-pub-mist px-4 py-10 font-pub-sans">
-      <div className="tgg-rise relative w-full max-w-[420px] rounded-[28px] bg-white p-4 sm:border sm:border-pub-line sm:p-8 sm:shadow-[0_24px_60px_-28px_rgba(23,68,50,0.35)]">
+      <div className="tgg-rise relative w-full max-w-[420px] rounded-[28px] bg-white p-4 sm:border sm:border-pub-line sm:p-8 sm:shadow-[0_24px_60px_-28px_color-mix(in_srgb,var(--color-pub-green-800)_35%,transparent)]">
         <div className="flex flex-col items-center gap-4 text-center">
           {/* Logo estático de MiONG (public/miong, copia provisoria hasta el SVG definitivo). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}

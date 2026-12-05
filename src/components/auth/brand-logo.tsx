@@ -14,3 +14,24 @@ export function BrandLogo({ brand }: { brand: BrandLogoProps }) {
   }
   return <span className="line-clamp-2 max-w-[9.5rem] px-1 text-center text-sm font-semibold leading-tight text-pub-ink">{brand.name}</span>;
 }
+
+/**
+ * Bloque del logo de las pantallas de acceso. El marco circular (anillo + círculo blanco) es solo para el nombre de
+ * respaldo/isotipo; un logo horizontal (wordmark) va sin marco, para que no asome el anillo detrás.
+ */
+export function BrandLogoFrame({ brand, className = "", style }: { brand: BrandLogoProps; className?: string; style?: React.CSSProperties }) {
+  if (brand.wordmarkUrl) {
+    return (
+      <div style={style} className={`flex h-24 items-center justify-center ${className}`}>
+        <BrandLogo brand={brand} />
+      </div>
+    );
+  }
+  return (
+    <div style={style} className={`relative flex size-24 items-center justify-center rounded-full bg-gradient-to-b from-pub-green-100 to-transparent ${className}`}>
+      <div className="flex size-[76px] items-center justify-center rounded-full bg-white shadow-xs ring-1 ring-inset ring-pub-line">
+        <BrandLogo brand={brand} />
+      </div>
+    </div>
+  );
+}
