@@ -27,9 +27,10 @@ declare
   tgg constant uuid := '00000000-0000-4000-8000-000000000001';
   -- tablas de plataforma (igual que PLATFORM_TABLES en supabase/tests/isolation/guard.ts); platform_admins,
   -- password_resets y login_throttle son de 0035; tenant_slug_redirects, de 0038;
-  -- tenant_integrations, de 0046
+  -- tenant_integrations, de 0046; tenant_usage_daily y tenant_limits, de 0047
   platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters', 'platform_admins', 'password_resets', 'login_throttle',
-                                    'tenant_slug_redirects', 'tenant_integrations'];
+                                    'tenant_slug_redirects', 'tenant_integrations',
+                                    'tenant_usage_daily', 'tenant_limits'];
   expected jsonb := nullif(current_setting('verify.expected', true), '')::jsonb;
   fails int := 0;
   n bigint;
@@ -298,6 +299,19 @@ begin
      or not has_table_privilege('service_role', 'public.tenant_integrations', 'select,insert,update,delete') then
     raise notice 'FAIL  tenant_integrations: RLS no forzada o permisos distintos de solo service_role'; fails := fails + 1;
   else raise notice 'PASS  tenant_integrations con RLS forzada y acceso solo de service_role (0046)';
+  end if;
+
+  -- ---------- 10c. uso y límites (0047): tablas solo de service_role y usage_bump definer solo de service_role ----------
+  if to_regclass('public.tenant_usage_daily') is null or to_regclass('public.tenant_limits') is null or to_regprocedure('public.usage_bump(uuid,text,bigint)') is null then
+    raise notice 'FAIL  falta tenant_usage_daily, tenant_limits o usage_bump (0047)'; fails := fails + 1;
+  elsif exists (select 1 from pg_class c where c.oid in ('public.tenant_usage_daily'::regclass, 'public.tenant_limits'::regclass) and not (c.relrowsecurity and c.relforcerowsecurity))
+     or exists (select 1 from unnest(array['anon', 'authenticated', 'tenant_service']) r
+                where has_table_privilege(r, 'public.tenant_usage_daily', 'select,insert,update,delete')
+                   or has_table_privilege(r, 'public.tenant_limits', 'select,insert,update,delete')
+                   or has_function_privilege(r, 'public.usage_bump(uuid,text,bigint)', 'execute'))
+     or not has_function_privilege('service_role', 'public.usage_bump(uuid,text,bigint)', 'execute') then
+    raise notice 'FAIL  uso y límites: RLS no forzada o permisos distintos de solo service_role'; fails := fails + 1;
+  else raise notice 'PASS  tenant_usage_daily, tenant_limits y usage_bump solo de service_role (0047)';
   end if;
 
   select count(*) into n from pg_proc

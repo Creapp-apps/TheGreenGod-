@@ -157,15 +157,33 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 - `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local` ahora empieza por 0045 y 0044 (20 bloques). `verify` da `RESULTADO: PASS (0 FAIL)` al migrar y al reaplicar; la reversa deja el esquema idéntico a 0025 y al reaplicar es idéntico a la primera migración. Los dos respaldos se restauran con 1 error de `pg_restore` cada uno (ya pasaba antes y no cambia conteos ni md5).
 - `rollback-0045` lo genera `scripts/gen-tenant-service-trim.ts` desde `tenant-service-grants.0043.json` (`usage-scan.test.ts` lo compara). `rollback-0044` borra la tabla `tenant_branding`.
 
-## Ensayo de la Fase 5: 0046 (ensayo completo de 0046 a 0026)
+## Ensayo de la Fase 5: 0047 (ensayo completo de 0047 a 0026)
 
-- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0046 (21 bloques). `rollback-0046` borra la tabla `tenant_integrations`. Pendiente de correr el ensayo completo (ver informe de la Fase 5).
+- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0047 (22 bloques). `rollback-0046` borra la tabla `tenant_integrations`; `rollback-0047` borra `usage_bump`, `tenant_usage_daily` y `tenant_limits`. Pendiente de correr el ensayo completo (ver informe de la Fase 5).
 
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
 Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046.
+
+### 0047: uso y límites por ONG (Fase 5)
+
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 5 que usa `usage_bump` (medición de mensajes y llamadas de NLU por ONG). Recién después corré el bloque.
+
+**Si lo hacés al revés** (código nuevo con 0047 revertida), la medición falla: el código la trata como "sin tope" (falla abierto, con `console.error`), así que el servicio sigue andando sin contar ni limitar. No hay fuga de datos.
+
+Qué **se pierde**: los contadores diarios y los topes por ONG. Si querés conservarlos, guardá antes `select * from public.tenant_usage_daily` y `select * from public.tenant_limits`.
+
+```sql rollback-0047
+-- Reversa 0047: sin la función de medición ni las tablas de uso y topes (triggers y grants se van con ellas).
+begin;
+drop function if exists public.usage_bump(uuid, text, bigint);
+drop table if exists public.tenant_usage_daily;
+drop table if exists public.tenant_limits;
+delete from supabase_migrations.schema_migrations where version = '0047';
+commit;
+```
 
 ### 0046: tabla `tenant_integrations` (Fase 5)
 

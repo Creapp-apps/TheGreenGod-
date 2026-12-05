@@ -28,6 +28,8 @@ type NotTenantDb =
   | "tenant_domains"
   | "tenant_slug_redirects"
   | "tenant_integrations"
+  | "tenant_usage_daily"
+  | "tenant_limits"
   | "tenant_users"
   | "platform_admins"
   | "password_resets"
@@ -221,6 +223,8 @@ const NON_TENANT_RELATIONS: Record<Exclude<keyof Tables | keyof Views, TenantTab
   tenant_domains: true,
   tenant_slug_redirects: true,
   tenant_integrations: true,
+  tenant_usage_daily: true,
+  tenant_limits: true,
   tenant_users: true,
   platform_admins: true,
   password_resets: true,

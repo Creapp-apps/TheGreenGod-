@@ -704,6 +704,8 @@ const PLATFORM_ACCESS: Record<string, "sin_acceso" | "tenancy-core"> = {
   platform_admins: "sin_acceso",
   tenant_slug_redirects: "sin_acceso",
   tenant_integrations: "sin_acceso",
+  tenant_usage_daily: "sin_acceso",
+  tenant_limits: "sin_acceso",
 };
 
 describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, tenant_service ni anon", () => {
@@ -723,6 +725,8 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
     await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'readonly')", [victim]);
     await db.query("insert into public.tenant_slug_redirects (old_slug, tenant_id) values ('matrix-viejo', $1)", [tid("A")]);
     await db.query("insert into public.tenant_integrations (tenant_id, provider) values ($1, 'meta')", [tid("A")]);
+    await db.query("insert into public.tenant_usage_daily (tenant_id, day, metric, value) values ($1, current_date, 'messages_out', 5)", [tid("A")]);
+    await db.query("insert into public.tenant_limits (tenant_id, messages_month) values ($1, 100)", [tid("A")]);
     const sinAcceso = Object.keys(PLATFORM_ACCESS).filter((t) => PLATFORM_ACCESS[t] === "sin_acceso");
     const snap = async () => {
       const out: Record<string, string> = {};
@@ -770,6 +774,18 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
           match: `tenant_id=eq.${tid("A")}`,
           patch: { status: "connected" },
         },
+        tenant_usage_daily: {
+          // el ataque que importa: borrar o bajar el contador de uso para esquivar el tope
+          row: (a) => ({ tenant_id: tid(a.tenant), day: "2999-01-01", metric: "messages_out", value: 1 }),
+          match: `tenant_id=eq.${tid("A")}`,
+          patch: { value: 0 },
+        },
+        tenant_limits: {
+          // el ataque que importa: subirse el propio tope
+          row: (a) => ({ tenant_id: tid(a.tenant), messages_month: 999999999 }),
+          match: `tenant_id=eq.${tid("A")}`,
+          patch: { messages_month: null, hard_block: false },
+        },
       };
       expect(Object.keys(attacks).sort()).toEqual([...sinAcceso].sort());
       for (const t of sinAcceso) {
@@ -793,6 +809,8 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
       await db.query("delete from public.password_resets where id = $1", [resetId]);
       await db.query("delete from public.tenant_slug_redirects where old_slug = 'matrix-viejo'");
       await db.query("delete from public.tenant_integrations where tenant_id = $1", [tid("A")]);
+      await db.query("delete from public.tenant_usage_daily where tenant_id = $1", [tid("A")]);
+      await db.query("delete from public.tenant_limits where tenant_id = $1", [tid("A")]);
     }
   }, T);
 });

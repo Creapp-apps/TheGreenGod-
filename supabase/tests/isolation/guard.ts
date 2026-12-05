@@ -40,6 +40,7 @@ export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
  * password_resets y login_throttle llevan tenant_id como dato, pero no son tablas de la ONG: nadie de la ONG las lee.
  * tenant_slug_redirects (0038) tampoco: la lee el servidor para redirigir slugs viejos (routing.db.test.ts).
  * tenant_integrations (0046) guarda credenciales cifradas de Meta/Mercado Pago por ONG: solo service_role (integrations.db.test.ts).
+ * tenant_usage_daily y tenant_limits (0047) son contadores y topes por ONG: solo service_role (usage.db.test.ts).
  */
 export const PLATFORM_TABLES: readonly string[] = [
   "tenants",
@@ -50,11 +51,13 @@ export const PLATFORM_TABLES: readonly string[] = [
   "login_throttle",
   "tenant_slug_redirects",
   "tenant_integrations",
+  "tenant_usage_daily",
+  "tenant_limits",
 ];
 
 /**
  * Funciones definer con parámetro de tenant aceptadas. tenant_is_active solo devuelve un booleano de estado de la ONG.
- * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035) son de plataforma: solo service_role las ejecuta (identity.db.test.ts
+ * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035), y usage_bump (0047), son de plataforma: solo service_role las ejecuta (identity.db.test.ts
  * lo verifica) y el servidor les pasa la ONG que resolvió del pedido, nunca una que elija el usuario.
  */
 export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
@@ -62,6 +65,7 @@ export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
   "tenant_user_for_login(uuid, text)",
   "login_throttle_hit(uuid, text, inet)",
   "login_throttle_locked_until(uuid, text, inet)",
+  "usage_bump(uuid, text, bigint)",
 ];
 
 /** Roles cuyo EXECUTE sobre funciones de public se compara con la lista permitida. */

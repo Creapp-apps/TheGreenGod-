@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+let rpcResult: { data: unknown; error: { message: string } | null };
+const rpc = vi.fn(async () => rpcResult);
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ rpc }) }));
+
+import { bumpUsage } from "./usage";
+
+const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const reply = (month_total: number, month_limit: number | null, hard_block = false) => {
+  rpcResult = { data: [{ month_total, month_limit, hard_block }], error: null };
+};
+
+beforeEach(() => {
+  rpc.mockClear();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("bumpUsage", () => {
+  test("llama a usage_bump con ONG, métrica y cantidad", async () => {
+    reply(1, null);
+    await bumpUsage(T, "messages_out", 3);
+    expect(rpc).toHaveBeenCalledWith("usage_bump", { p_tenant: T, p_metric: "messages_out", p_n: 3 });
+  });
+
+  test("ok bajo el 80 %", async () => {
+    reply(79, 100);
+    expect(await bumpUsage(T, "messages_out")).toEqual({ level: "ok", monthTotal: 79, limit: 100 });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  test("soft entre 80 % y 100 %, con aviso JSON", async () => {
+    reply(80, 100);
+    expect((await bumpUsage(T, "nlu_calls")).level).toBe("soft");
+    expect(JSON.parse((console.warn as unknown as { mock: { calls: string[][] } }).mock.calls[0][0])).toEqual({
+      event: "usage_soft_limit",
+      tenant_id: T,
+      metric: "nlu_calls",
+    });
+  });
+
+  test("soft sobre el tope con hard_block=false", async () => {
+    reply(150, 100, false);
+    expect(await bumpUsage(T, "messages_out")).toEqual({ level: "soft", monthTotal: 150, limit: 100 });
+  });
+
+  test("hard sobre el tope con hard_block=true; en el tope exacto es soft", async () => {
+    reply(101, 100, true);
+    expect((await bumpUsage(T, "messages_out")).level).toBe("hard");
+    reply(100, 100, true);
+    expect((await bumpUsage(T, "messages_out")).level).toBe("soft");
+  });
+
+  test("sin tope -> ok", async () => {
+    reply(5000, null, true);
+    expect(await bumpUsage(T, "messages_in")).toEqual({ level: "ok", monthTotal: 5000, limit: null });
+  });
+
+  test("falla el RPC -> ok (falla abierto) con console.error", async () => {
+    rpcResult = { data: null, error: { message: "boom" } };
+    expect(await bumpUsage(T, "messages_out")).toEqual({ level: "ok", monthTotal: 0, limit: null });
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  test("el RPC lanza -> ok con console.error", async () => {
+    rpc.mockRejectedValueOnce(new Error("red"));
+    expect((await bumpUsage(T, "messages_out")).level).toBe("ok");
+    expect(console.error).toHaveBeenCalled();
+  });
+});

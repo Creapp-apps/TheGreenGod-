@@ -1025,6 +1025,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"tenant_limits": {
+                  Row: {
+                    "hard_block": boolean,"messages_month": number | null,"nlu_month": number | null,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "hard_block"?: boolean,"messages_month"?: number | null,"nlu_month"?: number | null,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "hard_block"?: boolean,"messages_month"?: number | null,"nlu_month"?: number | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_limits_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: true
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tenant_slug_redirects": {
                   Row: {
                     "created_at": string,"old_slug": string,"tenant_id": string
@@ -1039,6 +1059,26 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "tenant_slug_redirects_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenant_usage_daily": {
+                  Row: {
+                    "day": string,"metric": string,"tenant_id": string,"value": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "day": string,"metric": string,"tenant_id": string,"value"?: number
+                  }
+                  Update: {
+                    "day"?: string,"metric"?: string,"tenant_id"?: string,"value"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_usage_daily_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
@@ -1178,6 +1218,11 @@ isOneToOne: false
                            },
 "tenant_user_for_login":
 { Args: { "p_email": string,"p_tenant": string }; Returns: string
+                           },
+"usage_bump":
+{ Args: { "p_metric": string,"p_n"?: number,"p_tenant": string }; Returns: {
+              "hard_block": boolean,"month_limit": number,"month_total": number
+            }[]
                            },
 "valid_app_tenant":
 { Args: { "p_meta": Json }; Returns: string

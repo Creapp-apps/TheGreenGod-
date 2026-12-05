@@ -1,0 +1,55 @@
+import "server-only";
+import { createPlatformClient } from "@/lib/platform/db";
+
+// Medición y límites por ONG (tenant_usage_daily / tenant_limits, tablas de plataforma). El tenantId lo pasa el
+// servidor (ONG ya resuelta del pedido); nunca sale de input del usuario. Si la lectura falla, falla abierto: un
+// problema de medición no corta el servicio.
+
+export type UsageMetric = "messages_in" | "messages_out" | "nlu_calls";
+export type UsageLevel = "ok" | "soft" | "hard";
+
+const SOFT_RATIO = 0.8;
+
+export async function bumpUsage(
+  tenantId: string,
+  metric: UsageMetric,
+  n = 1,
+): Promise<{ level: UsageLevel; monthTotal: number; limit: number | null }> {
+  try {
+    const { data, error } = await createPlatformClient().rpc("usage_bump", { p_tenant: tenantId, p_metric: metric, p_n: n });
+    if (error) throw new Error(error.message);
+    const r = data?.[0];
+    if (!r) throw new Error("respuesta vacía");
+    const monthTotal = Number(r.month_total);
+    const limit = r.month_limit == null ? null : Number(r.month_limit);
+    if (limit === null) return { level: "ok", monthTotal, limit };
+    if (monthTotal > limit && r.hard_block) return { level: "hard", monthTotal, limit };
+    if (monthTotal >= limit * SOFT_RATIO) {
+      console.warn(JSON.stringify({ event: "usage_soft_limit", tenant_id: tenantId, metric }));
+      return { level: "soft", monthTotal, limit };
+    }
+    return { level: "ok", monthTotal, limit };
+  } catch (e) {
+    console.error("usage_bump falló (se sigue sin medir)", { tenant_id: tenantId, metric, error: e instanceof Error ? e.message : "desconocido" });
+    return { level: "ok", monthTotal: 0, limit: null };
+  }
+}
+
+const METRICS: UsageMetric[] = ["messages_in", "messages_out", "nlu_calls"];
+
+export async function getUsageSummary(tenantId: string): Promise<Array<{ metric: UsageMetric; monthTotal: number; limit: number | null }>> {
+  const db = createPlatformClient();
+  // primer día del mes en Buenos Aires (el huso con el que usage_bump arma el día)
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const [usage, lim] = await Promise.all([
+    db.from("tenant_usage_daily").select("metric, value").eq("tenant_id", tenantId).gte("day", monthStart),
+    db.from("tenant_limits").select("messages_month, nlu_month").eq("tenant_id", tenantId).maybeSingle(),
+  ]);
+  if (usage.error) throw new Error(`usage_read_failed: ${usage.error.message}`);
+  if (lim.error) throw new Error(`usage_read_failed: ${lim.error.message}`);
+  const totals: Record<string, number> = {};
+  for (const r of usage.data ?? []) totals[r.metric] = (totals[r.metric] ?? 0) + Number(r.value);
+  const limitOf = (m: UsageMetric) => (m === "messages_out" ? lim.data?.messages_month : m === "nlu_calls" ? lim.data?.nlu_month : null) ?? null;
+  return METRICS.map((metric) => ({ metric, monthTotal: totals[metric] ?? 0, limit: limitOf(metric) }));
+}
