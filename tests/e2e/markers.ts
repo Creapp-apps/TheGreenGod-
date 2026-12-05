@@ -23,6 +23,16 @@ export const HOSTS = {
   customVerifiedA: "club-alfa.example.test", // dominio propio verificado de A
   customPending: "pendiente.example.test", // dominio propio sin verificar (de B)
   customMisconfigured: "mal-config.example.test", // verificado pero misconfigured (de B)
+  D: "ong-d.localhost", // ONG sin fila de tenant_branding: marca neutra con su propio nombre
+  E: "ong-e.localhost", // ONG con nombre de marca hostil
   unknown: "no-existe.localhost",
 } as const;
 export const PLATFORM_USER_EMAIL = "iso-platform-e2e@isolation.invalid";
+
+// Marca (Fase 4). A: nombre propio y paleta base. B: paleta violeta y favicon propios. D: sin fila de marca. E: nombre hostil.
+export const BRAND_NAME = { A: "Alfa Verde", B: "Beta Violeta", D: "ONG D" } as const;
+export const BRAND_NIGHT = { B: "#1b1030", base: "#0b2f3b" } as const; // base se confirma contra BASE_PALETTE en el test
+export const BRAND_PRIMARY_B = "#7a3db8";
+export const HOSTILE_NAME = "Evil {{ong.name}} <script>alert(1)</script> \u202eRTL \u2066x";
+export const TENANT_D = { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", slug: "ong-d", name: "ONG D" };
+export const TENANT_E = { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", slug: "ong-e", name: "ONG E" };

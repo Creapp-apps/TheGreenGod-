@@ -141,12 +141,12 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
   const inv = await createToken(db, tenantId, userId, "invite", base!);
   if (!inv) return rollback("error");
   // La cuenta ya existe: si el mail no salió, el enlace se muestra para copiarlo y mandarlo por otro medio.
-  const sent = await sendInvite(db, tenantId, loginEmail, inv.link);
+  const sent = await sendInvite(tenantId, loginEmail, inv.link);
   return sent ? { ok: true, userId } : { ok: true, userId, inviteLink: inv.link };
 }
 
 /** Manda el enlace de invitación al email real. false si no salió (nunca lanza). */
-async function sendInvite(db: Db, tenantId: string, loginEmail: string, link: string): Promise<boolean> {
+async function sendInvite(tenantId: string, loginEmail: string, link: string): Promise<boolean> {
   const orgName = await orgDisplayName(tenantId);
   try {
     const mail = inviteEmail({ orgName, link, expiresHours: 24 });
@@ -233,7 +233,7 @@ export async function changeLoginEmail(tenantId: string, userId: string, newEmai
   }
 
   if (!fresh) return { ok: true };
-  const sent = await sendInvite(db, tenantId, loginEmail, fresh.link);
+  const sent = await sendInvite(tenantId, loginEmail, fresh.link);
   return sent ? { ok: true, reinvited: true } : { ok: true, reinvited: true, inviteLink: fresh.link };
 }
 

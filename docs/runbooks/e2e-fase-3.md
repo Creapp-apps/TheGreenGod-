@@ -37,3 +37,12 @@ Comando: `pnpm e2e:f3` (en primer plano; levanta y mata el servidor solo, tambi�
 - TGG por su dominio propio y por `the-green-god.miong.com.ar`: resolución, cookies host-only y cabeceras con el certificado/CDN reales.
 - `Vary: Host` y `private, no-store` a través de la CDN de Vercel (acá se prueba contra `next start` sin CDN).
 - Verificación real de dominio propio (TXT/CNAME) contra Vercel.
+
+## Fase 4: marca por ONG
+- `global-setup.ts` siembra marca: A (nombre "Alfa Verde", frase, paleta base), B (nombre "Beta Violeta", primary `#7a3db8`, night `#1b1030`, favicon propio),
+  D (`ong-d.localhost`, sin fila de `tenant_branding`: marca neutra con su nombre "ONG D") y E (`ong-e.localhost`, nombre hostil con `{{ong.name}}`, `<script>` y bidi). D y E se borran en teardown.
+- `cache-ab.e2e.ts` (6): A/B/A/B con `<title>`, `--color-pub-night` y favicon propios en `/`, `/login`, `/turnos`; ráfaga A/B/D/E; pantallas de cuenta.
+- `brand.e2e.ts`: og/metadata, nombre en header/footer/login/recuperar/invitación, ONG sin fila, host de plataforma = MiONG, nombre hostil escapado, cabeceras de caché.
+- `routing.e2e.ts` (7): `/logo-thegreengod.png` con Host de A/B → 404.
+- Nota: `{{ong.name}}` dentro del NOMBRE de marca se muestra literal (dato inerte, escapado); no se expande.
+- Revisión visual manual (capturas, 1280 y 375 px): ver hallazgos en `.superpowers/sdd/2026-12-04-miong-fase-4-marca-tema-documentos/task-11-report.md`. `/ui-mobile` solo existe en dev (404 en `next start`).

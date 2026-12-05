@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { seedEmail } from "../../supabase/tests/isolation/fixtures";
 import { get, hdr, loginCookies, noStore, varyHost, type Res } from "./helpers";
-import { EMAIL, HOSTS, MARK } from "./markers";
+import { TENANTS } from "../../supabase/tests/isolation/fixtures";
+import { BASE_PALETTE } from "../../src/lib/brand/defaults";
+import { BRAND_NAME, BRAND_NIGHT, BRAND_PRIMARY_B, EMAIL, HOSTS, MARK } from "./markers";
 
 const PUBLIC = ["/", "/catalogo", "/guias/reprocann", "/turnos", "/contacto", "/terminos"];
 const others = (k: "A" | "B") => (k === "A" ? "B" : "A");
@@ -89,5 +91,58 @@ describe("(5) caché A/B: nunca se mezcla contenido", () => {
       expect(r.body).not.toContain(MARK.A);
       expect(r.body).not.toContain(MARK.B);
     });
+  });
+});
+
+// ---- Marca (Fase 4): cada Host con SU marca y nunca la de la otra, en pedidos alternados ----
+const title = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? "";
+const night = (html: string) => /--color-pub-night:(#[0-9a-f]{6})/.exec(html)?.[1] ?? "";
+const iconHrefs = (html: string) => [...html.matchAll(/<link[^>]+rel="icon"[^>]*>/g)].map((m) => /href="([^"]*)"/.exec(m[0])?.[1] ?? "");
+
+describe("(6) marca A/B/A/B sin mezcla", () => {
+  it("8 pedidos alternados a /, /login y /turnos: título, --color-pub-night y favicon de cada ONG", async () => {
+    for (const p of ["/", "/login", "/turnos"]) {
+      for (let i = 0; i < 8; i++) {
+        const k = i % 2 === 0 ? "A" : "B";
+        const o = others(k);
+        const r = await get(HOSTS[k], p);
+        expect(r.status, `${k} ${p}`).toBe(200);
+        expect(title(r.body), `${k} ${p} título`).toContain(BRAND_NAME[k]);
+        expect(title(r.body), `${k} ${p} título sin ${o}`).not.toContain(BRAND_NAME[o]);
+        expect(r.body, `${k} ${p} nombre de ${o}`).not.toContain(BRAND_NAME[o]);
+        expect(night(r.body), `${k} ${p} --color-pub-night`).toBe(k === "B" ? BRAND_NIGHT.B : BASE_PALETTE.night);
+        expect(r.body, `${k} ${p} color primario de la otra`).not.toContain(k === "B" ? BASE_PALETTE.primary : BRAND_PRIMARY_B);
+        const icons = iconHrefs(r.body).join("\n");
+        if (k === "B") {
+          expect(icons, `B ${p} favicon`).toContain(`${TENANTS.B.id}/brand/favicon-`);
+        } else {
+          expect(icons, `A ${p} favicon neutro`).toContain("/miong/favicon.png");
+          expect(icons, `A ${p} sin favicon de B`).not.toContain(TENANTS.B.id);
+        }
+      }
+    }
+  });
+  it("ráfaga concurrente A/B/D/E mezclados: cada una con su marca", async () => {
+    const ks = ["A", "B", "D", "E"] as const;
+    const jobs = Array.from({ length: 24 }, (_, i) => ks[i % 4]);
+    const rs = await Promise.all(jobs.map((k) => get(HOSTS[k], "/login")));
+    rs.forEach((r, i) => {
+      const k = jobs[i];
+      expect(r.status).toBe(200);
+      expect(night(r.body), k).toBe(k === "B" ? BRAND_NIGHT.B : BASE_PALETTE.night);
+      if (k !== "E") expect(title(r.body), k).toContain(BRAND_NAME[k]);
+      for (const o of ["A", "B", "D"] as const) if (o !== k) expect(title(r.body), `${k} sin ${o}`).not.toContain(BRAND_NAME[o]);
+    });
+  });
+  it("cuenta (login, recuperar, invitación, acceso denegado): nombre propio y nunca el de la otra", async () => {
+    for (const p of ["/login", "/recuperar", "/invitacion/abc", "/acceso-denegado"]) {
+      for (let i = 0; i < 4; i++) {
+        const k = i % 2 === 0 ? "A" : "B";
+        const r = await get(HOSTS[k], p);
+        expect(noStore(r), `${k} ${p}`).toBe(true);
+        expect(r.body, `${k} ${p}`).not.toContain(BRAND_NAME[others(k)]);
+        if (p !== "/acceso-denegado") expect(r.body, `${k} ${p} su nombre`).toContain(BRAND_NAME[k]);
+      }
+    }
   });
 });

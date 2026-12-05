@@ -154,3 +154,9 @@ describe("(3) spoofing de Host y de headers del cliente", () => {
     expect(has(body, "B")).toBe(false);
   });
 });
+
+describe("(7) assets de TGG no se sirven a otras ONG", () => {
+  it("GET /logo-thegreengod.png con Host de B (y A) → 404", async () => {
+    for (const k of ["A", "B"] as const) expect((await get(HOSTS[k], "/logo-thegreengod.png")).status, k).toBe(404);
+  });
+});
