@@ -36,7 +36,7 @@ export default async function AsociarmePage({
               <div
                 aria-hidden
                 className="cta-anim absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2"
-                style={{ background: "conic-gradient(from 0deg, transparent 0 55%, #b8f24a 80%, #eaffb0 92%, transparent 100%)", animation: "cta-spin 3.6s linear infinite" }}
+                style={{ background: "conic-gradient(from 0deg, transparent 0 55%, var(--color-pub-lime) 80%, #eaffb0 92%, transparent 100%)", animation: "cta-spin 3.6s linear infinite" }}
               />
               <div className="relative rounded-[1.35rem] bg-pub-night/90 p-6 backdrop-blur-xl sm:p-8">
                 <ReprocannGate initial={initial} />

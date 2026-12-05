@@ -1,3 +1,4 @@
+import { BrandStyle } from "@/components/brand/brand-style";
 import { MobileTableLabels } from "@/components/admin/mobile-table-labels";
 import { AdminDial } from "@/components/admin/admin-dial";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
@@ -26,6 +27,7 @@ export default async function AdminLayout({
 
   return (
     <div className="admin-theme flex min-h-dvh flex-col md:flex-row">
+      <BrandStyle />
       <AdminSidebar email={email} groups={groups} signOut={signOut} />
       <MobileTableLabels />
       <AdminDial email={email} groups={groups} signOut={signOut} />

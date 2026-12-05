@@ -224,7 +224,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
                   aria-hidden
                   className="cta-anim absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2"
                   style={{
-                    background: "conic-gradient(from 0deg, transparent 0 55%, #b8f24a 80%, #eaffb0 92%, transparent 100%)",
+                    background: "conic-gradient(from 0deg, transparent 0 55%, var(--color-pub-lime) 80%, #eaffb0 92%, transparent 100%)",
                     animation: "cta-spin 3.6s linear infinite",
                   }}
                 />
@@ -271,7 +271,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
 
         {/* Niebla verde que sube */}
         <div data-fog aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[170%] motion-reduce:hidden">
-          <div className="absolute inset-0 bg-[linear-gradient(to_top,#0f2a1e_0,#0f2a1e_58%,rgba(15,42,30,.92)_68%,rgba(15,42,30,.6)_80%,transparent_100%)]" />
+          <div className="absolute inset-0 bg-[linear-gradient(to_top,var(--color-pub-night)_0,var(--color-pub-night)_58%,color-mix(in_srgb,var(--color-pub-night)_92%,transparent)_68%,color-mix(in_srgb,var(--color-pub-night)_60%,transparent)_80%,transparent_100%)]" />
           <div data-fog-b className="absolute inset-x-[-20%] top-[8%] h-[34%] bg-[radial-gradient(60%_60%_at_30%_60%,rgba(44,117,84,.5),transparent_70%),radial-gradient(50%_55%_at_75%_40%,rgba(184,242,74,.12),transparent_70%)] blur-2xl" />
         </div>
       </section>
@@ -282,7 +282,7 @@ export function ImmersiveHome({ media, copy }: { media: LandingMedia; copy: Reco
           <div data-label className={`${SANS} relative mb-10 inline-block text-[clamp(18px,1.5vw,24px)] font-semibold tracking-[-.02em]`}>
             {c("quote.label")}
             <svg aria-hidden viewBox="0 0 220 70" className="pointer-events-none absolute -left-8 -top-4 h-[calc(100%+32px)] w-[calc(100%+64px)]" fill="none" preserveAspectRatio="none">
-              <path data-ring d="M18 38C8 20 60 6 112 6s102 12 100 30c-2 20-60 30-110 28S6 56 20 36" stroke="#b8f24a" strokeWidth="1.4" strokeLinecap="round" />
+              <path data-ring d="M18 38C8 20 60 6 112 6s102 12 100 30c-2 20-60 30-110 28S6 56 20 36" style={{ stroke: "var(--color-pub-lime)" }} strokeWidth="1.4" strokeLinecap="round" />
             </svg>
           </div>
           <p id="club-quote" data-quote className={`${SANS} text-[clamp(34px,5vw,84px)] font-bold leading-[.98] tracking-[-.04em] text-pub-on-night [text-indent:18%]`}>

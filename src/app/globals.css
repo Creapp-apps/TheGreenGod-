@@ -41,17 +41,17 @@
 /* Formularios diseñados sobre fondo claro (reserva de turnos, etc.) que ahora viven en superficies
    verdes: este scope reasigna los tokens claros a la paleta oscura, sin tocar cada componente. */
 .pub-dark {
-  --color-white: #0f2a1e;
-  --color-pub-paper: #0f2a1e;
-  --color-pub-mist: #16382a;
-  --color-pub-line: #2c5a42;
-  --color-pub-ink: #eaf4ec;
-  --color-pub-muted: #9fc0ab;
-  --color-pub-green-100: #16382a;
-  --color-pub-green-600: #b8f24a;
-  --color-pub-green-700: #b8f24a;
+  --color-white: var(--color-pub-night);
+  --color-pub-paper: var(--color-pub-night);
+  --color-pub-mist: var(--color-pub-night-2);
+  --color-pub-line: var(--color-pub-line-dark);
+  --color-pub-ink: var(--color-pub-on-night);
+  --color-pub-muted: var(--color-pub-on-night-dim);
+  --color-pub-green-100: var(--color-pub-night-2);
+  --color-pub-green-600: var(--color-pub-lime);
+  --color-pub-green-700: var(--color-pub-lime);
   --color-pub-green-800: #8fcf2a;
-  color: #eaf4ec;
+  color: var(--color-pub-on-night);
 }
 
 /* Sistema móvil (UI kit): alias semánticos sobre la paleta pub-*, así hereda el verde de la plataforma.

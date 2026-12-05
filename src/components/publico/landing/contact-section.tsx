@@ -64,7 +64,7 @@ export function ContactSection({
           <div
             aria-hidden
             className="cta-anim absolute left-1/2 top-1/2 aspect-square w-[220%] -translate-x-1/2 -translate-y-1/2"
-            style={{ background: "conic-gradient(from 0deg, transparent 0 60%, #b8f24a 82%, transparent 100%)", animation: "cta-spin 6s linear infinite" }}
+            style={{ background: "conic-gradient(from 0deg, transparent 0 60%, var(--color-pub-lime) 82%, transparent 100%)", animation: "cta-spin 6s linear infinite" }}
           />
           <div className="relative rounded-[calc(1.5rem-2px)] bg-pub-night/90 p-6 backdrop-blur-xl sm:p-9">
             <LeadForm />

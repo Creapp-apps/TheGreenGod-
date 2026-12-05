@@ -63,9 +63,9 @@ export function contrastRatio(a: string, b: string): number {
 
 // ---------- HSL ----------
 
-type Hsl = { h: number; s: number; l: number }; // h 0-360, s/l 0-100
+export type Hsl = { h: number; s: number; l: number }; // h 0-360, s/l 0-100
 
-function hexToHsl(hex: string): Hsl {
+export function hexToHsl(hex: string): Hsl {
   const [r8, g8, b8] = toRgb(hex);
   const r = r8 / 255;
   const g = g8 / 255;
@@ -87,7 +87,7 @@ function hexToHsl(hex: string): Hsl {
   return { h, s: s * 100, l: l * 100 };
 }
 
-function hslToHex({ h, s, l }: Hsl): string {
+export function hslToHex({ h, s, l }: Hsl): string {
   const sat = Math.min(100, Math.max(0, s)) / 100;
   const lig = Math.min(100, Math.max(0, l)) / 100;
   const k = (n: number) => (n + h / 30) % 12;

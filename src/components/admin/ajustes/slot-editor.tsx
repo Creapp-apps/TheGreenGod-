@@ -108,16 +108,16 @@ function Frame({
           }
         }}
         style={{ aspectRatio: String(aspect), containerType: "inline-size" }}
-        className="relative cursor-grab touch-none overflow-hidden rounded-lg bg-[#0f2a1e] outline-none ring-neutral-900/20 focus-visible:ring-2 active:cursor-grabbing"
+        className="relative cursor-grab touch-none overflow-hidden rounded-lg bg-pub-night outline-none ring-neutral-900/20 focus-visible:ring-2 active:cursor-grabbing"
       >
         <FocalImage src={cfg.src} cfg={cfg} onLoad={(e) => onNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-        <div className="absolute inset-0 bg-[#0f2a1e]" style={{ opacity: cfg.overlay }} />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0f2a1e]/40 via-transparent to-[#0f2a1e]/70" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 text-center text-[#eaf4ec]">
+        <div className="absolute inset-0 bg-pub-night" style={{ opacity: cfg.overlay }} />
+        <div className="absolute inset-0 bg-gradient-to-b from-pub-night/40 via-transparent to-pub-night/70" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 text-center text-pub-on-night">
           <p className="font-extrabold uppercase leading-none tracking-tight" style={{ fontSize: isHero ? "min(11cqw, 44px)" : "min(7cqw, 20px)" }}>
             {sample}
           </p>
-          <p className="mt-1 text-[10px] leading-snug text-[#9fc0ab]">Así se lee el texto sobre la foto.</p>
+          <p className="mt-1 text-[10px] leading-snug text-pub-on-night-dim">Así se lee el texto sobre la foto.</p>
         </div>
       </div>
       <figcaption className="mt-1.5 text-center text-[11px] text-neutral-500">{label}</figcaption>

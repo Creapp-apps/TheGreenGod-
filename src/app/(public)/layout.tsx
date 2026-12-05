@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Oswald, Public_Sans } from "next/font/google";
+import { BrandStyle } from "@/components/brand/brand-style";
 import { ChatWidget } from "@/components/publico/chat-widget";
 import { SmoothScroll } from "@/components/publico/landing/smooth-scroll";
 import { SiteFooter } from "@/components/publico/site-footer";
@@ -35,6 +36,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
     <div
       className={`${display.variable} ${condensed.variable} ${sans.variable} pub-root flex min-h-dvh flex-col bg-pub-night font-pub-sans text-pub-ink antialiased [color-scheme:light]`}
     >
+      <BrandStyle />
       <a
         href="#contenido"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-pub-green-700 focus:px-4 focus:py-2 focus:text-white"
