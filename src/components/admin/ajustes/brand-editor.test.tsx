@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }))
 vi.mock("@/app/admin/ajustes/marca/actions", () => ({ saveBranding: vi.fn(), uploadBrandLogo: vi.fn(), removeBrandLogo: vi.fn() }));
 
 import { BrandEditor, ratioText } from "./brand-editor";
-import { BrandProgressModal } from "./brand-progress-modal";
+import { PHASE_PROGRESS, PREPARING_CAP, preparingStep } from "@/lib/brand/upload-flow";
 import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 
 const logos = { mark: null, wordmark: null, favicon: null, og: null };
@@ -81,32 +81,28 @@ describe("BrandEditor", () => {
     expect(html).not.toContain("elementos de marca");
   });
 
-  describe("modal de progreso", () => {
-    const modal = (phase: "preparing" | "uploading" | "done" | "error", message?: string, open = true) =>
-      renderToStaticMarkup(<BrandProgressModal phase={phase} message={message} open={open} onClose={() => {}} />);
-
-    test("preparing → uploading → done: mensajes, status accesible y blur", () => {
-      const a = modal("preparing");
-      expect(a).toContain("Fabricando tu logo…");
-      expect(a).toContain('role="status"');
-      expect(a).toContain('aria-live="polite"');
-      expect(a).toContain("backdrop-blur-sm");
-      expect(a).toContain("motion-reduce:animate-none");
-      expect(modal("uploading")).toContain("Guardando…");
-      expect(modal("done")).toContain("¡Listo!");
-      expect(modal("done", undefined, false)).toContain("opacity-0");
+  describe("subida con FileUploadCard", () => {
+    test("cada logo tiene su zona de carga compacta, con los tipos aceptados", () => {
+      const html = render();
+      expect(html.split('data-compact="true"').length - 1).toBe(4);
+      expect(html).toContain('accept="image/png,image/jpeg,image/webp"');
+      expect(html).toContain("Elegí un archivo o arrastralo acá.");
+      expect(html).toContain("Examinar archivo");
+      expect(html).not.toContain("backdrop-blur-sm");
     });
 
-    test("error: muestra el mensaje y un botón Cerrar", () => {
-      const e = modal("error", "No pudimos leer la imagen.");
-      expect(e).toContain("No pudimos leer la imagen.");
-      expect(e).toContain('role="alert"');
-      expect(e).toContain("Cerrar");
-      expect(modal("uploading")).not.toContain("Cerrar");
+    test("con logo cargado ofrece cambiarlo", () => {
+      expect(renderLogos({ mark: "https://x/a.png" })).toContain("Cambiar isotipo");
     });
 
-    test("el editor no muestra el modal hasta elegir un archivo", () => {
-      expect(render()).not.toContain("backdrop-blur-sm");
+    test("el progreso pasa por las fases con los mensajes amistosos", () => {
+      expect(preparingStep(0)).toEqual({ message: "Fabricando tu logo…", progress: PHASE_PROGRESS.preparing });
+      expect(preparingStep(1).message).toBe("Comprimiendo peso…");
+      expect(preparingStep(2).message).toBe("Ajustando tamaño…");
+      expect(preparingStep(3).message).toBe("Fabricando tu logo…");
+      expect(preparingStep(50).progress).toBe(PREPARING_CAP);
+      expect(PHASE_PROGRESS.uploading).toBeGreaterThan(PREPARING_CAP);
+      expect(PHASE_PROGRESS.done).toBe(100);
     });
   });
 });

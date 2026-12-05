@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Trash2 } from "lucide-react";
 import { clamp, cropRect } from "@/lib/medicos/crop";
+import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
+import { useUploadItems } from "@/components/ui/use-upload-items";
 
 const VIEW = 224;
 const OUT = 512;
@@ -17,7 +19,7 @@ type Props = {
 /** Selector de foto estilo Instagram: círculo con arrastre y zoom; exporta 512×512 WebP. */
 export function AvatarCropper({ value, onChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const up = useUploadItems();
   const imgRef = useRef<HTMLImageElement | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const [hasNew, setHasNew] = useState(false);
@@ -54,10 +56,12 @@ export function AvatarCropper({ value, onChange }: Props) {
   function pickFile(file: File | undefined) {
     setError(null);
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Elegí un archivo de imagen.");
+    up.clear();
+    if (!matchesAccept(file, "image/*")) {
+      up.add(file, { status: "error", errorMessage: "Elegí un archivo de imagen." });
       return;
     }
+    const itemId = up.add(file, { progress: 50 });
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
@@ -65,8 +69,10 @@ export function AvatarCropper({ value, onChange }: Props) {
       setZoom(1);
       setOff({ x: 0, y: 0 });
       setHasNew(true);
+      up.patch(itemId, { status: "completed", progress: 100 });
+      setTimeout(() => up.remove(itemId), 1800);
     };
-    img.onerror = () => setError("No pudimos leer la imagen.");
+    img.onerror = () => up.patch(itemId, { status: "error", errorMessage: "No pudimos leer la imagen." });
     img.src = url;
   }
 
@@ -74,7 +80,7 @@ export function AvatarCropper({ value, onChange }: Props) {
     imgRef.current = null;
     setHasNew(false);
     onChange(null);
-    if (fileRef.current) fileRef.current.value = "";
+    up.clear();
   }
 
   function onPointerMove(e: React.PointerEvent) {
@@ -119,13 +125,6 @@ export function AvatarCropper({ value, onChange }: Props) {
       </div>
       <div className="space-y-2">
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
-          >
-            {hasNew || value ? "Cambiar foto" : "Subir foto"}
-          </button>
           {hasNew && (
             <button
               type="button"
@@ -151,12 +150,16 @@ export function AvatarCropper({ value, onChange }: Props) {
           </label>
         )}
         {error && <p className="text-xs text-red-600">{error}</p>}
-        <input
-          ref={fileRef}
-          type="file"
+        <FileUploadCard
+          compact
+          ariaLabel={hasNew || value ? "Cambiar foto" : "Subir foto"}
+          dropLabel={hasNew || value ? "Elegí otra foto o arrastrala acá." : "Elegí una foto o arrastrala acá."}
           accept="image/*"
-          className="hidden"
-          onChange={(e) => pickFile(e.target.files?.[0])}
+          labels={{ completed: "Foto lista" }}
+          files={up.items}
+          onFilesChange={(fs) => pickFile(fs[0])}
+          onFileRemove={up.remove}
+          className="max-w-xs"
         />
       </div>
     </div>

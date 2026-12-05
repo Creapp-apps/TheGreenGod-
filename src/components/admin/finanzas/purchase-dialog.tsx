@@ -6,9 +6,14 @@ import { AnimatePresence } from "motion/react";
 import { Paperclip, Plus, Trash2 } from "lucide-react";
 import { createPurchase, createSupplier, getReceiptUrl, type SupplierRow, type SupplyRow } from "@/app/admin/finanzas/insumos/actions";
 import { Select } from "@/components/admin/ui/select";
+import { FileUploadCard, matchesAccept, type UploadedFile } from "@/components/ui/file-upload-card";
+import { nextUploadId } from "@/components/ui/use-upload-items";
 import { DatePicker } from "@/components/admin/ui/date-picker";
 import { formatMoney, parseAmount, parseQuantity } from "@/lib/finanzas/rules";
 import { Modal, inputCls, labelCls, primaryBtn } from "./dialog";
+
+const RECEIPT_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
+const RECEIPT_MAX = 8 * 1024 * 1024;
 
 type Line = { supply_id: string; quantity: string; unit_price: string };
 
@@ -22,7 +27,9 @@ export function NewPurchaseButton({ supplies, suppliers, accounts }: { supplies:
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>([{ supply_id: "", quantity: "", unit_price: "" }]);
-  const [file, setFile] = useState<File | null>(null);
+  // Comprobante: se adjunta ahora y se sube al registrar la compra (mismos tipos y tope que valida el servidor).
+  const [receipt, setReceipt] = useState<UploadedFile | null>(null);
+  const file = receipt?.status === "completed" ? receipt.file : null;
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -109,7 +116,23 @@ export function NewPurchaseButton({ supplies, suppliers, accounts }: { supplies:
             </div>
             <div>
               <label htmlFor="pur-file" className={labelCls}>Comprobante (PDF o imagen, hasta 8 MB)</label>
-              <input id="pur-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-white file:px-3 file:py-1.5 file:text-sm hover:file:bg-neutral-100" />
+              <FileUploadCard
+                compact
+                id="pur-file"
+                ariaLabel="Adjuntar comprobante"
+                hint="PDF, JPG, PNG o WebP, hasta 8 MB."
+                accept={RECEIPT_ACCEPT}
+                files={receipt ? [receipt] : []}
+                labels={{ completed: "Adjunto" }}
+                onFilesChange={(fs) => {
+                  const f = fs[0];
+                  const id = nextUploadId("receipt");
+                  if (!matchesAccept(f, RECEIPT_ACCEPT)) setReceipt({ id, file: f, progress: 0, status: "error", errorMessage: "Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP." });
+                  else if (f.size > RECEIPT_MAX) setReceipt({ id, file: f, progress: 0, status: "error", errorMessage: "El comprobante pesa más de 8 MB." });
+                  else setReceipt({ id, file: f, progress: 100, status: "completed" });
+                }}
+                onFileRemove={() => setReceipt(null)}
+              />
             </div>
 
             <p className="text-right text-sm">Total: <span className="font-semibold tabular-nums">{formatMoney(total)}</span></p>

@@ -1,7 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
+import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
+import { useUploadItems } from "@/components/ui/use-upload-items";
 
 const MAX_SIDE = 1400;
 
@@ -16,14 +18,19 @@ export function StrainImageInput({
   /** Blob WebP nuevo, null si se descartó, o "remove" para borrar la guardada. */
   onChange: (v: Blob | null | "remove") => void;
 }) {
-  const fileRef = useRef<HTMLInputElement>(null);
+  const up = useUploadItems();
   const [preview, setPreview] = useState<string | null>(current);
   const [error, setError] = useState<string | null>(null);
 
   async function pick(file: File | undefined) {
     setError(null);
     if (!file) return;
-    if (!file.type.startsWith("image/")) return setError("Elegí un archivo de imagen.");
+    up.clear();
+    if (!matchesAccept(file, "image/*")) {
+      up.add(file, { status: "error", errorMessage: "Elegí un archivo de imagen." });
+      return;
+    }
+    const id = up.add(file, { progress: 40 });
     try {
       const bmp = await createImageBitmap(file);
       const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
@@ -32,11 +39,13 @@ export function StrainImageInput({
       c.height = Math.round(bmp.height * k);
       c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/webp", 0.85));
-      if (!blob) return setError("No pudimos procesar la imagen.");
+      if (!blob) return up.patch(id, { status: "error", errorMessage: "No pudimos procesar la imagen." });
       setPreview(URL.createObjectURL(blob));
       onChange(blob);
+      up.patch(id, { status: "completed", progress: 100 });
+      setTimeout(() => up.remove(id), 1800);
     } catch {
-      setError("No pudimos leer esa imagen.");
+      up.patch(id, { status: "error", errorMessage: "No pudimos leer esa imagen." });
     }
   }
 
@@ -52,13 +61,6 @@ export function StrainImageInput({
           )}
         </div>
         <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
-          >
-            {preview ? "Cambiar foto" : "Subir foto"}
-          </button>
           {preview && (
             <button
               type="button"
@@ -73,7 +75,17 @@ export function StrainImageInput({
           )}
         </div>
       </div>
-      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      <FileUploadCard
+        compact
+        ariaLabel={preview ? "Cambiar foto" : "Subir foto"}
+        dropLabel={preview ? "Elegí otra foto o arrastrala acá." : "Elegí una foto o arrastrala acá."}
+        hint="Cualquier imagen: la achicamos solas."
+        accept="image/*"
+        labels={{ uploading: "Procesando…" }}
+        files={up.items}
+        onFilesChange={(fs) => pick(fs[0])}
+        onFileRemove={up.remove}
+      />
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       <p className="text-xs text-neutral-500">Recomendado: foto horizontal o cuadrada, con buena luz.</p>
     </div>

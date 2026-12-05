@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Upload } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TOTAL_BRAND_ASSETS, countMissingBrandAssets } from "@/lib/brand/missing-assets";
 import { removeBrandLogo, saveBranding, uploadBrandLogo } from "@/app/admin/ajustes/marca/actions";
@@ -10,8 +10,9 @@ import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { brandCssVars } from "@/lib/brand/css";
 import { compressLogo } from "@/lib/brand/compress-image";
-import { runLogoUpload, type UploadPhase } from "@/lib/brand/upload-flow";
-import { BrandProgressModal } from "@/components/admin/ajustes/brand-progress-modal";
+import { PHASE_PROGRESS, preparingStep, runLogoUpload } from "@/lib/brand/upload-flow";
+import { FileUploadCard, type UploadedFile } from "@/components/ui/file-upload-card";
+import { nextUploadId } from "@/components/ui/use-upload-items";
 import { derivePalette, fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssue, type PaletteKey } from "@/lib/brand/palette";
 
 // Solo lógica pura en el cliente (contraste, corrección, derivación): la vista previa no llama al servidor.
@@ -117,7 +118,15 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
   };
 
   const [previews, setPreviews] = useState<Partial<Record<LogoKind, string>>>({});
-  const [progress, setProgress] = useState<{ phase: UploadPhase; message?: string; open: boolean } | null>(null);
+  // Un archivo en vuelo por logo: la tarjeta de subida muestra el avance real de comprimir y guardar.
+  const [queue, setQueue] = useState<Partial<Record<LogoKind, UploadedFile>>>({});
+  const patchItem = (kind: LogoKind, p: Partial<UploadedFile>) => setQueue((q) => (q[kind] ? { ...q, [kind]: { ...q[kind]!, ...p } } : q));
+  const dropItem = (kind: LogoKind) =>
+    setQueue((q) => {
+      const rest = { ...q };
+      delete rest[kind];
+      return rest;
+    });
   const previewsRef = useRef(previews);
   useEffect(() => {
     previewsRef.current = previews;
@@ -131,10 +140,6 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
       delete rest[kind];
       return rest;
     });
-  const closeProgress = () => {
-    setProgress((p) => (p ? { ...p, open: false } : p));
-    setTimeout(() => setProgress(null), 250);
-  };
 
   const upload = async (kind: LogoKind, file: File | undefined) => {
     if (!file) return;
@@ -146,7 +151,12 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
       if (p[kind]) URL.revokeObjectURL(p[kind]!);
       return { ...p, [kind]: objectUrl };
     });
-    setProgress({ phase: "preparing", open: true });
+    const itemId = nextUploadId(`logo-${kind}`);
+    setQueue((q) => ({ ...q, [kind]: { id: itemId, file, progress: PHASE_PROGRESS.preparing, status: "uploading", message: preparingStep(0).message } }));
+    // Mensajes que rotan mientras se comprime (quieto si la persona pidió menos movimiento).
+    const still = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let tick = 0;
+    const timer = still ? null : setInterval(() => patchItem(kind, preparingStep(++tick)), 1400);
     const res = await runLogoUpload(kind, file, {
       compress: (f, k) => compressLogo(f, k, maxLogoBytes),
       upload: async (k, ready) => {
@@ -154,16 +164,21 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
         fd.set("file", ready);
         return uploadBrandLogo(k, fd);
       },
-      onPhase: (phase, message) => setProgress({ phase, message, open: true }),
+      onPhase: (phase, message) => {
+        if (phase !== "preparing" && timer) clearInterval(timer);
+        if (phase === "uploading") patchItem(kind, { progress: PHASE_PROGRESS.uploading, message: "Guardando…" });
+        if (phase === "done") patchItem(kind, { progress: PHASE_PROGRESS.done, status: "completed", message: undefined });
+        if (phase === "error") patchItem(kind, { status: "error", errorMessage: message });
+      },
     });
+    if (timer) clearInterval(timer);
     if (res.ok) {
       setLogos((l) => ({ ...l, [kind]: res.url }));
       setLogoMsg({ kind, text: "Logo actualizado." });
       router.refresh();
-      setTimeout(closeProgress, 500);
+      setTimeout(() => dropItem(kind), 2500);
     } else {
       dropPreview(kind);
-      setLogoMsg({ kind, text: res.message });
     }
     setBusy(null);
   };
@@ -318,6 +333,8 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
                 busy={busy === kind}
                 disabled={busy !== null}
                 message={logoMsg?.kind === kind ? logoMsg.text : null}
+                item={queue[kind]}
+                onDismiss={() => dropItem(kind)}
                 onFile={(f) => upload(kind, f)}
                 onRemove={() => remove(kind)}
               />
@@ -340,8 +357,6 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
           </p>
         </div>
       </div>
-
-      {progress && <BrandProgressModal phase={progress.phase} message={progress.message} open={progress.open} onClose={closeProgress} />}
 
       <aside aria-label="Vista previa" className="order-first space-y-4 2xl:sticky 2xl:top-4 2xl:order-last 2xl:self-start">
         <h3 className="text-sm font-semibold">Vista previa</h3>
@@ -368,6 +383,8 @@ function LogoField({
   busy,
   disabled,
   message,
+  item,
+  onDismiss,
   onFile,
   onRemove,
 }: {
@@ -380,10 +397,11 @@ function LogoField({
   busy: boolean;
   disabled: boolean;
   message: string | null;
+  item: UploadedFile | undefined;
+  onDismiss: () => void;
   onFile: (f: File | undefined) => void;
   onRemove: () => void;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -402,30 +420,25 @@ function LogoField({
             <img key={preview} src={preview} alt="" className="absolute inset-0 size-full bg-neutral-50 object-contain animate-in fade-in zoom-in-95 duration-300 motion-reduce:animate-none" />
           )}
         </div>
-        <div className="flex min-w-0 flex-wrap gap-2">
-          <input
-            ref={ref}
-            id={id}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            disabled={disabled}
-            onChange={(e) => {
-              onFile(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-          <button type="button" className={`${btn} flex items-center gap-1.5`} disabled={disabled} onClick={() => ref.current?.click()}>
-            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Upload className="size-4" aria-hidden />}
-            {busy ? "Procesando…" : url ? "Cambiar" : "Subir"}
+        {url && (
+          <button type="button" className={btn} disabled={disabled} onClick={onRemove} aria-label={`Quitar ${label.toLowerCase()}`}>
+            Quitar
           </button>
-          {url && (
-            <button type="button" className={btn} disabled={disabled} onClick={onRemove} aria-label={`Quitar ${label.toLowerCase()}`}>
-              Quitar
-            </button>
-          )}
-        </div>
+        )}
       </div>
+      <FileUploadCard
+        compact
+        id={id}
+        ariaLabel={`${url ? "Cambiar" : "Subir"} ${label.toLowerCase()}`}
+        dropLabel={url ? "Elegí otro archivo o arrastralo acá." : "Elegí un archivo o arrastralo acá."}
+        hint="PNG, JPG o WebP."
+        accept="image/png,image/jpeg,image/webp"
+        disabled={disabled && !busy}
+        files={item ? [item] : []}
+        onFilesChange={(fs) => !busy && onFile(fs[0])}
+        onFileRemove={onDismiss}
+        labels={{ uploading: "Procesando…" }}
+      />
       <p className="text-xs text-neutral-500">{hint}</p>
       <p role="status" aria-live="polite" className="text-xs text-neutral-700">
         {message}

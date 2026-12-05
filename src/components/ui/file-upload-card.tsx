@@ -1,0 +1,297 @@
+"use client";
+
+import { forwardRef, useCallback, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AlertCircle, CheckCircle2, File as FileIcon, Trash2, UploadCloud, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Progress } from "@/components/ui/progress";
+
+// Adaptación del FileUploadCard de 21st.dev al panel: textos en es-AR sobrescribibles, un solo archivo
+// por defecto, variante compacta y progreso real (lo informa quien lo usa, según su flujo).
+
+export type UploadStatus = "uploading" | "completed" | "error";
+export interface UploadedFile {
+  id: string;
+  file: File;
+  /** 0 a 100. */
+  progress: number;
+  status: UploadStatus;
+  /** Motivo, solo con status "error". */
+  errorMessage?: string;
+  /** Texto de estado propio mientras sube (p. ej. "Comprimiendo peso…"). */
+  message?: string;
+}
+
+export interface FileUploadCardLabels {
+  uploading: string;
+  completed: string;
+  error: string;
+  remove: (name: string) => string;
+}
+
+const DEFAULT_LABELS: FileUploadCardLabels = {
+  uploading: "Subiendo…",
+  completed: "Listo",
+  error: "Error",
+  remove: (name) => `Quitar ${name}`,
+};
+
+export interface FileUploadCardProps {
+  files: UploadedFile[];
+  /** Archivos elegidos (por el selector o arrastrados), ya recortados a `maxFiles`. */
+  onFilesChange: (files: File[]) => void;
+  onFileRemove: (id: string) => void;
+  onClose?: () => void;
+  title?: string;
+  description?: string;
+  icon?: ReactNode;
+  dropLabel?: string;
+  hint?: ReactNode;
+  browseLabel?: string;
+  labels?: Partial<FileUploadCardLabels>;
+  /** Mismo formato que el atributo `accept` del input. */
+  accept?: string;
+  multiple?: boolean;
+  /** Tope de archivos por selección (1 si no es `multiple`). */
+  maxFiles?: number;
+  disabled?: boolean;
+  compact?: boolean;
+  id?: string;
+  /** Nombre accesible de la zona de carga. */
+  ariaLabel?: string;
+  className?: string;
+}
+
+const cardVariants = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } };
+const fileItemVariants = { hidden: { opacity: 0, x: -20 }, visible: { opacity: 1, x: 0 } };
+const still = { hidden: { opacity: 1 }, visible: { opacity: 1 } };
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const u = ["B", "KB", "MB", "GB"];
+  const i = Math.min(u.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  const n = bytes / 1024 ** i;
+  return `${(i === 0 ? String(Math.round(n)) : n.toFixed(n >= 10 ? 0 : 1)).replace(".", ",")} ${u[i]}`;
+}
+
+/** ¿El archivo cumple con un atributo `accept` (tipos MIME, comodines `image/*` y extensiones)? */
+export function matchesAccept(file: { name: string; type: string }, accept?: string): boolean {
+  if (!accept) return true;
+  const type = file.type.toLowerCase();
+  const name = file.name.toLowerCase();
+  return accept
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+    .some((t) => (t.startsWith(".") ? name.endsWith(t) : t.endsWith("/*") ? type.startsWith(t.slice(0, -1)) : type === t));
+}
+
+function typeBadge(file: File): string {
+  const ext = file.name.includes(".") ? file.name.split(".").pop()! : "";
+  return (ext || file.type.split("/")[1] || "ARCH").slice(0, 4).toUpperCase();
+}
+
+export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(function FileUploadCard(
+  {
+    files,
+    onFilesChange,
+    onFileRemove,
+    onClose,
+    title,
+    description,
+    icon,
+    dropLabel = "Elegí un archivo o arrastralo acá.",
+    hint,
+    browseLabel = "Examinar archivo",
+    labels,
+    accept,
+    multiple = false,
+    maxFiles,
+    disabled = false,
+    compact = false,
+    id,
+    ariaLabel,
+    className,
+  },
+  ref,
+) {
+  const uid = useId();
+  const inputId = id ?? `${uid}-file`;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const reduce = useReducedMotion();
+  const [isDragging, setDragging] = useState(false);
+  const L = { ...DEFAULT_LABELS, ...labels };
+  const limit = multiple ? (maxFiles ?? Infinity) : 1;
+  const hasHeader = Boolean(title || description || onClose);
+  // Lo que el lector de pantalla anuncia: el estado del archivo más reciente.
+  const live = files.length ? files[files.length - 1] : null;
+  const liveText = live ? (live.status === "error" ? (live.errorMessage ?? L.error) : live.status === "completed" ? L.completed : (live.message ?? L.uploading)) : "";
+
+  const emit = useCallback(
+    (list: FileList | File[] | null | undefined) => {
+      if (disabled || !list) return;
+      const arr = Array.from(list).slice(0, limit);
+      if (arr.length) onFilesChange(arr);
+    },
+    [disabled, limit, onFilesChange],
+  );
+
+  const stop = (e: DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const onDragEnter = (e: DragEvent) => {
+    stop(e);
+    if (!disabled) setDragging(true);
+  };
+  const onDragOver = (e: DragEvent) => {
+    stop(e);
+    if (!disabled) setDragging(true);
+  };
+  const onDragLeave = (e: DragEvent) => {
+    stop(e);
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+  };
+  const onDrop = (e: DragEvent) => {
+    stop(e);
+    setDragging(false);
+    emit(e.dataTransfer?.files);
+  };
+  const browse = () => {
+    if (!disabled) inputRef.current?.click();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      browse();
+    }
+  };
+
+  const card = reduce ? still : cardVariants;
+  const item = reduce ? still : fileItemVariants;
+
+  return (
+    <motion.div
+      ref={ref}
+      variants={card}
+      initial="hidden"
+      animate="visible"
+      transition={{ duration: reduce ? 0 : 0.3, ease: "easeOut" }}
+      data-compact={compact || undefined}
+      className={cn("w-full rounded-xl border border-neutral-200 bg-white", compact ? "p-2.5" : "p-4 shadow-sm", className)}
+    >
+      {hasHeader && (
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-600" aria-hidden>
+              {icon ?? <UploadCloud className="size-4" />}
+            </span>
+            <div className="min-w-0">
+              {title && <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>}
+              {description && <p className="text-xs text-neutral-500">{description}</p>}
+            </div>
+          </div>
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600">
+              <X className="size-4" aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+
+      <div
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled || undefined}
+        aria-label={ariaLabel ?? [title, dropLabel].filter(Boolean).join(". ")}
+        data-dragging={isDragging || undefined}
+        onClick={browse}
+        onKeyDown={onKey}
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        className={cn(
+          "flex flex-col items-center justify-center rounded-lg border-2 border-dashed text-center transition-colors duration-200 motion-reduce:transition-none",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600",
+          compact ? "gap-1.5 px-3 py-3" : "gap-2 px-4 py-6",
+          isDragging ? "border-emerald-500 bg-emerald-50" : "border-neutral-300 bg-neutral-50 hover:border-neutral-400",
+          disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+        )}
+      >
+        <UploadCloud className={cn(compact ? "size-5" : "size-7", isDragging ? "text-emerald-600" : "text-neutral-400")} aria-hidden />
+        <p className="text-sm text-neutral-700">{dropLabel}</p>
+        <span className="inline-flex h-8 items-center rounded-md border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-800">{browseLabel}</span>
+        {hint && <p className="text-xs text-neutral-500">{hint}</p>}
+        <input
+          ref={inputRef}
+          id={inputId}
+          type="file"
+          accept={accept}
+          multiple={multiple && limit > 1}
+          disabled={disabled}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only"
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            emit(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      <p role="status" aria-live="polite" className="sr-only">
+        {liveText}
+      </p>
+
+      <ul className={cn("space-y-2", files.length > 0 && "mt-3")}>
+        <AnimatePresence initial={false}>
+          {files.map((f) => (
+            <motion.li
+              key={f.id}
+              layout={!reduce}
+              variants={item}
+              initial="hidden"
+              animate="visible"
+              exit="hidden"
+              transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
+              data-status={f.status}
+              className="rounded-lg border border-neutral-200 bg-white p-2.5"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex size-9 shrink-0 flex-col items-center justify-center rounded-md bg-neutral-100 text-[10px] font-bold leading-none text-neutral-600" aria-hidden>
+                  <FileIcon className="mb-0.5 size-3 opacity-60" />
+                  {typeBadge(f.file)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-neutral-900">{f.file.name}</p>
+                  <p className={cn("flex items-center gap-1 text-xs", f.status === "error" ? "text-red-700" : f.status === "completed" ? "text-emerald-700" : "text-neutral-500")}>
+                    {f.status === "completed" && <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />}
+                    {f.status === "error" && <AlertCircle className="size-3.5 shrink-0" aria-hidden />}
+                    <span className="truncate">
+                      {f.status === "uploading"
+                        ? `${f.message ?? L.uploading} · ${formatFileSize((f.file.size * f.progress) / 100)} de ${formatFileSize(f.file.size)}`
+                        : f.status === "completed"
+                          ? `${L.completed} · ${formatFileSize(f.file.size)}`
+                          : (f.errorMessage ?? L.error)}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onFileRemove(f.id)}
+                  aria-label={L.remove(f.file.name)}
+                  className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
+                >
+                  {f.status === "uploading" ? <X className="size-4" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
+                </button>
+              </div>
+              {f.status === "uploading" && <Progress value={f.progress} label={f.file.name} className="mt-2" />}
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+    </motion.div>
+  );
+});

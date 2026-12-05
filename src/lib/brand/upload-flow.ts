@@ -46,3 +46,13 @@ export async function runLogoUpload(kind: LogoKind, file: File, deps: UploadFlow
   else deps.onPhase("error", res.message);
   return res;
 }
+
+/** Porcentaje que muestra la barra en cada fase (la compresión avanza de a pasos hasta `PREPARING_CAP`). */
+export const PHASE_PROGRESS = { preparing: 10, uploading: 75, done: 100, error: 0 } as const satisfies Record<UploadPhase, number>;
+export const PREPARING_CAP = 60;
+
+/** Paso `tick` de la fase de preparación: mensaje que rota y avance que crece sin pasar del tope. */
+export function preparingStep(tick: number): { message: string; progress: number } {
+  const msgs = PROGRESS_MESSAGES.preparing;
+  return { message: msgs[tick % msgs.length], progress: Math.min(PREPARING_CAP, PHASE_PROGRESS.preparing + tick * 12) };
+}

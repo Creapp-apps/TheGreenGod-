@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, Loader2, RotateCcw, X } from "lucide-react";
+import { Loader2, RotateCcw, X } from "lucide-react";
+import { FileUploadCard } from "@/components/ui/file-upload-card";
+import { useUploadItems } from "@/components/ui/use-upload-items";
 import { FocalImage } from "@/components/publico/landing/focal-image";
 import {
   clampFocal,
@@ -161,7 +163,7 @@ export function SlotEditor({ slot, value, defaultValue, library, onSave, onReset
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [busy, setBusy] = useState<"save" | "reset" | "upload" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const up = useUploadItems();
   const dirty = JSON.stringify(cfg) !== JSON.stringify(value);
 
   useEffect(() => {
@@ -194,21 +196,28 @@ export function SlotEditor({ slot, value, defaultValue, library, onSave, onReset
   async function pick(file: File | undefined) {
     setError(null);
     if (!file) return;
-    if (!file.type.startsWith("image/")) return setError(ERRORS.imagen_invalida);
+    up.clear();
+    if (!file.type.startsWith("image/")) {
+      up.add(file, { status: "error", errorMessage: ERRORS.imagen_invalida });
+      return;
+    }
     setBusy("upload");
+    const id = up.add(file, { progress: 15, message: "Preparando la foto…" });
     try {
       const blob = await toWebp(file);
+      up.patch(id, { progress: 55, message: "Guardando…" });
       const fd = new FormData();
       fd.set("image", blob, "foto.webp");
       const res = await onUpload(fd);
-      if (!res.ok || !res.url) return setError(ERRORS[res.error ?? ""] ?? ERRORS.error_imagen);
+      if (!res.ok || !res.url) return up.patch(id, { status: "error", errorMessage: ERRORS[res.error ?? ""] ?? ERRORS.error_imagen });
+      up.patch(id, { status: "completed", progress: 100, message: undefined });
+      setTimeout(() => up.remove(id), 2000);
       setLib((l) => [{ src: res.url!, label: "Subida por el equipo" }, ...l]);
       setCfg((c) => ({ ...c, src: res.url!, fx: 50, fy: 50, zoom: 1 }));
     } catch (e) {
-      setError(e instanceof Error && e.message === "muy_grande" ? ERRORS.imagen_muy_grande : "No pudimos leer esa imagen.");
+      up.patch(id, { status: "error", errorMessage: e instanceof Error && e.message === "muy_grande" ? ERRORS.imagen_muy_grande : "No pudimos leer esa imagen." });
     } finally {
       setBusy(null);
-      if (fileRef.current) fileRef.current.value = "";
     }
   }
 
@@ -254,14 +263,18 @@ export function SlotEditor({ slot, value, defaultValue, library, onSave, onReset
 
             {/* Biblioteca */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium">Foto</h3>
-                <button type="button" onClick={() => fileRef.current?.click()} disabled={busy !== null} className="flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-50">
-                  {busy === "upload" ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
-                  Subir foto nueva
-                </button>
-                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
-              </div>
+              <h3 className="text-sm font-medium">Foto</h3>
+              <FileUploadCard
+                compact
+                ariaLabel="Subir foto nueva"
+                dropLabel="Elegí una foto nueva o arrastrala acá."
+                hint="Cualquier imagen: la achicamos solas antes de guardarla."
+                accept="image/*"
+                disabled={busy !== null}
+                files={up.items}
+                onFilesChange={(fs) => pick(fs[0])}
+                onFileRemove={up.remove}
+              />
               <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                 {lib.map((it) => (
                   <li key={it.src}>

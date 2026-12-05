@@ -1,15 +1,18 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Loader2, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Trash2 } from "lucide-react";
 import { deleteOrgDocument, getOrgDocumentUrl, uploadOrgDocument, type OrgDocFile } from "@/app/admin/ajustes/documentos/actions";
 import { DOC_LIMITS, ORG_DOCS, formatBytes, missingDocs } from "@/lib/org/documents";
 import { cn } from "@/lib/utils";
+import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
+import { useUploadItems } from "@/components/ui/use-upload-items";
 
 const fmtDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
 const ACCEPT = Object.keys(DOC_LIMITS.types).join(",");
+const MAX_MB = DOC_LIMITS.maxBytes / 1024 / 1024;
 
 export function DocumentsManager({ files }: { files: OrgDocFile[] }) {
   const byKey = new Map<string, OrgDocFile[]>();
@@ -69,7 +72,7 @@ export function DocumentsManager({ files }: { files: OrgDocFile[] }) {
 
 function DocCard({ def, files }: { def: (typeof ORG_DOCS)[number]; files: OrgDocFile[] }) {
   const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
+  const up = useUploadItems();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -78,14 +81,25 @@ function DocCard({ def, files }: { def: (typeof ORG_DOCS)[number]; files: OrgDoc
   function upload(file: File | undefined) {
     if (!file) return;
     setError(null);
-    if (file.size > DOC_LIMITS.maxBytes) return setError("El archivo pesa más de 10 MB.");
+    // Un solo archivo en vuelo por documento: el anterior (listo o con error) se descarta.
+    up.clear();
+    if (!matchesAccept(file, ACCEPT)) {
+      up.add(file, { status: "error", errorMessage: "Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP." });
+      return;
+    }
+    if (file.size > DOC_LIMITS.maxBytes) {
+      up.add(file, { status: "error", errorMessage: `El archivo pesa más de ${MAX_MB} MB.` });
+      return;
+    }
+    const id = up.add(file, { progress: 35 });
     const form = new FormData();
     form.set("doc_key", def.key);
     form.set("file", file);
     start(async () => {
       const res = await uploadOrgDocument(form);
-      if (input.current) input.current.value = "";
-      if (!res.ok) return setError(res.error ?? "No se pudo subir.");
+      if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error ?? "No se pudo subir." });
+      up.patch(id, { status: "completed", progress: 100 });
+      setTimeout(() => up.remove(id), 2000);
       router.refresh();
     });
   }
@@ -121,19 +135,24 @@ function DocCard({ def, files }: { def: (typeof ORG_DOCS)[number]; files: OrgDoc
           </div>
           <p className="mt-0.5 text-sm text-neutral-500">{def.description}</p>
         </div>
-        <div>
-          <input ref={input} type="file" accept={ACCEPT} className="sr-only" aria-label={`Subir archivo: ${def.title}`} onChange={(e) => upload(e.target.files?.[0])} />
-          <button
-            type="button"
-            disabled={pending || files.length >= DOC_LIMITS.maxFilesPerDoc}
-            onClick={() => input.current?.click()}
-            className="flex h-9 items-center gap-2 rounded-md bg-neutral-900 px-3 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-50"
-          >
-            {pending ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-            {has ? "Agregar otro" : "Subir archivo"}
-          </button>
-        </div>
       </div>
+
+      {files.length < DOC_LIMITS.maxFilesPerDoc ? (
+        <FileUploadCard
+          compact
+          className="mt-3"
+          ariaLabel={`${has ? "Agregar otro archivo" : "Subir archivo"}: ${def.title}`}
+          dropLabel={has ? "Elegí otro archivo o arrastralo acá." : "Elegí un archivo o arrastralo acá."}
+          hint={`PDF, JPG, PNG o WebP, hasta ${MAX_MB} MB.`}
+          accept={ACCEPT}
+          disabled={pending}
+          files={up.items}
+          onFilesChange={(fs) => upload(fs[0])}
+          onFileRemove={up.remove}
+        />
+      ) : (
+        <p className="mt-3 text-xs text-neutral-500">Llegaste al máximo de {DOC_LIMITS.maxFilesPerDoc} archivos para este documento.</p>
+      )}
 
       <AnimatePresence initial={false}>
         {files.map((f) => (
