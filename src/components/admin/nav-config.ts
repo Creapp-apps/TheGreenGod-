@@ -49,7 +49,7 @@ const SECTIONS: Section[] = [
   },
   {
     label: "Sistema",
-    entries: [{ rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "documentos" } }],
+    entries: [{ rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "ajustes" } }],
   },
 ];
 
@@ -63,7 +63,7 @@ export function navFor(role: Role): NavGroup[] {
 
 export const navHrefs = (role: Role): string[] => navFor(role).flatMap((g) => g.items.map((i) => i.href));
 
-type Counts = { bandeja: number; turnos: number; expedientes: number; documentos: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes: number };
 
 /** Contadores del menú que el rol puede ver (los demás van en 0). */
 export function visibleCounts(role: Role, c: Counts): Counts {
@@ -71,6 +71,6 @@ export function visibleCounts(role: Role, c: Counts): Counts {
     bandeja: can(role, "bandeja") ? c.bandeja : 0,
     turnos: can(role, "turnos.todos") ? c.turnos : 0,
     expedientes: can(role, "expedientes.todos") ? c.expedientes : 0,
-    documentos: can(role, "ajustes") ? c.documentos : 0,
+    ajustes: can(role, "ajustes") ? c.ajustes : 0,
   };
 }

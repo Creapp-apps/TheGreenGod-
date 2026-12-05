@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { getNavCounts } from "@/lib/admin/summary";
-import { countMissingOrgDocs } from "@/lib/org/documents-status";
+import { getAjustesPending } from "@/lib/admin/ajustes-pending";
 import { getVerifiedProfile } from "@/lib/auth/roles";
 import { visibleCounts } from "@/components/admin/nav-config";
 
@@ -17,8 +17,9 @@ export async function GET() {
   const role = profile.role;
   const db = await createServerClient();
   const { bandeja, turnos, expedientes } = await getNavCounts(db);
-  const documentos = await countMissingOrgDocs(db, role === "presidente");
-  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, documentos }), {
+  // Ajustes suma todos los indicadores de su sub-menú (documentos + marca).
+  const ajustes = (await getAjustesPending(db, profile.tenantId, role === "presidente")).total;
+  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes }), {
     headers: { "Cache-Control": "no-store" },
   });
 }

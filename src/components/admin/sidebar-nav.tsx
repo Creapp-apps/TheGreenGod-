@@ -39,9 +39,9 @@ const ICONS: Record<string, LucideIcon> = {
   compras: ShoppingCart,
 };
 
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "documentos" };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" };
 export type NavGroup = { label: string; items: NavItem[] };
-type Counts = { bandeja: number; turnos: number; expedientes: number; documentos?: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number };
 
 const POLL_MS = 20_000;
 const BASE_TITLE_RE = /^\(\d+\)\s+/;
@@ -176,7 +176,7 @@ export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGro
                   const active = href === activeHref;
                   const n = badge && counts ? (counts[badge] ?? 0) : 0;
                   const i = idx++;
-                  const badgeLabel = badge === "documentos" ? `Faltan ${n} documentos` : `${n} sin atender`;
+                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : `${n} sin atender`;
                   return (
                     <Link
                       key={href}
