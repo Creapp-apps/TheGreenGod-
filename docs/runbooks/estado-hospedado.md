@@ -50,13 +50,13 @@ El código desplegado en Vercel **sigue siendo el viejo**: la app en producción
 
 ## Fase 4 (migraciones 0043, 0044 y 0045)
 
-**Estado hospedado F4: pendiente de anotar por el controlador.** Esta sección la completa quien aplica las migraciones al proyecto `sscpwtclnugkgymfalwb` (con respaldo previo, como en la Fase 3): fecha, resultado de `supabase db push`, y el resultado de `scripts/verify-tenant-migration.sql` (`RESULTADO: PASS`). Hasta que se anote acá, el estado del hospedado es **0001–0042**.
+**Estado hospedado F4: aplicadas 0043, 0044 y 0045 el 2026-12-04**, con respaldo previo de esquema y datos (fuera del repo) y `supabase db push --remote`. Verificado en solo lectura: `migration list` remota alineada hasta 0045, `tenant_branding` con 7 políticas, fila de TGG presente y `_platform` sin fila de marca (correcto). TGG todavía no tiene logo: hay que subir un PNG o JPEG en Ajustes → Marca después de desplegar el código.
 
 | Migración | Qué hace | Estado en hospedado |
 |---|---|---|
-| 0043 | Permisos de `tenant_service` para dispensario, finanzas, expedientes, bandeja y convert | pendiente de anotar |
-| 0044 | Tabla `tenant_branding` (con la fila de TGG sembrada) | pendiente de anotar |
-| 0045 | Permisos de `tenant_service` sobre `tenant_branding` | pendiente de anotar |
+| 0043 | Permisos de `tenant_service` para dispensario, finanzas, expedientes, bandeja y convert | aplicada 2026-12-04 |
+| 0044 | Tabla `tenant_branding` (con la fila de TGG sembrada) | aplicada 2026-12-04 |
+| 0045 | Permisos de `tenant_service` sobre `tenant_branding` | aplicada 2026-12-04 |
 
 **Orden respecto del código:** las tres van juntas, en ese orden, y en la misma ventana que el código de la Fase 4 (`despliegue-fase-1.md`, "Fase 4"). Aplicadas antes del deploy, no rompen el código de la Fase 3 (solo suman). **Pero el código que corre hoy en Vercel sigue siendo el viejo (anterior a la Fase 3)** y ya choca con 0035 y 0041: las migraciones de la Fase 4 no agravan eso, y tampoco lo arreglan.
 
