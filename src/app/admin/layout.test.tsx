@@ -19,6 +19,8 @@ vi.mock("@/lib/auth/roles", () => ({
   // si el layout volviera a usar el email del JWT, mostraría esto (el alias)
   requireUser: async () => ({ id: "u1", email: "u_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee@t-000000000000.id.miong.invalid", tenantId: "t1" }),
 }));
+vi.mock("@/lib/brand/branding", () => ({ getBranding: async () => ({ tenantId: "t1", displayName: "ONG A", faviconUrl: null, ogImageUrl: null, tagline: null }) }));
+vi.mock("@/components/brand/brand-style", () => ({ BrandStyle: () => null }));
 vi.mock("@/lib/identity/users", () => ({
   loginEmailOf: async (...a: unknown[]) => (s.lookups.push(a), s.loginEmail),
 }));

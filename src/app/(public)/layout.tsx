@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Oswald, Public_Sans } from "next/font/google";
 import { BrandStyle } from "@/components/brand/brand-style";
+import { getBranding } from "@/lib/brand/branding";
+import { brandMetadata } from "@/lib/brand/metadata";
 import { ChatWidget } from "@/components/publico/chat-widget";
 import { SmoothScroll } from "@/components/publico/landing/smooth-scroll";
 import { SiteFooter } from "@/components/publico/site-footer";
@@ -25,10 +27,10 @@ const sans = Public_Sans({
 // se declara además de forma explícita (02-guides/caching-without-cache-components.md, "dynamic").
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: { default: "The Green God", template: "%s | The Green God" },
-  description: "Tramitá tu REPROCANN y reservá tu turno médico.",
-};
+// El nombre, el favicon y la imagen social salen de la marca de la ONG del pedido (nada estático de una ONG).
+export async function generateMetadata(): Promise<Metadata> {
+  return brandMetadata(await getBranding(), "Tramitá tu REPROCANN y reservá tu turno médico.");
+}
 
 // Sitio público: siempre claro (blanco + verde), independiente del tema del admin.
 export default function PublicLayout({ children }: { children: React.ReactNode }) {

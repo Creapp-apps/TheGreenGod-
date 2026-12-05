@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
+import { BrandStyle } from "@/components/brand/brand-style";
+import { getBranding } from "@/lib/brand/branding";
+import { authPageMetadata } from "@/lib/brand/metadata";
 import { AuthCard } from "@/components/auth/auth-card";
 import { setPassword } from "./actions";
 import { SetPasswordForm } from "./set-password-form";
 
-export const metadata: Metadata = { title: "Elegí tu contraseña", robots: { index: false, follow: false } };
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return authPageMetadata(await getBranding(), "Elegí tu contraseña");
+}
 
 /**
  * Fijar la contraseña con un enlace de invitación o de recuperación. El GET solo muestra el formulario: el token
@@ -11,10 +18,13 @@ export const metadata: Metadata = { title: "Elegí tu contraseña", robots: { in
  * next.config.ts (headers), así el token de la URL no se filtra a otros sitios ni queda en caché.
  */
 export default async function InvitationPage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+  const [{ token }, brand] = await Promise.all([params, getBranding()]);
   return (
-    <AuthCard title="Elegí tu contraseña" subtitle="La vas a usar para ingresar con tu email.">
-      <SetPasswordForm action={setPassword.bind(null, token)} />
-    </AuthCard>
+    <>
+      <BrandStyle />
+      <AuthCard brand={brand} title="Elegí tu contraseña" subtitle="La vas a usar para ingresar con tu email.">
+        <SetPasswordForm action={setPassword.bind(null, token)} />
+      </AuthCard>
+    </>
   );
 }

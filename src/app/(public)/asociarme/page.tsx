@@ -2,15 +2,19 @@ import type { Metadata } from "next";
 import { ReprocannGate } from "@/components/publico/asociacion/reprocann-gate";
 import { AsociarmeFaq, Benefits, FinalCta, Needs, Paths, TrustSeals } from "@/components/publico/asociarme/sections";
 import { PageHero } from "@/components/publico/landing/page-hero";
+import { getBranding } from "@/lib/brand/branding";
+import { metaName } from "@/lib/brand/metadata";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { getSiteCopy } from "@/lib/site-copy/public";
 import { tx } from "@/lib/site-copy/copy";
 
-export const metadata: Metadata = {
-  title: "Asociarme",
-  description:
-    "Sumate a The Green God: ONG constituida e inscripta en el REPROCANN, con médicos del REFEPS y acompañamiento en todo el trámite.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const name = metaName(await getBranding());
+  return {
+    title: "Asociarme",
+    description: `Sumate a ${name}: ONG constituida e inscripta en el REPROCANN, con médicos del REFEPS y acompañamiento en todo el trámite.`,
+  };
+}
 
 export default async function AsociarmePage({
   searchParams,

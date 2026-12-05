@@ -7,8 +7,8 @@ const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-bric
 const sans = Public_Sans({ subsets: ["latin"], variable: "--font-public-sans", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "The Green God",
-  description: "CRM + bot de atención",
+  // Neutra: las páginas de cada ONG ponen su nombre con generateMetadata; plataforma y errores quedan en MiONG.
+  title: "MiONG",
 };
 
 export default function RootLayout({

@@ -12,7 +12,7 @@ const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 // Menú lateral colapsable: expandido (con textos y secciones plegables) o compacto, solo íconos,
 // para ganar espacio de pantalla. Se recuerda en este navegador. Atajo: Cmd/Ctrl + B.
 // En móvil no se colapsa: sigue siendo la barra superior de siempre.
-export function AdminSidebar({ email, groups, signOut }: { email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
+export function AdminSidebar({ brandName, email, groups, signOut }: { brandName: string; email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
   const [mode, setMode] = usePersistentString("tgg-sidebar", "open");
   const rail = mode === "rail";
   const toggle = () => setMode(rail ? "open" : "rail");
@@ -44,7 +44,7 @@ export function AdminSidebar({ email, groups, signOut }: { email: string | null;
       <div style={d(0.2)} className={cn("tgg-rise flex items-center gap-3", rail ? "md:flex-col md:gap-3" : "")}>
         <ProfileAvatar className={cn("size-10", rail ? "md:size-10" : "")} />
         <div className={cn("min-w-0 flex-1", rail && "md:hidden")}>
-          <p className="truncate text-sm font-semibold">The Green God</p>
+          <p className="truncate text-sm font-semibold">{brandName}</p>
           <p className="truncate text-xs text-pub-on-night-dim">{email}</p>
         </div>
         <button
@@ -59,7 +59,7 @@ export function AdminSidebar({ email, groups, signOut }: { email: string | null;
         </button>
       </div>
 
-      <SidebarNav groups={groups} rail={rail} />
+      <SidebarNav groups={groups} rail={rail} brandName={brandName} />
 
       <form action={signOut} style={d(0.7)} className="tgg-rise md:mt-3 md:border-t md:border-pub-line-dark md:pt-2">
         <button

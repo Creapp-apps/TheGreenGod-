@@ -1,8 +1,8 @@
-import Image from "next/image";
 import type { ReactNode } from "react";
+import { BrandLogo, type BrandLogoProps } from "@/components/auth/brand-logo";
 
 /** Marco de las pantallas de acceso (recuperar, invitación): mismo fondo, card y logo que /login. */
-export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+export function AuthCard({ brand, title, subtitle, children }: { brand: BrandLogoProps; title: string; subtitle?: string; children: ReactNode }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-pub-mist px-4 py-10 font-pub-sans">
       <div
@@ -13,7 +13,7 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
         <div className="flex flex-col items-center gap-4 text-center">
           <div className="relative flex size-24 items-center justify-center rounded-full bg-gradient-to-b from-pub-green-100 to-transparent">
             <div className="flex size-[76px] items-center justify-center rounded-full bg-white shadow-xs ring-1 ring-inset ring-pub-line">
-              <Image src="/logo-thegreengod.png" alt="The Green God" width={800} height={614} priority className="h-12 w-auto" />
+              <BrandLogo brand={brand} />
             </div>
           </div>
           <div className="space-y-1.5">
