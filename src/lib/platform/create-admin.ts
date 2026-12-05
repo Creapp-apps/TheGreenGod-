@@ -111,3 +111,25 @@ export function inviteBaseUrl(platformHost: string | undefined, yesHosted: boole
   }
   return `https://${host}`;
 }
+
+/**
+ * Confirmación del destino hospedado: devuelve el host de la URL y exige que `--target-host <host>` sea igual.
+ * Lanza (es-AR) con el host impreso para que se pueda tipear. Solo para escrituras contra el hospedado.
+ */
+export function confirmHost(args: readonly string[], supabaseUrl: string): string {
+  let host: string;
+  try {
+    host = new URL(supabaseUrl).host;
+  } catch {
+    throw new Error("La URL de Supabase no es válida.");
+  }
+  const i = args.indexOf("--target-host");
+  const typed = i >= 0 ? args[i + 1] : undefined;
+  if (!typed || typed.startsWith("--")) {
+    throw new Error(`Destino hospedado: ${host}. Confirmá con --target-host ${host}.`);
+  }
+  if (typed.trim().toLowerCase() !== host.toLowerCase()) {
+    throw new Error(`El host tipeado no coincide con el destino (${host}). No se escribió nada.`);
+  }
+  return host;
+}

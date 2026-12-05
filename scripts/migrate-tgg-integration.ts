@@ -1,19 +1,20 @@
 // Cutover de la Fase 5: pasa las credenciales de Meta de TGG (variables de entorno) a tenant_integrations (cifradas).
 //
 // Uso (hay que correrlo con la condición react-server para que `server-only` no corte el script):
-//   pnpm exec tsx --conditions=react-server scripts/migrate-tgg-integration.ts [--yes | --yes-hosted --i-have-a-backup]
+//   pnpm exec tsx --conditions=react-server scripts/migrate-tgg-integration.ts [--yes | --yes-hosted --i-have-a-backup --target-host <host>]
 //
 // Lee del entorno DEL SCRIPT: META_APP_SECRET, META_VERIFY_TOKEN, META_GRAPH_TOKEN, WHATSAPP_PHONE_NUMBER_ID,
 // IG_USER_ID, PAGE_ID, WHATSAPP_CHAT_NUMBER, más INTEGRATIONS_KEK_<n> / INTEGRATIONS_KEK_CURRENT y las de Supabase
 // (SUPABASE_URL o NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY; si faltan, las toma del Supabase local).
 // Sin banderas es un SIMULACRO: imprime qué escribiría (secretos con los últimos 4) y no toca nada.
 //   --yes                          escribe, solo contra Supabase local.
-//   --yes-hosted --i-have-a-backup escribe contra el proyecto hospedado (hacé el respaldo antes).
+//   --yes-hosted --i-have-a-backup --target-host <host>  escribe contra el hospedado (respaldo antes). El script imprime
+//                                  el host destino y exige tipearlo igual en --target-host.
 //   --force                        necesario si la ONG ya tiene credenciales guardadas (las pisa). Los ids públicos se combinan.
 // La salida nunca incluye un secreto completo. Imprime la URL nueva del webhook para registrar en Meta.
 // No importa `server-only` por su cuenta (como create-platform-admin.ts); los módulos de la app sí, por eso la condición.
 import { execSync } from "node:child_process";
-import { assessExisting, buildTggPlan, describePlan, mergePublicIdentifiers, parseRunMode, redact } from "../src/lib/integrations/cutover";
+import { assessExisting, buildTggPlan, confirmHost, describePlan, mergePublicIdentifiers, parseRunMode, redact } from "../src/lib/integrations/cutover";
 import { LEGACY_INTEGRATION_TENANT_ID } from "../src/lib/tenant/constants";
 
 function localStatus(): Record<string, string> {
@@ -51,6 +52,15 @@ async function main() {
   } catch (e) {
     console.error((e as Error).message);
     process.exit(2);
+  }
+
+  if (mode.kind === "hosted") {
+    try {
+      confirmHost(args, url);
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(2);
+    }
   }
 
   const plan = buildTggPlan(process.env);
@@ -97,6 +107,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error("Error inesperado:", (e as Error).name);
+  // Solo el nombre del error y el paso (sin mensaje: puede traer valores).
+  console.error(`Error inesperado (${(e as Error).name}) en el paso: ${(e as Error).message === "lectura" ? "lectura de la integración" : "ejecución"}.`);
   process.exit(1);
 });

@@ -69,12 +69,29 @@ describe("send-for-tenant", () => {
     expect(markErr).not.toHaveBeenCalled();
   });
 
-  it("envío fallido marca error", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: "bad" } }) }));
+  it("envío fallido por credencial marca error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({ error: { message: "bad", code: 190 } }) }));
     const r = await sendTextForTenant(A, "whatsapp", "549111", "hola");
     expect(r.ok).toBe(false);
     expect(markErr).toHaveBeenCalledWith(A, "meta");
     expect(markOk).not.toHaveBeenCalled();
+  });
+
+  it("solo llama markIntegrationError ante falla de credencial", async () => {
+    const fail = (status: number, code?: number) =>
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({ error: { message: "x", code } }) }));
+    for (const [status, code] of [[400, 131047], [400, 131026], [500, undefined]] as const) {
+      fail(status, code);
+      await sendTextForTenant(A, "whatsapp", "549111", "hola");
+    }
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("red")));
+    await sendTextForTenant(A, "whatsapp", "549111", "hola");
+    expect(markErr).not.toHaveBeenCalled();
+    fail(401);
+    await sendTextForTenant(A, "whatsapp", "549111", "hola");
+    fail(400, 190);
+    await sendTextForTenant(A, "whatsapp", "549111", "hola");
+    expect(markErr).toHaveBeenCalledTimes(2);
   });
 
   it("dos ONG usan cada una su token", async () => {

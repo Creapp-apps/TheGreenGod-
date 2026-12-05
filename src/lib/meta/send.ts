@@ -6,7 +6,7 @@ import { buildWhatsAppPayload } from "./whatsapp-payload";
 export const GRAPH_VERSION = "v21.0";
 export const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
-export type SendResult = { ok: boolean; messageId?: string; error?: string };
+export type SendResult = { ok: boolean; messageId?: string; error?: string; status?: number; graphCode?: number };
 
 async function graph(
   creds: MetaCreds,
@@ -27,10 +27,17 @@ async function graph(
   const json = (await res.json().catch(() => ({}))) as {
     messages?: { id: string }[];
     message_id?: string;
-    error?: { message?: string };
+    error?: { message?: string; code?: number };
   };
   if (!res.ok) {
-    return { ok: false, error: json.error?.message ?? `HTTP ${res.status}` };
+    const code = json.error?.code;
+    // Solo status y código numérico de Graph: el cuerpo no se guarda.
+    return {
+      ok: false,
+      error: json.error?.message ?? `HTTP ${res.status}`,
+      status: res.status,
+      ...(typeof code === "number" ? { graphCode: code } : {}),
+    };
   }
   const messageId = json.messages?.[0]?.id ?? json.message_id;
   return { ok: true, messageId };

@@ -3,6 +3,7 @@ import { getMetaCreds } from "@/lib/integrations/meta";
 import { markIntegrationError, markIntegrationOk } from "@/lib/integrations/service";
 import { bumpUsage, peekUsage } from "@/lib/usage/usage";
 import type { OutMessage } from "../bot/out-message";
+import { isCredentialFailure } from "./graph-errors";
 import { sendMessage, sendText, type SendResult } from "./send";
 import type { Channel } from "./types";
 
@@ -26,7 +27,8 @@ async function run(
   }
   try {
     if (res.ok) await markIntegrationOk(tenantId, "meta");
-    else await markIntegrationError(tenantId, "meta");
+    else if (isCredentialFailure(res)) await markIntegrationError(tenantId, "meta");
+    // destinatario inválido, ventana de 24 h, 5xx o red: no es culpa de la credencial
   } catch {
     // el estado es informativo: no rompe el envío
   }

@@ -3,14 +3,15 @@
 // versión menor. Las versiones viejas tienen que seguir definidas en el entorno del script hasta terminar.
 //
 // Uso:
-//   pnpm exec tsx --conditions=react-server scripts/rotate-integrations-kek.ts [--yes | --yes-hosted --i-have-a-backup]
+//   pnpm exec tsx --conditions=react-server scripts/rotate-integrations-kek.ts [--yes | --yes-hosted --i-have-a-backup --target-host <host>]
 //
 // Sin banderas es un SIMULACRO: descifra y re-cifra en memoria (detecta filas ilegibles) e informa cuántas rotaría;
-// no escribe. --yes escribe solo contra local; --yes-hosted exige también --i-have-a-backup. Credenciales de
+// no escribe. --yes escribe solo contra local; --yes-hosted exige también --i-have-a-backup y --target-host <host>
+// (el host que el script imprime). Credenciales de
 // Supabase: igual que migrate-tgg-integration.ts. La salida lleva solo conteos e ids de ONG: nunca secretos.
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { parseRunMode, rotateKek, type RotationRow, type RotationStore } from "../src/lib/integrations/cutover";
+import { confirmHost, parseRunMode, rotateKek, type RotationRow, type RotationStore } from "../src/lib/integrations/cutover";
 
 function localStatus(): Record<string, string> {
   try {
@@ -42,6 +43,7 @@ async function main() {
   let mode;
   try {
     mode = parseRunMode(process.argv.slice(2), url);
+    if (mode.kind === "hosted") confirmHost(process.argv.slice(2), url);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(2);
@@ -56,7 +58,7 @@ async function main() {
         .not("secrets_encrypted", "is", null)
         .not("key_version", "is", null)
         .lt("key_version", version);
-      if (error) throw new Error("No se pudo leer tenant_integrations.");
+      if (error) throw new Error(`paso lectura: no se pudo leer tenant_integrations (código ${error.code ?? "?"}).`);
       return (data ?? []) as unknown as RotationRow[];
     },
     async update(row, secretsEncrypted, version) {
@@ -67,14 +69,14 @@ async function main() {
         .eq("provider", row.provider)
         .eq("key_version", row.key_version) // solo si nadie la tocó mientras tanto
         .select("tenant_id");
-      if (error) return false;
+      if (error) throw new Error(`paso escritura: error de base (código ${error.code ?? "?"}).`);
       return (data ?? []).length === 1;
     },
   };
 
   const r = await rotateKek(store, { apply: mode.kind !== "dry" });
   console.log(`Destino: ${new URL(url).host}. Modo: ${mode.kind === "dry" ? "SIMULACRO (no escribe)" : mode.kind}.`);
-  console.log(`Versión actual de la clave: ${r.current}. Filas en versión menor: ${r.pending}. Re-cifradas: ${r.rotated}. Con error: ${r.failed}.`);
+  console.log(`Versión actual de la clave: ${r.current}. Filas en versión menor: ${r.pending}. Re-cifradas: ${r.rotated}. Con error: ${r.failed} (conflicto de versión: ${r.conflicts}, error de base: ${r.dbErrors}).`);
   if (mode.kind === "dry" && r.pending > 0) console.log("Simulacro: no se escribió nada. Para aplicar: --yes (local) o --yes-hosted --i-have-a-backup.");
   if (r.failed > 0) {
     console.error("Hay filas que no se pudieron re-cifrar (clave vieja ausente o credenciales ilegibles). Revisá docs/runbooks/integraciones-meta.md.");

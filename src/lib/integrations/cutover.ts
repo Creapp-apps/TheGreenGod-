@@ -1,7 +1,9 @@
 // Lógica pura de los scripts de la Fase 5 (scripts/migrate-tgg-integration.ts y scripts/rotate-integrations-kek.ts).
 // Vive acá para poder probarla con vitest. Sin cliente de base propio: el script le pasa lo que necesita.
 import { currentKeyVersion, reencryptSecrets, fromPgBytea, toPgBytea, type IntegrationProvider } from "../crypto/integration-secrets";
-import { assertLocalSupabaseUrl } from "../platform/create-admin";
+import { assertLocalSupabaseUrl, confirmHost } from "../platform/create-admin";
+
+export { confirmHost };
 
 export type RunMode = { kind: "dry" } | { kind: "local" } | { kind: "hosted" };
 
@@ -96,25 +98,40 @@ export type RotationRow = { tenant_id: string; provider: IntegrationProvider; se
 export type RotationStore = {
   /** Filas con credenciales y key_version menor a la indicada. */
   listOlderThan(version: number): Promise<RotationRow[]>;
-  /** Escribe solo si la fila sigue en su versión vieja (evita pisar una rotación o un guardado en paralelo). */
+  /**
+   * Escribe solo si la fila sigue en su versión vieja (evita pisar una rotación o un guardado en paralelo).
+   * Devuelve false ante un conflicto de versión; lanza ante un error de base.
+   */
   update(row: RotationRow, secretsEncrypted: string, version: number): Promise<boolean>;
 };
 
 /** Re-cifra con la versión actual. Con apply=false descifra y re-cifra en memoria (detecta filas ilegibles) y no escribe. */
-export async function rotateKek(store: RotationStore, opts: { apply: boolean }): Promise<{ current: number; pending: number; rotated: number; failed: number }> {
+export async function rotateKek(store: RotationStore, opts: { apply: boolean }): Promise<{ current: number; pending: number; rotated: number; failed: number; conflicts: number; dbErrors: number }> {
   const current = currentKeyVersion();
   const rows = await store.listOlderThan(current);
   let rotated = 0;
   let failed = 0;
+  let conflicts = 0;
+  let dbErrors = 0;
   for (const row of rows) {
+    let enc: ReturnType<typeof reencryptSecrets>;
     try {
-      const enc = reencryptSecrets(row.tenant_id, row.provider, fromPgBytea(row.secrets_encrypted), row.key_version);
-      if (!opts.apply) continue;
-      if (await store.update(row, toPgBytea(enc.bytes), enc.keyVersion)) rotated++;
-      else failed++;
+      enc = reencryptSecrets(row.tenant_id, row.provider, fromPgBytea(row.secrets_encrypted), row.key_version);
     } catch {
+      failed++; // clave vieja ausente o credenciales ilegibles
+      continue;
+    }
+    if (!opts.apply) continue;
+    try {
+      if (await store.update(row, toPgBytea(enc.bytes), enc.keyVersion)) rotated++;
+      else {
+        conflicts++;
+        failed++;
+      }
+    } catch {
+      dbErrors++;
       failed++;
     }
   }
-  return { current, pending: rows.length, rotated, failed };
+  return { current, pending: rows.length, rotated, failed, conflicts, dbErrors };
 }

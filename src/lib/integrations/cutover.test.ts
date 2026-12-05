@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { decryptSecrets, encryptSecrets, fromPgBytea, toPgBytea } from "../crypto/integration-secrets";
-import { assessExisting, buildTggPlan, mergePublicIdentifiers, describePlan, maskSecret, parseRunMode, redact, rotateKek, type RotationRow, type RotationStore } from "./cutover";
+import { assessExisting, confirmHost, buildTggPlan, mergePublicIdentifiers, describePlan, maskSecret, parseRunMode, redact, rotateKek, type RotationRow, type RotationStore } from "./cutover";
 
 const LOCAL = "http://127.0.0.1:54321";
 const HOSTED = "https://abc.supabase.co";
@@ -33,6 +33,29 @@ describe("parseRunMode", () => {
   });
   test("--yes y --yes-hosted juntos se rechazan", () => {
     expect(() => parseRunMode(["--yes", "--yes-hosted", "--i-have-a-backup"], HOSTED)).toThrow();
+  });
+});
+
+describe("confirmHost", () => {
+  test("devuelve el host y rechaza si no coincide con el tipeado", () => {
+    expect(confirmHost(["--target-host", "abc.supabase.co"], HOSTED)).toBe("abc.supabase.co");
+    expect(() => confirmHost(["--target-host", "otro.supabase.co"], HOSTED)).toThrow(/no coincide/);
+    expect(() => confirmHost([], HOSTED)).toThrow(/--target-host abc\.supabase\.co/);
+    expect(() => confirmHost(["--target-host"], HOSTED)).toThrow(/--target-host/);
+  });
+});
+
+describe("rotateKek: error de base vs conflicto", () => {
+  test("separa conflicto de versión y error de base", async () => {
+    process.env.INTEGRATIONS_KEK_1 = randomBytes(32).toString("base64");
+    process.env.INTEGRATIONS_KEK_CURRENT = "1";
+    const e = encryptSecrets("t1", "meta", { appSecret: "x" });
+    const row: RotationRow = { tenant_id: "t1", provider: "meta", secrets_encrypted: toPgBytea(e.bytes), key_version: 1 };
+    process.env.INTEGRATIONS_KEK_2 = randomBytes(32).toString("base64");
+    process.env.INTEGRATIONS_KEK_CURRENT = "2";
+    const mk = (u: RotationStore["update"]): RotationStore => ({ listOlderThan: async () => [{ ...row }], update: u });
+    expect(await rotateKek(mk(async () => false), { apply: true })).toMatchObject({ conflicts: 1, dbErrors: 0, failed: 1 });
+    expect(await rotateKek(mk(async () => { throw new Error("db"); }), { apply: true })).toMatchObject({ conflicts: 0, dbErrors: 1, failed: 1 });
   });
 });
 
@@ -110,14 +133,14 @@ describe("rotateKek", () => {
     const s = store([seed("t1", 1), seed("t2", 1)]);
     const before = JSON.stringify(s.rows);
     process.env.INTEGRATIONS_KEK_CURRENT = "2";
-    expect(await rotateKek(s, { apply: false })).toEqual({ current: 2, pending: 2, rotated: 0, failed: 0 });
+    expect(await rotateKek(s, { apply: false })).toMatchObject({ current: 2, pending: 2, rotated: 0, failed: 0 });
     expect(JSON.stringify(s.rows)).toBe(before);
   });
 
   test("aplicar deja las filas en la versión nueva y descifrables", async () => {
     const s = store([seed("t1", 1), seed("t2", 1)]);
     process.env.INTEGRATIONS_KEK_CURRENT = "2";
-    expect(await rotateKek(s, { apply: true })).toEqual({ current: 2, pending: 2, rotated: 2, failed: 0 });
+    expect(await rotateKek(s, { apply: true })).toMatchObject({ current: 2, pending: 2, rotated: 2, failed: 0 });
     for (const r of s.rows) {
       expect(r.key_version).toBe(2);
       expect(decryptSecrets(r.tenant_id, "meta", fromPgBytea(r.secrets_encrypted), 2)).toEqual({ appSecret: `secreto-${r.tenant_id}` });
@@ -131,7 +154,7 @@ describe("rotateKek", () => {
     const s = store([bad, seed("t2", 1)]);
     process.env.INTEGRATIONS_KEK_CURRENT = "2";
     const r = await rotateKek(s, { apply: true });
-    expect(r).toEqual({ current: 2, pending: 2, rotated: 1, failed: 1 });
+    expect(r).toMatchObject({ current: 2, pending: 2, rotated: 1, failed: 1 });
     expect(s.rows.find((x) => x.tenant_id === "t2")?.key_version).toBe(2);
     expect(s.rows.find((x) => x.tenant_id === "t1")?.key_version).toBe(1);
   });

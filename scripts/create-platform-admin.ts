@@ -1,11 +1,12 @@
 // Alta de un superadmin del panel de plataforma (tenant `_platform`, spec §7.4).
 //
 // Uso:
-//   pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted]
+//   pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted --target-host <host>]
 //
 // Credenciales: SUPABASE_URL (o NEXT_PUBLIC_SUPABASE_URL) y SUPABASE_SERVICE_ROLE_KEY del entorno. Si no están,
 // se toman del Supabase local (`supabase status -o env`). No lee .env.local (apunta al proyecto hospedado).
-// Se niega a correr contra una URL que no sea local (127.0.0.1, localhost o [::1]) salvo con --yes-hosted.
+// Se niega a correr contra una URL que no sea local (127.0.0.1, localhost o [::1]) salvo con --yes-hosted, que además exige
+// --target-host <host> igual al host destino que el script imprime.
 // El enlace de invitación usa PLATFORM_HOST: https://<PLATFORM_HOST>/plataforma/invitacion/<token> con --yes-hosted
 // (obligatorio); local, http://<PLATFORM_HOST o app.localhost>:3000/plataforma/invitacion/<token>.
 //
@@ -16,7 +17,7 @@
 // El enlace es un secreto de un solo uso: no pegarlo en chats ni tickets.
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { assertLocalSupabaseUrl, createPlatformAdmin, inviteBaseUrl } from "../src/lib/platform/create-admin";
+import { assertLocalSupabaseUrl, confirmHost, createPlatformAdmin, inviteBaseUrl } from "../src/lib/platform/create-admin";
 
 function localStatus(): Record<string, string> {
   try {
@@ -36,9 +37,10 @@ function localStatus(): Record<string, string> {
 async function main() {
   const args = process.argv.slice(2);
   const yesHosted = args.includes("--yes-hosted");
-  const [email, role] = args.filter((a) => !a.startsWith("--"));
+  const targetIdx = args.indexOf("--target-host");
+  const [email, role] = args.filter((a, i) => !a.startsWith("--") && i !== targetIdx + 1);
   if (!email || !role) {
-    console.error("Uso: pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted]");
+    console.error("Uso: pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted --target-host <host>]");
     process.exit(2);
   }
 
@@ -56,6 +58,7 @@ async function main() {
   let baseUrl: string;
   try {
     assertLocalSupabaseUrl(url, yesHosted);
+    if (yesHosted) confirmHost(args, url);
     baseUrl = inviteBaseUrl(process.env.PLATFORM_HOST, yesHosted);
   } catch (e) {
     console.error((e as Error).message);
