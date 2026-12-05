@@ -25,7 +25,7 @@ Cada ONG tiene **su marca** (`tenant_branding`: nombre visible, lema, 11 colores
 | T11 | `7b412c6`, `e22885f` | E2E de marca A/B (`brand.e2e.ts`, `cache-ab`, `routing`): 48/48 en jwt y en filter; revisión visual con capturas a 1280 y 375 px de ONG de paletas distintas; fix de 6 hallazgos |
 | T12 | este commit | Gates, este informe, checkpoint con handoff, runbooks, estado hospedado, sección final de la spec |
 
-Revisiones: T1 y T3 con review opus completa; grupos A (T2+T4) y D (T9+T10) aprobados por sonnet; B y C con "Needs fixes" corregidos (B en 2 rondas, C en 1 con re-review); T11 y T12 sin review propia (política de costo); **review final de rama con opus: la hace el controlador**.
+Revisiones: T1 y T3 con review opus completa; grupos A (T2+T4) y D (T9+T10) aprobados por sonnet; B y C con "Needs fixes" corregidos (B en 2 rondas, C en 1 con re-review); T11 y T12 sin review propia (política de costo); review final de rama con opus: hecha (código listo, ola de docs aplicada).
 
 ## Migraciones nuevas (0043–0045)
 
