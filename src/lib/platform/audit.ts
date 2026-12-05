@@ -44,3 +44,35 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
     throw new Error("audit_failed");
   }
 }
+
+export type AuditRow = {
+  id: number;
+  at: string;
+  actorId: string | null;
+  actorRole: string | null;
+  tenantId: string | null;
+  action: string;
+  reason: string | null;
+  meta: Record<string, unknown>;
+};
+
+/** Lectura paginada (más nuevas primero) de la auditoría, global o de una ONG. La IP no se devuelve. */
+export async function listAudit(filter: { tenantId?: string; page?: number; pageSize?: number } = {}): Promise<{ rows: AuditRow[]; hasMore: boolean }> {
+  const size = Math.min(Math.max(filter.pageSize ?? 50, 1), 200);
+  const page = Math.max(filter.page ?? 0, 0);
+  let q = createPlatformClient().from("platform_audit_log").select("id, at, actor_id, actor_role, tenant_id, action, reason, meta");
+  if (filter.tenantId) q = q.eq("tenant_id", filter.tenantId);
+  const { data, error } = await q.order("id", { ascending: false }).range(page * size, page * size + size); // size + 1 filas: la última dice si hay más
+  if (error) throw new Error("audit_read_failed");
+  const all = (data ?? []).map((r) => ({
+    id: Number(r.id),
+    at: r.at,
+    actorId: r.actor_id,
+    actorRole: r.actor_role,
+    tenantId: r.tenant_id,
+    action: r.action,
+    reason: r.reason,
+    meta: (r.meta ?? {}) as Record<string, unknown>,
+  }));
+  return { rows: all.slice(0, size), hasMore: all.length > size };
+}

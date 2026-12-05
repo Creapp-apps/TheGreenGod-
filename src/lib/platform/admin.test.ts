@@ -169,19 +169,19 @@ describe("bloqueo de usuarios", () => {
   });
   test("resyncTenantBans: ONG suspendida bloquea a todos; activa desbloquea salvo disabled_at; idempotente", async () => {
     tenantRow = { id: T, slug: "mi-ong", status: "suspended" };
-    await resyncTenantBans(T);
+    await resyncTenantBans(actor, T);
     expect(updateUserById.mock.calls.map((c) => [c[0], (c[1] as { ban_duration: string }).ban_duration])).toEqual([["u1", "876000h"], ["u2", "876000h"]]);
     updateUserById.mockClear();
     tenantRow = { id: T, slug: "mi-ong", status: "active" };
-    await resyncTenantBans(T);
+    await resyncTenantBans(actor, T);
     expect(updateUserById.mock.calls).toEqual([["u1", { ban_duration: "none" }]]);
     expect(rpc).not.toHaveBeenCalled();
   });
   test("resyncTenantBans no toca ONG en provisioning ni _platform", async () => {
     tenantRow = { id: T, slug: "mi-ong", status: "provisioning" };
-    await resyncTenantBans(T);
+    await resyncTenantBans(actor, T);
     expect(updateUserById).not.toHaveBeenCalled();
-    await expect(resyncTenantBans(PLATFORM)).rejects.toThrow("platform_tenant");
+    await expect(resyncTenantBans(actor, PLATFORM)).rejects.toThrow("platform_tenant");
   });
 });
 
@@ -194,6 +194,7 @@ describe("el servicio exige la capacidad (support no puede escribir)", () => {
     expect(upserts).toHaveLength(0);
     expect(updateUserById).not.toHaveBeenCalled();
   };
+  test("resyncTenantBans", () => calls2(() => resyncTenantBans(support, T)));
   test("changeTenantStatus", () => calls2(() => changeTenantStatus(support, T, "suspended", "x")));
   test("assignPlan", () => calls2(() => assignPlan(support, T, "p1")));
   test("setTenantLimitsOverride", () => calls2(() => setTenantLimitsOverride(support, T, { messagesMonth: 1, nluMonth: 1, hardBlock: false })));

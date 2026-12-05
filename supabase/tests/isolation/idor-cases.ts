@@ -1963,6 +1963,24 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Panel de plataforma (Fase 6, Task 5) ─────────────────────────────────────────────────────────────────────────
+// Acciones solo del host de plataforma: cada una empieza con requirePlatformCapability, que sin host de plataforma
+// o sin sesión aal2 de un superadmin redirige a /plataforma/login (o /plataforma/mfa) o responde 404 antes de leer
+// el input; ninguna toma el tenantId de la sesión de una ONG.
+const PANEL = "src/app/plataforma/(panel)";
+const panelReason = (what: string) =>
+  `${what}: fuera del host de plataforma o sin sesión aal2 de superadmin con la capacidad responde redirect/404 antes de leer el input, así que B, C y _platform quedan intactos`;
+Object.assign(IDOR_CASES, {
+  [`${PANEL}/ong/[id]/actions.ts#changeStatusAction`]: { kind: "platform", reason: panelReason("changeStatusAction (tenants:write)") },
+  [`${PANEL}/ong/[id]/actions.ts#assignPlanAction`]: { kind: "platform", reason: panelReason("assignPlanAction (tenants:write)") },
+  [`${PANEL}/ong/[id]/actions.ts#setLimitsAction`]: { kind: "platform", reason: panelReason("setLimitsAction (tenants:write)") },
+  [`${PANEL}/ong/[id]/actions.ts#exportTenantAction`]: { kind: "platform", reason: panelReason("exportTenantAction (tenants:write)") },
+  [`${PANEL}/ong/[id]/actions.ts#resyncBansAction`]: { kind: "platform", reason: panelReason("resyncBansAction (tenants:write)") },
+  [`${PANEL}/ong/nueva/actions.ts#provisionTenantAction`]: { kind: "platform", reason: panelReason("provisionTenantAction (tenants:write)") },
+  [`${PANEL}/planes/actions.ts#savePlanAction`]: { kind: "platform", reason: panelReason("savePlanAction (plans:write)") },
+  [`${PANEL}/alertas/actions.ts#resolveAlertAction`]: { kind: "platform", reason: panelReason("resolveAlertAction (alerts:resolve)") },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Usuario descartable de A que entra por el login real: el catálogo sembrado usa el email directo en Auth, pero
  * `authenticate` busca el alias de la ONG (como los usuarios reales), así que se crea uno con alias + tenant_users + perfil.

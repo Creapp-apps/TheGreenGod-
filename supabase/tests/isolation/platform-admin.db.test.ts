@@ -66,16 +66,16 @@ describe("bloqueo en Auth (base real)", () => {
       expect(await banned(mine.b1)).toBe(false);
 
       // resync idempotente: con la ONG activa no cambia nada; con la ONG suspendida bloquea de nuevo a todos los de A
-      await admin.resyncTenantBans(A);
+      await admin.resyncTenantBans(actor, A);
       expect(await banned(mine.a1)).toBe(false);
       await db.query("update public.tenants set status = 'suspended' where id = $1", [A]);
-      await admin.resyncTenantBans(A);
+      await admin.resyncTenantBans(actor, A);
       expect(await banned(mine.a1)).toBe(true);
       expect(await banned(mine.b1)).toBe(false);
     } finally {
       await db.query("update public.tenants set status = 'active', suspended_at = null where id = $1", [A]);
-      await admin.resyncTenantBans(A);
-      await admin.resyncTenantBans(B);
+      await admin.resyncTenantBans(actor, A);
+      await admin.resyncTenantBans(actor, B);
       await db.query("update auth.users set banned_until = null where id = any($1::uuid[])", [Object.values(mine)]);
       await db.query("delete from public.tenant_users where auth_user_id = any($1::uuid[])", [Object.values(mine)]);
     }

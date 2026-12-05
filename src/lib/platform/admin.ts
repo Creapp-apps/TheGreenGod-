@@ -171,9 +171,10 @@ async function applyBans(tenantId: string, revoked: boolean): Promise<number> {
 /**
  * Reaplica en Auth el bloqueo que corresponde al estado actual de la ONG (suspendida o cancelada: todos bloqueados; activa:
  * desbloqueados, salvo los deshabilitados por la ONG). Idempotente; es el reintento del panel tras una alerta `auth.ban_sync`.
- * En alta (`provisioning`) no toca nada. El llamador (acción) exige la capacidad `tenants:write`.
+ * En alta (`provisioning`) no toca nada. Exige la capacidad `tenants:write`.
  */
-export async function resyncTenantBans(tenantId: string): Promise<number> {
+export async function resyncTenantBans(actor: Actor, tenantId: string): Promise<number> {
+  assertCan(actor, "tenants:write");
   assertOperable(tenantId);
   const { data } = await createPlatformClient().from("tenants").select("status").eq("id", tenantId).maybeSingle();
   const status = (data as { status?: string } | null)?.status;
@@ -278,4 +279,13 @@ export async function setTenantLimitsOverride(actor: Actor, tenantId: string, li
     .upsert({ tenant_id: tenantId, messages_month: limits.messagesMonth, nlu_month: limits.nluMonth, hard_block: limits.hardBlock }, { onConflict: "tenant_id" });
   if (error) throw new Error("limits_save_failed");
   await recordAudit({ actor, tenantId, action: "tenant.limits.override", meta: { messages_month: limits.messagesMonth ?? "sin tope", nlu_month: limits.nluMonth ?? "sin tope", hard_block: limits.hardBlock } });
+}
+
+export type PlanRecord = { id: string; name: string; messagesMonth: number | null; nluMonth: number | null; hardBlock: boolean; active: boolean };
+
+/** Planes (todos, activos o no) para el panel; solo lectura. */
+export async function listPlans(): Promise<PlanRecord[]> {
+  const { data, error } = await createPlatformClient().from("plans").select("id, name, messages_month, nlu_month, hard_block, active").order("name");
+  if (error) throw new Error("plans_read_failed");
+  return (data ?? []).map((p) => ({ id: p.id, name: p.name, messagesMonth: p.messages_month, nluMonth: p.nlu_month, hardBlock: p.hard_block, active: p.active }));
 }

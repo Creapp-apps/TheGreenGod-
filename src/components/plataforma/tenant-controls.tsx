@@ -1,0 +1,155 @@
+"use client";
+
+import { useActionState } from "react";
+import { assignPlanAction, changeStatusAction, exportTenantAction, resyncBansAction, setLimitsAction } from "@/app/plataforma/(panel)/ong/[id]/actions";
+import type { PlanRecord, TenantDetail } from "@/lib/platform/admin";
+import { Button, Field, inputCls, Notice, Section } from "./ui";
+
+const TRANSITIONS: Record<string, Array<{ to: "active" | "suspended" | "cancelled"; label: string; danger?: boolean }>> = {
+  active: [
+    { to: "suspended", label: "Suspender" },
+    { to: "cancelled", label: "Cancelar", danger: true },
+  ],
+  suspended: [
+    { to: "active", label: "Reactivar" },
+    { to: "cancelled", label: "Cancelar", danger: true },
+  ],
+};
+
+function StatusForm({ tenant, to, label, danger }: { tenant: TenantDetail; to: "active" | "suspended" | "cancelled"; label: string; danger?: boolean }) {
+  const [state, action, pending] = useActionState(changeStatusAction, undefined);
+  return (
+    <form action={action} className="grid gap-2 rounded-xl border border-pub-line p-3">
+      <input type="hidden" name="tenantId" value={tenant.id} />
+      <input type="hidden" name="to" value={to} />
+      <Field label="Motivo (obligatorio, queda en la auditoría)">
+        <textarea name="reason" required minLength={10} rows={2} className={`${inputCls} py-2`} />
+      </Field>
+      <Field label={`Para confirmar, escribí la dirección: ${tenant.slug}`}>
+        <input name="confirmSlug" required autoComplete="off" className={inputCls} />
+      </Field>
+      <Notice result={state} />
+      <Button type="submit" danger={danger} disabled={pending}>
+        {label}
+      </Button>
+    </form>
+  );
+}
+
+function PlanForm({ tenant, plans }: { tenant: TenantDetail; plans: PlanRecord[] }) {
+  const [state, action, pending] = useActionState(assignPlanAction, undefined);
+  return (
+    <form action={action} className="flex flex-wrap items-end gap-2">
+      <input type="hidden" name="tenantId" value={tenant.id} />
+      <div className="min-w-48 flex-1">
+        <Field label="Asignar plan (copia sus topes a la ONG)">
+          <select name="planId" defaultValue={tenant.plan?.id ?? ""} className={inputCls}>
+            {plans
+              .filter((p) => p.active)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+          </select>
+        </Field>
+      </div>
+      <Button type="submit" disabled={pending}>
+        Asignar
+      </Button>
+      <div className="w-full">
+        <Notice result={state} />
+      </div>
+    </form>
+  );
+}
+
+function LimitsForm({ tenant }: { tenant: TenantDetail }) {
+  const [state, action, pending] = useActionState(setLimitsAction, undefined);
+  return (
+    <form action={action} className="grid gap-2 sm:grid-cols-2">
+      <input type="hidden" name="tenantId" value={tenant.id} />
+      <Field label="Mensajes por mes" hint="Vacío = sin tope">
+        <input name="messagesMonth" inputMode="numeric" defaultValue={tenant.limits?.messagesMonth ?? ""} className={inputCls} />
+      </Field>
+      <Field label="Interpretaciones por mes" hint="Vacío = sin tope">
+        <input name="nluMonth" inputMode="numeric" defaultValue={tenant.limits?.nluMonth ?? ""} className={inputCls} />
+      </Field>
+      <label className="flex items-center gap-2 text-sm text-pub-ink sm:col-span-2">
+        <input type="checkbox" name="hardBlock" defaultChecked={tenant.limits?.hardBlock ?? false} /> Cortar el servicio al llegar al tope
+      </label>
+      <div className="sm:col-span-2">
+        <Notice result={state} />
+      </div>
+      <div className="sm:col-span-2">
+        <Button type="submit" disabled={pending}>
+          Guardar topes propios
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ExportForm({ tenant }: { tenant: TenantDetail }) {
+  const [state, action, pending] = useActionState(exportTenantAction, undefined);
+  return (
+    <form action={action} className="grid gap-2">
+      <input type="hidden" name="tenantId" value={tenant.id} />
+      <p className="text-sm text-pub-muted">Genera un ZIP con las tablas y los archivos de la ONG (sin secretos). El enlace dura 24 horas.</p>
+      <Button type="submit" disabled={pending}>
+        {pending ? "Exportando..." : "Exportar datos"}
+      </Button>
+      <Notice result={state} />
+      {state?.ok && state.url ? (
+        <p className="break-all rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          Se muestra una sola vez:{" "}
+          <a href={state.url} className="font-semibold underline" rel="noreferrer">
+            descargar exportación
+          </a>
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+function ResyncForm({ tenant }: { tenant: TenantDetail }) {
+  const [state, action, pending] = useActionState(resyncBansAction, undefined);
+  return (
+    <form action={action} className="grid gap-2">
+      <input type="hidden" name="tenantId" value={tenant.id} />
+      <Button type="submit" disabled={pending}>
+        Reintentar bloqueo de sesiones
+      </Button>
+      <Notice result={state} />
+    </form>
+  );
+}
+
+/** Controles de escritura de una ONG. `canWrite` (tenants:write) lo decide el servidor; sin él no se renderiza nada. */
+export function TenantControls({ tenant, plans, canWrite }: { tenant: TenantDetail; plans: PlanRecord[]; canWrite: boolean }) {
+  if (!canWrite) return null;
+  const transitions = TRANSITIONS[tenant.status] ?? [];
+  return (
+    <>
+      {transitions.length > 0 ? (
+        <Section title="Estado de la ONG">
+          <div className="grid gap-3">
+            {transitions.map((t) => (
+              <StatusForm key={t.to} tenant={tenant} {...t} />
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      <Section title="Plan y topes propios">
+        <PlanForm tenant={tenant} plans={plans} />
+        <LimitsForm tenant={tenant} />
+      </Section>
+      <Section title="Exportar">
+        <ExportForm tenant={tenant} />
+      </Section>
+      <Section title="Sesiones">
+        <ResyncForm tenant={tenant} />
+      </Section>
+    </>
+  );
+}
