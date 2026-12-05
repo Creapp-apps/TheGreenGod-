@@ -98,4 +98,14 @@ Antes de depender del cron de purga: **confirmar que `postgres` puede borrar `au
 | 0049 | `staff_max`, `members_max`, `storage_mb` en `plans` y `tenant_limits`; `quota_usage` y `raise_platform_alert` (solo service_role) | pendiente |
 | 0050 | `finance_account_balances()` (security invoker; saldos por caja en SQL) | pendiente |
 
-Reversa: `rollback-0050` y `rollback-0049` (`tenancy-rollback.md`).
+Reversa: `rollback-0050` y `rollback-0049` (`tenancy-rollback.md`). Ensayo de reversa 0050→0026 corrido en local el 2026-12-05 (PASS).
+
+**Orden de despliegue de la F7 (el detalle y las casillas están en `checklist-produccion.md`):**
+
+1. Respaldo de esquema y datos fuera del repo.
+2. Confirmar que 0046, 0047 y 0048 siguen aplicadas (`supabase migration list`) y aplicar **0049 y luego 0050** con `supabase db push --linked`.
+3. `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (10b a 10e) y, en la misma ventana, verificar que `select count(*) from tenants where id not in (TGG, plataforma)` da 0.
+4. Confirmar el borrado de `auth.users` desde `purge_tenant_rows` con una ONG de prueba cancelada y vencida.
+5. Recién después, variables de Production, cutover de TGG (fila de `tenant_integrations` antes del deploy, retiro de la cuña después) y deploy del código.
+
+Como las dos migraciones solo suman, el código viejo sigue funcionando con ellas aplicadas; no hay urgencia de aplicarlas antes del deploy, pero el código nuevo las exige.

@@ -701,3 +701,23 @@ Cerradas: P1–P10; P3 y P7 confirmadas el 2026-12-03. Abiertas para el responsa
 - **Antes de producción (del usuario):** aplicar 0046, 0047 y 0048 con respaldo, **confirmar en el hospedado que `postgres` puede borrar `auth.users` desde `purge_tenant_rows`**, cargar `VERCEL_API_TOKEN`/`VERCEL_PROJECT_ID`, crear el superadmin real.
 - **Fase 7:** endurecimiento y piloto con una segunda ONG real. Gates previos al piloto: verificar por Graph la propiedad de los ids públicos de Meta, cupos de staff, socios y almacenamiento, lectura de soporte de registros de negocio (si se ofrece) y cobro P1. Diferidos técnicos en el informe de la F6.
 - Pendiente de la fase: la review final de rama con opus (una sola ola de fixes).
+
+## 27. Decisiones y estado tras la Fase 7
+
+**Fase 7 terminada (2026-12-05, en local):** migraciones 0049 y 0050, cupos aplicados, verificación de propiedad de los ids públicos de Meta, endurecimiento de los diferidos de las Fases 1 a 6, runbooks, checklist de pentest, borradores legales y script de prueba de carga; informe de salida en `docs/superpowers/spikes/FASE-7-INFORME.md` y checklist de producción con go/no-go en `docs/runbooks/checklist-produccion.md`. La 0049 y la 0050 **no están aplicadas** en el hospedado (la 0046 a la 0048 sí, desde el 2026-12-05). El piloto con una segunda ONG real **no se hizo**: es un paso humano posterior.
+
+**Qué cambió respecto del diseño**
+
+- **Cupos (§11.2):** `staff_max`, `members_max` y `storage_mb` en `plans` y en `tenant_limits` (0049). Staff = perfiles activos con rol distinto de paciente; socios = `members.status = 'activo'`; almacenamiento = suma de `storage.objects` por prefijo de ONG, sin contar `platform-exports`. Se aplican en altas, invitaciones, reactivaciones y subidas (`assertQuota`) y se editan en el panel de plataforma. F7 aplica los límites, no cobra: el proveedor de cobro (P1) sigue abierto.
+- **Meta (§10, I1 de la F5):** al guardar un id público (`phone_number_id`, `page_id`, `ig_user_id`, `waba`) se verifica contra Graph con el token de la ONG; sin token no se guarda. El guardado de integraciones es atómico y sin carrera. Los ids guardados antes de la F7 no están verificados: gate de runbook. El modelo de app de Meta por ONG (P4) sigue sin decidir.
+- **Integración en error:** solo ante 401/403 o códigos de Graph 190, 10 y 200 (`isCredentialFailure`), no por destinatario inválido.
+- **Alertas (§11.4):** `raise_platform_alert` atómica (0049, solo `service_role`), chequeo de PII en los `reason`, auditoría de soporte una fila por acceso y minuto.
+- **Exportación (§11.3):** en ZIPs de hasta 100 MB con tope total de 5 GB y escritura en streaming (desvío del tope de ~200 MB de la F6); URL firmada por parte. El CSV neutraliza fórmulas: los textos que empiezan con `=`, `+`, `-`, `@`, tab o CR salen con un apóstrofo inicial y los números reales no se tocan.
+- **Finanzas:** los saldos por caja se calculan por SQL (`finance_account_balances()`, 0050, security invoker, ejecutable por `authenticated` y `tenant_service`).
+- **Operación:** alta sin huérfanos de Auth, rotación de ONG en los crons, TTL de las ONG inactivas en la caché de hosts; marca (logos decodificados, paleta y contraste) y tope de cuerpo en los webhooks.
+- **Documentos del piloto:** `incidente-aislamiento`, `restore-por-ong`, `rotacion-claves`, `prueba-de-carga`, `pentest-checklist` y `checklist-produccion` en `docs/runbooks/`; borradores `docs/legal/DPA-encargado-BORRADOR.md` y `registro-bases-BORRADOR.md`. Quedan fuera de los agentes: pentest manual, revisión adversarial independiente, firma legal y el piloto.
+
+**Qué sigue**
+
+- **Antes del piloto (humano):** review final de rama con opus (una ola de fixes), aplicar 0049 y 0050 con respaldo y `verify-tenant-migration.sql` con `RESULTADO: PASS`, confirmar la purga de `auth.users` en el hospedado, cutover de TGG en el orden del runbook, DNS, pentest, prueba de carga, pruebas visuales en un navegador real, firma legal y el go/no-go final firmado.
+- **Diferido:** minors que exigen una migración 0051 o posterior (`allowed_mime_types` de bucket, rol más estrecho del sitio público, expiry de dominios), `fixPalette` con primarios claros, invalidación entre instancias con infraestructura, cobro P1 y los riesgos listados en el informe de la F7.

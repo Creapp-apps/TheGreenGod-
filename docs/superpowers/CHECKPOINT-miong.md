@@ -1,25 +1,27 @@
-# Checkpoint — MiONG multi-tenant (cierre de Fase 6 y handoff a la Fase 7)
+# Checkpoint — MiONG multi-tenant (cierre de Fase 7 y handoff al go/no-go humano)
 
-Fecha: 2026-12-05 · Rama: `feat/miong-fase-0` · Fase 6 = `4e64767` (plan) .. HEAD (`79a9ff6` a `4695f53` más el commit de salida de la Task 10; `git log 4e64767..HEAD`). **Nada pusheado, sin PR.** La rama tiene unos 160 commits sobre `main` (`git rev-list --count main..HEAD`) y ninguna rama remota con estos cambios. El árbol de trabajo queda limpio.
+Fecha: 2026-12-05 · Rama: `feat/miong-fase-0` · Fase 7 = `fe4576f` (plan) .. HEAD (`16fa299` a `323f927` más los commits de salida de la Task 12; `git log fe4576f..HEAD`). **Nada pusheado, sin PR.** La rama tiene unos 190 commits sobre `main` (`git rev-list --count main..HEAD`) y ninguna rama remota con estos cambios. El árbol de trabajo queda limpio.
 
 (Hasta la Fase 1 este archivo se llamaba `CHECKPOINT-miong-fase-1.md`.)
 
 ## Cómo retomar en una sesión nueva (sin contexto)
 
-1. Leer este archivo, `docs/superpowers/spikes/FASE-6-INFORME.md` (rulings, riesgos, diferidos por destino, lo que no se probó), `docs/runbooks/plataforma.md` y la spec `docs/superpowers/specs/2026-12-03-miong-multi-tenant-design.md` (§11, §13 Fase 7, secciones finales 25 y 26).
-2. `git status` (tiene que estar limpio) y `git log --oneline -5` en `feat/miong-fase-0`. Para correr tests locales: `pnpm db:start` y `pnpm db:reset`.
-3. Preguntar al usuario si ya se hizo la **review final de rama de la F6 con opus** (pendiente: una sola ola de fixes, solo Critical e Important) y si hay decisiones de las "abiertas" de abajo. Sin esa review y el OK del usuario no se arranca la F7.
-4. Seguir "Primeros pasos de la Fase 7".
+1. Leer este archivo, `docs/superpowers/spikes/FASE-7-INFORME.md` (tareas, gates, rulings, riesgos, lo que no se probó), `docs/runbooks/checklist-produccion.md` (go/no-go del piloto), `docs/runbooks/plataforma.md` y la spec `docs/superpowers/specs/2026-12-03-miong-multi-tenant-design.md` (§11, §13 Fase 7, secciones finales 25 a 27).
+2. `git status` (tiene que estar limpio) y `git log --oneline -8` en `feat/miong-fase-0`. Para correr tests locales: `pnpm db:start` y `pnpm db:reset`.
+3. Preguntar al usuario si ya se hizo la **review final de rama de la F7 con opus** (pendiente: una sola ola de fixes, solo Critical e Important; foco en T1, T2 y T4 y en que ningún cupo ni verificación se pueda saltar) y cómo sigue con el PR.
+4. Seguir "Handoff al go/no-go humano".
 
 ## Dónde estamos
 
-- **Fases 0 a 6 cerradas en local.** La F6 (panel de plataforma, alta, suspensión, cancelación, exportación y purga, soporte, alertas) está implementada y con sus gates verdes. Falta solo la review final de rama con opus.
-- Migraciones: 0026–0034 (F1), 0035–0037 (F2), 0038–0042 (F3), 0043–0045 (F4), 0046–0047 (F5) y **0048 (F6)**: `plans`, `platform_audit_log`, `platform_alerts`, soporte, columnas de estado y retención de `tenants`, `set_tenant_status`, `purge_tenant_rows` y el bucket privado `platform-exports`.
-- App de la F6: panel `/plataforma` con roles `owner`/`support`/`readonly`, alta idempotente con valores neutros, suspensión con 503 y bloqueo de sesiones, cancelación con retención de 90 días, exportación, purga por cron diario (`/api/cron/purga`, 05:00 UTC), soporte de solo lectura habilitado por la ONG, auditoría de solo agregar y alertas persistentes con deduplicación.
-- Cifras finales (cierre de la T9): `pnpm test:db` **1271 tests (39 archivos)** · `pnpm test` **2609 / 223 archivos** · `pnpm e2e:f3` **56/56 en jwt y 56/56 en filter** · tsc 0 errores · lint 0 errores (48 warnings). **No re-corridos en la T10:** `next build` real con `grep` del bundle, `verify-cache-headers.sh` y el ensayo de reversa 0048→0026.
-- **Estado del hospedado** (`sscpwtclnugkgymfalwb`): 0001–0045 aplicadas. **0046, 0047 y 0048 PENDIENTES** (ver `docs/runbooks/estado-hospedado.md`). **El código en Vercel sigue siendo el viejo** (anterior a la F3) y ya choca con el esquema (0035 y 0041).
+- **Fases 0 a 7 cerradas en local.** La F7 (cupos de staff, socios y almacenamiento; propiedad de ids de Meta por Graph; alertas atómicas; exportación por partes y a salvo de fórmulas; saldos por SQL; runbooks, pentest y borradores legales; script de carga) está implementada y con sus gates verdes. Falta la review final de rama con opus, aplicar 0049 y 0050 y el piloto humano.
+- Migraciones: 0026–0034 (F1), 0035–0037 (F2), 0038–0042 (F3), 0043–0045 (F4), 0046–0047 (F5), 0048 (F6) y **0049–0050 (F7)**: `staff_max`/`members_max`/`storage_mb`, `quota_usage`, `raise_platform_alert` y `finance_account_balances()`.
+- Cifras finales de la F7 (2026-12-05): `pnpm test` **2798 / 235 archivos** · `pnpm test:db` **1291 tests (42 archivos)** · `pnpm e2e:f3` **56/56 en jwt y 56/56 en filter** · tsc 0 errores · lint 0 errores (51 warnings) · `next build` verde (3 estáticas, 65 dinámicas) con bundle del navegador sin ningún nombre del lado servidor · `verify-cache-headers.sh` 30/30 · reversa 0050→0026 PASS (el único error de `pg_restore` es benigno: `schema "public" already exists`).
+- **Estado del hospedado** (`sscpwtclnugkgymfalwb`): 0001–0048 aplicadas. **0049 y 0050 PENDIENTES** (ver `docs/runbooks/estado-hospedado.md`). **El código en Vercel sigue siendo el viejo** (anterior a la F3) y ya choca con el esquema (0035 y 0041).
+
 
 ## Qué falta antes de producción (gates de deploy de F3 y F4)
+
+> Desde la F7 la lista consolidada, con responsable, evidencia y go/no-go, es `docs/runbooks/checklist-produccion.md`; la de abajo es el detalle histórico de las Fases 3 a 6.
 
 Nada de esto es código; lo hacen el controlador o el usuario (la revisión final de la F4 ya se hizo). Detalle en `FASE-3-INFORME.md` ("Bloqueos de release" y "Gates de deploy"), `FASE-4-INFORME.md` y `despliegue-fase-1.md` (secciones Fase 3 y Fase 4).
 
@@ -56,24 +58,26 @@ Nada de esto es código; lo hacen el controlador o el usuario (la revisión fina
 5. **Proveedor de cobro (P1)** y asesor legal (P6): abiertos desde antes; la plantilla de textos legales sigue sin revisión legal.
 6. Si el usuario quiere revisar a mano la marca (Ajustes → Marca, portada con GSAP) y Ajustes → Integraciones antes de seguir: es lo que **no** se probó en el navegador real. Además, el usuario tiene que decidir si se hace la prueba con Meta real (y con qué app) antes de la F6.
 
-## Primeros pasos de la Fase 7 (endurecimiento y piloto con una segunda ONG real)
+## Handoff al go/no-go humano
 
-**Alcance (spec §13 F7):** diferidos de las Fases 1 a 6 (ver arriba y los informes), cupos de staff, socios y almacenamiento, y el piloto con una segunda ONG real. **Gates previos al piloto:** (1) verificar al guardar la propiedad de los ids públicos de Meta contra Graph (`GET /{id}?fields=id` con el token de la ONG) y correr `migrate-tgg-integration` antes de que otra ONG abra Ajustes; (2) cupos de staff, socios y almacenamiento aplicados; (3) decidir si el soporte lee registros de negocio; (4) cobro (P1). Y los gates de deploy de arriba, incluida la purga de Auth confirmada en el hospedado.
+La F7 deja listo todo lo que un agente puede hacer. Lo que sigue es humano y está en `docs/runbooks/checklist-produccion.md` (cada ítem con responsable, evidencia y casilla, y un go/no-go final firmado por el responsable):
 
-**Cómo arrancar:**
-1. Confirmar con el usuario que la review final de la F6 con opus está hecha y que da el OK para seguir (y la decisión de PR: un solo PR, push solo con su OK explícito).
-2. Sesión nueva: `superpowers:writing-plans` con la spec (§11, §13 F7), `FASE-6-INFORME.md` y este checkpoint; el plan va a `docs/superpowers/plans/2026-12-0X-miong-fase-7-endurecimiento-piloto.md`, con relevamiento real del código antes.
-3. Después `superpowers:subagent-driven-development` con workspace `.superpowers/sdd/<fecha>-miong-fase-7-…/` (briefs y reportes cortos, ledger `progress.md` con una línea `Ruling:` por decisión). Un implementador a la vez en el árbol.
-4. **Política de costo:** opus solo en casos límite (aislamiento, migraciones, purga, auth) y en la review final de rama con una sola ola de fixes; sonnet con una review por grupo o sin review en tareas mecánicas; tests focalizados por tarea y suites completas al cerrar. Cada tarea en primer plano, sin procesos colgados.
-5. Reglas del repo: AGENTS.md avisa que este Next.js tiene cambios de ruptura: leer `node_modules/next/dist/docs/` antes de tocar APIs de rutas; textos de interfaz en es-AR; consola en caveman, **documentos persistidos en prosa normal**.
-6. Gates por tarea: `pnpm test`, `pnpm test:db` (~6 min; `performance.db` "agenda del día" es flaky conocido), `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm e2e:f3` y, al cerrar la fase, `next build` con `NEXT_DIST_DIR` propio y env mínimo, `grep` del bundle del navegador (incluyendo `platform_audit_log`, `purge_tenant_rows`, `set_tenant_status`), `verify-cache-headers.sh` y el ensayo de reversa (`rehearsal --yes-local`, ahora 0048→0026).
-7. `app-idor.db.test.ts` exige un caso por cada ruta o action nueva; los casos de tipo `platform` solo validan la razón: la cobertura real de plataforma es `platform-roles.db.test.ts` (arnés con superadmin y TOTP real, `h.platformAdmin(role)`).
+1. **Review final de rama (opus)**, una sola, sobre `git diff fe4576f..HEAD`; una única ola de fixes, solo Critical e Important.
+2. **Aplicar 0049 y 0050** en el hospedado con respaldo previo y correr `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (10b a 10e). Confirmar el borrado de `auth.users` desde `purge_tenant_rows` con una ONG de prueba cancelada y vencida.
+3. **Desplegar** en el orden del checklist: la fila de `tenant_integrations` de TGG antes del deploy, retiro de la cuña después; DNS comodín y dominio de TGG en el orden a, b, c.
+4. **Pentest humano** (`pentest-checklist.md`), **prueba de carga** (`prueba-de-carga.md`) contra algo parecido a producción, **pruebas visuales** en un navegador real y **firma legal** de los borradores de `docs/legal/`.
+5. **Decisiones del usuario:** modelo de app de Meta por ONG (P4), proveedor de cobro (P1), asesor legal (P6), SVG de MiONG (P8).
+6. **Decisión de PR abierta:** el usuario pidió un solo PR para las Fases 0 a 7 (unos 190 commits). Push y PR solo con su OK explícito; el PR termina con la línea de atribución de Claude Code.
+7. **Piloto con la ONG real** con su criterio de aborto (suspender y exportar), después del go. Hasta el go, ninguna segunda ONG real en un entorno compartido.
+8. **Diferidos a una fase posterior** (ver informe de la F7): minors que exigen una 0051 o posterior, `fixPalette` con primarios claros, re-verificar ids de Meta en la rotación de token, invalidación entre instancias con infraestructura, cursor persistido de rotación de crons.
+
+Reglas del repo para quien siga: AGENTS.md avisa que este Next.js tiene cambios de ruptura (leer `node_modules/next/dist/docs/` antes de tocar APIs de rutas); textos de interfaz en es-AR; consola en caveman, **documentos persistidos en prosa normal**. Gates por tarea: `pnpm test`, `pnpm test:db` (~7 min; `performance.db` "agenda del día" es flaky conocido), `pnpm exec tsc --noEmit`, `pnpm lint`, `pnpm e2e:f3` y, al cerrar una fase, `next build` con `NEXT_DIST_DIR` propio, `grep` del bundle del navegador, `verify-cache-headers.sh` y el ensayo de reversa (`rehearsal --yes-local`, ahora 0050→0026). `app-idor.db.test.ts` exige un caso por cada ruta o action nueva.
 
 ## Documentos clave
 
-- Spec: `docs/superpowers/specs/2026-12-03-miong-multi-tenant-design.md` (con las secciones finales 25 y 26, "Decisiones y estado tras la Fase 5" y "…Fase 6")
+- Spec: `docs/superpowers/specs/2026-12-03-miong-multi-tenant-design.md` (con las secciones finales 25, 26 y 27, "Decisiones y estado tras la Fase 5", "…Fase 6" y "…Fase 7")
 - Planes: `docs/superpowers/plans/2026-12-03-miong-fase-1-tenancy-base.md`, `…2026-12-04-miong-fase-2-identidad.md`, `…2026-12-04-miong-fase-3-ruteo-y-tenantdb.md`, `…2026-12-04-miong-fase-4-marca-tema-documentos.md`, `…2026-12-05-miong-fase-5-integraciones-bot-crons.md`, `…2026-12-05-miong-fase-6-plataforma.md`
-- Informes de salida (rulings, diferidos, bloqueos): `docs/superpowers/spikes/FASE-1-INFORME.md`, `FASE-2-INFORME.md`, `FASE-3-INFORME.md`, `FASE-4-INFORME.md`, `FASE-5-INFORME.md`, **`FASE-6-INFORME.md`**; spikes `F2-S1-alias.md` y `F3-S1-storage.md`
+- Informes de salida (rulings, diferidos, bloqueos): `docs/superpowers/spikes/FASE-1-INFORME.md`, `FASE-2-INFORME.md`, `FASE-3-INFORME.md`, `FASE-4-INFORME.md`, `FASE-5-INFORME.md`, `FASE-6-INFORME.md`, **`FASE-7-INFORME.md`**; spikes `F2-S1-alias.md` y `F3-S1-storage.md`
 - Runbooks (`docs/runbooks/`): `despliegue-fase-1` (secciones Fase 2 a **Fase 5**), `tenancy-rollback` (bloques 0048..0026), `estado-hospedado` (con secciones Fase 5 y 6: 0046–0048 pendientes), **`plataforma`** (operación del panel, purga, soporte), **`integraciones-meta`** (cutover de TGG, rotación de KEK, integración en error), `limite-ong-por-minuto`, `auth-config-hospedado`, `dominios`, `cache-fase-3`, `e2e-fase-3` (con secciones de marca y de integraciones), `storage-prefijo-ong`, `backup-restore`
 - Verificación: `scripts/verify-tenant-migration.sql`, `scripts/verify-cache-headers.sh`, `scripts/e2e-f3.sh` (`pnpm e2e:f3`), reversa local `scripts/rollback-tenancy-rehearsal.sh`, cutover y rotación `scripts/migrate-tgg-integration.ts` y `scripts/rotate-integrations-kek.ts` (`pnpm exec tsx --conditions=react-server`), medición simulada `scripts/measure-igsync.ts`, superadmin `scripts/create-platform-admin.ts`, generador de la matriz de `tenant_service` `scripts/gen-tenant-service-trim.ts`
 - Logos de TGG para subir tras el deploy: `docs/brand/tgg/`
@@ -90,7 +94,7 @@ Required checks en GitHub, plan y backups de Supabase, dominio `miong.com.ar` y 
 
 ## Fases siguientes (spec §13)
 
-- **F5** integraciones, bot y crons por ONG: cerrada en local con su review final hecha; falta el cutover real. **F6** plataforma (panel, alta, suspensión, cancelación, exportación y purga, soporte, alertas): cerrada en local con su review final de rama hecha (opus, 0 Critical; ola de fixes aplicada). **F7** endurecimiento (diferidos de las Fases 1 a 6, ver los informes) y piloto con una segunda ONG real: siguiente, después de la review final y el OK del usuario.
+- **F5** integraciones, bot y crons por ONG: cerrada en local con su review final hecha; falta el cutover real. **F6** plataforma (panel, alta, suspensión, cancelación, exportación y purga, soporte, alertas): cerrada en local con su review final de rama hecha (opus, 0 Critical; ola de fixes aplicada). **F7** endurecimiento: cerrada en local (cupos, propiedad de ids de Meta por Graph, alertas atómicas, exportación por partes, runbooks y borradores legales); falta la review final de rama con opus, aplicar 0049 y 0050 y el piloto humano con su go/no-go (`checklist-produccion.md`). Fase siguiente: la que defina el usuario tras el piloto (F8, diferidos y cobro P1).
 
 ## Decisiones vigentes del usuario (resumen)
 
