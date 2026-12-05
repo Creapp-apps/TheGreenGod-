@@ -113,6 +113,13 @@ export async function getIntegrationSecrets(
   return value;
 }
 
+/** Número público del chat de WhatsApp de la ONG (enlace wa.me del sitio). null sin integración o sin número. No descifra nada. */
+export async function getPublicChatNumber(tenantId: string): Promise<string | null> {
+  const r = await readRow(tenantId, "meta");
+  const n = (r?.public_identifiers as Record<string, string> | null | undefined)?.chat_number;
+  return typeof n === "string" && n !== "" ? n : null;
+}
+
 /** Resuelve la integración por la clave de la URL del webhook. null = clave inexistente, ONG no activa o integración no conectada. */
 export async function findByWebhookKey(webhookKey: string): Promise<{ row: IntegrationRow; secrets: SecretPayload } | null> {
   const db = createPlatformClient();

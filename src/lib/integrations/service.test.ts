@@ -47,7 +47,7 @@ function table(name: keyof typeof store) {
 }
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: (n: keyof typeof store) => table(n) }) }));
 
-import { markIntegrationOk, disconnectIntegration, findByWebhookKey, getIntegration, getIntegrationSecrets, invalidateIntegrationCache, saveIntegration } from "./service";
+import { markIntegrationOk, disconnectIntegration, findByWebhookKey, getIntegration, getIntegrationSecrets, getPublicChatNumber, invalidateIntegrationCache, saveIntegration } from "./service";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const FULL = { appSecret: "app-secret-1234", verifyToken: "verify-5678", graphToken: "graph-token-ABCD" };
@@ -141,5 +141,12 @@ describe("servicio de integraciones", () => {
     const second = await getIntegrationSecrets(A, "meta");
     expect(second?.secrets.graphToken).toBe(FULL.graphToken);
     expect(second?.row.status).toBe("connected"); // sigue del caché
+  });
+
+  test("getPublicChatNumber devuelve el de la ONG y null sin integración", async () => {
+    expect(await getPublicChatNumber(A)).toBeNull();
+    await saveIntegration(A, "meta", { publicIdentifiers: { chat_number: "5491155551234" }, secrets: FULL });
+    expect(await getPublicChatNumber(A)).toBe("5491155551234");
+    expect(await getPublicChatNumber("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")).toBeNull();
   });
 });

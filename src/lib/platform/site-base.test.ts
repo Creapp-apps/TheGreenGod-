@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+const hoisted = vi.hoisted(() => ({ client: {} as unknown }));
+
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({}) }));
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => hoisted.client }));
 
 import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
-import { getTenantSiteBase } from "./tenants";
+import { getTenantSiteBase, resetTenantSiteBaseCache } from "./tenants";
 
 type Call = { table: string; op: string; args: unknown[] };
 type Res = { data: unknown; error?: { message: string } | null };
@@ -30,13 +32,17 @@ const has = (calls: Call[], table: string, op: string, ...args: unknown[]) =>
 const B = "00000000-0000-4000-8000-0000000000bb";
 
 beforeEach(() => {
+  resetTenantSiteBaseCache();
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("MIONG_ROOT_DOMAIN", "miong.test");
   vi.stubEnv("PLATFORM_HOST", "app.miong.test");
   vi.stubEnv("SITE_URL", "https://tgg.example");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
 
 describe("getTenantSiteBase", () => {
   test("dominio propio: filtra por ONG, principal, verificado y verified_at no nulo", async () => {
@@ -75,5 +81,76 @@ describe("getTenantSiteBase", () => {
     vi.stubEnv("SITE_URL", "");
     const f = fake({ tenant_domains: { data: null }, tenants: { data: null } });
     expect(await getTenantSiteBase(B, f.client)).toBe("http://localhost:3000");
+  });
+});
+
+describe("getTenantSiteBase: ONG activa y caché de proceso", () => {
+  const A = "00000000-0000-4000-8000-0000000000aa";
+  const countFrom = (calls: Call[]) => calls.filter((c) => c.op === "select").length;
+
+  test("la rama de dominio verificado filtra por tenants.status = active", async () => {
+    const f = fake({ tenant_domains: { data: { hostname: "club-b.com.ar" } }, tenants: { data: null } });
+    await getTenantSiteBase(B, f.client);
+    expect(has(f.calls, "tenant_domains", "eq", "tenants.status", "active")).toBe(true);
+  });
+  test("ONG suspendida con dominio verificado no devuelve ese dominio", async () => {
+    // la consulta con el filtro de estado no devuelve la fila de una ONG suspendida
+    const f = fake({ tenant_domains: { data: null }, tenants: { data: null } });
+    expect(await getTenantSiteBase(B, f.client)).toBeNull();
+  });
+
+  test("dos llamadas seguidas hacen las consultas una sola vez", async () => {
+    const f = fake({ tenant_domains: { data: { hostname: "club-b.com.ar" } }, tenants: { data: null } });
+    hoisted.client = f.client;
+    expect(await getTenantSiteBase(B)).toBe("https://club-b.com.ar");
+    const n = countFrom(f.calls);
+    expect(n).toBeGreaterThan(0);
+    expect(await getTenantSiteBase(B)).toBe("https://club-b.com.ar");
+    expect(countFrom(f.calls)).toBe(n);
+  });
+
+  test("pasados 30 s vuelve a consultar", async () => {
+    vi.useFakeTimers();
+    const f = fake({ tenant_domains: { data: { hostname: "club-b.com.ar" } }, tenants: { data: null } });
+    hoisted.client = f.client;
+    await getTenantSiteBase(B);
+    const n = countFrom(f.calls);
+    vi.advanceTimersByTime(29_000);
+    await getTenantSiteBase(B);
+    expect(countFrom(f.calls)).toBe(n);
+    vi.advanceTimersByTime(2_000);
+    await getTenantSiteBase(B);
+    expect(countFrom(f.calls)).toBeGreaterThan(n);
+  });
+
+  test("la caché no mezcla ONG (A/B/A/B)", async () => {
+    const byTenant: Record<string, string> = { [A]: "club-a.com.ar", [B]: "club-b.com.ar" };
+    let current = "";
+    const client = {
+      from: (t: string) => {
+        const chain: unknown = new Proxy({}, {
+          get: (_o, k: string) =>
+            k === "maybeSingle"
+              ? async () => ({ data: t === "tenant_domains" ? { hostname: byTenant[current] } : null, error: null })
+              : (...args: unknown[]) => {
+                  if (k === "eq" && args[0] === "tenant_id") current = args[1] as string;
+                  return chain;
+                },
+        });
+        return chain;
+      },
+    };
+    hoisted.client = client;
+    const got = [await getTenantSiteBase(A), await getTenantSiteBase(B), await getTenantSiteBase(A), await getTenantSiteBase(B)];
+    expect(got).toEqual(["https://club-a.com.ar", "https://club-b.com.ar", "https://club-a.com.ar", "https://club-b.com.ar"]);
+  });
+
+  test("un error de base no se cachea", async () => {
+    const bad = fake({ tenant_domains: { data: null, error: { message: "x" } }, tenants: { data: null } });
+    hoisted.client = bad.client;
+    expect(await getTenantSiteBase(B)).toBeNull();
+    const good = fake({ tenant_domains: { data: { hostname: "club-b.com.ar" } }, tenants: { data: null } });
+    hoisted.client = good.client;
+    expect(await getTenantSiteBase(B)).toBe("https://club-b.com.ar");
   });
 });
