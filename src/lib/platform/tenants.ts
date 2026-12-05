@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
 import { siteBaseUrl, linkBaseFor } from "@/lib/identity/reset";
-import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { LEGACY_INTEGRATION_TENANT_ID, PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { hostConfigFromEnv } from "@/lib/tenant/host";
 import { createPlatformClient } from "./db";
 
@@ -31,8 +31,10 @@ export async function getTenantNameById(tenantId: string, client: SupabaseClient
 
 /**
  * Base pública (`https://<host>`) de una ONG para enlaces fuera de un request (bot, webhooks, crons):
- * 1) su dominio propio verificado y principal; 2) `<slug>.<MIONG_ROOT_DOMAIN>`; 3) SITE_URL del entorno.
- * Falla cerrado: si nada alcanza devuelve null y quien llama OMITE el enlace. Nunca un literal de otra ONG.
+ * 1) su dominio propio verificado y principal; 2) `<slug>.<MIONG_ROOT_DOMAIN>` (ONG activa).
+ * Falla cerrado: un error de la base, una ONG inactiva o sin slug, o MIONG_ROOT_DOMAIN ausente devuelven null y quien
+ * llama OMITE el enlace. SITE_URL (del entorno) solo se usa para la ONG heredada (LEGACY_INTEGRATION_TENANT_ID, cuya
+ * URL es SITE_URL) y en desarrollo/test (localhost); nunca para otra ONG en producción. Nunca un literal.
  * `tenantId` sale de la fila que se procesa (conversación del webhook), nunca de input del usuario. Sin caché.
  */
 export async function getTenantSiteBase(tenantId: string, client: SupabaseClient<Database> = createPlatformClient()): Promise<string | null> {
@@ -53,6 +55,13 @@ export async function getTenantSiteBase(tenantId: string, client: SupabaseClient
     if (t.data?.slug) return linkBaseFor({ host: `${t.data.slug}.${hostConfigFromEnv().rootDomain}` });
   } catch (e) {
     console.error("[site-base] no se pudo resolver el host de la ONG", e instanceof Error ? e.message : "error");
+    return envFallback(tenantId);
   }
-  return siteBaseUrl();
+  return envFallback(tenantId);
+}
+
+/** SITE_URL solo para la ONG heredada o fuera de producción (ahí siteBaseUrl() da localhost). */
+function envFallback(tenantId: string): string | null {
+  const dev = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+  return tenantId === LEGACY_INTEGRATION_TENANT_ID || dev ? siteBaseUrl() : null;
 }
