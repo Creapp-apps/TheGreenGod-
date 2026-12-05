@@ -269,3 +269,5 @@ La Fase 5 trae **0046** (`tenant_integrations`, credenciales cifradas por ONG) y
 6. `WHATSAPP_CHAT_NUMBER` deja de existir: el número del chat público se carga por ONG en Ajustes → Integraciones (sin número no se muestra el botón de volver a WhatsApp tras firmar).
 
 Reversa: el código primero, después `rollback-0047` y `rollback-0046` (`tenancy-rollback.md`).
+
+El ensayo de reversa completo (0047→0026) está verificado en local (2026-12-05). Informe de la fase: `docs/superpowers/spikes/FASE-5-INFORME.md`.

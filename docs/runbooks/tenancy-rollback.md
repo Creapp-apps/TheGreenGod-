@@ -159,7 +159,7 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 
 ## Ensayo de la Fase 5: 0047 (ensayo completo de 0047 a 0026)
 
-- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0047 (22 bloques). `rollback-0046` borra la tabla `tenant_integrations`; `rollback-0047` borra `usage_bump`, `tenant_usage_daily` y `tenant_limits`. Pendiente de correr el ensayo completo (ver informe de la Fase 5).
+- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0047 (22 bloques). `rollback-0046` borra la tabla `tenant_integrations`; `rollback-0047` borra `usage_bump`, `tenant_usage_daily` y `tenant_limits`. **Ensayo completo corrido el 2026-12-05 (Supabase local):** `verify` PASS (0 FAIL) al migrar y al reaplicar, la reversa 0047→0026 deja el esquema idéntico a 0025, y los dos respaldos se restauran con conteos y md5 idénticos (30 y 39 tablas). El ensayo destapó dos bugs del propio script de verificación (alias ambiguo en el chequeo 10c y `pgcrypto` creado fuera del esquema `extensions` al restaurar), ya corregidos. Detalle en `FASE-5-INFORME.md`.
 
 ## Bloques de reversa
 

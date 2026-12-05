@@ -76,3 +76,5 @@ Los gates de deploy de la Fase 3 (verificar HS256 con `tenant_service`, config d
 | 0047 | `tenant_usage_daily`, `tenant_limits` y `usage_bump` (medición y límites por ONG) | pendiente |
 
 Las dos solo suman. Variables nuevas en Vercel antes del deploy: `INTEGRATIONS_KEK_1` e `INTEGRATIONS_KEK_CURRENT`. Las variables de Meta salen recién al final del cutover.
+
+El ensayo de reversa 0047→0026 se corrió en local el 2026-12-05 (esquema idéntico a 0025). Lo que **no** se hizo todavía: aplicar 0046 y 0047 al hospedado, verificar `pgcrypto` en `extensions` allá, cargar `INTEGRATIONS_KEK_*` en Vercel y migrar la integración de TGG (`integraciones-meta.md`).

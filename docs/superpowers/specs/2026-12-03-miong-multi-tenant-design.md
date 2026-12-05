@@ -657,3 +657,26 @@ Cerradas: P1–P10; P3 y P7 confirmadas el 2026-12-03. Abiertas para el responsa
 - **Fase 6:** alta de ONG con fila de `tenant_branding` y contenido por defecto sin datos de TGG; `getCaja` con suma en SQL; minors de dominios.
 - **Fase 7:** endurecimiento, decodificar logos con `sharp`, un CHECK opcional en la base para caracteres de control en nombre y lema (el filtrado de control y bidi ya está hecho en la action y en cada salida), `allowed_mime_types`/`file_size_limit` por bucket, piloto con una segunda ONG real.
 - Externos: revisión legal de la plantilla de textos (P6), SVG de MiONG (P8).
+
+## 25. Decisiones y estado tras la Fase 5
+
+**Fase 5 terminada (2026-12-05, en local):** migraciones 0046 y 0047, integraciones de Meta, bot y crons por ONG; informe de salida en `docs/superpowers/spikes/FASE-5-INFORME.md`. Las migraciones **no están aplicadas** en el hospedado. Lo que sigue describe en qué se apartó la implementación del diseño de §10 y §11 y qué queda; el resto de la spec no cambia.
+
+**Qué cambió respecto del diseño**
+
+- **Dónde viven las credenciales:** tabla de plataforma `tenant_integrations` (0046), una fila por `(tenant_id, provider)` con `public_identifiers` (jsonb: `phone_number_id`, `page_id`, `ig_user_id`, `waba_id`, `chat_number`), `secrets_encrypted` (bytea), `key_version`, estado y marcas de último ok, error y sondeo. Sin políticas de RLS: solo `service_role`; ni `authenticated` ni `tenant_service` tocan la tabla. Los identificadores públicos son únicos globalmente por `(provider, id)`, para que un `phone_number_id` no pueda estar en dos ONG.
+- **Cifrado:** AES-256-GCM a nivel de aplicación, formato `iv(12)|tag(16)|ciphertext`, AAD `<tenant_id>|<provider>` (un valor cifrado para una ONG no descifra en otra, aunque se copie la fila), claves `INTEGRATIONS_KEK_<n>` en base64 estricto de 32 bytes con `INTEGRATIONS_KEK_CURRENT`, y rotación con un script de simulacro y aplicación. Un secreto ilegible nunca se muestra: la integración queda "Con error".
+- **Webhook por ONG:** `/api/webhooks/meta/<webhookKey>` (clave de 48 hex, rotable desde Ajustes). La firma `x-hub-signature-256` se valida con el App Secret **de esa ONG** antes de parsear; una clave inexistente, una ONG no activa, una integración desconectada o **credenciales ilegibles** responden el mismo **404**; con firma válida siempre 200 (un payload de otra cuenta se descarta entero y se registra sin su contenido). La coincidencia usa los identificadores públicos de la ONG. La ruta vieja `/api/webhooks/meta` queda como **cuña solo para TGG** (lee su fila de la base) hasta el cutover; **el orden del cutover es: cargar la fila de TGG antes de desplegar**, porque la cuña ya no lee variables de entorno.
+- **Medición y límites (§11.2 parcial):** `tenant_usage_daily` por ONG, día y métrica (`messages_in`, `messages_out`, `nlu_calls`) y `tenant_limits` por ONG (`messages_month`, `nlu_month`, `hard_block`), con `usage_bump` atómica (security definer, solo `service_role`). Al 80 % se avisa; al superar el tope con `hard_block` el envío devuelve `limit_reached` (el chat pasa a un humano) y el NLU degrada a "no entendido". La medición **falla abierta**. **`plans` y su asignación no se hicieron: son de la F6**; mientras tanto `tenant_limits` se carga a mano.
+- **Crons:** `runFanout` recorre solo las ONG activas con Meta conectada, cada una con su `getTenantDb` y sus credenciales, con timeout por ONG, presupuesto y tope duro (`hardDeadlineMs`) por debajo de `maxDuration`; el error de una ONG no frena a las demás y las respuestas llevan solo conteos. `instagram-sync` toma lotes de 40 ONG por `last_polled_at` (nulas primero) y marca como sondeada incluso a la que falla. **Límite documentado: 40 ONG por minuto** (medición simulada, no con Graph real; `docs/runbooks/limite-ong-por-minuto.md`).
+- **Variables de Meta fuera del código:** `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `IG_USER_ID`, `PAGE_ID`, `WHATSAPP_CHAT_NUMBER` e `IG_POLLING` ya no se leen (un test lo vigila); el número del chat público es un identificador público por ONG. Quedan `INTEGRATIONS_KEK_*`, `AI_GATEWAY_API_KEY`, `CRON_SECRET` y `RATE_LIMIT_PEPPER`.
+- **Ajustes → Integraciones:** solo el Presidente (permiso `integraciones`); campos vacíos conservan lo guardado; nunca se renderiza un secreto (solo los últimos 4, y un valor de 4 caracteres o menos se enmascara por completo); el `verify_token` también se muestra solo por sus últimos 4 porque lo elige la ONG.
+- **Enlaces del bot:** `getTenantSiteBase` con caché de 30 s y filtro de estado de la ONG; sigue fallando cerrado (`string | null`).
+
+**Qué sigue**
+
+- **Antes de producción (del usuario):** generar y guardar las KEK reales y cargarlas en Vercel; respaldo, verificación de `pgcrypto` en `extensions`, `db push` de 0046 y 0047; cutover de TGG en el orden de `docs/runbooks/integraciones-meta.md`; elegir el modelo de app de Meta por ONG (§15); una prueba con Meta real.
+- **Fase 6:** panel de plataforma, alta de ONG (con fila de `tenant_branding`), suspensión y purga, `plans` y UI de límites y consumo, alertas persistentes.
+- **Fase 7:** endurecimiento (ver los diferidos del informe de la F5) y piloto con una segunda ONG real.
+- Pendiente de la fase: la review final de rama con opus (una sola ola de fixes).
+
