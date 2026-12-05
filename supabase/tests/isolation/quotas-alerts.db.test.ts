@@ -80,7 +80,7 @@ describe("quota_usage", () => {
     expect({ staff: ub.staff, members: ub.members }).toEqual(await exp(B));
     expect(Number(ua.staff)).toBeGreaterThan(0);
     expect(Number(ua.members)).toBeGreaterThan(0);
-    const base = (await db.query("select coalesce(sum((metadata->>'size')::bigint),0) as s from storage.objects where name like $1 and name not like $2", [`${A}/%`, `${A}/qa-%`])).rows[0].s;
+    const base = (await db.query("select coalesce(sum((metadata->>'size')::bigint),0) as s from storage.objects where bucket_id <> 'platform-exports' and name like $1 and name not like $2", [`${A}/%`, `${A}/qa-%`])).rows[0].s;
     expect(Number(ua.storage_bytes)).toBe(Number(base) + 1234);
     expect(Number(ub.storage_bytes)).toBeGreaterThanOrEqual(999_999);
     expect(Number(ub.storage_bytes)).not.toBe(Number(ua.storage_bytes));
