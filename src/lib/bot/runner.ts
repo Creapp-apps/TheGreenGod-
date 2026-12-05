@@ -5,7 +5,7 @@ import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { getOngTextVars } from "@/lib/brand/ong-text";
 import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { recordOutbound } from "@/lib/meta/inbox";
-import { sendMessage } from "@/lib/meta/send";
+import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
 import { resolveContactId } from "@/lib/socios/contacts";
 import {
@@ -408,7 +408,7 @@ export async function runBot(
   } else {
     for (const m of out) {
       try {
-        const res = await sendMessage(conv.channel, conv.external_id, m);
+        const res = await sendMessageForTenant(tenantId, conv.channel, conv.external_id, m);
         if (!res.ok) {
           console.error("[bot] sendMessage falló", res.error);
           failed = true;

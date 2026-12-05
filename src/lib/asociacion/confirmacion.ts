@@ -4,7 +4,7 @@ import { getOngTextVars } from "@/lib/brand/ong-text";
 import { COPY } from "@/lib/bot/copy";
 import { fillOutMessage, renderPlainText, type OutMessage } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
-import { sendMessage } from "@/lib/meta/send";
+import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 import type { Channel } from "@/lib/meta/types";
 import type { TenantDb } from "@/lib/tenant/db";
 
@@ -22,7 +22,7 @@ export type ConfirmacionDeps = {
 
 /** Dependencias reales: la bandeja se escribe en la ONG del cliente de datos (getTenantDb expone `tenantId`). */
 function realDeps(tenantId: string): ConfirmacionDeps {
-  return { send: sendMessage, record: (p) => recordOutbound(tenantId, p), now: () => new Date() };
+  return { send: (channel, to, m) => sendMessageForTenant(tenantId, channel, to, m), record: (p) => recordOutbound(tenantId, p), now: () => new Date() };
 }
 
 export async function enviarConfirmacionFirma(

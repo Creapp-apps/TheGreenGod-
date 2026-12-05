@@ -42,3 +42,13 @@ describe("instagram-poll", () => {
     expect(ev.message).toEqual({ mid: "m1", text: "Hola" });
   });
 });
+
+describe("pollInstagram sin igUserId", () => {
+  it("devuelve 0 sin llamar a Meta", async () => {
+    const f = vi.fn();
+    vi.stubGlobal("fetch", f);
+    const { pollInstagram } = await import("./instagram-poll");
+    expect(await pollInstagram("t1", { appSecret: "s", verifyToken: "v", graphToken: "g" })).toBe(0);
+    expect(f).not.toHaveBeenCalled();
+  });
+});

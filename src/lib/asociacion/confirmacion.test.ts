@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/meta/send", () => ({ sendMessage: vi.fn() }));
+vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: vi.fn() }));
 vi.mock("@/lib/brand/ong-text", async (orig) => ({
   ...(await orig<object>()),
   getOngTextVars: async () => ({ name: "ONG B", legalName: null, email: null, phone: null, address: null }),

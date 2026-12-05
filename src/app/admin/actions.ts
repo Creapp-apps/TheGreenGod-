@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getTenantDb } from "@/lib/tenant/db";
-import { sendText } from "@/lib/meta/send";
+import { sendTextForTenant } from "@/lib/meta/send-for-tenant";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { requirePermission } from "@/lib/auth/roles";
 import { can, normalizeRole } from "@/lib/auth/permissions";
@@ -94,7 +94,7 @@ export async function sendReply(
     .eq("id", conversationId);
   if (takeErr) return { ok: false, error: "No se pudo tomar la conversación." };
 
-  const sent = await sendText(conv.channel as Channel, conv.external_id, body);
+  const sent = await sendTextForTenant(me.tenantId, conv.channel as Channel, conv.external_id, body);
   if (!sent.ok) return { ok: false, error: friendlySendError(sent.error) };
 
   // El mensaje ya salió: un fallo al registrarlo no debe tirar la acción.

@@ -6,10 +6,13 @@ vi.mock("@/lib/bot/runner", () => ({ maybeRunBot: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: vi.fn() }));
 vi.mock("./ig-profile", () => ({ fetchIgProfile: vi.fn(async () => null) }));
+const bumpUsage = vi.hoisted(() => vi.fn(async () => ({ level: "ok", monthTotal: 1, limit: null })));
+vi.mock("@/lib/usage/usage", () => ({ bumpUsage }));
 
 import { handleEvent } from "./receive";
 import { maybeRunBot } from "@/lib/bot/runner";
 
+const CREDS = { appSecret: "s", verifyToken: "v", graphToken: "g" };
 const TA = "11111111-1111-4111-8111-111111111111";
 
 const waPayload = (id: string) => ({
@@ -41,7 +44,7 @@ describe("handleEvent", () => {
   beforeEach(() => recordInbound.mockReset());
 
   test("WhatsApp text entrante llama recordInbound una vez", async () => {
-    await handleEvent(TA, waPayload("wamid.1"));
+    await handleEvent(TA, CREDS, waPayload("wamid.1"));
     expect(recordInbound).toHaveBeenCalledTimes(1);
     expect(recordInbound).toHaveBeenCalledWith(
       TA,
@@ -64,14 +67,24 @@ describe("handleEvent: la ONG llega por parámetro y se usa en todo", () => {
   test("el bot corre con la misma ONG que guardó el mensaje; ids de ONG del payload se ignoran", async () => {
     const OTRA = "22222222-2222-4222-8222-222222222222";
     const payload = { ...waPayload("wamid.7"), tenant_id: OTRA, entry: [{ ...waPayload("wamid.7").entry[0], tenant_id: OTRA }] };
-    await handleEvent(TA, payload);
+    await handleEvent(TA, CREDS, payload);
     expect(recordInbound.mock.calls[0][0]).toBe(TA);
     expect(vi.mocked(maybeRunBot).mock.calls[0][0]).toBe(TA);
     expect(JSON.stringify([...recordInbound.mock.calls, ...vi.mocked(maybeRunBot).mock.calls])).not.toContain(OTRA);
   });
 
+  test("mensaje nuevo suma messages_in de la ONG; duplicado no", async () => {
+    bumpUsage.mockClear();
+    await handleEvent(TA, CREDS, waPayload("wamid.8"));
+    expect(bumpUsage).toHaveBeenCalledWith(TA, "messages_in");
+    bumpUsage.mockClear();
+    recordInbound.mockResolvedValue(false);
+    await handleEvent(TA, CREDS, waPayload("wamid.8"));
+    expect(bumpUsage).not.toHaveBeenCalled();
+  });
+
   test("objetos que no son mensajería (page, otros) se ignoran sin escribir", async () => {
-    await handleEvent(TA, { object: "page", entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m", text: "x" } }] }] });
+    await handleEvent(TA, CREDS, { object: "page", entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m", text: "x" } }] }] });
     expect(recordInbound).not.toHaveBeenCalled();
   });
 });

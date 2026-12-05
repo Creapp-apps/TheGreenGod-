@@ -2,6 +2,8 @@ import { recordInbound } from "./inbox";
 import { fetchIgProfile } from "./ig-profile";
 import { getTenantDb } from "@/lib/tenant/db";
 import { parseWhatsAppMessage } from "./whatsapp-inbound";
+import { bumpUsage } from "@/lib/usage/usage";
+import type { MetaCreds } from "@/lib/integrations/meta";
 import { maybeRunBot } from "@/lib/bot/runner";
 import type { Channel } from "./types";
 
@@ -16,6 +18,7 @@ import type { Channel } from "./types";
 async function ingest(tenantId: string, msg: Parameters<typeof recordInbound>[1]): Promise<void> {
   const isNew = await recordInbound(tenantId, msg);
   if (!isNew) return;
+  await bumpUsage(tenantId, "messages_in");
   try {
     await maybeRunBot(tenantId, msg.channel, msg.externalId, msg.text ?? null, msg.interactiveId ?? null, msg.messageExternalId ?? null);
   } catch (e) {
@@ -23,18 +26,18 @@ async function ingest(tenantId: string, msg: Parameters<typeof recordInbound>[1]
   }
 }
 
-// `tenantId` lo resuelve el llamador (resolveInboundTenant en el webhook; el sondeo de Instagram usa la ONG de
+// `tenantId` y `creds` los resuelve el llamador (la integración de la URL del webhook; el sondeo de Instagram usa la ONG de
 // sus credenciales): nunca sale del contenido del payload.
-export async function handleEvent(tenantId: string, payload: any): Promise<void> {
+export async function handleEvent(tenantId: string, creds: MetaCreds, payload: any): Promise<void> {
   const object = payload?.object;
   if (object === "whatsapp_business_account") return handleWhatsApp(tenantId, payload);
-  if (object === "instagram") return handleMessaging(tenantId, payload, "instagram");
+  if (object === "instagram") return handleMessaging(tenantId, creds, payload, "instagram");
   // Messenger ya no se usa: se ignora a propósito.
   // otros objects (p. ej. suscripciones de campos no-mensajería) se ignoran.
 }
 
 // Instagram + Messenger comparten el array entry[].messaging[].
-async function handleMessaging(tenantId: string, payload: any, channel: Channel): Promise<void> {
+async function handleMessaging(tenantId: string, creds: MetaCreds, payload: any, channel: Channel): Promise<void> {
   for (const entry of payload.entry ?? []) {
     for (const ev of entry.messaging ?? []) {
       const m = ev.message;
@@ -54,7 +57,7 @@ async function handleMessaging(tenantId: string, payload: any, channel: Channel)
           .eq("channel", channel)
           .eq("external_id", String(senderId))
           .maybeSingle();
-        if (!known?.contact_handle) profile = await fetchIgProfile(String(senderId));
+        if (!known?.contact_handle) profile = await fetchIgProfile(creds, String(senderId));
       }
 
       await ingest(tenantId, {

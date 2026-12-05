@@ -59,7 +59,7 @@ const sendMessage = vi.fn();
 const recordOutbound = vi.fn();
 const getTenantDb = vi.fn();
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: (...a: any[]) => getTenantDb(...a) }));
-vi.mock("@/lib/meta/send", () => ({ sendMessage: (...a: any[]) => sendMessage(...a) }));
+vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: (...a: any[]) => sendMessage(...a) }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: (...a: any[]) => recordOutbound(...a) }));
 
 import { GET } from "./route";
@@ -120,7 +120,6 @@ describe("GET /api/cron/inactividad", () => {
   });
 
   it("opera solo sobre LEGACY_INTEGRATION_TENANT_ID y la respuesta no incluye credenciales ni ids", async () => {
-    process.env.META_GRAPH_TOKEN = "tok-secreto";
     table = [conv()];
     const res = await run();
     const text = JSON.stringify(await res.json());
@@ -128,8 +127,6 @@ describe("GET /api/cron/inactividad", () => {
     expect(getTenantDb).toHaveBeenCalled();
     expect(recordOutbound.mock.calls.every(([id]) => id === LEGACY_INTEGRATION_TENANT_ID)).toBe(true);
     expect(text).toBe('{"nudged":1,"closed":0}');
-    expect(text).not.toContain("tok-secreto");
-    delete process.env.META_GRAPH_TOKEN;
   });
 
   describe("aviso", () => {
@@ -139,7 +136,7 @@ describe("GET /api/cron/inactividad", () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ nudged: 1, closed: 0 });
       expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadAviso });
+      expect(sendMessage).toHaveBeenCalledWith(LEGACY_INTEGRATION_TENANT_ID, "whatsapp", "5491122334455", { body: COPY.inactividadAviso });
       expect(recordOutbound).toHaveBeenCalledWith(
         LEGACY_INTEGRATION_TENANT_ID,
         expect.objectContaining({ conversationId: "c1", text: COPY.inactividadAviso, messageExternalId: "w1" }),
@@ -310,7 +307,7 @@ describe("GET /api/cron/inactividad", () => {
       const s = JSON.parse(r.bot_state);
       expect(s).toMatchObject({ state: "fin", answers: {}, touchedAt: NOW.toISOString() });
       expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledWith("whatsapp", "5491122334455", { body: COPY.inactividadCierre });
+      expect(sendMessage).toHaveBeenCalledWith(LEGACY_INTEGRATION_TENANT_ID, "whatsapp", "5491122334455", { body: COPY.inactividadCierre });
       expect(recordOutbound).toHaveBeenCalledWith(
         LEGACY_INTEGRATION_TENANT_ID,
         expect.objectContaining({ conversationId: "c1", text: COPY.inactividadCierre }),

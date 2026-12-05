@@ -8,7 +8,7 @@ import { renderPlainText, type OutMessage } from "@/lib/bot/out-message";
 import { freshSession } from "@/lib/bot/state-machine";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { recordOutbound } from "@/lib/meta/inbox";
-import { sendMessage } from "@/lib/meta/send";
+import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
 import { getTenantDb } from "@/lib/tenant/db";
 
@@ -47,7 +47,7 @@ type Delivery = "ok" | "sendFailed" | "recordFailed";
 async function deliver(c: Candidate, m: OutMessage): Promise<Delivery> {
   let messageId: string | null = null;
   try {
-    const res = await sendMessage("whatsapp", c.external_id, m);
+    const res = await sendMessageForTenant(LEGACY_INTEGRATION_TENANT_ID, "whatsapp", c.external_id, m);
     if (!res.ok) {
       console.error("[cron inactividad] falló un envío");
       return "sendFailed";

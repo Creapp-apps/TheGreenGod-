@@ -1,36 +1,25 @@
 import crypto from "node:crypto";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
+import { verifySignature } from "./verify";
 
 const SECRET = "test-app-secret";
 const BODY = JSON.stringify({ object: "page", entry: [] });
-const hmac = crypto.createHmac("sha256", SECRET).update(BODY).digest("hex");
-
-// config.ts lee META_APP_SECRET al importar: stub + import dinámico.
-async function load() {
-  vi.resetModules();
-  return import("./verify");
-}
+const sig = (secret: string) => "sha256=" + crypto.createHmac("sha256", secret).update(BODY).digest("hex");
 
 describe("verifySignature", () => {
-  beforeEach(() => {
-    vi.stubEnv("META_APP_SECRET", SECRET);
+  test("firma válida -> true", () => {
+    expect(verifySignature(BODY, sig(SECRET), SECRET)).toBe(true);
   });
-  afterEach(() => {
-    vi.unstubAllEnvs();
+  test("con otro secreto -> false", () => {
+    expect(verifySignature(BODY, sig(SECRET), "otro-secreto")).toBe(false);
   });
-
-  test("firma válida -> true", async () => {
-    const { verifySignature } = await load();
-    expect(verifySignature(BODY, "sha256=" + hmac)).toBe(true);
+  test("firma incorrecta -> false", () => {
+    expect(verifySignature(BODY, "sha256=" + "0".repeat(64), SECRET)).toBe(false);
   });
-
-  test("firma incorrecta -> false", async () => {
-    const { verifySignature } = await load();
-    expect(verifySignature(BODY, "sha256=" + "0".repeat(64))).toBe(false);
+  test("header null -> false", () => {
+    expect(verifySignature(BODY, null, SECRET)).toBe(false);
   });
-
-  test("header null -> false", async () => {
-    const { verifySignature } = await load();
-    expect(verifySignature(BODY, null)).toBe(false);
+  test("secreto vacío falla cerrado aunque la firma 'cierre'", () => {
+    expect(verifySignature(BODY, sig(""), "")).toBe(false);
   });
 });

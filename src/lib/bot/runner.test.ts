@@ -97,6 +97,8 @@ function table(name: string) {
 }
 
 const TID = "11111111-1111-4111-8111-111111111111";
+const CREDS = { appSecret: "s", verifyToken: "v", graphToken: "g" };
+vi.mock("@/lib/usage/usage", () => ({ bumpUsage: vi.fn(async () => ({ level: "ok", monthTotal: 0, limit: null })) }));
 const getTenantDb = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb }));
@@ -105,7 +107,7 @@ vi.mock("@/lib/brand/ong-text", () => ({
   getOngTextVars: async () => ({ name: ongVars.name, legalName: null, email: null, phone: null, address: null }),
 }));
 vi.mock("@/lib/platform/tenants", () => ({ getTenantSiteBase: async () => "https://ong-b.example" }));
-vi.mock("@/lib/meta/send", () => ({ sendMessage }));
+vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: sendMessage }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound, recordInbound: vi.fn() }));
 vi.mock("./nlu", async (importOriginal) => ({ ...(await importOriginal<typeof import("./nlu")>()), classifyReply }));
 
@@ -157,7 +159,7 @@ function seedConv(over: Row = {}) {
 }
 
 /** Mensajes enviados (OutMessage) en orden. */
-const sentMsgs = (): OutMessage[] => sendMessage.mock.calls.map((c) => c[2] as OutMessage);
+const sentMsgs = (): OutMessage[] => sendMessage.mock.calls.map((c) => c[3] as OutMessage);
 /** Texto de todos los mensajes enviados, para matchear. */
 const sentText = () => sentMsgs().map(renderPlainText).join("\n\n");
 const botState = () => JSON.parse(db.tables.conversations[0].bot_state as string);
@@ -1146,8 +1148,8 @@ describe("webhook duplicado", () => {
         },
       ],
     };
-    await handleEvent(TID, payload);
-    await handleEvent(TID, payload);
+    await handleEvent(TID, CREDS, payload);
+    await handleEvent(TID, CREDS, payload);
     expect(maybeRunBot).toHaveBeenCalledTimes(1);
     expect(maybeRunBot.mock.calls[0][0]).toBe(TID); // la ONG va primero, siempre
   });
@@ -1158,7 +1160,7 @@ describe("webhook duplicado", () => {
     vi.doMock("./runner", () => ({ maybeRunBot: vi.fn().mockRejectedValue(new Error("boom")) }));
     const { handleEvent } = await import("@/lib/meta/receive");
     await expect(
-      handleEvent(TID, {
+      handleEvent(TID, CREDS, {
         object: "instagram",
         entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m1", text: "hola" } }] }],
       }),

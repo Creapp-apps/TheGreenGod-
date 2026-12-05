@@ -15,7 +15,7 @@ const CB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
 const scoped = vi.hoisted(() => ({ fake: null as unknown, ids: [] as string[] }));
 const requirePermission = vi.hoisted(() => vi.fn(async () => ({ tenantId: "11111111-1111-4111-8111-111111111111" })));
 vi.mock("@/lib/auth/roles", () => ({ requirePermission }));
-vi.mock("@/lib/meta/send", () => ({ sendText }));
+vi.mock("@/lib/meta/send-for-tenant", () => ({ sendTextForTenant: sendText }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("server-only", () => ({}));
@@ -74,7 +74,7 @@ describe("sendReply", () => {
     };
     const res = await sendReply(C1, "hola");
     expect(res.ok).toBe(true);
-    expect(sendText).toHaveBeenCalledWith("whatsapp", "549115", "hola");
+    expect(sendText).toHaveBeenCalledWith(A, "whatsapp", "549115", "hola");
     expect(recordOutbound).toHaveBeenCalledTimes(1);
     expect(recordOutbound.mock.calls[0][0]).toBe(A); // la ONG de la sesión
     expect(updates).toContainEqual({ handled_by: "human", bot_active: false });
@@ -185,7 +185,7 @@ describe("aislamiento por ONG (getTenantDb real sobre fetch simulado)", () => {
     );
     scoped.fake = f.db;
     expect(await sendReply(C1, "hola")).toEqual({ ok: true });
-    expect(sendText).toHaveBeenCalledWith("instagram", "ig", "hola");
+    expect(sendText).toHaveBeenCalledWith(A, "instagram", "ig", "hola");
     expect(recordOutbound.mock.calls[0][0]).toBe(A);
     assertAllScoped(f.requests, A);
   });
