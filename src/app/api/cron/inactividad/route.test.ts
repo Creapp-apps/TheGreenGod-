@@ -5,12 +5,18 @@ vi.mock("server-only", () => ({}));
 
 type Row = Record<string, any>;
 let table: Row[] = [];
+const byTenant: Record<string, Row[]> = {};
+const TID_A = "11111111-1111-4111-8111-111111111111";
+const TID_B = "22222222-2222-4222-8222-222222222222";
+let active: string[] = [TID_A];
+let listFails = false;
 let dbCalls = 0;
 let beforeRelease: (() => void) | null = null;
 let failRelease = false;
 
 // Fake con semántica honesta: el update aplica los filtros y escribe en un solo paso síncrono.
-function makeDb() {
+function makeDb(tid: string = TID_A) {
+  const rows = () => byTenant[tid] ?? table;
   return {
     from(t: string) {
       if (t !== "conversations") throw new Error("tabla inesperada " + t);
@@ -27,7 +33,7 @@ function makeDb() {
         if (failRelease && patch && "bot_nudged_at" in patch && patch.bot_nudged_at === null && !("bot_state" in patch)) {
           return { data: null, error: { message: "boom c1" } };
         }
-        const hit = table.filter((r) => filters.every((f) => f(r)));
+        const hit = rows().filter((r) => filters.every((f) => f(r)));
         if (patch) {
           for (const r of hit) Object.assign(r, patch);
           return { data: hit.map((r) => ({ id: r.id })), error: null };
@@ -60,11 +66,16 @@ const recordOutbound = vi.fn();
 const getTenantDb = vi.fn();
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: (...a: any[]) => getTenantDb(...a) }));
 vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: (...a: any[]) => sendMessage(...a) }));
+vi.mock("@/lib/integrations/service", () => ({
+  listActiveMetaTenants: async () => {
+    if (listFails) throw new Error("boom");
+    return active.map((tenantId) => ({ tenantId, publicIdentifiers: {} }));
+  },
+}));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: (...a: any[]) => recordOutbound(...a) }));
 
 import { GET } from "./route";
 import { COPY } from "@/lib/bot/copy";
-import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -95,7 +106,10 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   process.env.CRON_SECRET = "s3cret";
   dbCalls = 0;
-  getTenantDb.mockReset().mockImplementation(() => makeDb());
+  getTenantDb.mockReset().mockImplementation((id: string) => makeDb(id));
+  for (const k of Object.keys(byTenant)) delete byTenant[k];
+  active = [TID_A];
+  listFails = false;
   beforeRelease = null;
   table = [];
   sendMessage.mockReset().mockResolvedValue({ ok: true, messageId: "w1" });
@@ -119,14 +133,65 @@ describe("GET /api/cron/inactividad", () => {
     expect(table[0].bot_nudged_at).toBeNull();
   });
 
-  it("opera solo sobre LEGACY_INTEGRATION_TENANT_ID y la respuesta no incluye credenciales ni ids", async () => {
+  it("solo procesa ONG de listActiveMetaTenants; la respuesta no contiene tokens ni ids", async () => {
     table = [conv()];
     const res = await run();
     const text = JSON.stringify(await res.json());
-    expect(getTenantDb.mock.calls.every(([id]) => id === LEGACY_INTEGRATION_TENANT_ID)).toBe(true);
+    expect(getTenantDb.mock.calls.every(([id]) => id === TID_A)).toBe(true);
     expect(getTenantDb).toHaveBeenCalled();
-    expect(recordOutbound.mock.calls.every(([id]) => id === LEGACY_INTEGRATION_TENANT_ID)).toBe(true);
-    expect(text).toBe('{"nudged":1,"closed":0}');
+    expect(recordOutbound.mock.calls.every(([id]) => id === TID_A)).toBe(true);
+    expect(text).toBe('{"nudged":1,"closed":0,"failed":0,"skipped":0}');
+  });
+
+  describe("fan-out por ONG", () => {
+    it("una ONG suspendida o sin integración (fuera de la lista) no se procesa", async () => {
+      byTenant[TID_A] = [conv()];
+      byTenant[TID_B] = [conv({ id: "b1" })];
+      active = [TID_A]; // B no figura: suspendida o sin Meta
+      await run();
+      expect(getTenantDb.mock.calls.map(([id]) => id)).toEqual([TID_A]);
+      expect(sendMessage.mock.calls.every(([id]) => id === TID_A)).toBe(true);
+      expect(byTenant[TID_B][0].bot_nudged_at).toBeNull();
+    });
+
+    it("cada ONG usa su propio tenantId para enviar y registrar", async () => {
+      byTenant[TID_A] = [conv()];
+      byTenant[TID_B] = [conv({ id: "b1" })];
+      active = [TID_A, TID_B];
+      expect(await (await run()).json()).toEqual({ nudged: 2, closed: 0, failed: 0, skipped: 0 });
+      expect(sendMessage.mock.calls.map(([id]) => id).sort()).toEqual([TID_A, TID_B]);
+      expect(recordOutbound.mock.calls.map(([id]) => id).sort()).toEqual([TID_A, TID_B]);
+    });
+
+    it("si la ONG A falla, B se procesa", async () => {
+      byTenant[TID_B] = [conv({ id: "b1" })];
+      active = [TID_A, TID_B];
+      getTenantDb.mockImplementation((id: string) => {
+        if (id === TID_A) throw new Error("boom A");
+        return makeDb(id);
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ nudged: 1, closed: 0, failed: 1, skipped: 0 });
+    });
+
+    it("500 si todas fallan o falla el listado", async () => {
+      getTenantDb.mockImplementation(() => {
+        throw new Error("boom");
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await run()).status).toBe(500);
+      listFails = true;
+      expect((await run()).status).toBe(500);
+    });
+
+    it("doble ejecución simultánea de la misma ONG no duplica avisos", async () => {
+      byTenant[TID_A] = [conv()];
+      const [a, b] = await Promise.all([run(), run()]);
+      expect((await a.json()).nudged + (await b.json()).nudged).toBe(1);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("aviso", () => {
@@ -134,11 +199,11 @@ describe("GET /api/cron/inactividad", () => {
       table = [conv()];
       const res = await run();
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ nudged: 1, closed: 0 });
+      expect(await res.json()).toEqual({ nudged: 1, closed: 0, failed: 0, skipped: 0 });
       expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledWith(LEGACY_INTEGRATION_TENANT_ID, "whatsapp", "5491122334455", { body: COPY.inactividadAviso });
+      expect(sendMessage).toHaveBeenCalledWith(TID_A, "whatsapp", "5491122334455", { body: COPY.inactividadAviso });
       expect(recordOutbound).toHaveBeenCalledWith(
-        LEGACY_INTEGRATION_TENANT_ID,
+        TID_A,
         expect.objectContaining({ conversationId: "c1", text: COPY.inactividadAviso, messageExternalId: "w1" }),
       );
       expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
@@ -155,13 +220,13 @@ describe("GET /api/cron/inactividad", () => {
 
     it("espera de 29 min -> sin aviso", async () => {
       table = [conv({ bot_waiting_since: ago(29) })];
-      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(sendMessage).not.toHaveBeenCalled();
     });
 
     it("last_inbound_at de hace 24 h (fuera de ventana) -> sin aviso", async () => {
       table = [conv({ last_inbound_at: ago(24 * 60) })];
-      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(sendMessage).not.toHaveBeenCalled();
     });
 
@@ -181,7 +246,7 @@ describe("GET /api/cron/inactividad", () => {
       ["no WhatsApp", { channel: "instagram" }],
     ])("%s -> ni aviso ni cierre", async (_n, over) => {
       table = [conv({ ...over }), conv({ ...over, id: "c2", bot_nudged_at: ago(6) })];
-      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(sendMessage).not.toHaveBeenCalled();
       expect(recordOutbound).not.toHaveBeenCalled();
     });
@@ -192,7 +257,7 @@ describe("GET /api/cron/inactividad", () => {
       const err = vi.spyOn(console, "error").mockImplementation(() => {});
       const res = await run();
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await res.json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(recordOutbound).not.toHaveBeenCalled();
       expect(table[0].bot_nudged_at).toBeNull();
       expect(JSON.stringify(err.mock.calls)).not.toMatch(/c1|5491122334455/);
@@ -293,23 +358,23 @@ describe("GET /api/cron/inactividad", () => {
     table = [
       conv({ bot_state: JSON.stringify({ state: "a_firma", retries: 0, consent: true, answers: {} }), bot_waiting_since: null }),
     ];
-    expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+    expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
   describe("cierre", () => {
     it("avisada hace 6 min -> cierra: estado fin, nulos y un mensaje", async () => {
       table = [conv({ bot_nudged_at: ago(6) })];
-      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 1 });
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 1, failed: 0, skipped: 0 });
       const r = table[0];
       expect(r.bot_waiting_since).toBeNull();
       expect(r.bot_nudged_at).toBeNull();
       const s = JSON.parse(r.bot_state);
       expect(s).toMatchObject({ state: "fin", answers: {}, touchedAt: NOW.toISOString() });
       expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledWith(LEGACY_INTEGRATION_TENANT_ID, "whatsapp", "5491122334455", { body: COPY.inactividadCierre });
+      expect(sendMessage).toHaveBeenCalledWith(TID_A, "whatsapp", "5491122334455", { body: COPY.inactividadCierre });
       expect(recordOutbound).toHaveBeenCalledWith(
-        LEGACY_INTEGRATION_TENANT_ID,
+        TID_A,
         expect.objectContaining({ conversationId: "c1", text: COPY.inactividadCierre }),
       );
     });
@@ -352,13 +417,13 @@ describe("GET /api/cron/inactividad", () => {
 
     it("avisada hace 4 min -> no cierra", async () => {
       table = [conv({ bot_nudged_at: ago(4) })];
-      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(table[0].bot_waiting_since).not.toBeNull();
     });
 
     it("el paciente contestó (nudged nulo, waiting reciente) -> no cierra", async () => {
       table = [conv({ bot_nudged_at: null, bot_waiting_since: ago(1) })];
-      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await (await run()).json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(sendMessage).not.toHaveBeenCalled();
     });
 
@@ -375,7 +440,7 @@ describe("GET /api/cron/inactividad", () => {
       sendMessage.mockResolvedValue({ ok: false, error: "x" });
       vi.spyOn(console, "error").mockImplementation(() => {});
       const res = await run();
-      expect(await res.json()).toEqual({ nudged: 0, closed: 0 });
+      expect(await res.json()).toEqual({ nudged: 0, closed: 0, failed: 0, skipped: 0 });
       expect(recordOutbound).not.toHaveBeenCalled();
     });
   });

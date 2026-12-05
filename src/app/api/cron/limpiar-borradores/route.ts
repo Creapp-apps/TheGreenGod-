@@ -1,7 +1,9 @@
 export const runtime = "nodejs"; // usa node:crypto (cron-auth)
+export const maxDuration = 60;
 
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
+import { runFanout } from "@/lib/cron/fanout";
 import { listActiveTenantIds } from "@/lib/platform/tenants";
 import { getTenantDb } from "@/lib/tenant/db";
 
@@ -50,19 +52,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "list_failed", deleted: 0 }, { status: 500 });
   }
 
+  const { results, skipped } = await runFanout(
+    { tenantIds, budgetMs: 50_000, perTenantMs: 15_000 },
+    (tenantId) => cleanTenant(tenantId, nowIso, oldIso),
+  );
   let deleted = 0;
   let failed = 0;
-  for (const tenantId of tenantIds) {
-    try {
-      deleted += await cleanTenant(tenantId, nowIso, oldIso);
-    } catch (e) {
-      // Una ONG que falla no frena a las demás. Sin ids ni textos en el log.
-      failed++;
-      console.error("[cron limpiar-borradores] falló una ONG", e instanceof Error ? e.message : "error");
-    }
+  for (const r of results) {
+    if (r.ok) deleted += r.value;
+    else failed++; // sin ids ni textos en el log
   }
 
-  console.log(`[cron limpiar-borradores] ONG: ${tenantIds.length}, borrados: ${deleted}, con error: ${failed}`);
+  console.log(`[cron limpiar-borradores] ONG: ${tenantIds.length}, borrados: ${deleted}, con error: ${failed}, salteadas: ${skipped.length}`);
   // 500 si alguna falló (Vercel lo marca), pero después de intentar todas.
   return NextResponse.json({ deleted, failed }, { status: failed > 0 ? 500 : 200 });
 }
