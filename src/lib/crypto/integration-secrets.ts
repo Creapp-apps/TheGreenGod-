@@ -100,9 +100,9 @@ export function reencryptSecrets(
   return encryptSecrets(tenantId, provider, decryptSecrets(tenantId, provider, bytes, fromVersion));
 }
 
-/** Últimos 4 caracteres, para mostrar "…1234" sin exponer el valor. Un valor de 4 o menos no se revela: devuelve un marcador. */
+/** Últimos 4 caracteres para mostrar "…1234", solo si el secreto tiene 12 o más (si no, mostrarlos revelaría demasiado): devuelve un marcador. */
 export function last4(value: string): string {
-  return value.length > 4 ? value.slice(-4) : "••••";
+  return value.length >= 12 ? value.slice(-4) : "••••";
 }
 
 /** bytea por PostgREST: texto hexadecimal con prefijo \x. */

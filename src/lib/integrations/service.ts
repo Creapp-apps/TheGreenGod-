@@ -41,12 +41,24 @@ const REQUIRED_SECRETS: Record<IntegrationProvider, readonly string[]> = {
   instagram: [],
 };
 
+// Caché de proceso de 15 s. Limitación conocida: solo se invalida en ESTA instancia; las demás instancias del servidor
+// (y el shim legado, que lee por este servicio) siguen viendo el valor viejo hasta 15 s después de guardar,
+// desconectar o rotar. Ver docs/runbooks/integraciones-meta.md.
 const CACHE_TTL_MS = 15_000;
+// Generación por ONG (más una global para el borrado total): una lectura en vuelo que empezó antes de una
+// invalidación no puede volver a poblar el caché con el valor viejo.
+const generations = new Map<string, number>();
+let globalGeneration = 0;
+const generationOf = (tenantId: string) => `${globalGeneration}.${generations.get(tenantId) ?? 0}`;
 const cache = new Map<string, { at: number; value: { row: IntegrationRow; secrets: SecretPayload } | null }>();
 const cacheKey = (tenantId: string, provider: IntegrationProvider) => `${tenantId}|${provider}`;
 
 export function invalidateIntegrationCache(tenantId?: string): void {
-  if (!tenantId) return cache.clear();
+  if (!tenantId) {
+    globalGeneration++;
+    return cache.clear();
+  }
+  generations.set(tenantId, (generations.get(tenantId) ?? 0) + 1);
   for (const k of [...cache.keys()]) if (k.startsWith(`${tenantId}|`)) cache.delete(k);
 }
 
@@ -107,9 +119,10 @@ export async function getIntegrationSecrets(
   const key = cacheKey(tenantId, provider);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value ? structuredClone(hit.value) : null;
+  const gen = generationOf(tenantId);
   const r = await readRow(tenantId, provider);
   const value = r ? toResult(r) : null;
-  cache.set(key, { at: Date.now(), value: value ? structuredClone(value) : null });
+  if (gen === generationOf(tenantId)) cache.set(key, { at: Date.now(), value: value ? structuredClone(value) : null });
   return value;
 }
 

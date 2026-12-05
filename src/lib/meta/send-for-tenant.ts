@@ -1,7 +1,7 @@
 import "server-only";
 import { getMetaCreds } from "@/lib/integrations/meta";
 import { markIntegrationError, markIntegrationOk } from "@/lib/integrations/service";
-import { bumpUsage } from "@/lib/usage/usage";
+import { bumpUsage, peekUsage } from "@/lib/usage/usage";
 import type { OutMessage } from "../bot/out-message";
 import { sendMessage, sendText, type SendResult } from "./send";
 import type { Channel } from "./types";
@@ -15,7 +15,8 @@ async function run(
 ): Promise<TenantSendResult> {
   const creds = await getMetaCreds(tenantId);
   if (!creds) return { ok: false, error: "integration_missing" };
-  const usage = await bumpUsage(tenantId, "messages_out");
+  // Primero se mira el tope sin sumar; el envío se cuenta solo si salió.
+  const usage = await peekUsage(tenantId, "messages_out");
   if (usage.level === "hard") return { ok: false, error: "limit_reached" };
   let res: SendResult;
   try {
@@ -28,6 +29,13 @@ async function run(
     else await markIntegrationError(tenantId, "meta");
   } catch {
     // el estado es informativo: no rompe el envío
+  }
+  if (res.ok) {
+    try {
+      await bumpUsage(tenantId, "messages_out");
+    } catch {
+      // la medición no rompe un envío que ya salió
+    }
   }
   return res;
 }

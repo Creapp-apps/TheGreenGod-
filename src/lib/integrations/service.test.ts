@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Row = Record<string, unknown>;
+let readGate: Promise<void> | null = null;
 const store: { tenant_integrations: Row[]; tenants: Row[] } = { tenant_integrations: [], tenants: [] };
 let seq = 0;
 
@@ -13,7 +14,11 @@ function table(name: keyof typeof store) {
       const filters: [string, unknown][] = [];
       const q = {
         eq(c: string, v: unknown) { filters.push([c, v]); return q; },
-        maybeSingle: async () => ({ data: store[name].find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+        maybeSingle: async () => {
+          const data = structuredClone(store[name].find((r) => filters.every(([c, v]) => r[c] === v)) ?? null);
+          if (name === "tenant_integrations" && readGate) await readGate; // lectura en vuelo con el valor ya leído
+          return { data, error: null };
+        },
       };
       return q;
     },
@@ -77,7 +82,7 @@ describe("servicio de integraciones", () => {
 
   test("secretHints solo trae los últimos 4", async () => {
     const row = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
-    expect(row.secretHints).toEqual({ appSecret: "1234", verifyToken: "5678", graphToken: "ABCD" });
+    expect(row.secretHints).toEqual({ appSecret: "1234", verifyToken: "••••", graphToken: "ABCD" });
     expect(JSON.stringify(row)).not.toContain("app-secret");
   });
 
@@ -130,6 +135,20 @@ describe("servicio de integraciones", () => {
     const row = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
     expect(row.status).toBe("connected");
     expect((await getIntegrationSecrets(A, "meta"))?.secrets).toEqual(FULL);
+  });
+
+  test("una lectura en vuelo no repuebla el caché con el valor viejo tras guardar", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    invalidateIntegrationCache();
+    let release!: () => void;
+    readGate = new Promise<void>((r) => (release = r));
+    const inFlight = getIntegrationSecrets(A, "meta"); // leyó el valor viejo
+    await Promise.resolve();
+    readGate = null;
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { graphToken: "nuevo-token-9999" } });
+    release();
+    expect((await inFlight)?.secrets.graphToken).toBe(FULL.graphToken);
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets.graphToken).toBe("nuevo-token-9999");
   });
 
   test("markIntegrationOk no invalida el caché; el caché devuelve copias", async () => {

@@ -73,6 +73,17 @@ describe("usage_bump", () => {
     expect((await bump(A, "messages_in")).rows[0].month_limit).toBeNull();
   });
 
+  test("p_n 0 devuelve los totales sin sumar; null o negativo se rechazan", async () => {
+    await bump(A, "messages_out", 3);
+    expect((await bump(A, "messages_out", 0)).rows[0].month_total).toBe("3");
+    expect((await bump(B, "messages_out", 0)).rows[0].month_total).toBe("0");
+    const { rows } = await db.query("select count(*)::int n from public.tenant_usage_daily where tenant_id = $1", [B]);
+    expect(rows[0].n).toBe(0);
+    await expect(db.query("select * from public.usage_bump($1, 'messages_out', null)", [A])).rejects.toThrow(/inválid/);
+    await expect(bump(A, "messages_out", -1)).rejects.toThrow(/inválid/);
+    expect((await bump(A, "messages_out", 0)).rows[0].month_total).toBe("3");
+  });
+
   test("métrica inválida o ONG inexistente fallan", async () => {
     await expect(bump(A, "otra")).rejects.toThrow();
     await expect(bump("99999999-9999-4999-8999-999999999999", "messages_out")).rejects.toThrow();

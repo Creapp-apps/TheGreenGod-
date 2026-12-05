@@ -24,6 +24,8 @@ describe("IntegracionesForm", () => {
     const html = render();
     expect(html).toContain("Guardado: ••••9z8y");
     expect(html).toContain("Guardado: ••••1234");
+    // secreto corto: el hint ya es el placeholder, no se duplica
+    expect(render({ ...base, secretHints: { appSecret: "••••" } })).toContain("Guardado: ••••\"");
     expect(html).toMatch(/type="password"/);
     // los campos de secreto nunca llevan value
     expect(html).not.toMatch(/type="password"[^>]*value="[^"]/);

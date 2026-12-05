@@ -6,7 +6,7 @@ let rpcResult: { data: unknown; error: { message: string } | null };
 const rpc = vi.fn(async () => rpcResult);
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ rpc }) }));
 
-import { bumpUsage } from "./usage";
+import { bumpUsage, peekUsage } from "./usage";
 
 const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const reply = (month_total: number, month_limit: number | null, hard_block = false) => {
@@ -70,5 +70,29 @@ describe("bumpUsage", () => {
     rpc.mockRejectedValueOnce(new Error("red"));
     expect((await bumpUsage(T, "messages_out")).level).toBe("ok");
     expect(console.error).toHaveBeenCalled();
+  });
+});
+
+describe("peekUsage", () => {
+  test("llama a usage_bump con p_n 0 (no suma)", async () => {
+    reply(5, 100);
+    await peekUsage(T, "messages_out");
+    expect(rpc).toHaveBeenCalledWith("usage_bump", { p_tenant: T, p_metric: "messages_out", p_n: 0 });
+  });
+
+  test("hard cuando el total ya llegó al tope con hard_block (el próximo envío lo pasaría)", async () => {
+    reply(100, 100, true);
+    expect((await peekUsage(T, "messages_out")).level).toBe("hard");
+    reply(99, 100, true);
+    expect((await peekUsage(T, "messages_out")).level).toBe("soft");
+    reply(100, 100, false);
+    expect((await peekUsage(T, "messages_out")).level).toBe("soft");
+  });
+
+  test("sin tope o con el RPC caído -> ok", async () => {
+    reply(5000, null, true);
+    expect((await peekUsage(T, "messages_out")).level).toBe("ok");
+    rpcResult = { data: null, error: { message: "boom" } };
+    expect((await peekUsage(T, "messages_out")).level).toBe("ok");
   });
 });

@@ -151,7 +151,7 @@ export function IntegracionesForm({ initial }: { initial: IntegrationesInitial }
                   spellCheck={false}
                   className={input}
                   value={secrets[key]}
-                  placeholder={saved ? `Guardado: ••••${saved}` : "Pegá el valor acá"}
+                  placeholder={saved ? `Guardado: ••••${saved === "••••" ? "" : saved}` : "Pegá el valor acá"}
                   onChange={(e) => setSecrets((s) => ({ ...s, [key]: e.target.value }))}
                 />
                 <p className="text-xs text-neutral-500">{hint}</p>

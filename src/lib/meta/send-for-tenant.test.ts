@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const getMetaCreds = vi.hoisted(() => vi.fn());
 const bumpUsage = vi.hoisted(() => vi.fn());
+const peekUsage = vi.hoisted(() => vi.fn());
 const markOk = vi.hoisted(() => vi.fn(async () => {}));
 const markErr = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/lib/integrations/meta", () => ({ getMetaCreds }));
-vi.mock("@/lib/usage/usage", () => ({ bumpUsage }));
+vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("@/lib/integrations/service", () => ({ markIntegrationOk: markOk, markIntegrationError: markErr }));
 
 import { sendMessageForTenant, sendTextForTenant } from "./send-for-tenant";
@@ -19,6 +20,7 @@ describe("send-for-tenant", () => {
   beforeEach(() => {
     getMetaCreds.mockReset().mockImplementation(async (t: string) => credsOf(t === A ? "A" : "B"));
     bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 1, limit: null });
+    peekUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 1, limit: null });
     markOk.mockClear();
     markErr.mockClear();
   });
@@ -30,15 +32,33 @@ describe("send-for-tenant", () => {
     expect(await sendTextForTenant(A, "whatsapp", "549111", "hola")).toEqual({ ok: false, error: "integration_missing" });
     expect(f).not.toHaveBeenCalled();
     expect(bumpUsage).not.toHaveBeenCalled();
+    expect(peekUsage).not.toHaveBeenCalled();
   });
 
-  it("nivel hard devuelve limit_reached y no envía", async () => {
-    bumpUsage.mockResolvedValue({ level: "hard", monthTotal: 11, limit: 10 });
+  it("nivel hard devuelve limit_reached y no envía ni suma", async () => {
+    peekUsage.mockResolvedValue({ level: "hard", monthTotal: 10, limit: 10 });
     const f = vi.fn();
     vi.stubGlobal("fetch", f);
     expect(await sendTextForTenant(A, "whatsapp", "549111", "hola")).toEqual({ ok: false, error: "limit_reached" });
-    expect(bumpUsage).toHaveBeenCalledWith(A, "messages_out");
+    expect(peekUsage).toHaveBeenCalledWith(A, "messages_out");
+    expect(bumpUsage).not.toHaveBeenCalled();
     expect(f).not.toHaveBeenCalled();
+  });
+
+  it("suma 1 messages_out solo después de un envío exitoso", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: "bad" } }) }));
+    await sendTextForTenant(A, "whatsapp", "549111", "hola");
+    expect(bumpUsage).not.toHaveBeenCalled();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ messages: [{ id: "m1" }] }) }));
+    await sendTextForTenant(A, "whatsapp", "549111", "hola");
+    expect(bumpUsage).toHaveBeenCalledTimes(1);
+    expect(bumpUsage).toHaveBeenCalledWith(A, "messages_out");
+  });
+
+  it("si falla la medición posterior, el envío igual es ok", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ messages: [{ id: "m1" }] }) }));
+    bumpUsage.mockRejectedValue(new Error("x"));
+    expect(await sendTextForTenant(A, "whatsapp", "549111", "hola")).toEqual({ ok: true, messageId: "m1" });
   });
 
   it("envío ok marca ok", async () => {

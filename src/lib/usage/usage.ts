@@ -10,11 +10,13 @@ export type UsageLevel = "ok" | "soft" | "hard";
 
 const SOFT_RATIO = 0.8;
 
-export async function bumpUsage(
-  tenantId: string,
-  metric: UsageMetric,
-  n = 1,
-): Promise<{ level: UsageLevel; monthTotal: number; limit: number | null }> {
+type UsageResult = { level: UsageLevel; monthTotal: number; limit: number | null };
+
+/**
+ * Suma n al contador y evalúa el nivel. Con `peek` (n = 0) solo lee: el tope duro se alcanza cuando el total YA llegó
+ * al límite (el próximo envío lo pasaría); sin peek, cuando el total lo supera.
+ */
+async function callUsage(tenantId: string, metric: UsageMetric, n: number, peek: boolean): Promise<UsageResult> {
   try {
     const { data, error } = await createPlatformClient().rpc("usage_bump", { p_tenant: tenantId, p_metric: metric, p_n: n });
     if (error) throw new Error(error.message);
@@ -23,7 +25,7 @@ export async function bumpUsage(
     const monthTotal = Number(r.month_total);
     const limit = r.month_limit == null ? null : Number(r.month_limit);
     if (limit === null) return { level: "ok", monthTotal, limit };
-    if (monthTotal > limit && r.hard_block) return { level: "hard", monthTotal, limit };
+    if ((peek ? monthTotal >= limit : monthTotal > limit) && r.hard_block) return { level: "hard", monthTotal, limit };
     if (monthTotal >= limit * SOFT_RATIO) {
       console.warn(JSON.stringify({ event: "usage_soft_limit", tenant_id: tenantId, metric }));
       return { level: "soft", monthTotal, limit };
@@ -34,6 +36,12 @@ export async function bumpUsage(
     return { level: "ok", monthTotal: 0, limit: null };
   }
 }
+
+/** Suma n (≥ 0) al contador del mes. Para contar DESPUÉS de que la acción ocurrió. */
+export const bumpUsage = (tenantId: string, metric: UsageMetric, n = 1): Promise<UsageResult> => callUsage(tenantId, metric, n, false);
+
+/** Lee el uso del mes sin sumar nada: para decidir ANTES de actuar si el tope duro bloquea. */
+export const peekUsage = (tenantId: string, metric: UsageMetric): Promise<UsageResult> => callUsage(tenantId, metric, 0, true);
 
 const METRICS: UsageMetric[] = ["messages_in", "messages_out", "nlu_calls"];
 

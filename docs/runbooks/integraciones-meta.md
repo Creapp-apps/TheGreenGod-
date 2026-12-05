@@ -80,3 +80,7 @@ Una integración queda en **Con error** cuando no se pueden descifrar sus creden
 6. Si hay que cortar el servicio de una ONG ya mismo: **Desconectar** borra las credenciales cifradas y el bot deja de responder. Es reversible volviendo a cargarlas.
 
 No se edita `tenant_integrations` a mano: los secretos van cifrados y atados a la ONG; usar la pantalla o los scripts.
+
+## Caché de credenciales entre instancias
+
+Las credenciales descifradas se cachean 15 s por proceso y el caché se invalida solo en la instancia que guarda, desconecta o rota. Las demás instancias del servidor siguen usando el valor viejo hasta 15 s después (también el shim legado, que lee por el mismo servicio, tras una desconexión). Es esperado: tras desconectar o rotar, esperá unos 15 s antes de dar el cambio por efectivo.

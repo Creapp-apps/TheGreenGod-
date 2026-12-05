@@ -278,6 +278,19 @@ describe("GET /api/cron/inactividad", () => {
       err.mockRestore();
     });
 
+    it.each(["limit_reached", "integration_missing"])("%s -> conserva el reclamo (no reintenta cada minuto) y no registra", async (error) => {
+      table = [conv()];
+      sendMessage.mockResolvedValue({ ok: false, error });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await run();
+      expect(res.status).toBe(200);
+      expect((await res.json()).nudged).toBe(0);
+      expect(table[0].bot_nudged_at).toBe(NOW.toISOString());
+      expect(recordOutbound).not.toHaveBeenCalled();
+      await run();
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
     it("falla la liberación del reclamo (error devuelto, no lanzado) -> se loguea sin ids", async () => {
       table = [conv()];
       sendMessage.mockResolvedValue({ ok: false, error: "x" });

@@ -62,6 +62,14 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "clave_con_tenant_id",
     why: "Base pública (https://host) por ONG (clave = tenantId), 30 s; no guarda errores de base ni se usa con clientes inyectados.",
   },
+  "src/lib/integrations/service.ts::generations": {
+    class: "clave_con_tenant_id",
+    why: "Contador de invalidaciones por ONG (clave = tenantId); no guarda datos, solo evita que una lectura en vuelo repueble el caché con un valor viejo.",
+  },
+  "src/lib/integrations/service.ts::globalGeneration": {
+    class: "sin_datos_de_ong",
+    why: "Contador numérico de borrados totales del caché de integraciones; no guarda datos de ninguna ONG.",
+  },
   "src/components/publico/landing/smooth-scroll.tsx::lenisRef": {
     class: "sin_datos_de_ong",
     why: "Componente de cliente: referencia a la instancia de Lenis (scroll). No guarda datos.",

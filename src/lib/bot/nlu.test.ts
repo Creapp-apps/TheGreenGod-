@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const bumpUsage = vi.hoisted(() => vi.fn());
+const peekUsage = vi.hoisted(() => vi.fn());
 const generateText = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/usage/usage", () => ({ bumpUsage }));
+vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
 import { classifyReply, detectGlobalIntent, mapLlmResult } from "./nlu";
@@ -21,6 +22,7 @@ const cr = (i: { text: string; options?: BotOption[] }) => classifyReply({ ...i,
 
 beforeEach(() => {
   bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+  peekUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
   generateText.mockReset().mockResolvedValue({ output: { optionId: "renovar" } });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -138,9 +140,18 @@ describe("classifyReply (medición por ONG)", () => {
 
   test("nivel hard → NO_ENTENDIDO sin llamar a generateText", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "key");
-    bumpUsage.mockResolvedValue({ level: "hard", monthTotal: 11, limit: 10 });
+    peekUsage.mockResolvedValue({ level: "hard", monthTotal: 10, limit: 10 });
     expect(await cr({ text: "quiero renovar la mía", options: OPTIONS })).toEqual({ kind: "intent", intent: "no_entendido" });
     expect(generateText).not.toHaveBeenCalled();
+    expect(bumpUsage).not.toHaveBeenCalled();
+  });
+
+  test("si generateText falla no se suma nlu_calls", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "key");
+    generateText.mockRejectedValue(new Error("gateway"));
+    expect(await cr({ text: "quiero renovar la mía", options: OPTIONS })).toEqual({ kind: "intent", intent: "no_entendido" });
+    expect(peekUsage).toHaveBeenCalledWith(TID, "nlu_calls");
+    expect(bumpUsage).not.toHaveBeenCalled();
   });
 
   test("el system prompt contiene el nombre de la ONG y ningún texto de otra", async () => {

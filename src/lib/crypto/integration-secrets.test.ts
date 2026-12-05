@@ -112,10 +112,10 @@ describe("integration-secrets", () => {
   });
 
   test("last4", () => {
-    expect(last4("abcdef1234")).toBe("1234");
-    expect(last4("ab")).not.toContain("ab");
-    expect(last4("abcd")).toBe("••••");
-    expect(last4("abcde")).toBe("bcde");
+    expect(last4("abcdefgh1234")).toBe("1234");
+    expect(last4("abcdefghij1234")).toBe("1234");
+    // menos de 12 caracteres: nunca se muestra parte del secreto
+    for (const short of ["", "ab", "abcd", "abcde", "abcdef1234", "abcdefg1234"]) expect(last4(short)).toBe("••••");
   });
 
   test("KEK base64 mal formada o con otro largo lanza integrations_kek_invalid", () => {

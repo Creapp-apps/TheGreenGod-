@@ -9,6 +9,9 @@
 -- le corresponde (messages_month ↔ messages_out, nlu_month ↔ nlu_calls; messages_in no tiene) y hard_block.
 -- Security definer, search_path fijo, ejecutable solo por service_role: el servidor le pasa la ONG que resolvió del pedido.
 --
+-- p_n tiene que ser ≥ 0 (null o negativo se rechazan); p_n = 0 solo lee los totales sin tocar el contador (el servidor
+-- mira el tope antes de actuar y suma después de que la acción ocurrió).
+--
 -- Reversa: bloque `rollback-0047` en docs/runbooks/tenancy-rollback.md.
 
 begin;
@@ -44,13 +47,18 @@ declare
   lim bigint;
   hb boolean := false;
 begin
+  if p_n is null or p_n < 0 then
+    raise exception 'usage_bump: cantidad inválida' using errcode = 'check_violation';
+  end if;
   if p_metric not in ('messages_in', 'messages_out', 'nlu_calls') then
     raise exception 'usage_bump: métrica inválida' using errcode = 'check_violation';
   end if;
 
-  insert into public.tenant_usage_daily as u (tenant_id, day, metric, value)
-  values (p_tenant, today, p_metric, p_n)
-  on conflict (tenant_id, day, metric) do update set value = u.value + excluded.value;
+  if p_n > 0 then
+    insert into public.tenant_usage_daily as u (tenant_id, day, metric, value)
+    values (p_tenant, today, p_metric, p_n)
+    on conflict (tenant_id, day, metric) do update set value = u.value + excluded.value;
+  end if;
 
   select coalesce(sum(u.value), 0)::bigint into total
   from public.tenant_usage_daily u

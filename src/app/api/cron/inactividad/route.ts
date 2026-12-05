@@ -42,7 +42,7 @@ function stateBeforeClose(raw: string | null | undefined): BotStateId | undefine
   }
 }
 
-type Delivery = "ok" | "sendFailed" | "recordFailed";
+type Delivery = "ok" | "sendFailed" | "blocked" | "recordFailed";
 
 /** Envía y registra el mensaje. Nunca lanza. */
 async function deliver(tenantId: string, c: Candidate, m: OutMessage): Promise<Delivery> {
@@ -50,6 +50,8 @@ async function deliver(tenantId: string, c: Candidate, m: OutMessage): Promise<D
   try {
     const res = await sendMessageForTenant(tenantId, "whatsapp", c.external_id, m);
     if (!res.ok) {
+      // Tope duro o integración caída: no se reintenta cada minuto, se conserva el reclamo.
+      if (res.error === "limit_reached" || res.error === "integration_missing") return "blocked";
       console.error("[cron inactividad] falló un envío");
       return "sendFailed";
     }
