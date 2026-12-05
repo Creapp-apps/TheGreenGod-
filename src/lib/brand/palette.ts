@@ -109,15 +109,19 @@ function normalize(hex: string): string {
 
 const WHITE = "#ffffff";
 
-/** Mejor contraste del texto sobre `primary`: blanco o el color de texto real (`ink`) de la paleta, el que más contraste dé. */
-export function onPrimaryRatio(primary: string, ink: string): number {
-  return Math.max(contrastRatio(WHITE, primary), contrastRatio(ink, primary));
+/**
+ * Contraste del texto sobre `primary`. Hoy los componentes dibujan SIEMPRE texto blanco sobre primary (text-white), así que
+ * se evalúa solo contra blanco. Aceptar primarios claros (válidos con texto oscuro) queda DEFERIDO hasta que los componentes
+ * elijan el color de texto según el primary; recién ahí se puede evaluar contra `ink` también.
+ */
+export function onPrimaryRatio(primary: string): number {
+  return contrastRatio(WHITE, primary);
 }
 
 export function validatePalette(p: BrandPalette): PaletteIssue[] {
   const checks: Array<[PaletteIssue["pair"], number]> = [
     ["onNight/night", contrastRatio(p.onNight, p.night)],
-    ["white/primary", onPrimaryRatio(p.primary, p.ink)], // un primary claro es válido si el texto oscuro (ink) llega a 4.5
+    ["white/primary", onPrimaryRatio(p.primary)],
     ["accent/night", contrastRatio(p.accent, p.night)],
   ];
   const issues: PaletteIssue[] = [];
@@ -166,14 +170,14 @@ function directionAgainst(bg: string): "lighten" | "darken" {
 /**
  * Corrige los pares que no llegan a 4.5. Ajusta el color de primer plano
  * (onNight y accent contra night) y no toca night. Para primary se evalúa el
- * texto blanco y el texto real (ink): solo si ninguno llega a 4.5 se oscurece `primary`.
+ * texto blanco (el que usa la UI): si no llega a 4.5 se oscurece `primary`.
  */
 export function fixPalette(p: BrandPalette): BrandPalette {
   const out = { ...p };
   out.onNight = adjustUntilContrast(out.onNight, out.night, directionAgainst(out.night));
   out.accent = adjustUntilContrast(out.accent, out.night, directionAgainst(out.night));
-  // Con texto blanco o con el texto real (ink): solo se oscurece si ninguno de los dos llega a 4.5.
-  if (onPrimaryRatio(out.primary, out.ink) < MIN_RATIO) out.primary = adjustUntilContrast(out.primary, WHITE, "darken");
+  // Texto blanco fijo (ver onPrimaryRatio): un primary claro se oscurece.
+  if (onPrimaryRatio(out.primary) < MIN_RATIO) out.primary = adjustUntilContrast(out.primary, WHITE, "darken");
   return out;
 }
 

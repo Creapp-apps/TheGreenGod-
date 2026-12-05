@@ -107,16 +107,12 @@ describe("fixPalette", () => {
     expect(fixed.primary).not.toBe("#808080");
     expect(fixed.night).toBe(TGG.night);
   });
-  test("fixPalette evalúa el contraste del texto sobre primary contra el color de texto real, no solo blanco", () => {
-    // amarillo: blanco no llega (1.07) pero el texto oscuro (ink) sí (~14): una ONG con primary claro sigue válida
-    const light = { ...TGG, primary: "#ffff00" };
-    expect(validatePalette(light)).toEqual([]);
-    expect(fixPalette(light).primary).toBe("#ffff00");
-    expect(onPrimaryRatio("#ffff00", TGG.ink)).toBeGreaterThan(4.5);
-    // con un ink claro (poco contraste con el amarillo) vuelve a corregirse
-    const lightInk = { ...TGG, primary: "#ffff00", ink: "#e8e8a0" };
-    expect(validatePalette(lightInk).map((i) => i.pair)).toContain("white/primary");
-    expect(validatePalette(fixPalette(lightInk))).toEqual([]);
+  test("un primary claro se sigue corrigiendo mientras la UI use texto blanco (aceptarlo con texto oscuro queda deferido)", () => {
+    expect(validatePalette({ ...TGG, primary: "#ffff00" }).map((i) => i.pair)).toContain("white/primary");
+    const fixed = fixPalette({ ...TGG, primary: "#ffff00" });
+    expect(fixed.primary).not.toBe("#ffff00");
+    expect(onPrimaryRatio(fixed.primary)).toBeGreaterThanOrEqual(4.5);
+    expect(validatePalette(fixed)).toEqual([]);
   });
   test("accent/night corrige accent", () => {
     const fixed = fixPalette({ ...TGG, accent: "#0f3a2e" });
