@@ -357,9 +357,18 @@ describe("setUserActive", () => {
   test("no puede desactivarse a sí mismo", async () => {
     expect(await setUserActive("p1", false)).toEqual({ ok: false, error: "propio_rol" });
   });
-  test("si falla el bloqueo de Auth, devuelve error (para que la UI avise y se reintente)", async () => {
+  test("setUserActive con fallo de Auth deja profiles como estaba y devuelve error (la UI avisa y se reintenta)", async () => {
     h.authUpdateError = { message: "boom" };
     expect(await setUserActive("a1", false)).toEqual({ ok: false, error: "error" });
+    const ups = ops("profiles", "update");
+    expect(ups.map((o) => (o.payload as { active: boolean }).active)).toEqual([false, true]); // cambió y se revirtió al valor previo
+    expect(ops("doctors", "update")).toHaveLength(0); // la ficha no se toca si el bloqueo no salió
+  });
+  test("reactivar con fallo de Auth revierte a inactivo", async () => {
+    h.profiles = (h.profiles as Profile[]).map((p) => (p.id === "a1" ? { ...p, active: false } : p));
+    h.authUpdateError = { message: "boom" };
+    expect(await setUserActive("a1", true)).toEqual({ ok: false, error: "error" });
+    expect(ops("profiles", "update").map((o) => (o.payload as { active: boolean }).active)).toEqual([true, false]);
   });
   test("si falla tenant_users.disabled_at, devuelve error", async () => {
     h.tenantUsersUpdateError = { code: "XX000" };

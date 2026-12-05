@@ -329,9 +329,16 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   // Desactivar también bloquea el inicio de sesión (ban de Auth + tenant_users.disabled_at, que mira el login
   // por ONG); reactivar lo habilita.
   const access = await setTenantUserAccess(me.tenantId, userId, active);
+  if (!access.ok) {
+    // El bloqueo del login quedó a medias: se revierte el perfil al valor previo para no dejar un usuario "activo" que no
+    // puede entrar (o "inactivo" que sí). Si hasta la reversa falla, se avisa y el Presidente reintenta (el paso es idempotente).
+    const prior = target ? target.active : !active;
+    const { error: revertError } = await db.from("profiles").update({ active: prior }).eq("id", userId).eq("tenant_id", me.tenantId);
+    if (revertError) console.error("[roles] no se pudo revertir el perfil tras un bloqueo fallido", { code: revertError.code });
+    revalidatePath("/admin/ajustes/roles");
+    return { ok: false, error: "error" };
+  }
   await setDoctorActiveFlag(db, me.tenantId, doctorId, active);
   revalidatePath("/admin/ajustes/roles");
-  // El perfil ya cambió, pero el bloqueo del login quedó a medias: se avisa para que el Presidente reintente.
-  if (!access.ok) return { ok: false, error: "error" };
   return { ok: true };
 }

@@ -124,7 +124,7 @@ describe("acciones del detalle de ONG", () => {
     expect(assignPlan).toHaveBeenCalledWith(expect.anything(), T, PLAN);
     expect(await setLimitsAction(undefined, form({ tenantId: T, messagesMonth: "abc", nluMonth: "" }))).toMatchObject({ ok: false });
     expect(await setLimitsAction(undefined, form({ tenantId: T, messagesMonth: "100", nluMonth: "", hardBlock: "on" }))).toMatchObject({ ok: true });
-    expect(setTenantLimitsOverride).toHaveBeenCalledWith(expect.anything(), T, { messagesMonth: 100, nluMonth: null, hardBlock: true });
+    expect(setTenantLimitsOverride).toHaveBeenCalledWith(expect.anything(), T, { messagesMonth: 100, nluMonth: null, staffMax: null, membersMax: null, storageMb: null, hardBlock: true });
     expect(await exportTenantAction(undefined, form({ tenantId: T }))).toMatchObject({ ok: true, url: "https://x/y.zip" });
     expect(await resyncBansAction(undefined, form({ tenantId: T }))).toMatchObject({ ok: true });
     expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "tenant.bans.resync", tenantId: T }));

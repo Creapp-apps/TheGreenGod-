@@ -170,6 +170,15 @@ describe("GET /api/cron/inactividad", () => {
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("integration_missing tampoco se reintenta cada minuto y la corrida igual se marca", async () => {
+    table = [conv()];
+    sendMessage.mockResolvedValue({ ok: false, error: "integration_missing" });
+    await run();
+    await run();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(lastRun.has(TID_A)).toBe(true);
+  });
+
   it("sin cabecera, secret malo o sin CRON_SECRET -> 401 sin DB ni envíos", async () => {
     table = [conv()];
     expect((await GET(req())).status).toBe(401);

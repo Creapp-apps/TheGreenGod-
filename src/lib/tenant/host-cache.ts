@@ -1,5 +1,7 @@
 // Caché por proceso de la resolución Host → ONG. Cada instancia serverless tiene la suya: la invalidación
-// explícita solo alcanza a este proceso; el resto se actualiza por vencimiento (TTL).
+// explícita solo alcanza a este proceso; el resto se actualiza por vencimiento (TTL): `tenant` 30 s, `inactive` y
+// `not_found` 5 s. Sin infraestructura compartida (sin Redis): la RLS (tenant_is_active) corta los datos al instante en
+// todas las instancias, así que el máximo desfase es el del 503/404 de la UI (ver docs/runbooks/plataforma.md).
 
 export type ResolvedTenant = { id: string; slug: string; name: string; host: string };
 
@@ -13,6 +15,8 @@ export type HostResolution =
 
 export const HOST_CACHE_TTL_MS = 30_000;
 export const HOST_CACHE_NEGATIVE_TTL_MS = 5_000;
+/** ONG suspendida/cancelada: vence rápido para que una reactivación hecha en OTRA instancia se vea en segundos (la RLS ya corta los datos al instante). */
+export const HOST_CACHE_INACTIVE_TTL_MS = 5_000;
 export const HOST_CACHE_MAX = 1_000;
 // Límite propio y menor para not_found: hosts inventados (bots, escaneos) llenan solo este lugar
 // y nunca desalojan las ONG reales.
@@ -32,11 +36,14 @@ type Entry = { r: HostResolution; expiresAt: number; tenantId: string | null };
 export function createHostCache(opts: {
   ttlMs: number;
   negativeTtlMs: number;
+  /** TTL de las entradas `inactive`; por defecto HOST_CACHE_INACTIVE_TTL_MS. */
+  inactiveTtlMs?: number;
   maxEntries: number;
   maxNegativeEntries?: number;
   now?: () => number;
 }): HostCache {
   const now = opts.now ?? Date.now;
+  const inactiveTtl = opts.inactiveTtlMs ?? HOST_CACHE_INACTIVE_TTL_MS;
   const maxNegative = opts.maxNegativeEntries ?? Math.min(HOST_CACHE_NEGATIVE_MAX, opts.maxEntries);
   // Dos mapas: resultados reales y not_found. Map conserva el orden de inserción: la primera clave es la más vieja.
   const real = new Map<string, Entry>();
@@ -71,7 +78,7 @@ export function createHostCache(opts: {
         return;
       }
       const id = r.kind === "tenant" || r.kind === "inactive" ? r.tenant.id : (tenantId ?? null);
-      real.set(host, { r, expiresAt: now() + opts.ttlMs, tenantId: id });
+      real.set(host, { r, expiresAt: now() + (r.kind === "inactive" ? inactiveTtl : opts.ttlMs), tenantId: id });
       trim(real, opts.maxEntries);
     },
     invalidateHost(host) {
@@ -102,6 +109,7 @@ const shared = globalThis as typeof globalThis & { __miongHostCache?: HostCache 
 export const hostCache: HostCache = (shared.__miongHostCache ??= createHostCache({
   ttlMs: HOST_CACHE_TTL_MS,
   negativeTtlMs: HOST_CACHE_NEGATIVE_TTL_MS,
+  inactiveTtlMs: HOST_CACHE_INACTIVE_TTL_MS,
   maxEntries: HOST_CACHE_MAX,
   maxNegativeEntries: HOST_CACHE_NEGATIVE_MAX,
 }));

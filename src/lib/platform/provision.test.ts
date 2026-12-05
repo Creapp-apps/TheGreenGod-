@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 // ---- Base falsa en memoria: solo lo que usa provision.ts ----
 type Row = Record<string, unknown>;
 let db: Record<string, Row[]>;
+let failInsertOn: string | null = null;
 const UNIQUE: Record<string, string[][]> = {
   tenants: [["slug"]],
   tenant_users: [["tenant_id", "login_email"]],
@@ -26,6 +27,10 @@ function builder(table: string) {
     const rows = db[table] ?? (db[table] = []);
     if (st.op === "insert" || st.op === "upsert") {
       const row = { ...st.payload! };
+      if (failInsertOn === table) {
+        failInsertOn = null;
+        return { data: null, error: { code: "XX000", message: "cortado" } };
+      }
       if (dupOf(table, row)) {
         if (st.op === "upsert" && st.opts?.ignoreDuplicates) return { data: null, error: null };
         if (st.op === "upsert") {
@@ -66,7 +71,16 @@ function builder(table: string) {
 }
 
 const createUser = vi.fn();
-const deleteUser = vi.fn(async (_id: string) => ({ error: null }));
+// usuarios de Auth en memoria (solo lo que usa ensurePresident)
+const authUsers = new Map<string, { id: string; email: string; app_metadata: Record<string, unknown> }>();
+const getUserById = vi.fn(async (id: string) => {
+  const user = authUsers.get(id);
+  return user ? { data: { user }, error: null } : { data: { user: null }, error: { status: 404, message: "not found" } };
+});
+const deleteUser = vi.fn(async (id: string) => {
+  authUsers.delete(id);
+  return { error: null as null | { message: string } };
+});
 const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
   if (fn === "set_tenant_status") {
     const t = db.tenants.find((r) => r.id === args.p_tenant);
@@ -77,7 +91,7 @@ const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
   return { error: null };
 });
 vi.mock("@/lib/platform/db", () => ({
-  createPlatformClient: () => ({ from: (t: string) => builder(t), rpc: (...a: [string, Record<string, unknown>]) => rpc(...a), auth: { admin: { createUser: (a: unknown) => createUser(a), deleteUser: (id: string) => deleteUser(id) } } }),
+  createPlatformClient: () => ({ from: (t: string) => builder(t), rpc: (...a: [string, Record<string, unknown>]) => rpc(...a), auth: { admin: { createUser: (a: unknown) => createUser(a), deleteUser: (id: string) => deleteUser(id), getUserById: (id: string) => getUserById(id) } } }),
 }));
 
 const createToken = vi.fn();
@@ -113,12 +127,16 @@ beforeEach(() => {
   };
   nextUser = 1;
   createUser.mockReset();
-  createUser.mockImplementation(async () => {
-    const id = `00000000-0000-4000-8000-${String(nextUser++).padStart(12, "0")}`;
+  authUsers.clear();
+  getUserById.mockClear();
+  createUser.mockImplementation(async (a: { id?: string; email: string; app_metadata: Record<string, unknown> }) => {
+    const id = a.id ?? `00000000-0000-4000-8000-${String(nextUser++).padStart(12, "0")}`;
+    authUsers.set(id, { id, email: a.email, app_metadata: a.app_metadata });
     db.profiles.push({ id, tenant_id: [...db.tenants].at(-1)!.id, role: "paciente", active: true });
     return { data: { user: { id } }, error: null };
   });
   deleteUser.mockClear();
+  failInsertOn = null;
   rpc.mockClear();
   send.mockClear();
   requestLinkBase.mockClear();
@@ -260,6 +278,33 @@ describe("falla y reanudación", () => {
     expect(tenants()).toHaveLength(1);
     expect(db.tenant_branding).toHaveLength(1);
     expect(db.business_settings).toHaveLength(4);
+  });
+
+  test("provision cortado tras crear el usuario de Auth lo reutiliza en el reintento y no deja huérfano", async () => {
+    failInsertOn = "tenant_users"; // se corta justo después de crear el usuario de Auth...
+    deleteUser.mockResolvedValueOnce({ error: { message: "caído" } }); // ...y ni siquiera se pudo deshacer
+    const first = await provisionTenant(actor, input);
+    expect(first.status).toBe("provisioning");
+    expect(authUsers.size).toBe(1); // quedó un usuario de Auth sin tenant_users
+    const second = await provisionTenant(actor, input);
+    expect(second.status).toBe("active");
+    expect(createUser).toHaveBeenCalledTimes(1); // no se creó otro
+    expect(authUsers.size).toBe(1);
+    expect(db.tenant_users).toHaveLength(1);
+    expect(db.tenant_users[0].auth_user_id).toBe([...authUsers.keys()][0]);
+    expect(db.tenant_users[0].alias_email).toBe([...authUsers.values()][0].email);
+  });
+
+  test("un usuario de Auth con ese id pero de otra ONG no se reutiliza", async () => {
+    await provisionTenant(actor, input);
+    const [id] = [...authUsers.keys()];
+    db.tenant_users.length = 0;
+    authUsers.get(id)!.app_metadata = { tenant_id: "99999999-9999-4999-8999-999999999999" };
+    createToken.mockClear();
+    db.tenants[1].status = "provisioning";
+    const r = await provisionTenant(actor, input);
+    expect(r.status).toBe("provisioning");
+    expect(r.steps.find((s) => s.step === "president")?.ok).toBe(false);
   });
 
   test("falla al crear el usuario de Auth: provisioning, y el reintento reanuda", async () => {

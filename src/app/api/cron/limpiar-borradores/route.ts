@@ -4,6 +4,7 @@ export const maxDuration = 60;
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { runFanout } from "@/lib/cron/fanout";
+import { rotateForDay } from "@/lib/cron/rotation";
 import { listActiveTenantIds } from "@/lib/platform/tenants";
 import { getTenantDb } from "@/lib/tenant/db";
 
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
 
   let tenantIds: string[];
   try {
-    tenantIds = await listActiveTenantIds();
+    // Rotación diaria: el punto de partida avanza cada día, así las ONG que no entran en el presupuesto de hoy van primero mañana.
+    tenantIds = rotateForDay(await listActiveTenantIds(), now);
   } catch {
     console.error("[cron limpiar-borradores] no se pudo listar las ONG");
     return NextResponse.json({ error: "list_failed", deleted: 0 }, { status: 500 });

@@ -109,6 +109,24 @@ afterEach(() => {
   delete process.env.CRON_SECRET;
 });
 
+describe("GET /api/cron/limpiar-borradores: rotación", () => {
+  it("con 60 ONG y presupuesto para 30 procesa las otras 30 al día siguiente", async () => {
+    activeIds = Array.from({ length: 60 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    onlyFirst = 30;
+    const dia1 = new Set<string>();
+    await GET(req("Bearer s3cret"));
+    for (const id of tenantDbCalls) dia1.add(id);
+    expect(dia1.size).toBe(30);
+    tenantDbCalls.length = 0;
+    vi.setSystemTime(new Date(NOW.getTime() + 24 * 3600_000));
+    await GET(req("Bearer s3cret"));
+    const dia2 = new Set(tenantDbCalls);
+    expect(dia2.size).toBe(30);
+    for (const id of dia2) expect(dia1.has(id)).toBe(false); // las otras 30
+    expect(new Set([...dia1, ...dia2]).size).toBe(60);
+  });
+});
+
 describe("GET /api/cron/limpiar-borradores", () => {
   it("sin cabecera -> 401 y no borra", async () => {
     const res = await GET(req());

@@ -35,7 +35,7 @@ Un rol sin la capacidad recibe 404 (sin huella). Altas de superadmin: `pnpm exec
 
 Desde **ONG → detalle → Controles**; siempre con motivo (mínimo 20 caracteres, sin datos personales: el campo no se revisa contra PII).
 
-- **Suspender:** corta todo al instante en la base (`tenant_is_active`); el sitio responde 503 con la marca de la ONG; las sesiones se bloquean (ban de Auth); se avisa a la ONG por mail sin el motivo. El 503 de la interfaz puede tardar 10 a 30 s en otras instancias de Vercel.
+- **Suspender:** corta todo al instante en la base (`tenant_is_active`); el sitio responde 503 con la marca de la ONG; las sesiones se bloquean (ban de Auth); se avisa a la ONG por mail sin el motivo. El 503 de la interfaz puede tardar hasta 30 s en otras instancias de Vercel (ver «Cachés entre instancias»).
 - **Reactivar:** quita el bloqueo salvo a quienes tienen `disabled_at`. Una ONG cancelada **vencida** o ya purgada no se puede reactivar (`invalid_transition`).
 - **Cancelar:** igual que suspender, y fija `purge_after` (retención de 90 días por defecto). Durante la retención la ONG puede reactivarse. **Exportar antes** (abajo).
 - Si aparece la alerta crítica `auth.ban_sync` (algunos usuarios no se pudieron bloquear o desbloquear): **ONG → detalle → Resincronizar bloqueos** (idempotente), hasta que la alerta se resuelva.
@@ -73,7 +73,19 @@ Desde **ONG → detalle → Controles**; siempre con motivo (mínimo 20 caracter
 
 ## Alertas
 
-**Alertas** (cualquier rol lee; `owner` resuelve). Persistentes y deduplicadas por tipo, ONG y día. Tipos: `purge.failed`, `purge.audit_failed`, `auth.ban_sync`, `usage.limit` (soft/hard) y las del tráfico: webhook con firma inválida o de otra cuenta, integración ilegible, sesión cruzada. Resolver una alerta no la reabre el mismo día en esa instancia. Una alerta crítica requiere acción el mismo día.
+**Alertas** (cualquier rol lee; `owner` resuelve). Persistentes y deduplicadas por tipo, ONG y día. Tipos: `purge.failed`, `purge.audit_failed`, `auth.ban_sync`, `usage.limit` (soft/hard) y las del tráfico: webhook con firma inválida o de otra cuenta, integración ilegible, sesión cruzada. Las alertas se levantan con una sola operación atómica en la base (RPC `raise_platform_alert`): muchos eventos simultáneos suman al mismo contador. Resolver una alerta limpia la memoria corta de esa instancia (1 min): el siguiente evento abre una alerta nueva. Otros tipos: `auth_orphans` (conteo de usuarios de Auth sin ONG ni rol de plataforma) y `branding_table_missing` (falta la migración 0045). Una alerta crítica requiere acción el mismo día.
+
+## Usuarios de Auth huérfanos
+
+Un alta o la creación de un usuario que se corta a la mitad puede dejar un usuario en Auth sin fila en `tenant_users` ni en `platform_admins`. El alta de ONG reutiliza el del mismo Presidente al reintentar (su id sale de la ONG y el email), así que el reintento no deja otro. El cron diario de purga (`/api/cron/purga`) cuenta los huérfanos de más de 1 h y levanta la alerta `auth_orphans`. **Nunca se borran solos.** Chequeo manual: llamar a `findAuthOrphans()` (`src/lib/platform/orphans.ts`) desde un script de plataforma y revisar cada id en el panel de Auth de Supabase antes de eliminar; si el usuario es el de un alta pendiente, repetir el alta con el mismo email en lugar de borrarlo.
+
+## Cachés entre instancias
+
+Sin infraestructura compartida (sin Redis). Cada instancia de Vercel tiene su caché del Host → ONG: las entradas `tenant` duran 30 s y las `inactive` (suspendida o cancelada) y `not_found` duran 5 s; la invalidación explícita (suspender, reactivar, alta, dominio) vacía las del proceso que la hizo, también las `not_found`. La RLS (`tenant_is_active`) corta los datos al instante en todas las instancias: el máximo desfase es el del 503 de la interfaz (y de la reactivación vista desde otra instancia, hasta 5 s).
+
+## Crons
+
+`limpiar-borradores` (diario, 06:00) rota el punto de partida de la lista de ONG cada día (`src/lib/cron/rotation.ts`): las que no entran en el presupuesto de hoy van primero mañana; la respuesta informa cuántas se saltearon. `inactividad` rota por su última corrida y no reintenta cada minuto un envío bloqueado por tope (`limit_reached`) o integración faltante.
 
 ## Auditoría
 

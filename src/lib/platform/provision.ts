@@ -149,6 +149,23 @@ async function resolvePlan(db: Db, planId: string | undefined): Promise<Resolved
   return data as ResolvedPlan;
 }
 
+/** uuid v4 estable derivado de (ONG, email): mismo alta, mismo usuario de Auth. No es un secreto (el login pide contraseña). */
+function presidentAuthId(tenantId: string, email: string): string {
+  const h = createHash("sha256").update(`president\0${tenantId}\0${email}`).digest("hex");
+  const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Alias del usuario de Auth ya creado para este alta, "ajeno" si existe pero no es de esta ONG, o null si no existe. */
+async function reusableAuthUser(db: Db, id: string, tenantId: string): Promise<string | "ajeno" | null> {
+  const got = await db.auth.admin.getUserById(id);
+  const user = got.data?.user;
+  if (got.error || !user) return null;
+  const meta = (user.app_metadata ?? {}) as { tenant_id?: string };
+  if (meta.tenant_id !== tenantId || !user.email || !isAlias(user.email)) return "ajeno";
+  return user.email;
+}
+
 /** Paso 8. Devuelve el enlace de invitación a mostrar (null si salió por mail o si la invitación ya se usó). */
 async function ensurePresident(db: Db, tenantId: string, slug: string, name: string, email: string, presidentName: string): Promise<string | null> {
   const found = await db.from("tenant_users").select("auth_user_id").eq("tenant_id", tenantId).eq("login_email", email).maybeSingle();
@@ -156,19 +173,34 @@ async function ensurePresident(db: Db, tenantId: string, slug: string, name: str
   let userId = (found.data as { auth_user_id: string } | null)?.auth_user_id ?? null;
 
   if (!userId) {
-    const alias = buildAlias(tenantId, randomUUID());
-    const created = await db.auth.admin.createUser({
-      email: alias,
-      password: randomBytes(32).toString("base64url"), // nadie la conoce: la persona elige la suya con el enlace
-      email_confirm: true,
-      user_metadata: { full_name: presidentName },
-      app_metadata: { tenant_id: tenantId },
-    });
-    if (created.error || !created.data?.user) fail("auth");
-    userId = created.data.user.id;
+    // Id DETERMINISTA por (ONG, email): si un intento anterior creó el usuario de Auth y se cortó antes de la fila de
+    // tenant_users, el reintento lo encuentra y lo reutiliza (con su alias) en vez de crear otro y dejar un huérfano.
+    const wantedId = presidentAuthId(tenantId, email);
+    let alias: string | null = null;
+    const reuse = await reusableAuthUser(db, wantedId, tenantId);
+    if (reuse === "ajeno") fail("auth", "usuario_ajeno");
+    if (reuse) alias = reuse;
+    if (!alias) {
+      const fresh = buildAlias(tenantId, randomUUID());
+      const created = await db.auth.admin.createUser({
+        id: wantedId,
+        email: fresh,
+        password: randomBytes(32).toString("base64url"), // nadie la conoce: la persona elige la suya con el enlace
+        email_confirm: true,
+        user_metadata: { full_name: presidentName },
+        app_metadata: { tenant_id: tenantId },
+      });
+      if (created.error || !created.data?.user) {
+        // carrera con otro intento del mismo alta: si ya existe, se usa
+        const again = await reusableAuthUser(db, wantedId, tenantId);
+        if (!again || again === "ajeno") fail("auth");
+        alias = again;
+      } else alias = fresh;
+    }
+    userId = wantedId;
     const tu = await db.from("tenant_users").insert({ auth_user_id: userId, tenant_id: tenantId, login_email: email, alias_email: alias });
     if (tu.error) {
-      // sin la fila de tenant_users el usuario de Auth quedaría huérfano: se deshace para que el reintento parta limpio
+      // sin la fila de tenant_users el usuario de Auth quedaría huérfano: se intenta deshacer; si no se puede, el reintento lo reutiliza
       await db.auth.admin.deleteUser(userId).catch(() => {});
       fail("tenant_users", tu.error.code);
     }

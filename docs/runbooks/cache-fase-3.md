@@ -20,7 +20,7 @@ Hoy el repo **no usa** `unstable_cache`, `"use cache"`, `cacheTag/cacheLife`, `f
 | `lib/auth/roles.ts` `checkSession`, `requireUser`, `getProfile` | React `cache()` | por request (`getProfile` además lleva `tenantId`) |
 | `lib/site-copy/public.ts` `getSiteCopy` | React `cache()` sin argumentos | por request: la ONG sale de `requestTenantDb()`; React descarta la entrada al terminar el render, no se comparte entre requests ni ONG |
 | `lib/tenant/db.ts` `tokenCache`, `activeCache`; `lib/tenant/storage.ts` `activeCache` | Map de proceso | clave = `tenantId` |
-| `lib/tenant/host-cache.ts` `hostCache` | Map de proceso (dentro de `createHostCache`) | clave = Host (resuelve a una ONG), invalidable por ONG |
+| `lib/tenant/host-cache.ts` `hostCache` | Map de proceso (dentro de `createHostCache`) | clave = Host (resuelve a una ONG), invalidable por ONG; TTL `tenant` 30 s, `inactive` y `not_found` 5 s |
 | `lead-drawer.tsx` `drawerCache`, `smooth-scroll.tsx` `lenisRef`, `use-persistent.ts` `listeners` | estado de cliente | navegador, una sola ONG; sin datos de ONG |
 | `identity/throttle.ts` `failureCalls`, `publico/anti-abuso.ts` `avisoPepperEmitido` | contador / bandera | sin datos de ONG |
 | 29 `export const dynamic = "force-dynamic"` (panel, layout público, turnos, rutas) | segmento | dinámico, sin caché |

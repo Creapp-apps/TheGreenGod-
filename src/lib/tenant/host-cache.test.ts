@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   createHostCache,
+  HOST_CACHE_INACTIVE_TTL_MS,
   HOST_CACHE_MAX,
   HOST_CACHE_NEGATIVE_MAX,
   HOST_CACHE_NEGATIVE_TTL_MS,
@@ -34,6 +35,19 @@ describe("hostCache", () => {
     expect(cache.get("a.test")).toBeDefined();
     at(30_000);
     expect(cache.get("a.test")).toBeUndefined();
+  });
+
+  test("host-cache inactive vence a los 5 s (tenant sigue en 30 s)", () => {
+    const { cache, at } = make();
+    expect(HOST_CACHE_INACTIVE_TTL_MS).toBe(5_000);
+    at(0);
+    cache.set("a.test", { kind: "inactive", tenant: { id: "a", slug: "a", name: "A", host: "a.test" } });
+    cache.set("b.test", tenant("b", "b.test"));
+    at(4_999);
+    expect(cache.get("a.test")).toBeDefined();
+    at(5_000);
+    expect(cache.get("a.test")).toBeUndefined();
+    expect(cache.get("b.test")).toBeDefined();
   });
 
   test("invalidateTenant borra todos los hosts de esa ONG", () => {

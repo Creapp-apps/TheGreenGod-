@@ -40,6 +40,6 @@ describe("savePlanAction", () => {
     expect(await savePlanAction(undefined, form({ name: "Pro", messagesMonth: "-1" }))).toMatchObject({ ok: false });
     expect(upsertPlan).not.toHaveBeenCalled();
     expect(await savePlanAction(undefined, form({ name: "Pro", messagesMonth: "", nluMonth: "50", active: "on" }))).toEqual({ ok: true, message: "Plan creado." });
-    expect(upsertPlan).toHaveBeenCalledWith(expect.anything(), { id: undefined, name: "Pro", messagesMonth: null, nluMonth: 50, hardBlock: false, active: true });
+    expect(upsertPlan).toHaveBeenCalledWith(expect.anything(), { id: undefined, name: "Pro", messagesMonth: null, nluMonth: 50, staffMax: null, membersMax: null, storageMb: null, hardBlock: false, active: true });
   });
 });

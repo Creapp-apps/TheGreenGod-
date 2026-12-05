@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { runFanout } from "@/lib/cron/fanout";
 import { raiseAlert } from "@/lib/platform/alerts";
+import { reportAuthOrphans } from "@/lib/platform/orphans";
 import { listPurgeableTenantIds, purgeTenant, PURGE_MAX_PER_RUN } from "@/lib/platform/purge";
 
 // Purga diaria de las ONG canceladas con el plazo de retención vencido (spec de la Fase 6). Vercel Cron llama con
@@ -34,6 +35,8 @@ export async function GET(request: Request) {
   for (const r of results) {
     if (!r.ok) await raiseAlert({ kind: "purge.failed", severity: "critical", tenantId: r.tenantId, dedupeKey: `purge:${r.tenantId}:${day}` }).catch(() => {});
   }
+  // revisión diaria de usuarios de Auth huérfanos (alta cortada a la mitad): solo avisa, nunca borra ni frena la purga
+  await reportAuthOrphans().catch(() => console.error("[cron purga] no se pudo revisar los usuarios huérfanos de Auth"));
   const purged = results.filter((r) => r.ok).length;
   const failed = results.length - purged;
   console.log(`[cron purga] candidatas: ${tenantIds.length}, purgadas: ${purged}, con error: ${failed}, salteadas: ${skipped.length}`);

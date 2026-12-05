@@ -28,6 +28,9 @@ vi.mock("@/lib/platform/purge", () => ({
 const raiseAlert = vi.fn(async (..._a: unknown[]) => {});
 vi.mock("@/lib/platform/alerts", () => ({ raiseAlert: (...a: unknown[]) => raiseAlert(...a) }));
 
+const reportAuthOrphans = vi.fn(async () => 0);
+vi.mock("@/lib/platform/orphans", () => ({ reportAuthOrphans: () => reportAuthOrphans() }));
+
 import { GET } from "./route";
 
 const req = (auth?: string) => new Request("http://x/api/cron/purga", { headers: auth ? { authorization: auth } : {} });
