@@ -15,15 +15,16 @@ vi.mock("@/lib/tenant/storage", () => ({
     },
   }),
 }));
-const names = vi.hoisted(() => ({ calls: [] as string[] }));
+const names = vi.hoisted(() => ({ calls: [] as string[], fail: false }));
 vi.mock("@/lib/platform/tenants", () => ({
   getTenantNameById: async (id: string) => {
     names.calls.push(id);
+    if (names.fail) throw new Error("denegada");
     return `Nombre de ${id.slice(0, 4)}`;
   },
 }));
 
-const { brandingFromRow, getBranding, getBrandingForTenant, saveBranding, COLOR_COLUMNS } = await import("./branding");
+const { brandingFromRow, getBranding, getBrandingForTenant, getBrandingForDocument, saveBranding, COLOR_COLUMNS } = await import("./branding");
 const { BASE_PALETTE, MIONG_BRAND } = await import("./defaults");
 const { validatePalette } = await import("./palette");
 
@@ -174,6 +175,23 @@ describe("getBranding / getBrandingForTenant (por pedido, con getTenantDb de la 
     expect((await getBrandingForTenant(TENANT_A)).displayName).toBe("Propia");
     expect(names.calls).toEqual([]);
     expect((await getBrandingForTenant(PLATFORM_TENANT_ID)).displayName).toBe("MiONG");
+  });
+});
+
+describe("getBrandingForDocument", () => {
+  test("si la lectura de marca falla: marca neutra MiONG (con el tenantId pedido), sin lanzar", async () => {
+    names.fail = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const b = await getBrandingForDocument(TENANT_A);
+      expect(b.displayName).toBe("MiONG");
+      expect(b.tenantId).toBe(TENANT_A);
+      expect(b.logoMarkUrl).toBeNull();
+      expect(JSON.stringify(err.mock.calls)).not.toContain(TENANT_A);
+    } finally {
+      names.fail = false;
+      err.mockRestore();
+    }
   });
 });
 

@@ -32,7 +32,7 @@ vi.mock("@/lib/tenant/db", async (orig) => ({
   },
 }));
 vi.mock("@/lib/brand/branding", () => ({
-  getBrandingForTenant: async (id: string) => ({ tenantId: id, displayName: "ONG A", palette: {}, logoMarkUrl: null }),
+  getBrandingForDocument: async (id: string) => ({ tenantId: id, displayName: "ONG A", palette: {}, logoMarkUrl: null }),
 }));
 vi.mock("@/lib/brand/logo-bytes", () => ({ fetchLogoBytes: async () => null }));
 vi.mock("@/lib/dispensario/ticket-pdf", () => ({

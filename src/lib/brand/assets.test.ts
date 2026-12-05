@@ -29,7 +29,11 @@ const bytes = (head: number[], size = 64): ArrayBuffer => {
   b.set(head.slice(0, size));
   return b.buffer;
 };
-const png = (size = 64) => bytes(PNG_SIG, size);
+const IHDR = (w: number, h: number) => [
+  ...PNG_SIG, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+  (w >>> 24) & 255, (w >>> 16) & 255, (w >>> 8) & 255, w & 255, (h >>> 24) & 255, (h >>> 16) & 255, (h >>> 8) & 255, h & 255, 8, 6, 0, 0, 0,
+];
+const png = (size = 64, w = 512, h = 512) => bytes(IHDR(w, h), Math.max(size, 33));
 const jpeg = () => bytes([0xff, 0xd8, 0xff, 0xe0]);
 const webp = () => bytes([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
 const ascii = (s: string) => [...Buffer.from(s)];
@@ -67,6 +71,29 @@ describe("uploadBrandAsset — rechazos (sin llamar a Storage)", () => {
     await expect(uploadBrandAsset(A, "../x" as never, { bytes: png(), type: "image/png" })).rejects.toMatchObject({ code: "kind" });
     await expect(uploadBrandAsset(A, "mark", { bytes: "x" as unknown as ArrayBuffer, type: "image/png" })).rejects.toMatchObject({ code: "tipo" });
     expect(st.calls).toEqual([]);
+  });
+});
+
+describe("uploadBrandAsset — dimensiones", () => {
+  test("PNG 30000x30000 de 100 bytes (cabecera falsa): rechazo con mensaje es-AR y sin llamar a Storage", async () => {
+    const p = uploadBrandAsset(A, "mark", { bytes: png(100, 30000, 30000), type: "image/png" });
+    await expect(p).rejects.toMatchObject({ code: "dimensiones" });
+    await expect(p).rejects.toThrow(/demasiado grande/);
+    expect(st.calls).toEqual([]);
+  });
+  test("lado de 4097 o más de 4 M píxeles: rechazo; 512x512 y 2000x2000 pasan", async () => {
+    await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 4097, 10), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
+    await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 4096, 4096), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
+    await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 512, 512), type: "image/png" })).resolves.toMatch(/\.png$/);
+    await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 2000, 2000), type: "image/png" })).resolves.toMatch(/\.png$/);
+  });
+  test("PNG con IHDR truncado o sin chunk IHDR primero: rechazo", async () => {
+    await expect(uploadBrandAsset(A, "mark", { bytes: bytes(PNG_SIG, 20), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
+    await expect(uploadBrandAsset(A, "mark", { bytes: bytes(IHDR(10, 10).slice(0, 25), 25), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
+  });
+  test("JPEG con SOF gigante: rechazo", async () => {
+    const j = bytes([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x75, 0x30, 0x75, 0x30, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1], 32);
+    await expect(uploadBrandAsset(A, "mark", { bytes: j, type: "image/jpeg" })).rejects.toMatchObject({ code: "dimensiones" });
   });
 });
 

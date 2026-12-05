@@ -88,6 +88,15 @@ describe("endurecimiento", () => {
     expect(timeout).toHaveBeenCalledWith(8000);
   });
 
+  it("fromName sin @ ni : (no se hace pasar por una casilla)", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_123");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await getMailer().send({ ...msg, fromName: "soporte@banco.com: ONG" });
+    const from: string = JSON.parse(fetchMock.mock.calls[0][1].body).from;
+    expect(from.slice(0, -" <no-reply@x.test>".length)).not.toMatch(/[@:]/);
+  });
+
   it("sanea fromName: sin <>\",; ni saltos de línea", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_123");
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });

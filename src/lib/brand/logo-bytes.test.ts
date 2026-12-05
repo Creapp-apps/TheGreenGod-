@@ -10,7 +10,9 @@ vi.mock("@/lib/tenant/storage", () => ({
 }));
 const { fetchLogoBytes } = await import("./logo-bytes");
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const ihdr = (w: number, h: number, extra = 20) =>
+  new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, w >>> 24, (w >>> 16) & 255, (w >>> 8) & 255, w & 255, h >>> 24, (h >>> 16) & 255, (h >>> 8) & 255, h & 255, 8, 6, 0, 0, 0, ...new Array(extra).fill(0)]);
+const PNG = ihdr(512, 512);
 const own = `${BASE}/${A}/brand/mark-${U}.png`;
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -42,6 +44,14 @@ describe("fetchLogoBytes", () => {
     expect(await fetchLogoBytes(own, A)).toBeNull();
     fetchMock.mockResolvedValueOnce(new Response("x", { status: 404 }));
     expect(await fetchLogoBytes(own, A)).toBeNull();
+  });
+  test("PNG 30000x30000 de pocos bytes, lado > 4096 o IHDR truncado: null (sin incrustar)", async () => {
+    for (const bad of [ihdr(30000, 30000, 70), ihdr(4097, 10), ihdr(4096, 4096), new Uint8Array(ihdr(1, 1).slice(0, 20))]) {
+      fetchMock.mockResolvedValueOnce(new Response(bad));
+      expect(await fetchLogoBytes(own, A)).toBeNull();
+    }
+    fetchMock.mockResolvedValueOnce(new Response(ihdr(2000, 2000)));
+    expect(await fetchLogoBytes(own, A)).not.toBeNull();
   });
   test("más de 512 KB: null", async () => {
     const big = new Uint8Array(512_001);

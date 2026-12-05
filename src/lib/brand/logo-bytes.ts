@@ -1,6 +1,6 @@
 import "server-only";
 import { getTenantStorage } from "@/lib/tenant/storage";
-import { BRAND_ASSET_BUCKET, BRAND_ASSET_KINDS, BRAND_ASSET_MAX_BYTES, isBrandAssetPath, sniffImageType } from "./assets";
+import { BRAND_ASSET_BUCKET, BRAND_ASSET_KINDS, BRAND_ASSET_MAX_BYTES, dimensionsOk, imageDimensions, isBrandAssetPath, sniffImageType } from "./assets";
 
 export const LOGO_FETCH_TIMEOUT_MS = 3000;
 const PROBE = "brand/mark-00000000-0000-4000-8000-000000000000.png";
@@ -10,6 +10,7 @@ const PROBE = "brand/mark-00000000-0000-4000-8000-000000000000.png";
  * - la URL tiene que ser http(s), del mismo origen que Storage y con ruta `/<bucket>/<tenantId>/brand/<kind>-<uuid>.<ext>`
  *   de ESTA ONG (isBrandAssetPath): un logo de otra ONG o una URL externa no se pide;
  * - sin redirecciones, con tiempo límite de 3 s y tope de BRAND_ASSET_MAX_BYTES;
+ * - dimensiones de la cabecera dentro del tope (4096 px por lado, 4 M píxeles) antes de incrustar;
  * - solo PNG o JPEG por firma de bytes: pdf-lib no incrusta WebP, así que un logo WebP sale como "sin logo".
  */
 export async function fetchLogoBytes(url: string | null, tenantId: string): Promise<Uint8Array | null> {
@@ -53,7 +54,11 @@ export async function fetchLogoBytes(url: string | null, tenantId: string): Prom
       off += c.byteLength;
     }
     const type = sniffImageType(bytes);
-    return type === "image/png" || type === "image/jpeg" ? bytes : null;
+    if (type !== "image/png" && type !== "image/jpeg") return null;
+    // Antes de que pdf-lib decodifique: una cabecera que declara miles de píxeles por lado (o ilegible) no se incrusta.
+    const dims = imageDimensions(bytes, type);
+    if (!dims ? type === "image/png" : !dimensionsOk(dims)) return null;
+    return bytes;
   } catch {
     return null;
   }

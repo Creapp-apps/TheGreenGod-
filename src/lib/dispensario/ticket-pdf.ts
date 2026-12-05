@@ -94,7 +94,13 @@ export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, bra
     const lh = logo.height * k;
     page.drawImage(logo, { x: MX + 33 - lw / 2, y: H - headH / 2 - lh / 2, width: lw, height: lh });
   }
-  page.drawText(t(orgName), { x: textX, y: H - 44, size: 14, font: serif, color: ON_NIGHT, maxWidth: logo ? 150 : 190 });
+  // Nombre largo: baja la fuente hasta que entre en una línea (mín. 7) y, si aun así no entra, se trunca con "…".
+  const nameMaxW = logo ? 150 : 190;
+  let nameText = t(orgName);
+  let nameSize = 14;
+  while (nameSize > 7 && serif.widthOfTextAtSize(nameText, nameSize) > nameMaxW) nameSize -= 0.5;
+  while (nameText.length > 1 && serif.widthOfTextAtSize(nameText, nameSize) > nameMaxW) nameText = nameText.slice(0, -2) + "…";
+  page.drawText(nameText, { x: textX, y: H - 44, size: nameSize, font: serif, color: ON_NIGHT });
   page.drawText("CLUB SOCIAL DE CULTIVO · ONG", { x: textX, y: H - 60, size: 6.5, font: bold, color: LIME });
   const tag = "COMPROBANTE DE DISPENSA";
   page.drawText(tag, { x: W - MX - bold.widthOfTextAtSize(tag, 6.5), y: H - 40, size: 6.5, font: bold, color: LIME });

@@ -156,6 +156,19 @@ export async function getBrandingForTenant(tenantId: string): Promise<Branding> 
   return loadBranding(tenantId, () => getTenantNameById(tenantId));
 }
 
+/**
+ * Marca para un documento (PDF): si la lectura de la marca falla (incluida una denegación de ONG, ya cubierta por el
+ * permiso verificado antes), el documento sale con la marca neutra MiONG en vez de un 500. Solo cubre la lectura de marca.
+ */
+export async function getBrandingForDocument(tenantId: string): Promise<Branding> {
+  try {
+    return await getBrandingForTenant(tenantId);
+  } catch {
+    console.error("[marca] no se pudo leer la marca para el documento; se usa la neutra");
+    return { ...miongBranding(), tenantId };
+  }
+}
+
 // ── guardar ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type BrandingInput = {

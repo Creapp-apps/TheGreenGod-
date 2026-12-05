@@ -1,6 +1,6 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
-import { getBrandingForTenant } from "@/lib/brand/branding";
+import { getBrandingForDocument } from "@/lib/brand/branding";
 import { buildDeclaracionPdf } from "@/lib/asociacion/declaracion-pdf";
 
 // Declaración jurada firmada del lead, como PDF.
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (error) console.error("[declaracion] lectura falló", { id, error });
   if (!data?.dj_firma || !data.dj_texto) return new Response("Este lead no tiene declaración jurada firmada.", { status: 404 });
 
-  const brand = await getBrandingForTenant(tenantId);
+  const brand = await getBrandingForDocument(tenantId);
   const bytes = await buildDeclaracionPdf({
     orgName: brand.displayName,
     texto: data.dj_texto,

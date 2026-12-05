@@ -77,4 +77,12 @@ describe("buildTicketPdf", () => {
     expect(d.getTitle()).not.toMatch(/[\r\n\u202E]/);
     expect(await extractPdfText(pdf)).not.toMatch(/\u202E/);
   });
+
+  it("nombre de 80 caracteres: una sola línea, sin enrollarse sobre el rótulo", async () => {
+    const pdf = await render(mk("Asociación Civil Cultivadores Solidarios del Litoral Argentino Norte Grande 1234", "#112233"));
+    const txt = await extractPdfText(pdf);
+    // el nombre se dibuja con un único Tj (drawText sin maxWidth no parte líneas)
+    expect(txt).toContain("Asociaci");
+    expect(txt).toContain("CLUB SOCIAL DE CULTIVO");
+  });
 });
