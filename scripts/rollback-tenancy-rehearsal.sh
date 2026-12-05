@@ -174,7 +174,7 @@ rehearsal() {
     local db="rehearsal_restore_$which" dump; dump="$(ls "$work/$which"/*.dump)"
     "$PSQL" "$URL" -X -q -c "set client_min_messages = warning" -c "drop database if exists $db" -c "create database $db"
     "$PSQL" "$base/$db" -X -q -c "create schema if not exists extensions" \
-      -c "create extension if not exists pgcrypto" \
+      -c "create extension if not exists pgcrypto schema $([ "$which" = pre ] && echo public || echo extensions)" \
       -c "create extension if not exists btree_gist schema $([ "$which" = pre ] && echo public || echo extensions)"
     "$PGBIN/pg_restore" --no-owner --no-privileges -d "$base/$db" "$dump" 2> "$work/restore-$which.log" || true
     echo "  $which: errores de pg_restore: $(grep -c 'error:' "$work/restore-$which.log" || true) (ver $work/restore-$which.log)"

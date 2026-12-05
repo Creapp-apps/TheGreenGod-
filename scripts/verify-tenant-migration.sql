@@ -305,10 +305,10 @@ begin
   if to_regclass('public.tenant_usage_daily') is null or to_regclass('public.tenant_limits') is null or to_regprocedure('public.usage_bump(uuid,text,bigint)') is null then
     raise notice 'FAIL  falta tenant_usage_daily, tenant_limits o usage_bump (0047)'; fails := fails + 1;
   elsif exists (select 1 from pg_class c where c.oid in ('public.tenant_usage_daily'::regclass, 'public.tenant_limits'::regclass) and not (c.relrowsecurity and c.relforcerowsecurity))
-     or exists (select 1 from unnest(array['anon', 'authenticated', 'tenant_service']) r
-                where has_table_privilege(r, 'public.tenant_usage_daily', 'select,insert,update,delete')
-                   or has_table_privilege(r, 'public.tenant_limits', 'select,insert,update,delete')
-                   or has_function_privilege(r, 'public.usage_bump(uuid,text,bigint)', 'execute'))
+     or exists (select 1 from unnest(array['anon', 'authenticated', 'tenant_service']) as rl(rname)
+                where has_table_privilege(rl.rname, 'public.tenant_usage_daily', 'select,insert,update,delete')
+                   or has_table_privilege(rl.rname, 'public.tenant_limits', 'select,insert,update,delete')
+                   or has_function_privilege(rl.rname, 'public.usage_bump(uuid,text,bigint)', 'execute'))
      or not has_function_privilege('service_role', 'public.usage_bump(uuid,text,bigint)', 'execute') then
     raise notice 'FAIL  uso y límites: RLS no forzada o permisos distintos de solo service_role'; fails := fails + 1;
   else raise notice 'PASS  tenant_usage_daily, tenant_limits y usage_bump solo de service_role (0047)';
