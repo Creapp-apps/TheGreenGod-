@@ -28,3 +28,5 @@ Lectura: con la ruta tal cual, el techo son 40 ONG/min (el lote), con cualquier 
 1. Subir `IG_SYNC_BATCH` solo si la latencia real de Graph lo permite (ver la última columna) y vigilar el `[instagram-sync] ONG con error` en los logs.
 2. Bajar la frecuencia por ONG: cron cada 2 a 5 minutos en `vercel.json` (el webhook de Instagram es el camino principal; el sondeo es respaldo).
 3. Pasar a cola (Vercel Queues): un mensaje por ONG, con reintentos y concurrencia propia, en lugar del fan-out dentro de una sola invocación.
+
+La carga de tráfico web con N ONG (páginas públicas, ruteo por Host, aislamiento de marca) se mide aparte: `prueba-de-carga.md` (script `scripts/loadtest-ong.ts`, resultados locales y plantilla para el entorno del piloto). Esa prueba no cubre este cron.
