@@ -297,7 +297,7 @@ describe("db.ts no expone el cliente crudo", () => {
   test("está en la lista blanca y solo exporta lo de la interfaz", () => {
     expect(PLATFORM_DB_ALLOWLIST.some((a) => a.file === "src/lib/tenant/db.ts")).toBe(true);
     expect(Object.keys(dbModule).sort()).toEqual(
-      ["TENANT_TOKEN_RENEW_SEC", "TENANT_TOKEN_TTL_SEC", "TENANT_TABLES", "TenantInactiveError", "filterTenantDbOverFetch", "getTenantDb", "signTenantServiceToken", "tenantDbMode"].sort(),
+      ["TENANT_TOKEN_RENEW_SEC", "TENANT_TOKEN_TTL_SEC", "TENANT_TABLES", "TenantInactiveError", "filterTenantDbOverFetch", "getTenantDb", "invalidateActiveCache", "signTenantServiceToken", "tenantDbMode"].sort(),
     );
   });
 

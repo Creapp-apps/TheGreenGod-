@@ -149,6 +149,11 @@ function jwtClient(tenantId: string): SupabaseClient<Database> {
 const ACTIVE_TTL_MS = 10_000;
 const activeCache = new Map<string, number>();
 
+/** Olvida el "activa" en caché de esa ONG (cambio de estado). Solo este proceso. */
+export function invalidateStorageActiveCache(tenantId: string): void {
+  activeCache.delete(tenantId);
+}
+
 /** Igual que getTenantDb: `tenant_is_active` con el mismo cliente del modo; cualquier falla → TenantInactiveError. */
 async function assertActive(client: SupabaseClient<Database>, tenantId: string): Promise<void> {
   const until = activeCache.get(tenantId);

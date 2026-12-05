@@ -293,7 +293,7 @@ describe("credenciales de cada modo", () => {
 describe("storage.ts no expone el cliente crudo", () => {
   test("está en la lista blanca y solo exporta lo de la interfaz", () => {
     expect(PLATFORM_DB_ALLOWLIST.some((a) => a.file === "src/lib/tenant/storage.ts")).toBe(true);
-    expect(Object.keys(storageModule).sort()).toEqual(["PRIVATE_BUCKETS", "PUBLIC_BUCKETS", "SIGNED_URL_MAX_TTL_SEC", "getTenantStorage"].sort());
+    expect(Object.keys(storageModule).sort()).toEqual(["PRIVATE_BUCKETS", "PUBLIC_BUCKETS", "SIGNED_URL_MAX_TTL_SEC", "getTenantStorage", "invalidateStorageActiveCache"].sort());
   });
 
   test.each(MODES)("%s: el handle solo tiene upload/remove/signedUrl/publicUrl, sin prototipo y congelado", (mode) => {

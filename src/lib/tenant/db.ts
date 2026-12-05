@@ -398,6 +398,11 @@ const ACTIVE_TTL_MS = 10_000;
 type ActiveCache = Map<string, number>; // tenantId → vencimiento en ms
 const activeCache: ActiveCache = new Map();
 
+/** Olvida el "activa" en caché de esa ONG (cambio de estado: suspender/cancelar/reactivar). Solo este proceso. */
+export function invalidateActiveCache(tenantId: string): void {
+  activeCache.delete(tenantId);
+}
+
 /**
  * Antes de cada consulta: ¿la ONG está activa? Usa `tenant_is_active` (la misma función que usa la RLS vía
  * current_tenant_id), con el mismo cliente del plan. Así los dos planes rechazan igual a una ONG suspendida.

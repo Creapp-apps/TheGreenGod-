@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+type Row = { id: number; tenant_id: string | null; kind: string; severity: string; dedupe_key: string | null; count: number; last_at: string; resolved_at: string | null; meta: unknown };
+let rows: Row[] = [];
+let nextId = 1;
+
+/** Fake en memoria de platform_alerts: solo las cadenas que usa alerts.ts. */
+function builder() {
+  const st: { op: "select" | "insert" | "update"; filters: Array<(r: Row) => boolean>; payload: Record<string, unknown> | null; single: boolean } = {
+    op: "select",
+    filters: [],
+    payload: null,
+    single: false,
+  };
+  const run = () => {
+    if (st.op === "insert") {
+      const p = st.payload as Partial<Row>;
+      if (p.dedupe_key && rows.some((r) => r.dedupe_key === p.dedupe_key && r.resolved_at === null)) return { data: null, error: { code: "23505", message: "dup" } };
+      const row: Row = { id: nextId++, tenant_id: null, dedupe_key: null, count: 1, last_at: "now", resolved_at: null, meta: {}, kind: "", severity: "info", ...p };
+      rows.push(row);
+      return { data: [row], error: null };
+    }
+    const hit = rows.filter((r) => st.filters.every((f) => f(r)));
+    if (st.op === "update") for (const r of hit) Object.assign(r, st.payload);
+    return { data: st.single ? (hit[0] ?? null) : hit, error: null };
+  };
+  const b: Record<string, unknown> = {
+    select: () => b,
+    insert: (p: Record<string, unknown>) => ((st.op = "insert"), (st.payload = p), b),
+    update: (p: Record<string, unknown>) => ((st.op = "update"), (st.payload = p), b),
+    eq: (c: string, v: unknown) => (st.filters.push((r) => (r as Record<string, unknown>)[c] === v), b),
+    is: (c: string, v: unknown) => (st.filters.push((r) => (r as Record<string, unknown>)[c] === v), b),
+    order: () => b,
+    limit: () => b,
+    maybeSingle: () => ((st.single = true), Promise.resolve(run())),
+    then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
+  };
+  return b;
+}
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: () => builder() }) }));
+const recordAudit = vi.fn(async () => {});
+vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => (recordAudit as (...x: unknown[]) => Promise<void>)(...a) }));
+
+import { listAlerts, raiseAlert, resolveAlert } from "./alerts";
+
+const actor = { id: "11111111-1111-4111-8111-111111111111", role: "owner" as const };
+beforeEach(() => {
+  rows = [];
+  nextId = 1;
+  recordAudit.mockClear();
+});
+
+describe("raiseAlert", () => {
+  test("dos alertas con el mismo dedupeKey suman count", async () => {
+    await raiseAlert({ kind: "usage.limit", severity: "warning", dedupeKey: "usage:t1:messages_out" });
+    await raiseAlert({ kind: "usage.limit", severity: "warning", dedupeKey: "usage:t1:messages_out" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].count).toBe(2);
+  });
+  test("dedupeKey distinta: filas distintas", async () => {
+    await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" });
+    await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k2" });
+    expect(rows).toHaveLength(2);
+  });
+  test("resolver abre una nueva en la siguiente", async () => {
+    await raiseAlert({ kind: "a", severity: "critical", dedupeKey: "k1" });
+    await resolveAlert(rows[0].id, actor);
+    expect(rows[0].resolved_at).not.toBeNull();
+    await raiseAlert({ kind: "a", severity: "critical", dedupeKey: "k1" });
+    expect(rows).toHaveLength(2);
+    expect(rows[1].count).toBe(1);
+    expect(rows[1].resolved_at).toBeNull();
+  });
+  test("resolver audita sin PII", async () => {
+    await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" });
+    await resolveAlert(rows[0].id, actor);
+    expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ actor, action: "alert.resolve" }));
+  });
+  test("rechaza meta con un email", async () => {
+    await expect(raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1", meta: { quien: "ana@example.com" } })).rejects.toThrow("alert_meta_pii");
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("listAlerts", () => {
+  test("filtra abiertas", async () => {
+    await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" });
+    await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k2" });
+    await resolveAlert(rows[0].id, actor);
+    expect((await listAlerts({ open: true })).map((a) => a.dedupeKey)).toEqual(["k2"]);
+  });
+});

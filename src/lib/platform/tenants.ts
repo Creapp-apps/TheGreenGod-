@@ -49,6 +49,10 @@ export async function getTenantSiteBase(tenantId: string, client?: SupabaseClien
 
 const SITE_BASE_TTL_MS = 30_000;
 const siteBaseCache = new Map<string, { at: number; value: string | null }>();
+/** Olvida la base pública en caché de esa ONG (cambio de estado o de dominio). Solo este proceso. */
+export function invalidateTenantSiteBase(tenantId: string): void {
+  siteBaseCache.delete(tenantId);
+}
 /** Solo para tests. */
 export function resetTenantSiteBaseCache(): void {
   siteBaseCache.clear();

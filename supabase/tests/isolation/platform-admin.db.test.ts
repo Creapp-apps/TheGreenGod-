@@ -1,0 +1,85 @@
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { getDb } from "./db";
+import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { localEnv } from "./rest";
+
+vi.mock("server-only", () => ({}));
+
+// Task 2 de la Fase 6: administración de ONG por el servicio de plataforma contra la base real.
+
+const T = 240_000;
+const A = TENANTS.A.id;
+const B = TENANTS.B.id;
+const actor = { id: "11111111-1111-4111-8111-111111111111", role: "owner" as const };
+let db: Client;
+let seeded: Seeded;
+let admin: typeof import("@/lib/platform/admin");
+
+const visibleLeads = async (t: "A" | "B") => (await asUser(seeded, t, "presidente").select("members", "select=id")).rows.length;
+
+beforeAll(async () => {
+  const env = localEnv();
+  process.env.NEXT_PUBLIC_SUPABASE_URL = env.API_URL;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = env.SERVICE_ROLE_KEY;
+  process.env.INTEGRATIONS_KEK_1 = Buffer.alloc(32, 9).toString("base64");
+  process.env.INTEGRATIONS_KEK_CURRENT = "1";
+  admin = await import("@/lib/platform/admin");
+  seeded = await seedTenants();
+  db = await getDb();
+}, T);
+
+afterAll(async () => {
+  await db?.query("update public.tenants set status = 'active', suspended_at = null, cancelled_at = null, purge_after = null where id = any($1::uuid[])", [[A, B]]).catch(() => {});
+  await db?.query("delete from public.platform_audit_log where action like 'tenant.%' and tenant_id = any($1::uuid[])", [[A, B]]).catch(() => {});
+  await db?.end();
+  await cleanupTenants();
+}, T);
+
+describe("changeTenantStatus (base real)", () => {
+  test("suspender a A la deja sin acceso por RLS, B queda intacta, y reactivar restaura", async () => {
+    const before = { a: await visibleLeads("A"), b: await visibleLeads("B") };
+    expect(before.a).toBeGreaterThan(0);
+    expect(before.b).toBeGreaterThan(0);
+
+    await admin.changeTenantStatus(actor, A, "suspended", "prueba de suspensión");
+    expect(await visibleLeads("A")).toBe(0);
+    expect(await visibleLeads("B")).toBe(before.b);
+    const { rows } = await db.query("select status, status_reason from public.tenants where id = $1", [A]);
+    expect(rows[0]).toMatchObject({ status: "suspended", status_reason: "prueba de suspensión" });
+
+    await admin.changeTenantStatus(actor, A, "active", "prueba de reactivación");
+    expect(await visibleLeads("A")).toBe(before.a);
+    expect(await visibleLeads("B")).toBe(before.b);
+  }, T);
+
+  test("cancelar fija purge_after con la retención pedida y deja la auditoría sin PII", async () => {
+    await admin.changeTenantStatus(actor, B, "cancelled", "baja de prueba", 30);
+    const { rows } = await db.query("select status, purge_after, cancelled_at from public.tenants where id = $1", [B]);
+    expect(rows[0].status).toBe("cancelled");
+    const days = (new Date(rows[0].purge_after).getTime() - new Date(rows[0].cancelled_at).getTime()) / 86_400_000;
+    expect(Math.round(days)).toBe(30);
+    expect(await visibleLeads("B")).toBe(0);
+
+    const log = await db.query("select actor_id, actor_role, reason, meta from public.platform_audit_log where tenant_id = $1 and action = 'tenant.status.cancelled'", [B]);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0].meta).toEqual({ from: "active", to: "cancelled", retention_days: 30 });
+
+    await admin.changeTenantStatus(actor, B, "active", "arrepentimiento");
+    expect((await db.query("select purge_after from public.tenants where id = $1", [B])).rows[0].purge_after).toBeNull();
+  }, T);
+
+  test("una transición inválida lanza y no deja auditoría", async () => {
+    const n = async () => Number((await db.query("select count(*) from public.platform_audit_log where tenant_id = $1", [A])).rows[0].count);
+    const before = await n();
+    await expect(admin.changeTenantStatus(actor, A, "active", "ya está activa")).rejects.toThrow();
+    expect(await n()).toBe(before);
+  }, T);
+
+  test("listTenants no incluye _platform y getTenantDetail(_platform) es null", async () => {
+    const list = await admin.listTenants();
+    expect(list.some((t) => t.slug === "_platform")).toBe(false);
+    expect(list.some((t) => t.id === A)).toBe(true);
+    expect(await admin.getTenantDetail("00000000-0000-4000-8000-0000000000ff")).toBeNull();
+  }, T);
+});
