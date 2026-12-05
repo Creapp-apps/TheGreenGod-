@@ -7,7 +7,7 @@ import { createPlatformClient } from "@/lib/platform/db";
 import { getTenantDb } from "@/lib/tenant/db";
 import { buildAlias, isAlias } from "./alias";
 import { normalizeEmail } from "./email";
-import { createToken, requestLinkBase, siteBaseUrl, tenantName, voidPendingTokens, type Db } from "./reset";
+import { createToken, requestLinkBase, orgDisplayName, siteBaseUrl, voidPendingTokens, type Db } from "./reset";
 
 export { siteBaseUrl };
 
@@ -147,7 +147,7 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
 
 /** Manda el enlace de invitación al email real. false si no salió (nunca lanza). */
 async function sendInvite(db: Db, tenantId: string, loginEmail: string, link: string): Promise<boolean> {
-  const orgName = await tenantName(db, tenantId);
+  const orgName = await orgDisplayName(tenantId);
   try {
     const mail = inviteEmail({ orgName, link, expiresHours: 24 });
     return (await getMailer().send({ to: loginEmail, fromName: orgName, ...mail })).ok;

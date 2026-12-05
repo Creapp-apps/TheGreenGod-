@@ -1,5 +1,6 @@
 import "server-only";
 import { validatePassword } from "@/lib/auth/password-rules";
+import { getBrandingForDocument } from "@/lib/brand/branding";
 import { getMailer } from "@/lib/mail/mailer";
 import { resetEmail } from "@/lib/mail/templates";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -90,9 +91,9 @@ export async function requestLinkBase(tenantId: string): Promise<string | null> 
 /** Ruta del enlace: el superadmin lo abre en /plataforma/invitacion (host de plataforma); una ONG, en /invitacion. */
 export const invitePath = (tenantId: string) => (tenantId === PLATFORM_TENANT_ID ? "/plataforma/invitacion" : "/invitacion");
 
-export async function tenantName(db: Db, tenantId: string): Promise<string> {
-  const { data } = await db.from("tenants").select("name").eq("id", tenantId).maybeSingle();
-  return (data as { name?: string } | null)?.name || "tu ONG";
+/** Nombre de la ONG para los mails: el nombre visible de su marca (o, sin marca propia, el de la ONG). Nunca lanza. */
+export async function orgDisplayName(tenantId: string): Promise<string> {
+  return (await getBrandingForDocument(tenantId)).displayName || "tu ONG";
 }
 
 /** Guarda un enlace nuevo (solo el hash). Devuelve su id y el enlace; null si falla. */
@@ -210,7 +211,7 @@ async function issueReset(tenantId: string, rawEmail: string, ip: string, base: 
     return;
   }
 
-  const orgName = await tenantName(db, tenantId);
+  const orgName = await orgDisplayName(tenantId);
   try {
     const mail = resetEmail({ orgName, link: fresh.link, expiresHours: 1 });
     const { ok } = await getMailer().send({ to: loginEmail, fromName: orgName, ...mail });

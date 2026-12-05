@@ -1,6 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
 import { PDFDocument } from "pdf-lib";
-import { buildDeclaracionPdf, winAnsiSafe } from "./declaracion-pdf";
+import { buildDeclaracionPdf, FirmaInvalidaError, winAnsiSafe } from "./declaracion-pdf";
 import { buildDeclaracionJurada, djPlainText } from "./declaracion-jurada";
 import { EMPTY_ORG } from "@/lib/org/settings";
 
@@ -46,5 +48,24 @@ describe("winAnsiSafe", () => {
     expect(d.getAuthor()).toBe("ONG B x");
     const sin = await PDFDocument.load(await buildDeclaracionPdf({ texto: texto(), firma: PNG, firmadaAt: null, version: null, hash: null }), OPT);
     expect(sin.getAuthor()).toBe("MiONG");
+  });
+});
+
+describe("firma con dimensiones fuera de tope", () => {
+  // PNG mínimo con IHDR 30000x30000: pocos bytes, pero pdf-lib intentaría decodificar 900 M de píxeles.
+  const hugePng = (w: number, h: number) => {
+    const b = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(b);
+    b.writeUInt32BE(w, 16);
+    b.writeUInt32BE(h, 20);
+    return `data:image/png;base64,${b.toString("base64")}`;
+  };
+  const base = { firmadaAt: null, version: null, hash: null };
+
+  test("rechaza un PNG de 30000x30000 sin decodificarlo", async () => {
+    await expect(buildDeclaracionPdf({ ...base, texto: texto(), firma: hugePng(30000, 30000) })).rejects.toBeInstanceOf(FirmaInvalidaError);
+  });
+  test("rechaza una firma que no es un PNG con cabecera válida", async () => {
+    await expect(buildDeclaracionPdf({ ...base, texto: texto(), firma: "data:image/png;base64,AAAA" })).rejects.toThrow(/firma/i);
   });
 });

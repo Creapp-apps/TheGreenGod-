@@ -395,3 +395,37 @@ describe("roles distintos de Presidente: el permiso lo frena el código, no la R
     }, T);
   });
 });
+
+// Task 9 de la F4: Ajustes → Marca con la sesión del Presidente de una ONG SUSPENDIDA (C): denegado, sin escribir
+// en la base ni en Storage. (Rol distinto de Presidente: ROLE_DENIAL_CASES. Ids ajenos: IDOR_CASES.)
+describe("Ajustes → Marca en una ONG suspendida", () => {
+  let seeded: Seeded;
+  let h: Harness;
+  beforeAll(async () => {
+    seeded = await seedTenants();
+    h = await createHarness(seeded, { tenant: "C", role: "presidente" });
+  }, T);
+  afterAll(async () => {
+    await h?.close();
+    await cleanupTenants();
+  }, T);
+
+  test.each(["saveBranding", "uploadBrandLogo", "removeBrandLogo"] as const)("%s → denegado y C intacta", async (name) => {
+    const m = await import("@/app/admin/ajustes/marca/actions");
+    const png = new Uint8Array(128);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 64, 0, 0, 0, 64]);
+    const form = new FormData();
+    form.set("file", new File([png], "logo.png", { type: "image/png" }));
+    const { derivePalette } = await import("@/lib/brand/palette");
+    const calls = {
+      saveBranding: () => m.saveBranding({ displayName: "Pisada", tagline: null, palette: derivePalette("#336699") }),
+      uploadBrandLogo: () => m.uploadBrandLogo("mark", form),
+      removeBrandLogo: () => m.removeBrandLogo("mark"),
+    };
+    const before = { c: await h.fingerprint("C"), others: await h.foreignFingerprint() };
+    const out = await h.invoke(calls[name]);
+    expect(isDenied(out), JSON.stringify(out)).toBe(true);
+    expect(await h.fingerprint("C")).toBe(before.c);
+    expect(await h.foreignFingerprint()).toEqual(before.others);
+  }, T);
+});

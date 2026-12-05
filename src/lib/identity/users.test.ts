@@ -31,6 +31,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Los mails llevan el nombre visible de la marca (no tenants.name): acá, uno distinto por ONG.
+vi.mock("@/lib/brand/branding", () => ({
+  getBrandingForDocument: async (id: string) => ({ displayName: `Marca de ${id === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" ? "ONG A" : "otra ONG"}` }),
+}));
 vi.mock("@/lib/mail/mailer", () => ({
   getMailer: () => ({
     send: async (m: (typeof h.sent)[number]) => {
@@ -282,7 +286,7 @@ describe("createTenantUser con invitación", () => {
 
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0].to).toBe("ana@club.com");
-    expect(h.sent[0].fromName).toBe("ONG A");
+    expect(h.sent[0].fromName).toBe("Marca de ONG A");
     const link = h.sent[0].text.match(/https:\/\/ong\.example\/invitacion\/([A-Za-z0-9_-]{43})/);
     expect(link).not.toBeNull();
     expect(hashToken(link![1])).toBe(pr.token_hash);

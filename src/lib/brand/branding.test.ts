@@ -189,6 +189,9 @@ describe("getBrandingForDocument", () => {
       expect(b.tenantId).toBe(TENANT_A);
       expect(b.logoMarkUrl).toBeNull();
       expect(JSON.stringify(err.mock.calls)).not.toContain(TENANT_A);
+      // se loguea solo el tipo de error (nunca su mensaje)
+      expect(err.mock.calls[0][1]).toEqual({ name: "Error" });
+      expect(JSON.stringify(err.mock.calls)).not.toContain("denegada");
     } finally {
       names.fail = false;
       err.mockRestore();

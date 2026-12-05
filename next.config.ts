@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
   // Probar desde el celular en la red local (dev): sin esto Next bloquea los recursos de desarrollo.
   allowedDevOrigins: ["192.168.*.*"],
   // Archivos que se suben desde el panel (comprobantes de compras y documentos de la ONG: hasta 10 MB).
+  // El límite es GLOBAL (no se puede fijar por action), así que no baja a 1 MB. Los logos de Ajustes → Marca (512 KB)
+  // se acotan en la action (uploadBrandLogo) sobre File.size, antes de leer los bytes, y de nuevo en uploadBrandAsset.
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
   images: {
     remotePatterns: supabaseHost

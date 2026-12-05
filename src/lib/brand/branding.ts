@@ -123,6 +123,14 @@ async function readRow(tenantId: string): Promise<BrandingRow | null> {
   return (data as BrandingRow | null) ?? null;
 }
 
+/** Rutas de logo guardadas hoy para `tenantId` (null = sin logo). Lanza si la lectura falla o la ONG está inactiva. */
+export async function readBrandLogoPaths(tenantId: string): Promise<Record<BrandAssetKind, string | null>> {
+  const row = await readRow(tenantId);
+  const out = {} as Record<BrandAssetKind, string | null>;
+  for (const k of BRAND_ASSET_KINDS) out[k] = text(row?.[LOGO_COLUMNS[k]]);
+  return out;
+}
+
 /** Lee y arma la marca de `tenantId`. Una denegación de ONG (inactiva, sin firma) se relanza; otro error → marca base. */
 async function loadBranding(tenantId: string, tenantName: () => Promise<string>): Promise<Branding> {
   let row: BrandingRow | null = null;
@@ -163,8 +171,9 @@ export async function getBrandingForTenant(tenantId: string): Promise<Branding> 
 export async function getBrandingForDocument(tenantId: string): Promise<Branding> {
   try {
     return await getBrandingForTenant(tenantId);
-  } catch {
-    console.error("[marca] no se pudo leer la marca para el documento; se usa la neutra");
+  } catch (e) {
+    // Solo el tipo de error: nada de la ONG ni del mensaje.
+    console.error("[marca] no se pudo leer la marca para el documento; se usa la neutra", { name: (e as Error)?.name });
     return { ...miongBranding(), tenantId };
   }
 }

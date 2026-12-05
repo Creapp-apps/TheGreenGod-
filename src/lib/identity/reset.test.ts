@@ -41,6 +41,10 @@ vi.mock("@/lib/tenant/current", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Los mails llevan el nombre visible de la marca (no tenants.name): acá, uno distinto por ONG.
+vi.mock("@/lib/brand/branding", () => ({
+  getBrandingForDocument: async (id: string) => ({ displayName: `Marca de ${id === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" ? "ONG A" : "otra ONG"}` }),
+}));
 vi.mock("@/lib/mail/mailer", () => ({
   getMailer: () => ({
     send: async (m: (typeof h.sent)[number]) => {
@@ -226,7 +230,7 @@ describe("requestReset", () => {
     await expect(requestReset(A, " Ana@Club.com ", IP, BASE)).resolves.toBeUndefined();
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0].to).toBe("ana@club.com");
-    expect(h.sent[0].fromName).toBe("ONG A");
+    expect(h.sent[0].fromName).toBe("Marca de ONG A");
     expect(JSON.stringify(h.sent[0])).not.toContain("miong.invalid");
     const token = tokenFromMail();
     expect(h.sent[0].text).toContain(`${BASE}/invitacion/${token}`);

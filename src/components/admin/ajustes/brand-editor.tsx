@@ -1,0 +1,410 @@
+"use client";
+
+import { useId, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
+import { Loader2, Upload } from "lucide-react";
+import { removeBrandLogo, saveBranding, uploadBrandLogo } from "@/app/admin/ajustes/marca/actions";
+import { DISPLAY_NAME_MAX, TAGLINE_MAX } from "@/app/admin/ajustes/marca/limits";
+import { BrandGlyph } from "@/components/brand/fallback-mark";
+import { brandCssVars } from "@/lib/brand/css";
+import { derivePalette, fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssue, type PaletteKey } from "@/lib/brand/palette";
+
+// Solo lógica pura en el cliente (contraste, corrección, derivación): la vista previa no llama al servidor.
+// El servidor revalida todo al guardar (saveBranding) y valida cada logo (uploadBrandLogo).
+
+type LogoKind = "mark" | "wordmark" | "favicon" | "og";
+export type BrandEditorInitial = {
+  displayName: string;
+  tagline: string | null;
+  palette: BrandPalette;
+  logos: Record<LogoKind, string | null>;
+};
+
+const COLORS: { key: PaletteKey; label: string }[] = [
+  { key: "primary", label: "Color principal" },
+  { key: "primaryDark", label: "Principal oscuro" },
+  { key: "tint", label: "Tono suave" },
+  { key: "accent", label: "Acento" },
+  { key: "night", label: "Fondo oscuro" },
+  { key: "onNight", label: "Texto sobre fondo oscuro" },
+  { key: "onNightDim", label: "Texto secundario sobre fondo oscuro" },
+  { key: "line", label: "Líneas y bordes" },
+  { key: "mist", label: "Fondo claro" },
+  { key: "ink", label: "Texto principal" },
+  { key: "muted", label: "Texto secundario" },
+];
+
+const PAIR_LABEL: Record<PaletteIssue["pair"], string> = {
+  "onNight/night": "El texto sobre el fondo oscuro",
+  "white/primary": "El texto blanco sobre el color principal",
+  "accent/night": "El acento sobre el fondo oscuro",
+};
+
+const LOGOS: { kind: LogoKind; label: string; hint: string }[] = [
+  { kind: "mark", label: "Isotipo", hint: "El ícono cuadrado de la ONG. Se usa en el menú y en el ingreso." },
+  { kind: "wordmark", label: "Logo con nombre", hint: "El logo horizontal, con el nombre. Se usa en el encabezado y los documentos." },
+  { kind: "favicon", label: "Ícono de pestaña", hint: "Cuadrado y simple: se ve muy chico en la pestaña del navegador." },
+  { kind: "og", label: "Imagen para compartir", hint: "Se ve cuando alguien comparte el sitio por WhatsApp o redes. Mejor apaisada." },
+];
+
+const SAVE_ERRORS = {
+  invalido: "Revisá los datos: el nombre es obligatorio (hasta 60 caracteres), el lema tiene hasta 140 y cada color tiene que ser válido.",
+  guardar: "No pudimos guardar. Probá de nuevo.",
+} as const;
+
+const input =
+  "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] hover:border-neutral-400 focus:border-neutral-900 focus:ring-3 focus:ring-neutral-900/10";
+const btn =
+  "rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600";
+
+const ratioText = (n: number) => n.toFixed(1).replace(".", ",");
+
+export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorInitial; maxLogoBytes: number }) {
+  const router = useRouter();
+  const uid = useId();
+  const [name, setName] = useState(initial.displayName);
+  const [tagline, setTagline] = useState(initial.tagline ?? "");
+  const [palette, setPalette] = useState<BrandPalette>(initial.palette);
+  const [seed, setSeed] = useState(initial.palette.primary);
+  const [logos, setLogos] = useState(initial.logos);
+  const [busy, setBusy] = useState<LogoKind | null>(null);
+  const [logoMsg, setLogoMsg] = useState<{ kind: LogoKind; text: string } | null>(null);
+  const [serverIssues, setServerIssues] = useState<{ issues: PaletteIssue[]; suggestion?: BrandPalette } | null>(null);
+  const [status, setStatus] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const allHex = COLORS.every(({ key }) => isHex(palette[key]));
+  const issues = useMemo(() => (allHex ? validatePalette(palette) : []), [allHex, palette]);
+  const vars = useMemo(() => (allHex ? (brandCssVars(palette) as CSSProperties) : undefined), [allHex, palette]);
+  const nameOk = name.trim().length > 0 && name.trim().length <= DISPLAY_NAME_MAX;
+  const taglineOk = tagline.trim().length <= TAGLINE_MAX;
+
+  const setColor = (key: PaletteKey, value: string) => {
+    setServerIssues(null);
+    setStatus(null);
+    setPalette((p) => ({ ...p, [key]: value.trim().toLowerCase() }));
+  };
+  const apply = (next: BrandPalette) => {
+    setServerIssues(null);
+    setStatus(null);
+    setPalette(next);
+  };
+
+  const save = () => {
+    setStatus(null);
+    startTransition(async () => {
+      const res = await saveBranding({ displayName: name, tagline: tagline.trim() === "" ? null : tagline, palette });
+      if (res.ok) {
+        setServerIssues(null);
+        setStatus({ type: "ok", text: "Marca guardada. Ya se ve en el sitio y en el panel." });
+        router.refresh();
+        return;
+      }
+      if (res.error === "contraste") {
+        setServerIssues({ issues: res.issues ?? [], suggestion: res.suggestion });
+        setStatus({ type: "error", text: "Hay colores que no se leen bien. Corregilos para poder guardar." });
+        return;
+      }
+      setStatus({ type: "error", text: SAVE_ERRORS[res.error] });
+    });
+  };
+
+  const upload = async (kind: LogoKind, file: File | undefined) => {
+    if (!file) return;
+    setLogoMsg(null);
+    if (file.size > maxLogoBytes) {
+      setLogoMsg({ kind, text: `La imagen pesa más de ${Math.round(maxLogoBytes / 1000)} KB. Probá con una más liviana.` });
+      return;
+    }
+    setBusy(kind);
+    const fd = new FormData();
+    fd.set("file", file);
+    try {
+      const res = await uploadBrandLogo(kind, fd);
+      if (res.ok) {
+        setLogos((l) => ({ ...l, [kind]: res.url }));
+        setLogoMsg({ kind, text: "Logo actualizado." });
+        router.refresh();
+      } else setLogoMsg({ kind, text: res.message });
+    } catch {
+      setLogoMsg({ kind, text: "No pudimos subir el logo. Probá de nuevo." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (kind: LogoKind) => {
+    setLogoMsg(null);
+    setBusy(kind);
+    try {
+      const res = await removeBrandLogo(kind);
+      if (res.ok) {
+        setLogos((l) => ({ ...l, [kind]: null }));
+        setLogoMsg({ kind, text: "Logo quitado." });
+        router.refresh();
+      } else setLogoMsg({ kind, text: res.message });
+    } catch {
+      setLogoMsg({ kind, text: "No pudimos quitar el logo. Probá de nuevo." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const shownIssues = serverIssues?.issues.length ? serverIssues.issues : issues;
+  const canSave = nameOk && taglineOk && allHex && !pending;
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="space-y-6">
+        <section className="grid gap-4 rounded-lg border border-neutral-200 p-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor={`${uid}-name`} className="text-xs font-medium text-neutral-600">
+              Nombre visible *
+            </label>
+            <input id={`${uid}-name`} className={input} value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} aria-invalid={!nameOk} />
+            <p className="text-xs text-neutral-500">Aparece en el sitio, los comprobantes, los documentos y los mails. Hasta {DISPLAY_NAME_MAX} caracteres.</p>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={`${uid}-tagline`} className="text-xs font-medium text-neutral-600">
+              Lema
+            </label>
+            <input id={`${uid}-tagline`} className={input} value={tagline} maxLength={TAGLINE_MAX} onChange={(e) => setTagline(e.target.value)} aria-invalid={!taglineOk} />
+            <p className="text-xs text-neutral-500">Una frase corta debajo del nombre. Opcional, hasta {TAGLINE_MAX} caracteres.</p>
+          </div>
+        </section>
+
+        <section className="space-y-4 rounded-lg border border-neutral-200 p-4" aria-labelledby={`${uid}-colores`}>
+          <div>
+            <h3 id={`${uid}-colores`} className="text-sm font-semibold">
+              Colores
+            </h3>
+            <p className="text-xs text-neutral-500">Elegí cada color o generá toda la paleta a partir de uno. La vista previa se actualiza al instante.</p>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2 rounded-md bg-neutral-50 p-3">
+            <div className="space-y-1">
+              <label htmlFor={`${uid}-seed`} className="text-xs font-medium text-neutral-600">
+                Tu color de marca
+              </label>
+              <input id={`${uid}-seed`} type="color" value={isHex(seed) ? seed : "#000000"} onChange={(e) => setSeed(e.target.value)} className="block h-9 w-14 cursor-pointer rounded border border-neutral-300 bg-white p-0.5" />
+            </div>
+            <button type="button" className={btn} onClick={() => isHex(seed) && apply(derivePalette(seed))}>
+              Generar paleta desde mi color
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {COLORS.map(({ key, label }) => {
+              const valid = isHex(palette[key]);
+              return (
+                <div key={key} className="space-y-1">
+                  <label htmlFor={`${uid}-c-${key}`} className="text-xs font-medium text-neutral-600">
+                    {label}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label={`${label}: selector de color`}
+                      value={valid ? palette[key] : "#000000"}
+                      onChange={(e) => setColor(key, e.target.value)}
+                      className="h-9 w-12 shrink-0 cursor-pointer rounded border border-neutral-300 bg-white p-0.5"
+                    />
+                    <input
+                      id={`${uid}-c-${key}`}
+                      className={`${input} font-mono`}
+                      value={palette[key]}
+                      maxLength={7}
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-invalid={!valid}
+                      aria-describedby={valid ? undefined : `${uid}-c-${key}-err`}
+                      onChange={(e) => setColor(key, e.target.value)}
+                    />
+                  </div>
+                  {!valid && (
+                    <p id={`${uid}-c-${key}-err`} className="text-xs text-red-600">
+                      Tiene que ser un color con formato #rrggbb.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {shownIssues.length > 0 && (
+            <div role="alert" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="font-medium">Este color no se lee bien sobre el fondo. Te sugerimos este otro.</p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {shownIssues.map((i) => (
+                  <li key={i.pair}>
+                    {PAIR_LABEL[i.pair]}: contraste {ratioText(i.ratio)} a 1 (mínimo {ratioText(i.min)}).
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={btn} onClick={() => apply(fixPalette(palette))}>
+                  Corregir automáticamente
+                </button>
+                {serverIssues?.suggestion && (
+                  <button type="button" className={btn} onClick={() => apply(serverIssues.suggestion!)}>
+                    Usar sugerencia
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-4 rounded-lg border border-neutral-200 p-4" aria-labelledby={`${uid}-logos`}>
+          <div>
+            <h3 id={`${uid}-logos`} className="text-sm font-semibold">
+              Logos
+            </h3>
+            <p className="text-xs text-neutral-500">
+              PNG, JPG o WebP de hasta {Math.round(maxLogoBytes / 1000)} KB y 4096 px por lado. No se aceptan SVG. Cada logo se guarda apenas lo subís.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {LOGOS.map(({ kind, label, hint }) => (
+              <LogoField
+                key={kind}
+                id={`${uid}-logo-${kind}`}
+                label={label}
+                hint={hint}
+                url={logos[kind]}
+                name={name}
+                busy={busy === kind}
+                disabled={busy !== null}
+                message={logoMsg?.kind === kind ? logoMsg.text : null}
+                onFile={(f) => upload(kind, f)}
+                onRemove={() => remove(kind)}
+              />
+            ))}
+          </div>
+        </section>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={save}
+            disabled={!canSave}
+            className="flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-60"
+          >
+            {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+            Guardar cambios
+          </button>
+          <p role="status" aria-live="polite" className={status?.type === "error" ? "text-sm text-red-700" : "text-sm text-emerald-700"}>
+            {status?.text}
+          </p>
+        </div>
+      </div>
+
+      <aside aria-label="Vista previa" className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+        <h3 className="text-sm font-semibold">Vista previa</h3>
+        {vars ? (
+          <>
+            <Preview vars={vars} name={name.trim() || "Tu ONG"} tagline={tagline.trim()} logo={logos.mark} wide label="Escritorio" />
+            <Preview vars={vars} name={name.trim() || "Tu ONG"} tagline={tagline.trim()} logo={logos.mark} label="Celular" />
+          </>
+        ) : (
+          <p className="text-sm text-neutral-500">Corregí los colores marcados para ver la vista previa.</p>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function LogoField({
+  id,
+  label,
+  hint,
+  url,
+  name,
+  busy,
+  disabled,
+  message,
+  onFile,
+  onRemove,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  url: string | null;
+  name: string;
+  busy: boolean;
+  disabled: boolean;
+  message: string | null;
+  onFile: (f: File | undefined) => void;
+  onRemove: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className="text-xs font-medium text-neutral-600">
+        {label}
+      </label>
+      <div className="flex items-center gap-3">
+        <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-neutral-50">
+          <BrandGlyph name={name} url={url} className="size-full" />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={ref}
+            id={id}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="sr-only"
+            disabled={disabled}
+            onChange={(e) => {
+              onFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <button type="button" className={`${btn} flex items-center gap-1.5`} disabled={disabled} onClick={() => ref.current?.click()}>
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Upload className="size-4" aria-hidden />}
+            {url ? "Cambiar" : "Subir"}
+          </button>
+          {url && (
+            <button type="button" className={btn} disabled={disabled} onClick={onRemove} aria-label={`Quitar ${label.toLowerCase()}`}>
+              Quitar
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-neutral-500">{hint}</p>
+      <p role="status" aria-live="polite" className="text-xs text-neutral-700">
+        {message}
+      </p>
+    </div>
+  );
+}
+
+/** Maqueta del sitio con la paleta: las variables --color-pub-* se pisan solo dentro de este contenedor. */
+function Preview({ vars, name, tagline, logo, wide, label }: { vars: CSSProperties; name: string; tagline: string; logo: string | null; wide?: boolean; label: string }) {
+  return (
+    <figure className="space-y-1">
+      <figcaption className="text-xs font-medium text-neutral-500">{label}</figcaption>
+      <div style={vars} className={`overflow-hidden rounded-lg border border-pub-line bg-white text-pub-ink ${wide ? "w-full" : "mx-auto w-56"}`}>
+        <div className="flex items-center gap-2 border-b border-pub-line px-3 py-2">
+          <span className="size-6 shrink-0">
+            <BrandGlyph name={name} url={logo} className="size-full" />
+          </span>
+          <span className="truncate font-pub-serif text-sm font-semibold">{name}</span>
+        </div>
+        <div className="space-y-2 bg-pub-night px-3 py-4 text-pub-on-night">
+          <p className="font-pub-serif text-base font-semibold leading-tight">{tagline || "Bienvenidos"}</p>
+          <p className="text-xs text-pub-on-night-dim">Así se ve el texto secundario sobre el fondo oscuro.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-pub-green-600 px-3 py-1 text-xs font-medium text-white">Quiero asociarme</span>
+            <span className="text-xs font-medium text-pub-lime">Ver más</span>
+          </div>
+        </div>
+        <div className="space-y-1.5 bg-pub-mist px-3 py-3">
+          <p className="text-xs font-semibold text-pub-ink">Cómo funciona</p>
+          <p className="text-xs text-pub-muted">Texto de apoyo sobre fondo claro.</p>
+          <span className="inline-block rounded bg-pub-green-100 px-2 py-0.5 text-[11px] text-pub-green-800">Etiqueta</span>
+        </div>
+      </div>
+    </figure>
+  );
+}

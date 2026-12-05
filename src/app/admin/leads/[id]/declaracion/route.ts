@@ -1,7 +1,7 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getBrandingForDocument } from "@/lib/brand/branding";
-import { buildDeclaracionPdf } from "@/lib/asociacion/declaracion-pdf";
+import { buildDeclaracionPdf, FirmaInvalidaError } from "@/lib/asociacion/declaracion-pdf";
 
 // Declaración jurada firmada del lead, como PDF.
 //   GET /admin/leads/:id/declaracion               -> se abre en el navegador (inline)
@@ -26,14 +26,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!data?.dj_firma || !data.dj_texto) return new Response("Este lead no tiene declaración jurada firmada.", { status: 404 });
 
   const brand = await getBrandingForDocument(tenantId);
-  const bytes = await buildDeclaracionPdf({
-    orgName: brand.displayName,
-    texto: data.dj_texto,
-    firma: data.dj_firma,
-    firmadaAt: data.dj_firmada_at,
-    version: data.dj_version,
-    hash: data.dj_hash,
-  });
+  let bytes: Uint8Array;
+  try {
+    bytes = await buildDeclaracionPdf({
+      orgName: brand.displayName,
+      texto: data.dj_texto,
+      firma: data.dj_firma,
+      firmadaAt: data.dj_firmada_at,
+      version: data.dj_version,
+      hash: data.dj_hash,
+    });
+  } catch (e) {
+    // Firma guardada ilegible o fuera de tope: se informa sin armar el PDF (y sin decodificar la imagen).
+    if (e instanceof FirmaInvalidaError) return new Response(e.message, { status: 422 });
+    throw e;
+  }
 
   const download = new URL(request.url).searchParams.get("descargar") === "1";
   const name = `declaracion-jurada-${String(data.dni ?? id).replace(/\W/g, "")}.pdf`;

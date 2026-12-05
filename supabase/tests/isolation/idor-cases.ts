@@ -385,6 +385,10 @@ const NOT_FOUND_DOC = { ok: false, error: "No se encontró el archivo." };
 /** Usuarios creados por los casos de createUser: el arnés los borra al final (no son de los sembrados `iso-*`). */
 export const idorCreatedUserIds: string[] = [];
 export async function cleanupIdorFixtures(h: Harness): Promise<void> {
+  if (uploadedBrandPaths.length) {
+    const env = localEnv();
+    await createClient(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false } }).storage.from("landing-media").remove(uploadedBrandPaths.splice(0));
+  }
   await h.db.query("delete from public.tenant_domains where hostname like 'idor-%.example.org'");
   await h.db.query("delete from public.password_resets where token_hash = any($1::text[])", [[RESET_TOKEN_B, RESET_TOKEN_C, RESET_TOKEN_PLATFORM].map(sha)]);
   if (idorCreatedUserIds.length === 0) return;
@@ -1287,6 +1291,92 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Marca (Task 9 de la F4): Ajustes → Marca, solo Presidente (permiso `marca`) ───────────────────────────────────
+// El tenantId sale de la sesión: tenant_id/slug/logos de B en el input se descartan. Un logo de otra ONG no entra
+// (saveBranding solo acepta rutas propias) y la huella de B, C y `_platform` (filas y objetos de Storage) no cambia.
+// El rol sin permiso está en ROLE_DENIAL_CASES; la ONG suspendida, en app-idor.db.test.ts.
+
+const MARCA = "src/app/admin/ajustes/marca/actions.ts";
+const marca = () => import("@/app/admin/ajustes/marca/actions");
+const brandRow = async (h: Harness, k: "A" | "B" | "C") =>
+  (await rowsOf(h, "select display_name, tagline, color_primary, logo_mark_path, og_image_path from public.tenant_branding where tenant_id = $1", [h.tenantIdOf(k)]))[0];
+/** PNG mínimo con cabecera válida de 64x64 (alcanza para uploadBrandAsset: solo lee cabeceras). */
+const logoForm = (h: Harness, type = "image/png") => {
+  const b = new Uint8Array(128);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 64, 0, 0, 0, 64]);
+  const f = new FormData();
+  f.set("file", new File([b], "logo.png", { type }));
+  for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);
+  return f;
+};
+/** Logos que subieron los casos (los borra cleanupIdorFixtures por la API de Storage). */
+const uploadedBrandPaths: string[] = [];
+const pathOfUrl = (url: unknown) => decodeURIComponent(String(url).split("/landing-media/")[1] ?? "");
+const BRAND_OK = { displayName: "Marca IDOR A", tagline: "Lema de A" };
+
+Object.assign(IDOR_CASES, {
+  [`${MARCA}#saveBranding`]: {
+    kind: "no-id",
+    run: run("sb", async (h) => {
+      const m = await marca();
+      const { saveBranding: saveRow } = await import("@/lib/brand/branding");
+      const { derivePalette } = await import("@/lib/brand/palette");
+      const palette = derivePalette("#336699");
+      const bPath = `${h.tenantIdOf("B")}/brand/mark-${h.tenantIdOf("B")}.png`;
+      return {
+        // tenant_id, slug y un logo de B dentro del input: se descartan; la marca queda en A
+        own: await m.saveBranding({ ...BRAND_OK, palette, ...spoofB(h), logos: { mark: bPath } } as never),
+        // contraste malo: no se escribe, y devuelve la sugerencia
+        contrast: await m.saveBranding({ ...BRAND_OK, palette: { ...palette, night: "#102030", onNight: "#112131" } }),
+        // la capa de datos tampoco acepta la ruta de logo de B para A
+        foreignLogo: await saveRow(h.tenantId, { logos: { mark: bPath } }),
+      };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.sb as { own: unknown; contrast: { ok: boolean; error?: string; suggestion?: unknown }; foreignLogo: unknown };
+      if (JSON.stringify(r.own) !== JSON.stringify({ ok: true })) fail("saveBranding: control positivo", r.own);
+      if (r.contrast.ok || r.contrast.error !== "contraste" || !r.contrast.suggestion) fail("saveBranding: el contraste malo debe rechazarse con sugerencia", r.contrast);
+      if (JSON.stringify(r.foreignLogo) !== JSON.stringify({ ok: false, error: "invalido" })) fail("saveBranding: la ruta de logo de B no debe aceptarse", r.foreignLogo);
+      const a = await brandRow(h, "A");
+      if (a?.display_name !== BRAND_OK.displayName || a.tagline !== BRAND_OK.tagline || a.color_primary !== "#336699") fail("saveBranding: A no quedó con lo guardado", a);
+      if (String(a.logo_mark_path ?? "").includes(h.tenantIdOf("B"))) fail("saveBranding: A quedó con un logo de B", a);
+      const b = await brandRow(h, "B");
+      if (b?.display_name === BRAND_OK.displayName) fail("saveBranding: pisó la marca de B");
+    },
+  },
+  [`${MARCA}#uploadBrandLogo`]: {
+    kind: "no-id",
+    run: run("ubl", async (h) => {
+      const m = await marca();
+      const ok = await m.uploadBrandLogo("mark", logoForm(h));
+      if (ok.ok) uploadedBrandPaths.push(pathOfUrl(ok.url));
+      return { ok, badType: await m.uploadBrandLogo("mark", logoForm(h, "image/svg+xml")), badKind: await m.uploadBrandLogo("hack" as never, logoForm(h)) };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.ubl as { ok: { ok: boolean; url?: string }; badType: { ok: boolean }; badKind: { ok: boolean } };
+      if (!r.ok.ok || !r.ok.url?.includes(`/landing-media/${h.tenantId}/brand/mark-`)) fail("uploadBrandLogo: no quedó en la carpeta de A", r.ok);
+      if (r.badType.ok || r.badKind.ok) fail("uploadBrandLogo: un SVG o un tipo de logo inventado no deben aceptarse", r);
+      const name = pathOfUrl(r.ok.url);
+      if ((await rowsOf(h, "select name from storage.objects where bucket_id = 'landing-media' and name = $1", [name])).length !== 1) fail("uploadBrandLogo: no existe el objeto subido", name);
+      if ((await brandRow(h, "A"))?.logo_mark_path !== name) fail("uploadBrandLogo: la fila de A no apunta al logo subido");
+    },
+  },
+  [`${MARCA}#removeBrandLogo`]: {
+    kind: "no-id",
+    run: run("rbl", async () => {
+      const m = await marca();
+      return { og: await m.removeBrandLogo("og"), badKind: await m.removeBrandLogo("hack" as never) };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.rbl as { og: unknown; badKind: { ok: boolean } };
+      if (JSON.stringify(r.og) !== JSON.stringify({ ok: true })) fail("removeBrandLogo: control positivo", r.og);
+      if (r.badKind.ok) fail("removeBrandLogo: un tipo de logo inventado no debe aceptarse", r.badKind);
+      if ((await brandRow(h, "A"))?.og_image_path !== null) fail("removeBrandLogo: A conserva el logo");
+      if ((await brandRow(h, "B"))?.logo_mark_path !== `${h.tenantIdOf("B")}/brand/mark-${h.tenantIdOf("B")}.png`) fail("removeBrandLogo: tocó el logo de B");
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 // ─── Cierre del inventario (Task 24 de la F3) y módulos de 0043 (Task 1 de la F4) ──────────────────────────────────
 // Dispensario, finanzas, expedientes, bandeja y conversión pasaron a getTenantDb con la ONG de la sesión verificada
 // (migración 0043). Solo las RPC que necesitan auth.uid() siguen con el cliente de sesión (SESSION_RPC_EXCEPTIONS).
@@ -1854,6 +1944,14 @@ export const ROLE_DENIAL_CASES: readonly RoleDenialCase[] = [
   // bandeja y conversión de leads: Presidente y Administración
   { id: "src/app/admin/inbox-data.ts#getInbox", deniedTo: not("bandeja"), run: async () => (await import("@/app/admin/inbox-data")).getInbox({ page: 1 }) },
   { id: `${CONVERT}#convertLeadToMember`, deniedTo: not("socios.editar"), run: async (h) => (await convert()).convertLeadToMember(own(h, "leads"), { first_name: "Rol", last_name: "SinPermiso", dni: "40999888" }) },
+  // marca: solo Presidente (permiso `marca`); la fila de marca de A no cambia (la huella de A lo verifica)
+  {
+    id: `${MARCA}#saveBranding`,
+    deniedTo: not("marca"),
+    run: async () => (await marca()).saveBranding({ ...BRAND_OK, palette: (await import("@/lib/brand/palette")).derivePalette("#336699") }),
+  },
+  { id: `${MARCA}#uploadBrandLogo`, deniedTo: not("marca"), run: async (h) => (await marca()).uploadBrandLogo("mark", logoForm(h)) },
+  { id: `${MARCA}#removeBrandLogo`, deniedTo: not("marca"), run: async () => (await marca()).removeBrandLogo("mark") },
   { id: `${CONVERT}#getConvertPrefill`, deniedTo: not("socios.editar"), run: async (h) => (await convert()).getConvertPrefill(own(h, "leads")), expectDenied: (o) => {
     if (!isDenied(o)) fail("getConvertPrefill: un rol sin socios.editar debe ser rechazado", o);
   } },

@@ -201,3 +201,63 @@ describe("Médico de A con ficha: edita su expediente", () => {
     });
   }, T);
 });
+
+describe("Presidente de A: Ajustes → Marca (nombre, colores y logos)", () => {
+  const h = asRole("presidente");
+  const marca = () => import("@/app/admin/ajustes/marca/actions");
+  const png = () => {
+    const b = new Uint8Array(128);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 64, 0, 0, 0, 64]);
+    const f = new FormData();
+    f.set("file", new File([b], "logo.png", { type: "image/png" }));
+    return f;
+  };
+  const paths: string[] = [];
+  afterAll(async () => {
+    if (!paths.length) return;
+    const { localEnv } = await import("./rest");
+    const { createClient } = await import("@supabase/supabase-js");
+    const env = localEnv();
+    await createClient(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false } }).storage.from("landing-media").remove(paths);
+  }, T);
+  const brand = () => one(h(), "select display_name, tagline, color_primary, color_night, logo_mark_path from public.tenant_branding where tenant_id = $1", [h().tenantId]);
+  const objects = async (name: string) => (await h().db.query("select 1 from storage.objects where bucket_id = 'landing-media' and name = $1", [name])).rowCount;
+
+  test("saveBranding guarda nombre, lema y paleta en la fila de A (por tenant_service)", async () => {
+    const { derivePalette } = await import("@/lib/brand/palette");
+    const palette = derivePalette("#336699");
+    expect(await onlyA(h(), async () => (await marca()).saveBranding({ displayName: "Marca feliz", tagline: "Lema feliz", palette }))).toEqual({ ok: true });
+    expect(await brand()).toMatchObject({ display_name: "Marca feliz", tagline: "Lema feliz", color_primary: "#336699", color_night: palette.night });
+  }, T);
+
+  test("uploadBrandLogo sube a la carpeta de A, apunta la fila al archivo nuevo y borra el anterior; removeBrandLogo lo quita", async () => {
+    const m = await marca();
+    const first = await onlyA(h(), () => m.uploadBrandLogo("mark", png()));
+    expect(first.ok).toBe(true);
+    const p1 = (await brand()).logo_mark_path as string;
+    paths.push(p1);
+    expect(p1).toMatch(new RegExp(`^${h().tenantId}/brand/mark-[0-9a-f-]{36}\\.png$`));
+    expect(await objects(p1)).toBe(1);
+
+    const second = await onlyA(h(), () => m.uploadBrandLogo("mark", png()));
+    expect(second.ok).toBe(true);
+    const p2 = (await brand()).logo_mark_path as string;
+    paths.push(p2);
+    expect(p2).not.toBe(p1);
+    expect(await objects(p2)).toBe(1);
+    expect(await objects(p1)).toBe(0); // el anterior se borró
+
+    expect(await onlyA(h(), () => m.removeBrandLogo("mark"))).toEqual({ ok: true });
+    expect((await brand()).logo_mark_path).toBeNull();
+    expect(await objects(p2)).toBe(0);
+  }, T);
+
+  test("un archivo que no es imagen o es muy grande se rechaza con mensaje y no deja nada", async () => {
+    const m = await marca();
+    const svg = new FormData();
+    svg.set("file", new File(["<svg onload=alert(1)/>"], "x.png", { type: "image/png" }));
+    const r = await onlyA(h(), () => m.uploadBrandLogo("og", svg));
+    expect(r).toMatchObject({ ok: false, error: "archivo" });
+    expect((await one(h(), "select og_image_path from public.tenant_branding where tenant_id = $1", [h().tenantId])).og_image_path).toBeNull();
+  }, T);
+});

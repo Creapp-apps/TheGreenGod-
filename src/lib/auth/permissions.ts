@@ -22,7 +22,8 @@ export type Permission =
   | "medicos.gestionar"
   | "ajustes"
   | "roles"
-  | "dominios";
+  | "dominios"
+  | "marca";
 
 const P: Role = "presidente";
 const A: Role = "administracion";
@@ -49,6 +50,7 @@ export const PERMISSIONS: Record<Permission, readonly Role[]> = {
   ajustes: [P],
   roles: [P],
   dominios: [P], // dominios propios de la ONG (Ajustes → Dominios)
+  marca: [P], // nombre, colores y logos de la ONG (Ajustes → Marca)
 };
 
 export const ROLE_LABEL: Record<Role, string> = {
