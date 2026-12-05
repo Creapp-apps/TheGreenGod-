@@ -85,6 +85,19 @@ const freshRow = (k: TenantKey, t: string, actorId?: string, taken?: Set<string>
  */
 const rlsDenied = (r: RestResult) => r.status >= 400 && /row-level security|permission denied/i.test(r.error ?? "");
 
+/**
+ * Tablas 1:1 con la ONG (pk = tenant_id, ej. tenant_branding de 0044): ya hay una fila sembrada por ONG, así que no
+ * existe una fila "fresca" que pueda entrar. Para estas:
+ * - un insert PERMITIDO choca con la clave (409 duplicate key). Postgres evalúa el WITH CHECK de la RLS antes de la
+ *   unicidad, así que el 409 prueba que la RLS dejó pasar la fila;
+ * - un insert DENEGADO tiene que ser rechazo por RLS, como en el resto;
+ * - "¿entró la fila?" no se mira por clave (la sembrada ya está): lo cubre la huella de cada test.
+ */
+const ONE_PER_TENANT: ReadonlySet<string> = new Set(["tenant_branding"]);
+const dupKey = (r: RestResult) => r.status === 409 && /duplicate key/i.test(r.error ?? "");
+/** ¿Hay en la base una fila nueva con la clave de `row`? Siempre false en las tablas 1:1 (ver arriba). */
+const landedRow = async (t: string, row: Record<string, unknown>) => (ONE_PER_TENANT.has(t) ? null : rowJson(t, String(row[pkOf[t]])));
+
 /** Huella (md5 por tabla) de TODAS las filas de las ONG dadas, incluido su contador. Lectura como postgres (sin RLS). */
 async function fingerprint(keys: TenantKey[]): Promise<Record<string, string>> {
   const ids = keys.map(tid);
@@ -145,7 +158,7 @@ describe("(b) cruces entre ONG: A→B, A→C, B→A, B→C, C→A, C→B × 5 ro
             if (widen.rows.length) fails.push(`${tag} select or=: ${widen.rows.length}`);
             const row = withAuthor(victimRows[t][y], a.userId);
             const ins = await a.api.insertMinimal(t, row);
-            if (!rlsDenied(ins) || (await rowJson(t, String(row[pkOf[t]])))) fails.push(`${tag} insert con tenant_id ajeno: ${ins.status} ${ins.error ?? ""}`);
+            if (!rlsDenied(ins) || (await landedRow(t, row))) fails.push(`${tag} insert con tenant_id ajeno: ${ins.status} ${ins.error ?? ""}`);
             const up = await a.api.update(t, match(t, idOf(y, t)), { tenant_id: tid(y) });
             if (up.rows.length) fails.push(`${tag} update: ${up.rows.length}`);
             const del = await a.api.remove(t, match(t, idOf(y, t)));
@@ -174,7 +187,7 @@ describe("(b) cruces entre ONG: A→B, A→C, B→A, B→C, C→A, C→B × 5 ro
             if (!deniedOrEmpty(sel)) fails.push(`${t} ${a.name} select: ${sel.rows.length}`);
             const row = withAuthor(cRows[t], a.userId);
             const ins = await a.api.insertMinimal(t, row);
-            if (!rlsDenied(ins) || (await rowJson(t, String(row[pkOf[t]])))) fails.push(`${t} ${a.name} insert: ${ins.status} ${ins.error ?? ""}`);
+            if (!rlsDenied(ins) || (await landedRow(t, row))) fails.push(`${t} ${a.name} insert: ${ins.status} ${ins.error ?? ""}`);
             const up = await a.api.update(t, match(t, idOf("C", t)), { tenant_id: tid("C") });
             const del = await a.api.remove(t, match(t, idOf("C", t)));
             if (up.rows.length || del.rows.length) fails.push(`${t} ${a.name} update/delete: ${up.rows.length}/${del.rows.length}`);
@@ -188,7 +201,7 @@ describe("(b) cruces entre ONG: A→B, A→C, B→A, B→C, C→A, C→B × 5 ro
   test("insert masivo: un lote de filas propias entra; un lote con una fila de otra ONG falla entero por RLS", async () => {
     const fails: string[] = [];
     const landedOf = async (t: string, rows: Record<string, unknown>[]) =>
-      (await Promise.all(rows.map((r) => rowJson(t, String(r[pkOf[t]]))))).filter(Boolean).length;
+      (await Promise.all(rows.map((r) => landedRow(t, r)))).filter(Boolean).length;
     for (const t of tables) {
       // control positivo: tenant_service de A inserta un lote de 2 filas frescas de A donde el código inserta (0040);
       // sin RETURNING, como supabase-js sin .select(). Donde no inserta, el lote se rechaza.
@@ -197,10 +210,14 @@ describe("(b) cruces entre ONG: A→B, A→C, B→A, B→C, C→A, C→B × 5 ro
       const ok = await restAs(signTenantServiceJwt(tid("A"), 600)).insertMinimal(t, own);
       if (!tenantServiceCan(t, "insert")) {
         if (!rlsDenied(ok) || (await landedOf(t, own))) fails.push(`${t} tenant_service (sin insert) insertó: ${ok.status} ${ok.error ?? ""}`);
+      } else if (ONE_PER_TENANT.has(t)) {
+        if (!dupKey(ok)) fails.push(`${t} control positivo (1:1, esperado 409 por la clave): ${ok.status} ${ok.error ?? ""}`);
       } else if (ok.status !== 201 || (await landedOf(t, own)) !== 2) fails.push(`${t} control positivo: ${ok.status} ${ok.error ?? ""}`);
-      await fresh.remove(t, own.map((r) => String(r[pkOf[t]])));
+      if (!ONE_PER_TENANT.has(t)) await fresh.remove(t, own.map((r) => String(r[pkOf[t]])));
       for (const a of actors().filter((x) => x.tenant === "A")) {
         const batch = [await freshRow("A", t, a.userId), await freshRow("B", t, a.userId)];
+        // 1:1: la fila propia chocaría primero con la clave (409) y escondería la RLS; la ajena va primero
+        if (ONE_PER_TENANT.has(t)) batch.reverse();
         // mismas columnas en ambas filas (PostgREST exige claves uniformes en un insert masivo)
         const res = await a.api.insertMinimal(t, batch);
         const landed = await landedOf(t, batch);
@@ -260,6 +277,8 @@ const ACCESS: Record<string, Access> = {
   supplies: { select: "finanzas", insert: "finanzas", update: "finanzas", delete: null },
   // 0035: solo el Presidente lee los usuarios de su ONG; las altas y cambios los hace el servidor (service_role).
   tenant_users: { select: "roles", insert: null, update: null, delete: null },
+  // 0044: marca de la ONG; la base deja leer y escribir solo a is_admin() (Presidente), sin DELETE.
+  tenant_branding: { select: "ajustes", insert: "ajustes", update: "ajustes", delete: null },
 };
 
 /** Tablas del catálogo sin expectativa: una tabla nueva obliga a declarar quién la usa. */
@@ -319,8 +338,10 @@ describe("(a) dentro de la propia ONG: resultado según permissions.ts (A y B)",
         for (const r of ROLE_KEYS) {
           const row = await freshRow(k, t, seeded.users[`${k}:${r}`].id);
           const res = await asUser(seeded, k, r).insert(t, row);
-          const landed = await rowJson(t, String(row[pkOf[t]]));
-          if (allows(ACCESS[t].insert, r)) {
+          const landed = await landedRow(t, row);
+          if (allows(ACCESS[t].insert, r) && ONE_PER_TENANT.has(t)) {
+            if (!dupKey(res)) fails.push(`${k} ${t}/${r}: esperado 409 por la clave (la RLS dejó pasar), ${res.status} ${res.error ?? ""}`);
+          } else if (allows(ACCESS[t].insert, r)) {
             if (res.status !== 201 || landed?.tenant_id !== tid(k)) fails.push(`${k} ${t}/${r}: esperado 201, ${res.status} ${res.error ?? ""}`);
           } else if (!rlsDenied(res) || landed) fails.push(`${k} ${t}/${r}: esperado rechazo por RLS, ${res.status} ${res.error ?? ""}`);
           if (landed) await fresh.remove(t, [String(row[pkOf[t]])]);
@@ -348,8 +369,10 @@ describe("(a) dentro de la propia ONG: resultado según permissions.ts (A y B)",
         } else if (up.rows.length || !rlsDenied(up)) fails.push(`${k} ${t} (sin update) update: ${up.status} ${up.rows.length}`);
         const row = await freshRow(k, t);
         const ins = await api.insertMinimal(t, row);
-        const landed = await rowJson(t, String(row[pkOf[t]]));
-        if (tenantServiceCan(t, "insert")) {
+        const landed = await landedRow(t, row);
+        if (tenantServiceCan(t, "insert") && ONE_PER_TENANT.has(t)) {
+          if (!dupKey(ins)) fails.push(`${k} ${t} insert (1:1, esperado 409 por la clave): ${ins.status} ${ins.error}`);
+        } else if (tenantServiceCan(t, "insert")) {
           if (ins.status !== 201 || landed?.tenant_id !== tid(k)) fails.push(`${k} ${t} insert: ${ins.status} ${ins.error}`);
         } else if (!rlsDenied(ins) || landed) fails.push(`${k} ${t} (sin insert) insert: ${ins.status}`);
         if (landed) await fresh.remove(t, [String(row[pkOf[t]])]);

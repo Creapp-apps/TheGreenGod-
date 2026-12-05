@@ -2,7 +2,8 @@
 // (Fase 3, Task 19; Fase 4, Task 1; spec §6.3). Las migraciones NO se editan a mano: se cambia el JSON y se regenera.
 //   - 0040_tenant_service_trim.sql: la primera (Fase 3). Quedó fija: se genera desde tenant-service-grants.0040.json
 //     (copia del JSON de la Fase 3) con renderTenantServiceTrim; usage-scan.test.ts verifica que coincida.
-//   - LATEST_GENERATED (hoy 0043): regeneración completa e idempotente desde el JSON actual (renderTenantServiceRegen).
+//   - 0043_tenant_service_modules.sql (Fase 4, Task 1): quedó fija; sale de tenant-service-grants.0043.json.
+//   - LATEST_GENERATED (hoy 0045): regeneración completa e idempotente desde el JSON actual (renderTenantServiceRegen).
 //     Cuando el código usa una tabla u operación nueva por getTenantDb: se actualiza el JSON, se genera una migración
 //     nueva con --out y se sube LATEST_GENERATED.
 //
@@ -25,10 +26,13 @@ const IDENT = /^[a-z_][a-z0-9_]*$/;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const GRANTS_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.json");
 export const GRANTS_0040_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0040.json");
+/** Copia del JSON con el que se generó 0043 (Fase 4, Task 1): 0043 quedó fija y rollback-0045 vuelve a esto. */
+export const GRANTS_0043_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0043.json");
+export const MIGRATION_0043 = "0043_tenant_service_modules.sql";
 export const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
 export const MIGRATION_PATH = path.join(MIGRATIONS_DIR, "0040_tenant_service_trim.sql");
 /** Última migración generada desde el JSON actual: la que valida --check. */
-export const LATEST_GENERATED = "0043_tenant_service_modules.sql";
+export const LATEST_GENERATED = "0045_tenant_service_branding.sql";
 const MIGRATION_FILE = /^(\d{4})_[a-z0-9_]+\.sql$/;
 
 const COND = "tenant_id = (select public.current_tenant_id())";
@@ -205,13 +209,18 @@ function main(): void {
       console.error("0040 no coincide con tenant-service-grants.0040.json: 0040 quedó fija, no se edita");
       process.exit(1);
     }
-    console.log(`${LATEST_GENERATED} coincide con el JSON (y 0040 con tenant-service-grants.0040.json)`);
+    if (readFileSync(path.join(MIGRATIONS_DIR, MIGRATION_0043), "utf8") !== renderTenantServiceRegen(JSON.parse(readFileSync(GRANTS_0043_PATH, "utf8")), MIGRATION_0043)) {
+      console.error("0043 no coincide con tenant-service-grants.0043.json: 0043 quedó fija, no se edita");
+      process.exit(1);
+    }
+    console.log(`${LATEST_GENERATED} coincide con el JSON (y 0040/0043 con sus copias .0040/.0043.json)`);
     return;
   }
   const i = argv.indexOf("--out");
   const out = i >= 0 ? argv[i + 1] : LATEST_GENERATED;
   if (!out || path.basename(out) !== out) throw new Error("--out recibe solo el nombre del archivo (NNNN_nombre.sql), sin carpeta");
   if (out === path.basename(MIGRATION_PATH)) throw new Error("0040 quedó fija: no se regenera con --out");
+  if (out === MIGRATION_0043) throw new Error("0043 quedó fija: no se regenera con --out");
   const file = path.join(MIGRATIONS_DIR, out);
   writeFileSync(file, renderTenantServiceRegen(grants, out));
   console.log(`escrito ${path.relative(ROOT, file)}`);

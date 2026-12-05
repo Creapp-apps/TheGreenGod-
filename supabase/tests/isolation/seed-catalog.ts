@@ -112,6 +112,17 @@ export const SEED_ORDER: SeedEntry[] = [
   },
   { table: "public_submissions", build: (c) => ({ id: c.ids.public_submissions, kind: "contacto" }) },
   { table: "business_settings", build: (c) => ({ key: `seed_${c.tenantId}`, value: { seed: true } }) },
+  // 1:1 con la ONG (pk tenant_id). Paleta distinta por ONG para que una mezcla se note.
+  {
+    table: "tenant_branding",
+    build: (c) => ({
+      display_name: `Marca ${sfx(c)}`,
+      color_primary: `#${c.tenantId.slice(0, 6).replace(/-/g, "0")}`,
+      color_night: "#101820",
+      color_on_night: "#f0f4f8",
+      logo_mark_path: `${c.tenantId}/brand/mark-${c.tenantId}.png`,
+    }),
+  },
 ];
 
 /** Tablas que cubre el catálogo (sin repetidos). */

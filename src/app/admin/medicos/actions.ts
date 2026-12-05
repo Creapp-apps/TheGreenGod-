@@ -271,7 +271,7 @@ export async function uploadDoctorPhoto(
   let url: string;
   try {
     const storage = getTenantStorage(tenantId);
-    const path = await storage.upload(PHOTO_BUCKET, photoRel(doctorId), file, { contentType: "image/webp", upsert: true });
+    const path = await storage.upload(PHOTO_BUCKET, photoRel(doctorId), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
     // Versión en la URL para saltear el caché al cambiar la foto.
     url = `${storage.publicUrl(PHOTO_BUCKET, path)}?v=${Date.now()}`;
   } catch (e) {

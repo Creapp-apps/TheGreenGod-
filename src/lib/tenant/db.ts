@@ -69,6 +69,7 @@ const TENANT_TABLE_RECORD: Record<TenantTable, true> = {
   strains: true,
   suppliers: true,
   supplies: true,
+  tenant_branding: true,
 };
 
 /** Lista de las tablas de ONG permitidas (para tests y guardias). */
@@ -79,7 +80,7 @@ const TENANT_TABLE_SET: ReadonlySet<string> = new Set(TENANT_TABLES);
  * Tablas cuya clave primaria incluye tenant_id (relevado con pg_constraint). Un upsert sin `onConflict` usa la
  * clave primaria: en estas el conflicto nunca puede caer en una fila de otra ONG.
  */
-const TENANT_PK_TABLES: ReadonlySet<string> = new Set(["business_settings"]);
+const TENANT_PK_TABLES: ReadonlySet<string> = new Set(["business_settings", "tenant_branding"]);
 
 // Versión de PostgREST del cliente tipado: el default de supabase-js (database.types.ts no trae __InternalSupabase).
 // scopedDb recibe SupabaseClient<Database, ClientOptions>: si no coincidiera con SupabaseClient<Database>, tsc falla.

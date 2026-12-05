@@ -945,6 +945,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"tenant_branding": {
+                  Row: {
+                    "color_accent": string | null,"color_ink": string | null,"color_line": string | null,"color_mist": string | null,"color_muted": string | null,"color_night": string | null,"color_on_night": string | null,"color_on_night_dim": string | null,"color_primary": string | null,"color_primary_dark": string | null,"color_tint": string | null,"display_name": string | null,"favicon_path": string | null,"logo_mark_path": string | null,"logo_wordmark_path": string | null,"og_image_path": string | null,"tagline": string | null,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "color_accent"?: string | null,"color_ink"?: string | null,"color_line"?: string | null,"color_mist"?: string | null,"color_muted"?: string | null,"color_night"?: string | null,"color_on_night"?: string | null,"color_on_night_dim"?: string | null,"color_primary"?: string | null,"color_primary_dark"?: string | null,"color_tint"?: string | null,"display_name"?: string | null,"favicon_path"?: string | null,"logo_mark_path"?: string | null,"logo_wordmark_path"?: string | null,"og_image_path"?: string | null,"tagline"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "color_accent"?: string | null,"color_ink"?: string | null,"color_line"?: string | null,"color_mist"?: string | null,"color_muted"?: string | null,"color_night"?: string | null,"color_on_night"?: string | null,"color_on_night_dim"?: string | null,"color_primary"?: string | null,"color_primary_dark"?: string | null,"color_tint"?: string | null,"display_name"?: string | null,"favicon_path"?: string | null,"logo_mark_path"?: string | null,"logo_wordmark_path"?: string | null,"og_image_path"?: string | null,"tagline"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tenant_branding_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: true
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tenant_counters": {
                   Row: {
                     "key": string,"tenant_id": string,"value": number

@@ -103,7 +103,7 @@ export async function uploadLandingImage(formData: FormData): Promise<Result & {
   // Bucket público: solo WebP (nunca svg/html), con extensión y contentType fijos.
   try {
     const storage = getTenantStorage(tenantId);
-    const path = await storage.upload(BUCKET, `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.webp`, file, { contentType: "image/webp" });
+    const path = await storage.upload(BUCKET, `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.webp`, file, { contentType: "image/webp", cacheControl: "31536000" });
     return { ok: true, url: storage.publicUrl(BUCKET, path) };
   } catch (e) {
     console.error("[landing] uploadLandingImage falló", e);

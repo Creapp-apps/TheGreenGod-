@@ -25,8 +25,8 @@ afterAll(async () => {
 });
 
 describe("tenant_id en el catálogo", () => {
-  test("son 30 tablas (29 de la Fase 1 + tenant_users de 0035)", () => {
-    expect(tables).toHaveLength(30);
+  test("son 31 tablas (29 de la Fase 1 + tenant_users de 0035 + tenant_branding de 0044)", () => {
+    expect(tables).toHaveLength(31);
   });
 
   test("(a) toda tabla tiene tenant_id uuid not null con default y FK a tenants", async () => {
@@ -52,9 +52,10 @@ describe("tenant_id en el catálogo", () => {
   // 0041 borró `<t>_tenant_default` (fallback): queda solo el trigger que impide cambiar tenant_id.
   test("(e) cada tabla tiene su índice (tenant_id) y su trigger de tenant_id inmutable (sin trigger de fallback)", async () => {
     for (const t of tables) {
+      // tenant_branding (0044) es 1:1 con la ONG: su clave primaria (tenant_id) ya es el índice
       const idx = await db.query(
         "select indexdef from pg_indexes where schemaname='public' and tablename=$1 and indexname=$2",
-        [t, `${t}_tenant_id_idx`],
+        [t, t === "tenant_branding" ? "tenant_branding_pkey" : `${t}_tenant_id_idx`],
       );
       expect(idx.rows, t).toHaveLength(1);
       expect(idx.rows[0].indexdef, t).toMatch(/\(tenant_id\)/);

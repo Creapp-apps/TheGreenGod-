@@ -95,6 +95,12 @@ export const CACHE_CLASSIFICATION: Record<string, CacheEntry> = {
       "cache() sin argumentos: la ONG sale de requestTenantDb() (header firmado del request). React cache() se descarta al " +
       "terminar el render, así que no hay entrada compartida entre requests ni entre ONG.",
   },
+  "src/lib/brand/branding.ts::getBranding": {
+    class: "por_request",
+    why:
+      "cache() sin argumentos: la ONG sale de getTenant() (header firmado del request) y se lee con getTenantDb(tenant.id). " +
+      "React cache() se descarta al terminar el render: no hay entrada compartida entre requests ni entre ONG.",
+  },
 };
 
 const SKIP_FILE = /\.(test|spec)\.[tj]sx?$|(^|\/)testing\//;

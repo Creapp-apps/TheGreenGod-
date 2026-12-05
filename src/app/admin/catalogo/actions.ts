@@ -126,7 +126,7 @@ export async function uploadStrainImage(id: string, formData: FormData): Promise
   let url: string;
   try {
     const storage = getTenantStorage(tenantId);
-    const path = await storage.upload(BUCKET, imageRel(id), file, { contentType: "image/webp", upsert: true });
+    const path = await storage.upload(BUCKET, imageRel(id), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
     url = `${storage.publicUrl(BUCKET, path)}?v=${Date.now()}`;
   } catch (e) {
     console.error("[catalogo] uploadStrainImage falló", e);

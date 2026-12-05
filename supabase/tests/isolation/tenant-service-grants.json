@@ -26,5 +26,6 @@
   "stock_movements": ["select", "insert"],
   "strains": ["select", "insert", "update", "delete"],
   "suppliers": ["select", "insert"],
-  "supplies": ["select", "insert", "update"]
+  "supplies": ["select", "insert", "update"],
+  "tenant_branding": ["select", "insert", "update"]
 }

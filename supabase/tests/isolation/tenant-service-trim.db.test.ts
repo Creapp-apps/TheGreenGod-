@@ -85,7 +85,13 @@ describe("0040: tenant_service tiene solo lo que usa el código", () => {
         const row = await fresh.row(tid, t);
         const ins = await api.insertMinimal(t, row);
         const landed = (await db.query(`select 1 from public.${t} where ${pk} = $1`, [row[pk]])).rowCount === 1;
-        if (allowed(t, "insert") ? ins.status !== 201 || !landed : !deniedByDb(ins) || landed) fails.push(`${tag} insert: ${ins.status} ${ins.error ?? ""}`);
+        if (t === "tenant_branding") {
+          // 1:1 con la ONG (pk tenant_id, 0044): la fila sembrada ya existe. Concedido → 409 por la clave (el WITH CHECK
+          // de la RLS se evalúa antes de la unicidad); no concedido → rechazo de la base. Update y delete siguen abajo
+          // sobre la fila sembrada (la clave es la ONG).
+          const dup = ins.status === 409 && /duplicate key/i.test(ins.error ?? "");
+          if (allowed(t, "insert") ? !dup : !deniedByDb(ins)) fails.push(`${tag} insert (1:1): ${ins.status} ${ins.error ?? ""}`);
+        } else if (allowed(t, "insert") ? ins.status !== 201 || !landed : !deniedByDb(ins) || landed) fails.push(`${tag} insert: ${ins.status} ${ins.error ?? ""}`);
         if (!landed) {
           // fila propia fresca (como postgres) para probar update y delete sin tocar la sembrada
           const cols = Object.keys(row).map((c) => `"${c}"`).join(", ");

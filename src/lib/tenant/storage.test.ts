@@ -232,6 +232,17 @@ describe("operaciones válidas", () => {
     expect(spy.calls[1].headers.get("x-upsert")).toBe("true");
   });
 
+  test.each(MODES)("%s: cacheControl llega a Storage; valores raros lanzan sin llamar a Storage", async (mode) => {
+    const { storage, spy } = make(mode);
+    await storage.upload("landing-media", "hero/x.webp", new ArrayBuffer(1), { contentType: "image/webp", cacheControl: "31536000" });
+    expect(spy.calls[0].headers.get("cache-control")).toBe("max-age=31536000");
+    spy.calls.length = 0;
+    for (const v of ["0", "-1", "31536001", "1.5", "max-age=60", "60, public", "", " 60", 60 as unknown as string]) {
+      await expect(storage.upload("landing-media", "hero/y.webp", new ArrayBuffer(1), { cacheControl: v }), JSON.stringify(v)).rejects.toThrow(/cacheControl/);
+    }
+    expect(spy.calls).toEqual([]);
+  });
+
   test.each(MODES)("%s: si Storage devuelve otra ruta que la pedida → lanza", async (mode) => {
     const { storage } = make(mode, { active: true, uploadKey: `org-documents/${B}/x.pdf` });
     await expect(storage.upload("org-documents", "x.pdf", new Blob(["x"]))).rejects.toThrow();

@@ -293,6 +293,6 @@ describe("plan B — supuestos del filtro", () => {
         and exists (select 1 from pg_attribute where attrelid = c.conrelid and attnum = any(c.conkey) and attname = 'tenant_id')
       order by 1`);
     const inTenantDb = rows.map((r) => String(r.tabla).replace(/^public\./, "")).filter((t) => (TENANT_TABLES as readonly string[]).includes(t));
-    expect(inTenantDb).toEqual(["business_settings"]);
+    expect(inTenantDb).toEqual(["business_settings", "tenant_branding"]);
   });
 });

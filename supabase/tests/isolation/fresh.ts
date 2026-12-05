@@ -27,6 +27,8 @@ export async function pkColumn(db: Client, table: string): Promise<string> {
       where x.indrelid = $1::regclass and x.indisprimary and a.attname <> 'tenant_id'`,
     [`public.${table}`],
   );
+  // tenant_branding (0044): 1:1 con la ONG, la clave primaria es solo tenant_id
+  if (rows.length === 0 && table === "tenant_branding") return "tenant_id";
   if (rows.length !== 1) throw new Error(`${table}: pk sin una única columna fuera de tenant_id`);
   return rows[0].col;
 }

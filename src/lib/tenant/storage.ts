@@ -22,8 +22,16 @@ import { signTenantServiceToken, TenantInactiveError, tenantDbMode, type TenantD
 export type TenantBucket = "landing-media" | "doctor-photos" | "strain-images" | "finance-receipts" | "org-documents";
 
 export interface TenantStorage {
-  /** Sube a `<ONG>/<relPath>` y devuelve esa ruta completa. `relPath` no puede traer otra ONG. */
-  upload(bucket: TenantBucket, relPath: string, body: Blob | ArrayBuffer, opts?: { contentType?: string; upsert?: boolean }): Promise<string>;
+  /**
+   * Sube a `<ONG>/<relPath>` y devuelve esa ruta completa. `relPath` no puede traer otra ONG.
+   * `cacheControl`: segundos de caché del archivo (`max-age`), como texto de dígitos entre 1 y 31536000 (un año).
+   */
+  upload(
+    bucket: TenantBucket,
+    relPath: string,
+    body: Blob | ArrayBuffer,
+    opts?: { contentType?: string; upsert?: boolean; cacheControl?: string },
+  ): Promise<string>;
   /** Borra rutas completas; todas tienen que ser de la ONG. */
   remove(bucket: TenantBucket, fullPaths: string[]): Promise<void>;
   /** URL firmada de un bucket privado, con vida de 1 a 300 s. */
@@ -94,6 +102,18 @@ function ownRelPath(tenantId: string, relPath: unknown): string {
   assertTenantPath(tenantId, full);
   assertPathShape(full);
   return full;
+}
+
+/** Caché máxima de un archivo subido: un año (lo que usaba la portada antes de la F3). */
+const MAX_CACHE_CONTROL_SEC = 31_536_000;
+
+/** `cacheControl` opcional: solo dígitos (Storage arma `max-age=<valor>`), entre 1 y un año. */
+function assertCacheControl(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,7}$/.test(value) || Number(value) > MAX_CACHE_CONTROL_SEC) {
+    return fail(`cacheControl debe ser un número de segundos entre 1 y ${MAX_CACHE_CONTROL_SEC}`);
+  }
+  return value;
 }
 
 function assertTtl(ttlSec: unknown): number {
@@ -167,8 +187,13 @@ export function getTenantStorage(tenantId: string): TenantStorage {
     async upload(bucket, relPath, body, opts) {
       const b = assertBucket(bucket, "any");
       const full = ownRelPath(tenantId, relPath);
+      const cacheControl = assertCacheControl(opts?.cacheControl);
       await assertActive(client, tenantId);
-      const { data, error } = await files(b).upload(full, body, { contentType: opts?.contentType, upsert: opts?.upsert === true });
+      const { data, error } = await files(b).upload(full, body, {
+        contentType: opts?.contentType,
+        upsert: opts?.upsert === true,
+        ...(cacheControl === undefined ? {} : { cacheControl }),
+      });
       if (error) throw storageError("upload", error);
       // Storage tiene que haber guardado exactamente la ruta pedida.
       if (!data || data.fullPath !== `${b}/${full}`) fail("Storage devolvió otra ruta");
