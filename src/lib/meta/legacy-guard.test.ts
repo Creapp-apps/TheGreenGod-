@@ -8,7 +8,6 @@ const ALLOWED = new Set([
   "src/app/api/webhooks/meta/route.ts", // la cuña legada: la URL sin clave que Meta ya tiene cargada
   "src/lib/tenant/constants.ts", // definición de la constante
   "src/lib/platform/tenants.ts", // SITE_URL del entorno vale solo para la ONG heredada (enlaces del bot)
-  "src/app/api/cron/instagram-sync/route.ts", // ídem: sondeo de Instagram solo de la ONG legada hasta que sea por ONG
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

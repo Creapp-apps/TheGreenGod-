@@ -3,23 +3,62 @@ export const maxDuration = 60;
 
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
+import { runFanout } from "@/lib/cron/fanout";
 import { getMetaCreds } from "@/lib/integrations/meta";
+import { listActiveMetaTenants, markIntegrationError, markIntegrationOk, markPolled } from "@/lib/integrations/service";
 import { pollInstagram } from "@/lib/meta/instagram-poll";
-import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
 
-// Respaldo del webhook de Instagram (ver instagram-poll.ts). Sin Host ni sesión: por ahora sondea solo la ONG
-// legada, con sus credenciales de tenant_integrations. Sin integración conectada o sin cuenta de Instagram no hace nada.
+// Respaldo del webhook de Instagram (ver instagram-poll.ts). Sin Host ni sesión: cada corrida toma hasta
+// IG_SYNC_BATCH ONG activas con Instagram conectado (las nunca sondeadas o sondeadas hace más, primero; el orden lo
+// da listActiveMetaTenants) y las sondea aisladas, con las credenciales de cada una. La respuesta lleva solo conteos.
+export const IG_SYNC_BATCH = 40;
+const BUDGET_MS = 50_000;
+const PER_TENANT_MS = 12_000;
+const CONCURRENCY = 4;
+
+type Outcome = "polled" | "skipped";
+
+async function syncTenant(tenantId: string, signal: AbortSignal): Promise<Outcome> {
+  const creds = await getMetaCreds(tenantId);
+  if (!creds?.igUserId) return "skipped";
+  try {
+    await pollInstagram(tenantId, creds, Date.now(), signal);
+    await markIntegrationOk(tenantId, "meta").catch(() => {});
+    return "polled";
+  } catch (e) {
+    await markIntegrationError(tenantId, "meta").catch(() => {});
+    throw e;
+  } finally {
+    // Aun si falla: una ONG rota no acapara el turno de las siguientes corridas.
+    await markPolled(tenantId, "meta").catch(() => {});
+  }
+}
+
 export async function GET(request: Request) {
   if (!isCronAuthorized(request)) {
     return new Response("Unauthorized", { status: 401 });
   }
+  let tenantIds: string[];
   try {
-    const creds = await getMetaCreds(LEGACY_INTEGRATION_TENANT_ID);
-    if (!creds?.igUserId) return NextResponse.json({ skipped: true });
-    const processed = await pollInstagram(LEGACY_INTEGRATION_TENANT_ID, creds);
-    return NextResponse.json({ processed });
-  } catch (e) {
-    console.error("[instagram-sync]", e instanceof Error ? e.message : "error");
-    return NextResponse.json({ ok: false }, { status: 500 });
+    tenantIds = (await listActiveMetaTenants({ requireIg: true, limit: IG_SYNC_BATCH })).map((t) => t.tenantId);
+  } catch {
+    console.error("[instagram-sync] no se pudo listar las ONG");
+    return NextResponse.json({ polled: 0, failed: 0, skipped: 0 }, { status: 500 });
   }
+
+  const { results, skipped } = await runFanout(
+    { tenantIds, budgetMs: BUDGET_MS, perTenantMs: PER_TENANT_MS, concurrency: CONCURRENCY },
+    syncTenant,
+  );
+  let polled = 0;
+  let failed = 0;
+  let skippedCount = skipped.length;
+  for (const r of results) {
+    if (!r.ok) failed++;
+    else if (r.value === "polled") polled++;
+    else skippedCount++;
+  }
+  if (failed > 0) console.error(`[instagram-sync] ONG con error: ${failed}`);
+  const allFailed = tenantIds.length > 0 && failed === tenantIds.length;
+  return NextResponse.json({ polled, failed, skipped: skippedCount }, { status: allFailed ? 500 : 200 });
 }
