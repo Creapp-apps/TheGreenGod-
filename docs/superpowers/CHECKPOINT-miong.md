@@ -1,6 +1,6 @@
 # Checkpoint — MiONG multi-tenant (cierre de Fase 4 y handoff a la Fase 5)
 
-Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Fase 4 = `3a5f1fe` (plan) .. `e22885f` (fix visual de la Task 11) más el commit de salida (Task 12: `git log -1`). **Nada pusheado, sin PR.** La rama tiene **118 commits sobre `main`** (117 antes del commit de salida: `git rev-list --count main..HEAD`) y ninguna rama remota con estos cambios. El árbol de trabajo queda limpio.
+Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Fase 4 = `3a5f1fe` (plan) .. HEAD (`e22885f` fix visual de la Task 11; `687d45d` salida de la Task 12; `2427b2d` estado de 0043–0045 en el hospedado; más la ola de docs de la revisión final: `git log -4`). **Nada pusheado, sin PR.** La rama tiene **más de 118 commits sobre `main`** (`git rev-list --count main..HEAD`) y ninguna rama remota con estos cambios. El árbol de trabajo queda limpio.
 
 (Hasta la Fase 1 este archivo se llamaba `CHECKPOINT-miong-fase-1.md`.)
 
@@ -8,23 +8,24 @@ Fecha: 2026-12-04 · Rama: `feat/miong-fase-0` · Fase 4 = `3a5f1fe` (plan) .. `
 
 1. Leer este archivo, `docs/superpowers/spikes/FASE-4-INFORME.md` (rulings, riesgos, diferidos por destino) y la spec `docs/superpowers/specs/2026-12-03-miong-multi-tenant-design.md` (§10 integraciones, bot y crons; §12.7 tests de webhooks y crons; §13 Fase 5; la sección final "Decisiones y estado tras la Fase 4").
 2. `git status` (tiene que estar limpio) y `git log --oneline -5` en `feat/miong-fase-0`. Para correr tests locales: `pnpm db:start` y `pnpm db:reset` (el ensayo de reversa deja la base con un dataset de prueba).
-3. Preguntar al usuario si ya se hizo la revisión final de la rama de la F4, si el controlador aplicó 0043–0045 al hospedado (ver `docs/runbooks/estado-hospedado.md`, sección "Fase 4") y si hay decisiones de las "abiertas" de abajo.
+3. Preguntar al usuario si ya se hizo la revisión final de la rama de la F4, que 0043–0045 ya están aplicadas al hospedado (ver `docs/runbooks/estado-hospedado.md`, sección "Fase 4") y si hay decisiones de las "abiertas" de abajo.
 4. Seguir "Primeros pasos de la Fase 5".
 
 ## Dónde estamos
 
-- **Fases 0, 1, 2, 3 y 4 cerradas en local.** La F4 (marca, tema y documentos por ONG) está implementada y con sus gates verdes; falta la **review final de rama con opus (la hace el controlador, una sola ola de fixes)**.
+- **Fases 0, 1, 2, 3 y 4 cerradas en local.** La F4 (marca, tema y documentos por ONG) está implementada y con sus gates verdes; la **revisión final de rama con opus ya se hizo**: código listo para la F4, con una ola de fixes solo de docs (aplicada).
 - Migraciones: 0026–0034 (F1), 0035–0037 (F2), 0038–0042 (F3) y **0043–0045 (F4)**: 0043 (permisos de `tenant_service` para dispensario, finanzas, expedientes, bandeja y convert), 0044 (`tenant_branding`), 0045 (permisos de `tenant_service` sobre `tenant_branding`).
 - App de la F4: `tenant_branding` + variables CSS por pedido, metadata/favicon/imagen social por ONG, cero literales "The Green God" en `src/` (test), textos del bot/chat/guías/legales con `{{ong.name}}`, comprobante, declaración jurada y correos con la marca de la ONG, Ajustes → Marca (solo Presidente), marca MiONG en las superficies de plataforma. **Todo acceso del servidor a datos de ONG pasa por `getTenantDb`/`getTenantStorage`** (RPC con `auth.uid()` en una lista de excepción verificada por AST).
 - Cifras finales (después de `pnpm db:reset`, 2026-12-04): `pnpm test:db` **26 archivos / 1140** · `pnpm test` **188 / 2239** · `pnpm e2e:f3` **48/48 en jwt y 48/48 en filter** · tsc 0 errores · lint 0 errores (15 warnings previos) · `verify-cache-headers.sh` 30/30 · `next build` real verde (3 estáticas, 54 dinámicas, bundle del navegador sin secretos ni `tenant_service`) · reversa 0045→0026 ensayada (esquema idéntico a 0025).
-- **Estado del hospedado** (`sscpwtclnugkgymfalwb`): 0001–0042 aplicadas (con el drift de historial reparado y 1 objeto de storage movido antes de 0031). **0043–0045: las aplica el controlador; el resultado se anota en `docs/runbooks/estado-hospedado.md` (sección "Fase 4") y hasta entonces cuenta como pendiente.** `tenants` = `_platform` + `the-green-god`, `platform_admins` = 0. **El código en Vercel sigue siendo el viejo** (anterior a la F3) y ya choca con el esquema (0035 y 0041).
+- **Estado del hospedado** (`sscpwtclnugkgymfalwb`): 0001–0045 aplicadas (con el drift de historial reparado y 1 objeto de storage movido antes de 0031). **0043–0045 YA están aplicadas (2026-12-04, con respaldo previo; `migration list` remota alineada hasta 0045): ver `docs/runbooks/estado-hospedado.md`, sección "Fase 4".** `tenants` = `_platform` + `the-green-god`, `platform_admins` = 0. **El código en Vercel sigue siendo el viejo** (anterior a la F3) y ya choca con el esquema (0035 y 0041).
 
 ## Qué falta antes de producción (gates de deploy de F3 y F4)
 
-Nada de esto es código; lo hacen el controlador o el usuario. Detalle en `FASE-3-INFORME.md` ("Bloqueos de release" y "Gates de deploy"), `FASE-4-INFORME.md` y `despliegue-fase-1.md` (secciones Fase 3 y Fase 4).
+Nada de esto es código; lo hacen el controlador o el usuario (la revisión final de la F4 ya se hizo). Detalle en `FASE-3-INFORME.md` ("Bloqueos de release" y "Gates de deploy"), `FASE-4-INFORME.md` y `despliegue-fase-1.md` (secciones Fase 3 y Fase 4).
 
 - [ ] **Desplegar la rama a Vercel**: el código viejo ya choca con el esquema nuevo (0035 cambió el email de Auth por alias; 0041 retiró el fallback de `tenant_id`). Alternativa transitoria: pausar el proyecto. **No usar el Instant Rollback** a un commit anterior a la F3.
-- [ ] **0043–0045 en la misma ventana que el código de la F4** y anotar el resultado en `estado-hospedado.md`; correr `scripts/verify-tenant-migration.sql` contra el hospedado (`RESULTADO: PASS`).
+- [ ] Correr `scripts/verify-tenant-migration.sql` contra el hospedado (`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < …`): `RESULTADO: PASS`. (0043–0045 ya están aplicadas; el código de la F4 se despliega con el resto de la rama.)
+- [ ] **Dominio actual de TGG y DNS comodín, en este orden, antes de mandar tráfico de producción.** Tras desplegar, el dominio actual de TGG da 404: `classifyHost` lo trata como dominio propio y `src/lib/tenant/lookup.ts` solo lo resuelve si está en `tenant_domains` con `status = 'verified'` (`dominios.md` dice que no está cargado). Además `getTenantSiteBase` (`src/lib/platform/tenants.ts`) arma `https://the-green-god.<MIONG_ROOT_DOMAIN>` antes de mirar `SITE_URL`, así que el enlace de firma de WhatsApp de TGG apunta a ese subdominio y no funciona sin el DNS comodín. Huevo y gallina: para cargar el dominio desde Ajustes → Dominios TGG necesita sesión en un host que ya resuelva. Orden: (a) DNS comodín de `MIONG_ROOT_DOMAIN` activo y el dominio comodín agregado en Vercel; (b) cargar y verificar el dominio actual de TGG (por la UI desde `<slug>.<root>` o por SQL con respaldo previo) y marcarlo primario; (c) recién entonces mandar tráfico de producción. Mientras tanto, el proyecto de Vercel pausado o sin apuntar. Chequeo post-deploy: el enlace de firma que manda el bot de TGG apunta al host correcto y abre.
 - [ ] **Verificar HS256 con `tenant_service`** contra el PostgREST hospedado antes de `TENANT_DB_MODE=jwt` (hasta entonces `filter`, decisión registrada).
 - [ ] **Config de Auth a mano** (`auth-config-hospedado.md`): registro abierto desactivado, rate limits de sign-in y de verificación MFA, TOTP, Confirm email desactivado.
 - [ ] **Crear el superadmin real** (hoy 0) con `scripts/create-platform-admin.ts … --yes-hosted` y registrar su TOTP en la misma sesión.
@@ -33,6 +34,13 @@ Nada de esto es código; lo hacen el controlador o el usuario. Detalle en `FASE-
 - [ ] **TGG sube su logo PNG o JPEG en Ajustes → Marca** tras el deploy (copias en `docs/brand/tgg/`).
 - [ ] Respaldos programados (Supabase Free no tiene), ensayo sobre una copia real, `.env.local` apunta al hospedado (un `pnpm dev` sin overrides escribe ahí).
 - **Ninguna segunda ONG real en un entorno compartido hasta la Fase 7** (piloto). En el hospedado: `select count(*) from tenants where id not in (…0001, …00ff)` tiene que dar 0.
+
+## Diferidos por fase (triage tras la revisión final de la F4)
+
+- **F5:** `getTenantSiteBase` hace 2 queries por mensaje del bot sin caché, y su rama de dominio verificado no filtra `tenants.status` (inocuo); revisar los enlaces del cron de inactividad y del webhook; credenciales de Meta por ONG y guard legado en `sendReply`/`confirmacion`/cron de inactividad.
+- **F6:** `getCaja` carga todos los movimientos (pasar a suma SQL); textos por defecto sin contenido de TGG para ONG nuevas (y creación de la fila de `tenant_branding`); `performance.db` "agenda del día" flaky; de la F3: re-chequeo de TXT, throttle de "Verificar ahora", TLDs reservados, caché de 30 s, griefing de `pending`.
+- **F7:** decodificar logos con `sharp`; `fixPalette` solo contra blanco y `night` rojizo con `primary` gris; snapshot de los derivados de TGG; body limit global de 12 MB (mover las subidas a un route handler); alerta para el `console.error` que tapa una 0045 faltante; cuerpo pelado de `/acceso-denegado`; `neutral-500` puede quedar bajo AA.
+- **Externo o del usuario:** SVG definitivo de MiONG (P8); TGG sube su logo PNG/JPEG; revisión manual de GSAP y de Ajustes → Marca en un navegador real.
 
 ## Decisiones abiertas para el usuario
 

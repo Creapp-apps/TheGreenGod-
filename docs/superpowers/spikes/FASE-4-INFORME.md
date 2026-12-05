@@ -1,6 +1,6 @@
 # Fase 4 — Informe de salida (2026-12-04)
 
-Rama `feat/miong-fase-0` (la misma de las Fases 0 a 3: un solo PR final). Base de la fase: `3a5f1fe` (plan de la F4, sobre `11a4742`, que es la F3 cerrada con su ola de fixes); implementación de `ac52211` (Task 1) a `e22885f` (fix visual de la Task 11), 17 commits, más el commit de esta salida (Task 12). Todo el código corrió contra Supabase local. **No se hizo push ni hay PR.** El proyecto hospedado de TGG lo toca el controlador (migraciones 0043–0045); ver "Estado hospedado F4: ver `docs/runbooks/estado-hospedado.md`".
+Rama `feat/miong-fase-0` (la misma de las Fases 0 a 3: un solo PR final). Base de la fase: `3a5f1fe` (plan de la F4, sobre `11a4742`, que es la F3 cerrada con su ola de fixes); implementación de `ac52211` (Task 1) a `e22885f` (fix visual de la Task 11), 17 commits, más el commit de salida (Task 12, `687d45d`), el de estado del hospedado (`2427b2d`) y la ola de docs de la revisión final (rango `3a5f1fe..HEAD`). Todo el código corrió contra Supabase local. **No se hizo push ni hay PR.** Las migraciones 0043–0045 **ya están aplicadas** al proyecto hospedado de TGG (2026-12-04, con respaldo previo). Estado hospedado F4: ver `docs/runbooks/estado-hospedado.md`. La revisión final de rama con opus se hizo: código listo, con una ola de fixes solo de docs.
 
 Este informe está pensado para bastarse solo: los ledgers de trabajo (`.superpowers/sdd/…`) están ignorados por git y se pierden con un `git clean`.
 
@@ -31,11 +31,11 @@ Revisiones: T1 y T3 con review opus completa; grupos A (T2+T4) y D (T9+T10) apro
 
 | Migración | Qué hace | Reversa | Estado en hospedado |
 |---|---|---|---|
-| 0043 `tenant_service_modules` | Regeneración completa e idempotente de la matriz de `tenant_service` (borra todas las políticas `tenant_service_*`, revoca todo y vuelve a dar según `tenant-service-grants.0043.json`): suma lo que necesitan dispensario, finanzas, expedientes, bandeja y convert | `rollback-0043` (revertir el código primero) | **Estado hospedado F4: ver `docs/runbooks/estado-hospedado.md`** (lo aplica el controlador) |
-| 0044 `tenant_branding` | Tabla 1:1 por ONG (`pk tenant_id`): `display_name` ≤ 80, `tagline` ≤ 160, 11 colores con CHECK `^#[0-9a-f]{6}$`, 4 rutas de imagen con CHECK `^<tenant_id>/brand/…` (sin `..`, sin otra ONG). RLS forzada, restrictiva `tenant_isolation`, triggers `forbid_tenant_change` y `touch_updated_at`; `authenticated` select/insert/update solo con `is_admin()`; sin DELETE; fila de TGG con la paleta histórica de `globals.css` | `rollback-0044` (borra la tabla; los logos en Storage quedan) | idem |
-| 0045 `tenant_service_branding` | Regeneración de la matriz de `tenant_service` incluyendo `tenant_branding` (lo genera `scripts/gen-tenant-service-trim.ts`) | `rollback-0045` (revertir el código primero) | idem |
+| 0043 `tenant_service_modules` | Regeneración completa e idempotente de la matriz de `tenant_service` (borra todas las políticas `tenant_service_*`, revoca todo y vuelve a dar según `tenant-service-grants.0043.json`): suma lo que necesitan dispensario, finanzas, expedientes, bandeja y convert | `rollback-0043` (revertir el código primero) | **Aplicada en hospedado 2026-12-04** (ver `docs/runbooks/estado-hospedado.md`) |
+| 0044 `tenant_branding` | Tabla 1:1 por ONG (`pk tenant_id`): `display_name` ≤ 80, `tagline` ≤ 160, 11 colores con CHECK `^#[0-9a-f]{6}$`, 4 rutas de imagen con CHECK `^<tenant_id>/brand/…` (sin `..`, sin otra ONG). RLS forzada, restrictiva `tenant_isolation`, triggers `forbid_tenant_change` y `touch_updated_at`; `authenticated` select/insert/update solo con `is_admin()`; sin DELETE; fila de TGG con la paleta histórica de `globals.css` | `rollback-0044` (borra la tabla; los logos en Storage quedan) | aplicada 2026-12-04 |
+| 0045 `tenant_service_branding` | Regeneración de la matriz de `tenant_service` incluyendo `tenant_branding` (lo genera `scripts/gen-tenant-service-trim.ts`) | `rollback-0045` (revertir el código primero) | aplicada 2026-12-04 |
 
-Orden respecto del código: **las tres migraciones van en la misma ventana que el código de la F4** (ver `docs/runbooks/despliegue-fase-1.md`, sección "Fase 4"). El código F4 sin 0044/0045 muestra la marca base y no puede guardar; las migraciones sin el código dejan módulos que siguen andando (solo suman permisos y una tabla), pero conviene no separarlas.
+Orden respecto del código: las tres **ya están aplicadas** en el hospedado (solo suman una tabla y permisos, así que el código de la F3 sigue andando); en un entorno nuevo van juntas y en ese orden (`despliegue-fase-1.md`, "Fase 4"). El código F4 sin 0044/0045 muestra la marca base y no puede guardar; las migraciones sin el código dejan módulos que siguen andando (solo suman permisos y una tabla), pero conviene no separarlas.
 
 ## Módulos nuevos o cambiados
 
@@ -99,7 +99,7 @@ Copiados tal cual del ledger de la F4:
 - Logos de TGG se suben a mano desde Ajustes → Marca tras el deploy (sin script); TGG muestra isotipo neutro unos minutos. Costo si falla: marca vacía un rato.
 - Sin SVG de ONG; solo PNG/WebP/JPEG ≤ 512 KB (evita XSS/scripts embebidos). Costo: una ONG con solo SVG debe convertir.
 - Si el SVG de MiONG (P8) no llega antes de la T10, se usan los PNG de `~/Desktop/MiONG-logo/`. Costo: reemplazo posterior.
-- Hospedado: las migraciones 0043–0045 se aplican al hospedado al cierre de la fase (el usuario autorizó trabajar directo en TGG; respaldo antes). Lo hace el controlador.
+- Hospedado: las migraciones 0043–0045 se aplican al hospedado al cierre de la fase (el usuario autorizó trabajar directo en TGG; respaldo antes). Hecho el 2026-12-04.
 - Política de costo: opus + review completa solo en T1 (0043/`getTenantDb`) y T3 (0044–0045/storage de marca); sonnet con una review por grupo (A: T2+T4, B: T5+T6, C: T7+T8, D: T9+T10); T11 sin review propia; T12 + review final opus (una ola de fixes).
 - Decisiones de diseño tomadas durante la fase (de los reportes y rulings de tareas): el placeholder del nombre es `{{ong.name}}`; `getBranding` sin fila usa `BASE_PALETTE` y `tenants.name` (la creación automática de la fila es de F6); no hay migración 0046 (el default parametrizado coincide con el `displayName` de TGG y los overrides guardados quedan intactos); `getTenantSiteBase` falla cerrado y el entorno solo vale para TGG legado o dev/test; una falla de lectura de la marca da marca base con `console.error` (no 500), salvo denegación de ONG, que se relanza; el permiso de editar marca es solo del Presidente.
 
@@ -135,7 +135,7 @@ Copiados tal cual del ledger de la F4:
 - `fixPalette` oscurece `primary` contra blanco fijo (decisión de diseño de T2; revisar si una ONG pide texto oscuro sobre su color primario).
 
 **Final de rama / externos**
-- Review final con opus de toda la F4 (controlador, una sola ola de fixes).
+- Review final con opus de toda la F4: hecha (código listo; una ola de fixes solo de docs, aplicada).
 - Externos: revisión legal de la plantilla de textos legales (P6); SVG de MiONG (P8); `manifest` web (hoy no existe); `lang` fijo `es-AR`.
 
 ## Hallazgos visuales (T11)
@@ -164,7 +164,7 @@ Las capturas están en el directorio temporal de la sesión (`scratchpad/t11/sho
 - **SVG definitivo de MiONG** (P8): los PNG de `public/miong/` son provisorios.
 - **Logo WebP en PDF**: no se incrusta (limitación de `pdf-lib`); sale sin logo.
 - **`getCaja` con historial largo**: carga todos los movimientos.
-- **Las migraciones 0043–0045 contra el hospedado con datos reales**: solo local; el controlador las aplica y lo anota en `estado-hospedado.md`.
+- **Las migraciones 0043–0045 contra el hospedado con datos reales**: ya aplicadas al hospedado (`migration list` remota alineada hasta 0045), pero la suite de aislamiento y la app de la F4 corrieron solo en local; falta correr `scripts/verify-tenant-migration.sql` contra el hospedado.
 - **Marca por dominio propio y por `slug.miong.com.ar` reales**, `Vary`/`no-store` a través de la CDN de Vercel: siguen pendientes de DNS (igual que la F3).
 - **Correos reales por Resend** con la marca de la ONG (sin `RESEND_API_KEY` en local; se probó el armado, no el envío).
 - Plan A (JWT) contra el PostgREST hospedado, superadmin con TOTP en navegador, carga con N ONG y revisión adversarial: sin cambios respecto de la F3.
@@ -173,7 +173,8 @@ Las capturas están en el directorio temporal de la sesión (`scratchpad/t11/sho
 
 Además de los de `FASE-3-INFORME.md` (que siguen todos vigentes):
 
-1. **0043–0045 en la misma ventana que el código de la F4** (`despliegue-fase-1.md`, "Fase 4"). La base hospedada recibe las migraciones antes del deploy: anotar en `estado-hospedado.md`.
+1. **Correr `scripts/verify-tenant-migration.sql` contra el hospedado** (`psql` con `DATABASE_URL`): 0043–0045 ya están aplicadas y anotadas en `estado-hospedado.md`.
+2. **Dominio actual de TGG y DNS comodín antes de mandar tráfico** (`despliegue-fase-1.md`, "Fase 4"): el dominio actual de TGG da 404 hasta cargarlo y verificarlo en `tenant_domains`, y el enlace de firma del bot sale hacia `the-green-god.<MIONG_ROOT_DOMAIN>`. Orden: DNS comodín y Vercel, dominio de TGG verificado y primario, recién entonces tráfico.
 2. **TGG tiene que subir su logo PNG o JPEG** (hay copias en `docs/brand/tgg/`) en Ajustes → Marca apenas se despliega; hasta entonces ve el isotipo neutro y los PDF salen sin logo.
 3. **Rollback de la F4: revertir primero el código y después la base** (`rollback-0045` y `rollback-0043` con el código anterior ya publicado). No usar el Instant Rollback de Vercel a un commit anterior a la F3 (0041 sigue aplicada).
 4. El código viejo en Vercel ya choca con el esquema nuevo (0035 y 0041): hay que desplegar la rama o pausar el proyecto.
@@ -187,4 +188,4 @@ Además de los de `FASE-3-INFORME.md` (que siguen todos vigentes):
 
 ## Estado hospedado F4
 
-**Estado hospedado F4: ver `docs/runbooks/estado-hospedado.md`.** El controlador aplica 0043–0045 y deja el resultado anotado ahí; este informe no lo afirma.
+**Estado hospedado F4: ver `docs/runbooks/estado-hospedado.md`.** 0043, 0044 y 0045 están aplicadas (2026-12-04, con respaldo previo).
