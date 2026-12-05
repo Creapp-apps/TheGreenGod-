@@ -429,3 +429,34 @@ describe("Ajustes → Marca en una ONG suspendida", () => {
     expect(await h.foreignFingerprint()).toEqual(before.others);
   }, T);
 });
+
+// Task 10 de la F5: Ajustes → Integraciones con la sesión del Presidente de una ONG SUSPENDIDA (C): denegado, sin
+// escribir en tenant_integrations. (Rol distinto de Presidente: ROLE_DENIAL_CASES.)
+describe("Ajustes → Integraciones en una ONG suspendida", () => {
+  let seeded: Seeded;
+  let h: Harness;
+  beforeAll(async () => {
+    seeded = await seedTenants();
+    h = await createHarness(seeded, { tenant: "C", role: "presidente" });
+  }, T);
+  afterAll(async () => {
+    await h?.close();
+    await cleanupTenants();
+  }, T);
+
+  test.each(["saveMetaIntegration", "disconnectMeta", "rotateMetaWebhookKey"] as const)("%s → denegado y C intacta", async (name) => {
+    process.env.INTEGRATIONS_KEK_1 ??= Buffer.alloc(32, 7).toString("base64");
+    process.env.INTEGRATIONS_KEK_CURRENT ??= "1";
+    const m = await import("@/app/admin/ajustes/integraciones/actions");
+    const calls = {
+      saveMetaIntegration: () => m.saveMetaIntegration({ appSecret: "idor-app-secret-0001", verifyToken: "idor-verify-token", graphToken: "idor-graph-token-0001" }),
+      disconnectMeta: () => m.disconnectMeta(),
+      rotateMetaWebhookKey: () => m.rotateMetaWebhookKey(),
+    };
+    const before = { c: await h.fingerprint("C"), others: await h.foreignFingerprint() };
+    const out = await h.invoke(calls[name]);
+    expect(isDenied(out), JSON.stringify(out)).toBe(true);
+    expect(await h.fingerprint("C")).toBe(before.c);
+    expect(await h.foreignFingerprint()).toEqual(before.others);
+  }, T);
+});

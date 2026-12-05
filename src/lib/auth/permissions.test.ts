@@ -25,6 +25,7 @@ describe("matriz de permisos", () => {
     roles: [P],
     dominios: [P],
     marca: [P],
+    integraciones: [P],
   };
   test.each(Object.entries(expected))("%s", (perm, roles) => {
     expect([...PERMISSIONS[perm as Permission]].sort()).toEqual([...roles].sort());

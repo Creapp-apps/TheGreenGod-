@@ -1197,6 +1197,71 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ─── Integraciones (Task 10 de la F5): Ajustes → Integraciones, solo Presidente (permiso `integraciones`) ─────────
+// tenant_integrations es tabla de plataforma: el tenantId sale de la sesión; el de B dentro del input se descarta y
+// la huella de B/C/`_platform` no cambia. Un phone_number_id ya registrado por B se rechaza sin nombrar a la ONG.
+// El rol sin permiso está en ROLE_DENIAL_CASES; la ONG suspendida, en app-idor.db.test.ts.
+const INTEG = "src/app/admin/ajustes/integraciones/actions.ts";
+const integ = () => import("@/app/admin/ajustes/integraciones/actions");
+const useTestKek = () => {
+  process.env.INTEGRATIONS_KEK_1 ??= Buffer.alloc(32, 7).toString("base64");
+  process.env.INTEGRATIONS_KEK_CURRENT ??= "1";
+};
+const metaRow = async (h: Harness, k: "A" | "B" | "C") =>
+  (await rowsOf(h, "select status, webhook_key, public_identifiers, secrets_encrypted is not null as has_secrets from public.tenant_integrations where tenant_id = $1 and provider = 'meta'", [h.tenantIdOf(k)]))[0];
+const META_OK = { appSecret: "idor-app-secret-0001", verifyToken: "idor-verify-token", graphToken: "idor-graph-token-0001", phoneNumberId: "7700000000001" };
+Object.assign(IDOR_CASES, {
+  [`${INTEG}#saveMetaIntegration`]: {
+    kind: "no-id",
+    run: run("smi", async (h) => {
+      useTestKek();
+      const m = await integ();
+      return {
+        own: await m.saveMetaIntegration({ ...META_OK, ...spoofB(h) } as never),
+        bad: await m.saveMetaIntegration({ appSecret: "con espacios no vale" }),
+      };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.smi as { own: unknown; bad: { ok: boolean } };
+      if (JSON.stringify(r.own) !== JSON.stringify({ ok: true })) fail("saveMetaIntegration: control positivo", r.own);
+      if (r.bad.ok) fail("saveMetaIntegration: un secreto con espacios no debe aceptarse", r.bad);
+      const a = await metaRow(h, "A");
+      if (a?.status !== "connected" || (a.public_identifiers as Record<string, string>).phone_number_id !== META_OK.phoneNumberId) fail("saveMetaIntegration: A no quedó con lo guardado", a);
+      if (await metaRow(h, "B")) fail("saveMetaIntegration: apareció una integración de B");
+    },
+  },
+  [`${INTEG}#disconnectMeta`]: {
+    kind: "no-id",
+    run: run("dm", async () => {
+      useTestKek();
+      const m = await integ();
+      await m.saveMetaIntegration(META_OK);
+      return m.disconnectMeta();
+    }),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.dm) !== JSON.stringify({ ok: true })) fail("disconnectMeta: control positivo", last.dm);
+      const a = await metaRow(h, "A");
+      if (a?.status !== "disconnected" || a.has_secrets) fail("disconnectMeta: A conserva credenciales", a);
+    },
+  },
+  [`${INTEG}#rotateMetaWebhookKey`]: {
+    kind: "no-id",
+    run: run("rwk", async (h) => {
+      useTestKek();
+      const m = await integ();
+      await m.saveMetaIntegration(META_OK);
+      const before = (await metaRow(h, "A"))?.webhook_key;
+      return { before, res: await m.rotateMetaWebhookKey() };
+    }),
+    assertScopedToA: async (h) => {
+      const r = last.rwk as { before: unknown; res: unknown };
+      if (JSON.stringify(r.res) !== JSON.stringify({ ok: true })) fail("rotateMetaWebhookKey: control positivo", r.res);
+      const a = await metaRow(h, "A");
+      if (!a || a.webhook_key === r.before) fail("rotateMetaWebhookKey: la clave de A no cambió", a);
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 // ─── Contraseña por enlace (Task 23): el enlace solo sirve en el host de su ONG o en el de plataforma ──────────────
 // Los tokens sembrados de B, C y `_platform` entran en la huella (password_resets): ninguno se puede gastar desde A,
 // ni uno de una ONG desde la plataforma. Las actions de /plataforma/* responden 404 fuera del host de plataforma.
@@ -1939,6 +2004,10 @@ export const ROLE_DENIAL_CASES: readonly RoleDenialCase[] = [
   },
   { id: `${MARCA}#uploadBrandLogo`, deniedTo: not("marca"), run: async (h) => (await marca()).uploadBrandLogo("mark", logoForm(h)) },
   { id: `${MARCA}#removeBrandLogo`, deniedTo: not("marca"), run: async () => (await marca()).removeBrandLogo("mark") },
+  // integraciones: solo Presidente (permiso `integraciones`); tenant_integrations de A no cambia (la huella lo verifica)
+  { id: `${INTEG}#saveMetaIntegration`, deniedTo: not("integraciones"), run: async () => (await integ()).saveMetaIntegration({ phoneNumberId: "7700000000009" }) },
+  { id: `${INTEG}#disconnectMeta`, deniedTo: not("integraciones"), run: async () => (await integ()).disconnectMeta() },
+  { id: `${INTEG}#rotateMetaWebhookKey`, deniedTo: not("integraciones"), run: async () => (await integ()).rotateMetaWebhookKey() },
   { id: `${CONVERT}#getConvertPrefill`, deniedTo: not("socios.editar"), run: async (h) => (await convert()).getConvertPrefill(own(h, "leads")), expectDenied: (o) => {
     if (!isDenied(o)) fail("getConvertPrefill: un rol sin socios.editar debe ser rechazado", o);
   } },
