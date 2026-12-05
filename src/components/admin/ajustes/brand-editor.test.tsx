@@ -53,4 +53,30 @@ describe("BrandEditor", () => {
     expect(html).toContain("@xl:grid-cols-2");
     expect(html).not.toContain("sm:grid-cols-2 ");
   });
+
+  const renderLogos = (l: Partial<Record<keyof typeof logos, string | null>>) =>
+    renderToStaticMarkup(<BrandEditor maxLogoBytes={512_000} initial={{ displayName: "Mi ONG", tagline: "Cuidamos", palette: derivePalette("#336699"), logos: { ...logos, ...l } }} />);
+  const count = (html: string, w: string) => html.split(`>${w}</span>`).length - 1;
+
+  test("ONG nueva (todo vacío): 4 Faltante y aviso con 4 de 4", () => {
+    const html = renderLogos({});
+    expect(count(html, "Faltante")).toBe(4);
+    expect(count(html, "Cargado")).toBe(0);
+    expect(html).toContain("Faltan 4 de 4 elementos de marca: completalos para que la web y el sistema muestren la identidad de la ONG.");
+  });
+
+  test("parcial: solo faltan los que no tienen archivo", () => {
+    const html = renderLogos({ mark: "https://x/a.png", og: "https://x/b.png" });
+    expect(count(html, "Faltante")).toBe(2);
+    expect(count(html, "Cargado")).toBe(2);
+    expect(html).toContain("Faltan 2 de 4 elementos de marca");
+  });
+
+  test("completo: 4 Cargado y sin aviso", () => {
+    const u = "https://x/a.png";
+    const html = renderLogos({ mark: u, wordmark: u, favicon: u, og: u });
+    expect(count(html, "Cargado")).toBe(4);
+    expect(count(html, "Faltante")).toBe(0);
+    expect(html).not.toContain("elementos de marca");
+  });
 });

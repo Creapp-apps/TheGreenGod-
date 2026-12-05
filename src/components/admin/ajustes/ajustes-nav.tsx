@@ -33,7 +33,7 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
 // Pastilla verde que se desliza entre secciones (mismo resorte que el resto del panel).
 const PILL = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
 
-export function AjustesNav({ missingDocs = 0 }: { missingDocs?: number }) {
+export function AjustesNav({ missingDocs = 0, missingBrand = 0 }: { missingDocs?: number; missingBrand?: number }) {
   const pathname = usePathname();
   // Resalta el destino al instante (hasta que la ruta cambia).
   const [target, setTarget] = useState<{ href: string; from: string } | null>(null);
@@ -72,15 +72,19 @@ export function AjustesNav({ missingDocs = 0 }: { missingDocs?: number }) {
                       ) : null}
                       <Icon className="relative size-4 shrink-0 transition-transform duration-200 group-hover:scale-110" aria-hidden />
                       <span className="relative">{label}</span>
-                      {href === "/admin/ajustes/documentos" && missingDocs > 0 ? (
-                        <span
-                          role="status"
-                          aria-label={`Faltan ${missingDocs} documentos`}
-                          className="tgg-breathe relative ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
-                        >
-                          {missingDocs}
-                        </span>
-                      ) : null}
+                      {(() => {
+                        const n = href === "/admin/ajustes/documentos" ? missingDocs : href === "/admin/ajustes/marca" ? missingBrand : 0;
+                        if (n <= 0) return null;
+                        return (
+                          <span
+                            role="status"
+                            aria-label={href === "/admin/ajustes/marca" ? `Faltan ${n} elementos de marca` : `Faltan ${n} documentos`}
+                            className="tgg-breathe relative ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
+                          >
+                            {n}
+                          </span>
+                        );
+                      })()}
                     </Link>
                   );
                 })}

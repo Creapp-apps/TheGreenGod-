@@ -3,6 +3,8 @@
 import { useId, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Upload } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { TOTAL_BRAND_ASSETS, countMissingBrandAssets } from "@/lib/brand/missing-assets";
 import { removeBrandLogo, saveBranding, uploadBrandLogo } from "@/app/admin/ajustes/marca/actions";
 import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 import { BrandGlyph } from "@/components/brand/fallback-mark";
@@ -68,6 +70,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
   const [palette, setPalette] = useState<BrandPalette>(initial.palette);
   const [seed, setSeed] = useState(initial.palette.primary);
   const [logos, setLogos] = useState(initial.logos);
+  const missingAssets = countMissingBrandAssets(logos);
   const [busy, setBusy] = useState<LogoKind | null>(null);
   const [logoMsg, setLogoMsg] = useState<{ kind: LogoKind; text: string } | null>(null);
   const [serverIssues, setServerIssues] = useState<{ issues: PaletteIssue[]; suggestion?: BrandPalette } | null>(null);
@@ -157,6 +160,11 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
   return (
     <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="@container min-w-0 space-y-6">
+        {missingAssets > 0 && (
+          <p role="status" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            Faltan {missingAssets} de {TOTAL_BRAND_ASSETS} elementos de marca: completalos para que la web y el sistema muestren la identidad de la ONG.
+          </p>
+        )}
         <section className="grid gap-4 rounded-lg border border-neutral-200 p-4 @xl:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor={`${uid}-name`} className="text-xs font-medium text-neutral-600">
@@ -341,9 +349,14 @@ function LogoField({
   const ref = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="text-xs font-medium text-neutral-600">
-        {label}
-      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={id} className="text-xs font-medium text-neutral-600">
+          {label}
+        </label>
+        <span className={cn("rounded px-2 py-0.5 text-xs font-medium", url ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700")}>
+          {url ? "Cargado" : "Faltante"}
+        </span>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-neutral-50">
           <BrandGlyph name={name} url={url} className="size-full" />
