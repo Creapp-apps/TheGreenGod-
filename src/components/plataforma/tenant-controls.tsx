@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { assignPlanAction, changeStatusAction, exportTenantAction, resyncBansAction, setLimitsAction } from "@/app/plataforma/(panel)/ong/[id]/actions";
 import type { PlanRecord, TenantDetail } from "@/lib/platform/admin";
 import { Button, Field, inputCls, Notice, Section } from "./ui";
@@ -14,6 +14,8 @@ const TRANSITIONS: Record<string, Array<{ to: "active" | "suspended" | "cancelle
     { to: "active", label: "Reactivar" },
     { to: "cancelled", label: "Cancelar", danger: true },
   ],
+  // solo mientras purge_after no venció (ver StatusControls)
+  cancelled: [{ to: "active", label: "Reactivar" }],
 };
 
 function StatusForm({ tenant, to, label, danger }: { tenant: TenantDetail; to: "active" | "suspended" | "cancelled"; label: string; danger?: boolean }) {
@@ -28,6 +30,11 @@ function StatusForm({ tenant, to, label, danger }: { tenant: TenantDetail; to: "
       <Field label={`Para confirmar, escribí la dirección: ${tenant.slug}`}>
         <input name="confirmSlug" required autoComplete="off" className={inputCls} />
       </Field>
+      {to === "cancelled" ? (
+        <Field label="Días de retención antes de borrar los datos (30 a 365)">
+          <input name="retentionDays" type="number" min={30} max={365} step={1} defaultValue={90} required className={inputCls} />
+        </Field>
+      ) : null}
       <Notice result={state} />
       <Button type="submit" danger={danger} disabled={pending}>
         {label}
@@ -127,8 +134,11 @@ function ResyncForm({ tenant }: { tenant: TenantDetail }) {
 
 /** Controles de escritura de una ONG. `canWrite` (tenants:write) lo decide el servidor; sin él no se renderiza nada. */
 export function TenantControls({ tenant, plans, canWrite }: { tenant: TenantDetail; plans: PlanRecord[]; canWrite: boolean }) {
+  const [now] = useState(() => Date.now());
   if (!canWrite) return null;
-  const transitions = TRANSITIONS[tenant.status] ?? [];
+  // una cancelada solo se puede reactivar mientras no venció su plazo de retención
+  const canRestore = tenant.status !== "cancelled" || (!!tenant.purgeAfter && new Date(tenant.purgeAfter).getTime() > now);
+  const transitions = canRestore ? (TRANSITIONS[tenant.status] ?? []) : [];
   return (
     <>
       {transitions.length > 0 ? (

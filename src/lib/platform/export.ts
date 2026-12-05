@@ -66,7 +66,9 @@ async function readTable(table: string, tenantId: string): Promise<Row[]> {
       .order((ORDER_BY[table] ?? "id") as never)
       .range(from, from + PAGE - 1);
     if (error) throw new Error("export_read_failed");
-    const rows = (data ?? []) as unknown as Row[];
+    const rows = ((data ?? []) as unknown as Row[]).map((r) =>
+      table === "tenants" && typeof r.status_reason === "string" && r.status_reason.startsWith("alta:") ? { ...r, status_reason: null } : r,
+    ); // `alta:<hash>` es la marca interna del alta: no sale
     out.push(...rows);
     if (rows.length < PAGE) break;
   }

@@ -114,6 +114,24 @@ describe("raiseTenantAlert (desde el camino principal)", () => {
     expect(rows[0].tenant_id).toBe(T1);
   });
 
+  test("raise → resolver → a los 5 minutos el mismo problema abre una alerta nueva (antes, no)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const a = { kind: "integration_unreadable", severity: "critical" as const, tenantId: T1 };
+      await raiseTenantAlert(a);
+      expect(rows).toHaveLength(1);
+      await resolveAlert(rows[0].id, { id: "11111111-1111-4111-8111-111111111111", role: "owner" });
+      vi.setSystemTime(Date.now() + 60_000);
+      await raiseTenantAlert(a);
+      expect(rows.filter((r) => !r.resolved_at)).toHaveLength(0); // dentro de la ventana: no consulta la base
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      await raiseTenantAlert(a);
+      expect(rows.filter((r) => !r.resolved_at)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("otra ONG, otro alcance u otro tipo: alerta distinta", async () => {
     await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId: T1, scope: "messages_out" });
     await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId: T2, scope: "messages_out" });

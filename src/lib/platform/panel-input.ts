@@ -29,6 +29,7 @@ const BY_CODE: Record<string, string> = {
   plan_not_found: "El plan no existe o está inactivo.",
   plan_invalid: "El plan no es válido: revisá el nombre y los topes.",
   limits_invalid: "Los topes no son válidos: usá números enteros o dejalos vacíos.",
+  tenant_not_operable: "La ONG está cancelada: ya no admite cambios de plan ni de topes.",
   forbidden: "No tenés permiso para esta acción.",
 };
 

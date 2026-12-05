@@ -41,6 +41,14 @@ function assertOperable(tenantId: string): void {
   if (tenantId === PLATFORM_TENANT_ID) throw new Error("platform_tenant");
 }
 
+/** Planes y topes solo para una ONG viva: sobre una purgada o cancelada se recrearía tenant_limits (nada queda después de la purga). */
+async function assertWritable(tenantId: string): Promise<void> {
+  const { data } = await createPlatformClient().from("tenants").select("status, purged_at").eq("id", tenantId).maybeSingle();
+  const t = data as { status?: string; purged_at?: string | null } | null;
+  if (!t) throw new Error("tenant_not_found");
+  if (t.purged_at || t.status === "cancelled") throw new Error("tenant_not_operable");
+}
+
 /** Primera línea de cada operación de escritura: el servicio no confía en que la acción haya chequeado el rol. */
 function assertCan(actor: Actor, cap: Capability): void {
   if (!can(actor.role, cap)) throw new Error("forbidden");
@@ -262,6 +270,7 @@ type PlanRow = { id: string; name: string; messages_month: number | null; nlu_mo
 export async function assignPlan(actor: Actor, tenantId: string, planId: string): Promise<void> {
   assertCan(actor, "tenants:write");
   assertOperable(tenantId);
+  await assertWritable(tenantId);
   const db = createPlatformClient();
   const { data } = await db.from("plans").select("id, name, messages_month, nlu_month, hard_block").eq("id", planId).eq("active", true).maybeSingle();
   const plan = data as PlanRow | null;
@@ -304,6 +313,7 @@ export async function setTenantLimitsOverride(actor: Actor, tenantId: string, li
   assertCan(actor, "tenants:write");
   assertOperable(tenantId);
   if (!validCap(limits.messagesMonth) || !validCap(limits.nluMonth)) throw new Error("limits_invalid");
+  await assertWritable(tenantId);
   const { error } = await createPlatformClient()
     .from("tenant_limits")
     .upsert({ tenant_id: tenantId, messages_month: limits.messagesMonth, nlu_month: limits.nluMonth, hard_block: limits.hardBlock }, { onConflict: "tenant_id" });

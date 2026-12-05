@@ -98,14 +98,14 @@ export async function resolveAlert(id: number, actor: { id: string; role: Platfo
 export const alertDay = (now: Date = new Date()): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(now);
 
-/** Claves ya levantadas en este proceso hoy: evita una consulta a la base por cada evento (p. ej. cada mensaje sobre el 80 %). */
+/** Claves ya levantadas en este proceso en los últimos minutos: evita una consulta a la base por cada evento (p. ej. cada mensaje sobre el 80 %). */
 const RAISED_MAX = 500;
-let raised = new Set<string>();
-let raisedDay = "";
+/** Vigencia de la memoria: corta, para que un problema que el owner ya resolvió y sigue pasando vuelva a abrir la alerta. */
+export const RAISED_TTL_MS = 5 * 60_000;
+let raised = new Map<string, number>();
 /** Solo para tests. */
 export const resetRaisedAlerts = () => {
-  raised = new Set();
-  raisedDay = "";
+  raised = new Map();
 };
 
 export type TenantAlertInput = {
@@ -126,14 +126,10 @@ export async function raiseTenantAlert(a: TenantAlertInput): Promise<void> {
   try {
     const day = alertDay();
     const key = `${a.kind}:${a.tenantId}:${day}${a.scope ? `:${a.scope}` : ""}`;
-    if (raisedDay !== day) {
-      raised = new Set();
-      raisedDay = day;
-    }
-    if (raised.has(key)) return;
+    if ((raised.get(key) ?? 0) > Date.now()) return;
     await raiseAlert({ kind: a.kind, severity: a.severity, tenantId: a.tenantId, dedupeKey: key, meta: a.meta });
     if (raised.size >= RAISED_MAX) raised.clear();
-    raised.add(key);
+    raised.set(key, Date.now() + RAISED_TTL_MS);
   } catch (e) {
     // Solo un código fijo (los de raiseAlert empiezan con `alert_`): el mensaje de otros errores puede traer cadenas de conexión o claves.
     const code = e instanceof Error && /^alert_[a-z_]+$/.test(e.message) ? e.message : "error";

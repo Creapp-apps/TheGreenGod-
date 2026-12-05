@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 
 const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PLAN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const h = vi.hoisted(() => ({ role: "owner" as "owner" | "support" | "readonly", tenant: null as null | { id: string; slug: string; status: string; name: string } }));
+const h = vi.hoisted(() => ({ role: "owner" as "owner" | "support" | "readonly", tenant: null as null | { id: string; slug: string; status: string; name: string; purgeAfter?: string | null } }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -33,6 +33,7 @@ vi.mock("@/lib/platform/admin", () => ({
   setTenantLimitsOverride: (...a: unknown[]) => setTenantLimitsOverride(...a),
   resyncTenantBans: (...a: unknown[]) => resyncTenantBans(...a),
 }));
+vi.mock("@/lib/platform/alerts", () => ({ raiseAlert: vi.fn(async () => {}) }));
 const recordAudit = vi.fn(async (..._a: unknown[]) => {});
 vi.mock("@/lib/platform/audit", () => ({ recordAudit: (...a: unknown[]) => recordAudit(...a) }));
 const exportTenant = vi.fn(async (..._a: unknown[]) => ({ url: "https://x/y.zip", expiresAt: "2030-01-01T00:00:00Z", tables: 3, files: 2 }));
@@ -77,7 +78,7 @@ describe("acciones del detalle de ONG", () => {
     expect(await changeStatusAction(undefined, form({ ...OK, confirmSlug: "" }))).toMatchObject({ ok: false });
     expect(changeTenantStatus).not.toHaveBeenCalled();
     expect(await changeStatusAction(undefined, form(OK))).toMatchObject({ ok: true });
-    expect(changeTenantStatus).toHaveBeenCalledWith(expect.objectContaining({ role: "owner" }), T, "suspended", "falta de pago del mes");
+    expect(changeTenantStatus).toHaveBeenCalledWith(expect.objectContaining({ role: "owner" }), T, "suspended", "falta de pago del mes", undefined);
   });
 
   test("re-lee la ONG del servidor: el nombre o slug que manda el cliente no cuentan", async () => {
@@ -93,6 +94,28 @@ describe("acciones del detalle de ONG", () => {
     h.tenant = { id: T, slug: "mi-ong", status: "cancelled", name: "x" };
     expect(await changeStatusAction(undefined, form(OK))).toMatchObject({ ok: false });
     expect(changeTenantStatus).not.toHaveBeenCalled();
+  });
+
+  test("cancelada: se reactiva dentro del plazo y no después; cancelar valida la retención (30 a 365, 90 por defecto)", async () => {
+    const back = { ...OK, to: "active" };
+    h.tenant = { id: T, slug: "mi-ong", status: "cancelled", name: "x", purgeAfter: new Date(Date.now() + 86_400_000).toISOString() };
+    expect(await changeStatusAction(undefined, form(back))).toMatchObject({ ok: true });
+    expect(changeTenantStatus).toHaveBeenLastCalledWith(expect.anything(), T, "active", expect.any(String), undefined);
+    changeTenantStatus.mockClear();
+    h.tenant = { id: T, slug: "mi-ong", status: "cancelled", name: "x", purgeAfter: new Date(Date.now() - 1000).toISOString() };
+    expect(await changeStatusAction(undefined, form(back))).toMatchObject({ ok: false, error: expect.stringContaining("plazo de retención") });
+    h.tenant = { id: T, slug: "mi-ong", status: "cancelled", name: "x", purgeAfter: null };
+    expect(await changeStatusAction(undefined, form(back))).toMatchObject({ ok: false });
+    expect(changeTenantStatus).not.toHaveBeenCalled();
+
+    h.tenant = { id: T, slug: "mi-ong", status: "active", name: "x" };
+    const cancel = { ...OK, to: "cancelled" };
+    for (const bad of ["29", "366", "abc", "-5", "9.5"]) expect(await changeStatusAction(undefined, form({ ...cancel, retentionDays: bad })), bad).toMatchObject({ ok: false });
+    expect(changeTenantStatus).not.toHaveBeenCalled();
+    await changeStatusAction(undefined, form(cancel));
+    expect(changeTenantStatus).toHaveBeenLastCalledWith(expect.anything(), T, "cancelled", expect.any(String), 90);
+    await changeStatusAction(undefined, form({ ...cancel, retentionDays: "30" }));
+    expect(changeTenantStatus).toHaveBeenLastCalledWith(expect.anything(), T, "cancelled", expect.any(String), 30);
   });
 
   test("assignPlan, topes, exportar y resync (owner)", async () => {

@@ -216,6 +216,7 @@ $$;
 drop function if exists public.set_tenant_status(uuid, text, text, int);
 drop function if exists public.purge_tenant_rows(uuid);
 alter table public.tenants drop column if exists plan_id, drop column if exists purge_after, drop column if exists purged_at, drop column if exists status_reason;
+alter table public.tenant_integrations drop column if exists last_inactivity_run_at;
 drop table if exists public.support_access_grants;
 drop table if exists public.support_access_settings;
 drop table if exists public.platform_alerts;
