@@ -109,3 +109,7 @@ Reversa: `rollback-0050` y `rollback-0049` (`tenancy-rollback.md`). Ensayo de re
 5. Recién después, variables de Production, cutover de TGG (fila de `tenant_integrations` antes del deploy, retiro de la cuña después) y deploy del código.
 
 Como las dos migraciones solo suman, el código viejo sigue funcionando con ellas aplicadas; no hay urgencia de aplicarlas antes del deploy, pero el código nuevo las exige.
+
+## Verificación de integridad en el hospedado (2026-12-05)
+
+`scripts/verify-tenant-migration.sql` se corrió contra el hospedado en 0050, con la transacción de solo lectura: **`RESULTADO: PASS (0 FAIL)`**. Cubre unicidades por ONG, 47 de 47 claves foráneas compuestas, RLS forzada, storage sin objetos sin prefijo, aislamiento de `tenant_service` y los controles de 0046 a 0050. Conteos de referencia: 11 contactos, 5 leads, 1 socio, 52 mensajes, 2 perfiles y 2 `tenant_users`. Pendientes de esta lista: la prueba de borrado de `auth.users` por la purga y el resto de los gates de deploy.
