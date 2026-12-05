@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }))
 vi.mock("@/app/admin/ajustes/marca/actions", () => ({ saveBranding: vi.fn(), uploadBrandLogo: vi.fn(), removeBrandLogo: vi.fn() }));
 
 import { BrandEditor, ratioText } from "./brand-editor";
+import { BrandProgressModal } from "./brand-progress-modal";
 import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 
 const logos = { mark: null, wordmark: null, favicon: null, og: null };
@@ -78,5 +79,34 @@ describe("BrandEditor", () => {
     expect(count(html, "Cargado")).toBe(4);
     expect(count(html, "Faltante")).toBe(0);
     expect(html).not.toContain("elementos de marca");
+  });
+
+  describe("modal de progreso", () => {
+    const modal = (phase: "preparing" | "uploading" | "done" | "error", message?: string, open = true) =>
+      renderToStaticMarkup(<BrandProgressModal phase={phase} message={message} open={open} onClose={() => {}} />);
+
+    test("preparing → uploading → done: mensajes, status accesible y blur", () => {
+      const a = modal("preparing");
+      expect(a).toContain("Fabricando tu logo…");
+      expect(a).toContain('role="status"');
+      expect(a).toContain('aria-live="polite"');
+      expect(a).toContain("backdrop-blur-sm");
+      expect(a).toContain("motion-reduce:animate-none");
+      expect(modal("uploading")).toContain("Guardando…");
+      expect(modal("done")).toContain("¡Listo!");
+      expect(modal("done", undefined, false)).toContain("opacity-0");
+    });
+
+    test("error: muestra el mensaje y un botón Cerrar", () => {
+      const e = modal("error", "No pudimos leer la imagen.");
+      expect(e).toContain("No pudimos leer la imagen.");
+      expect(e).toContain('role="alert"');
+      expect(e).toContain("Cerrar");
+      expect(modal("uploading")).not.toContain("Cerrar");
+    });
+
+    test("el editor no muestra el modal hasta elegir un archivo", () => {
+      expect(render()).not.toContain("backdrop-blur-sm");
+    });
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,9 @@ import { removeBrandLogo, saveBranding, uploadBrandLogo } from "@/app/admin/ajus
 import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { brandCssVars } from "@/lib/brand/css";
+import { compressLogo } from "@/lib/brand/compress-image";
+import { runLogoUpload, type UploadPhase } from "@/lib/brand/upload-flow";
+import { BrandProgressModal } from "@/components/admin/ajustes/brand-progress-modal";
 import { derivePalette, fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssue, type PaletteKey } from "@/lib/brand/palette";
 
 // Solo lógica pura en el cliente (contraste, corrección, derivación): la vista previa no llama al servidor.
@@ -113,28 +116,56 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
     });
   };
 
+  const [previews, setPreviews] = useState<Partial<Record<LogoKind, string>>>({});
+  const [progress, setProgress] = useState<{ phase: UploadPhase; message?: string; open: boolean } | null>(null);
+  const previewsRef = useRef(previews);
+  useEffect(() => {
+    previewsRef.current = previews;
+  }, [previews]);
+  useEffect(() => () => Object.values(previewsRef.current).forEach((u) => u && URL.revokeObjectURL(u)), []);
+
+  const dropPreview = (kind: LogoKind) =>
+    setPreviews((p) => {
+      if (p[kind]) URL.revokeObjectURL(p[kind]!);
+      const rest = { ...p };
+      delete rest[kind];
+      return rest;
+    });
+  const closeProgress = () => {
+    setProgress((p) => (p ? { ...p, open: false } : p));
+    setTimeout(() => setProgress(null), 250);
+  };
+
   const upload = async (kind: LogoKind, file: File | undefined) => {
     if (!file) return;
     setLogoMsg(null);
-    if (file.size > maxLogoBytes) {
-      setLogoMsg({ kind, text: `La imagen pesa más de ${Math.round(maxLogoBytes / 1000)} KB. Probá con una más liviana.` });
-      return;
-    }
     setBusy(kind);
-    const fd = new FormData();
-    fd.set("file", file);
-    try {
-      const res = await uploadBrandLogo(kind, fd);
-      if (res.ok) {
-        setLogos((l) => ({ ...l, [kind]: res.url }));
-        setLogoMsg({ kind, text: "Logo actualizado." });
-        router.refresh();
-      } else setLogoMsg({ kind, text: res.message });
-    } catch {
-      setLogoMsg({ kind, text: "No pudimos subir el logo. Probá de nuevo." });
-    } finally {
-      setBusy(null);
+    // Vista previa optimista: aparece al instante, antes de comprimir y subir.
+    const objectUrl = URL.createObjectURL(file);
+    setPreviews((p) => {
+      if (p[kind]) URL.revokeObjectURL(p[kind]!);
+      return { ...p, [kind]: objectUrl };
+    });
+    setProgress({ phase: "preparing", open: true });
+    const res = await runLogoUpload(kind, file, {
+      compress: (f, k) => compressLogo(f, k, maxLogoBytes),
+      upload: async (k, ready) => {
+        const fd = new FormData();
+        fd.set("file", ready);
+        return uploadBrandLogo(k, fd);
+      },
+      onPhase: (phase, message) => setProgress({ phase, message, open: true }),
+    });
+    if (res.ok) {
+      setLogos((l) => ({ ...l, [kind]: res.url }));
+      setLogoMsg({ kind, text: "Logo actualizado." });
+      router.refresh();
+      setTimeout(closeProgress, 500);
+    } else {
+      dropPreview(kind);
+      setLogoMsg({ kind, text: res.message });
     }
+    setBusy(null);
   };
 
   const remove = async (kind: LogoKind) => {
@@ -143,6 +174,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
     try {
       const res = await removeBrandLogo(kind);
       if (res.ok) {
+        dropPreview(kind);
         setLogos((l) => ({ ...l, [kind]: null }));
         setLogoMsg({ kind, text: "Logo quitado." });
         router.refresh();
@@ -270,7 +302,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
               Logos
             </h3>
             <p className="text-xs text-neutral-500">
-              PNG, JPG o WebP de hasta {Math.round(maxLogoBytes / 1000)} KB y 4096 px por lado. No se aceptan SVG. Cada logo se guarda apenas lo subís.
+              PNG, JPG o WebP de cualquier peso: lo achicamos y comprimimos solos. No se aceptan SVG. Cada logo se guarda apenas lo subís.
             </p>
           </div>
           <div className="grid gap-4 @xl:grid-cols-2">
@@ -281,6 +313,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
                 label={label}
                 hint={hint}
                 url={logos[kind]}
+                preview={previews[kind] ?? null}
                 name={name}
                 busy={busy === kind}
                 disabled={busy !== null}
@@ -308,6 +341,8 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
         </div>
       </div>
 
+      {progress && <BrandProgressModal phase={progress.phase} message={progress.message} open={progress.open} onClose={closeProgress} />}
+
       <aside aria-label="Vista previa" className="order-first space-y-4 2xl:sticky 2xl:top-4 2xl:order-last 2xl:self-start">
         <h3 className="text-sm font-semibold">Vista previa</h3>
         {vars ? (
@@ -328,6 +363,7 @@ function LogoField({
   label,
   hint,
   url,
+  preview,
   name,
   busy,
   disabled,
@@ -339,6 +375,7 @@ function LogoField({
   label: string;
   hint: string;
   url: string | null;
+  preview: string | null;
   name: string;
   busy: boolean;
   disabled: boolean;
@@ -358,8 +395,12 @@ function LogoField({
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-neutral-50">
+        <div className="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-neutral-50">
           <BrandGlyph name={name} url={url} className="size-full" />
+          {preview && (
+            // eslint-disable-next-line @next/next/no-img-element -- object URL local (vista previa optimista)
+            <img key={preview} src={preview} alt="" className="absolute inset-0 size-full bg-neutral-50 object-contain animate-in fade-in zoom-in-95 duration-300 motion-reduce:animate-none" />
+          )}
         </div>
         <div className="flex min-w-0 flex-wrap gap-2">
           <input
@@ -376,7 +417,7 @@ function LogoField({
           />
           <button type="button" className={`${btn} flex items-center gap-1.5`} disabled={disabled} onClick={() => ref.current?.click()}>
             {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Upload className="size-4" aria-hidden />}
-            {url ? "Cambiar" : "Subir"}
+            {busy ? "Procesando…" : url ? "Cambiar" : "Subir"}
           </button>
           {url && (
             <button type="button" className={btn} disabled={disabled} onClick={onRemove} aria-label={`Quitar ${label.toLowerCase()}`}>
