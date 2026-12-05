@@ -100,6 +100,10 @@ const TID = "11111111-1111-4111-8111-111111111111";
 const getTenantDb = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb }));
+const ongVars = vi.hoisted(() => ({ name: "ONG B" }));
+vi.mock("@/lib/brand/ong-text", () => ({
+  getOngTextVars: async () => ({ name: ongVars.name, legalName: null, email: null, phone: null, address: null }),
+}));
 vi.mock("@/lib/platform/tenants", () => ({ getTenantSiteBase: async () => "https://ong-b.example" }));
 vi.mock("@/lib/meta/send", () => ({ sendMessage }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound, recordInbound: vi.fn() }));
@@ -109,6 +113,9 @@ const SITE_URL = "https://ong-b.example";
 import { assertAllScoped } from "@/lib/tenant/testing/instrumented";
 import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
 import { COPY } from "./copy";
+import { fillOng } from "@/lib/brand/ong-fill";
+
+const ONG_B = { name: "ONG B", legalName: null, email: null, phone: null, address: null };
 import { runBot } from "./runner";
 
 const session = (over: Record<string, unknown> = {}) =>
@@ -560,7 +567,7 @@ describe("pasos de texto libre", () => {
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
     db.tables.members = [{ id: "m1", dni: "30123456" }];
     await runBot(TID, "c1", "Dolor crónico");
-    expect(sentText()).toContain(COPY.asoc.existente.socio);
+    expect(sentText()).toContain(fillOng(COPY.asoc.existente.socio, ONG_B));
     expect(sentText()).not.toContain("Revisá que tus datos");
     const conv = db.tables.conversations[0];
     expect(conv.handled_by).toBe("human");
@@ -573,7 +580,7 @@ describe("pasos de texto libre", () => {
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
     db.tables.leads = [{ id: "l0", dni: "30123456", status: "nuevo" }];
     await runBot(TID, "c1", "Dolor crónico");
-    expect(sentText()).toContain(COPY.asoc.existente.lead_abierto);
+    expect(sentText()).toContain(fillOng(COPY.asoc.existente.lead_abierto, ONG_B));
     expect(db.tables.conversations[0].handled_by).toBe("human");
   });
 });
@@ -860,7 +867,7 @@ describe("corregir un dato", () => {
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
     db.tables.members = [{ id: "m1", dni: "27111222" }];
     await runBot(TID, "c1", "27111222");
-    expect(sentText()).toContain(COPY.asoc.existente.socio);
+    expect(sentText()).toContain(fillOng(COPY.asoc.existente.socio, ONG_B));
     expect(db.tables.conversations[0].handled_by).toBe("human");
   });
 
@@ -1049,7 +1056,8 @@ describe("sesión fresca", () => {
     await runBot(TID, "c1", "2");
     expect(sendMessage).toHaveBeenCalledTimes(1);
     const m = sentMsgs()[0];
-    expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
+    expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a ONG B!")).toBe(true);
+    expect(m.body).not.toMatch(/The Green God|ONG A|\{\{/);
     expect(m.buttons?.map((b) => b.title)).toEqual(["🤝 Quiero asociarme", "💬 Consultas", "📚 Guías/Tutoriales"]);
     const conv = db.tables.conversations[0];
     expect(botState().state).toBe("menu");

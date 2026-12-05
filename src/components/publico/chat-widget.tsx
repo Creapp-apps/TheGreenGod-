@@ -8,7 +8,6 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { MessageCircle, X } from "lucide-react";
 import {
   getNode,
-  GREETING,
   ROOT,
   typingDelay,
   type ChatAction,
@@ -19,7 +18,7 @@ type Msg = { id: number; from: "bot" | "user"; text: string; action?: ChatAction
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Asistente flotante guiado: respuestas pre-armadas con "escribiendo…" animado. Sin IA ni backend. */
-export function ChatWidget() {
+export function ChatWidget({ greeting }: { greeting: string[] }) {
   const brand = useBrandIdentity();
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -84,7 +83,7 @@ export function ChatWidget() {
     setOpen(next);
     if (next && !started.current) {
       started.current = true;
-      void play(GREETING, { next: ROOT });
+      void play(greeting, { next: ROOT });
     }
   }
 

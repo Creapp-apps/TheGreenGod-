@@ -2,10 +2,15 @@ import { describe, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/meta/send", () => ({ sendMessage: vi.fn() }));
+vi.mock("@/lib/brand/ong-text", async (orig) => ({
+  ...(await orig<object>()),
+  getOngTextVars: async () => ({ name: "ONG B", legalName: null, email: null, phone: null, address: null }),
+}));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: vi.fn() }));
 
 import { enviarConfirmacionFirma, type ConfirmacionDeps } from "./confirmacion";
 import { COPY } from "@/lib/bot/copy";
+import { fillOng } from "@/lib/brand/ong-fill";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
 const hAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
@@ -30,7 +35,11 @@ describe("enviarConfirmacionFirma", () => {
     expect(await enviarConfirmacionFirma(dbWith(wa(2)), "c1", d)).toBe("sent");
     expect(d.send).toHaveBeenCalledTimes(1);
     expect(d.send.mock.calls[0][0]).toBe("whatsapp");
-    expect(d.send.mock.calls[0][2].body).toBe(COPY.asoc.firmaConfirmada);
+    expect(d.send.mock.calls[0][2].body).toBe(
+      fillOng(COPY.asoc.firmaConfirmada, { name: "ONG B", legalName: null, email: null, phone: null, address: null }),
+    );
+    expect(d.send.mock.calls[0][2].body).toContain("ONG B");
+    expect(d.send.mock.calls[0][2].body).not.toMatch(/The Green God|\{\{/);
     expect(d.record).toHaveBeenCalledTimes(1);
   });
   test("inbound de hace 25 h: no envía", async () => {

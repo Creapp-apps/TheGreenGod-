@@ -27,7 +27,7 @@ describe("bienvenida / sesión nueva", () => {
     const m = o.out[0];
     expect(m.buttons?.map((b) => b.title)).toEqual(["🤝 Quiero asociarme", "💬 Consultas", "📚 Guías/Tutoriales"]);
     expect(m.buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
-    expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!")).toBe(true);
+    expect(m.body.startsWith("🌿 ¡Hola! ¡Te damos la bienvenida a {{ong.name}}!")).toBe(true);
     expect(m.body).toContain("confidencialidad");
     expect(m.body.endsWith("¿En qué podemos ayudarte hoy? Elegí una de las siguientes opciones 👇")).toBe(true);
     expect(o.effects).toEqual([]);

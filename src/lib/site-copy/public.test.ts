@@ -6,7 +6,7 @@ vi.mock("@/lib/tenant/db", async (orig) => (await import("@/lib/tenant/testing/r
 
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
-import { DEFAULT_SITE_COPY } from "./copy";
+import { DEFAULT_SITE_COPY, fillSiteCopy } from "./copy";
 import { getSiteCopy } from "./public";
 
 beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
@@ -16,7 +16,7 @@ describe("getSiteCopy", () => {
     const { db, requests } = instrumentedTenantDb(TENANT_A);
     resetReqCtx(db);
     await getSiteCopy();
-    expect(reqCtx.dbIds).toEqual([TENANT_A]);
+    expect(new Set(reqCtx.dbIds)).toEqual(new Set([TENANT_A]));
     assertAllScoped(requests, TENANT_A);
   });
 
@@ -43,6 +43,7 @@ describe("getSiteCopy", () => {
 
   test("falla de la base → textos originales", async () => {
     resetReqCtx({ tenantId: TENANT_A, mode: "filter", from: () => { throw new Error("boom"); } } as never);
-    expect(await getSiteCopy()).toEqual(DEFAULT_SITE_COPY);
+    // Sin datos de la ONG: textos originales con el nombre neutro de la plataforma (nunca el de otra ONG).
+    expect(await getSiteCopy()).toEqual(fillSiteCopy(DEFAULT_SITE_COPY, { name: "MiONG", legalName: null, email: null, phone: null, address: null }));
   });
 });

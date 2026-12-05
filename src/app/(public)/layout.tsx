@@ -4,7 +4,9 @@ import { BrandStyle } from "@/components/brand/brand-style";
 import { BrandIdentityProvider } from "@/components/brand/brand-identity";
 import { brandIdentity } from "@/lib/brand/identity";
 import { getBranding } from "@/lib/brand/branding";
-import { brandMetadata } from "@/lib/brand/metadata";
+import { fillOng } from "@/lib/brand/ong-fill";
+import { GREETING } from "@/lib/publico/chat-script";
+import { brandMetadata, metaName } from "@/lib/brand/metadata";
 import { ChatWidget } from "@/components/publico/chat-widget";
 import { SmoothScroll } from "@/components/publico/landing/smooth-scroll";
 import { SiteFooter } from "@/components/publico/site-footer";
@@ -36,7 +38,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // Sitio público: siempre claro (blanco + verde), independiente del tema del admin.
 export default async function PublicLayout({ children }: { children: React.ReactNode }) {
-  const identity = brandIdentity(await getBranding());
+  const branding = await getBranding();
+  const identity = brandIdentity(branding);
+  const ong = { name: metaName(branding), legalName: null, email: null, phone: null, address: null };
+  const greeting = GREETING.map((t) => fillOng(t, ong));
   return (
     <BrandIdentityProvider value={identity}>
     <div
@@ -57,7 +62,7 @@ export default async function PublicLayout({ children }: { children: React.React
         {children}
       </main>
       <SiteFooter />
-      <ChatWidget />
+      <ChatWidget greeting={greeting} />
     </div>
     </BrandIdentityProvider>
   );

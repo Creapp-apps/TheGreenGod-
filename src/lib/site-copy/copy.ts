@@ -1,3 +1,4 @@
+import { fillOng, fillOngRecord, type OngTextVars } from "@/lib/brand/ong-fill";
 import { DEFAULT_COPY, DEFAULT_FAQ, FAQ_LIMITS, FIELD_BY_KEY, type FaqItem } from "./schema";
 
 /** Textos ya resueltos (originales + cambios), listos para usar en el sitio. */
@@ -49,6 +50,14 @@ export function parseOverrides(raw: unknown): CopyOverrides {
 
 export function mergeCopy(overrides: CopyOverrides): SiteCopy {
   return { v: { ...DEFAULT_COPY, ...overrides.fields }, faq: overrides.faq ?? DEFAULT_FAQ };
+}
+
+/** Completa los {{ong.*}} de los textos y la FAQ con los datos de la ONG. Pura; una sola pasada por texto. */
+export function fillSiteCopy(copy: SiteCopy, ong: OngTextVars): SiteCopy {
+  return {
+    v: fillOngRecord(copy.v, ong),
+    faq: copy.faq.map((it) => ({ q: fillOng(it.q, ong), a: fillOng(it.a, ong) })),
+  };
 }
 
 /** Un texto. Una clave desconocida devuelve "" (los tests impiden que el sitio use una). */

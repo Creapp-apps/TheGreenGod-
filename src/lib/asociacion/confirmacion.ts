@@ -1,7 +1,8 @@
 // Mensaje de cierre en el chat de WhatsApp cuando se registra la firma. Best-effort:
 // nunca lanza ni cambia el resultado de la firma. Nunca se loguean ids, teléfonos ni textos.
+import { getOngTextVars } from "@/lib/brand/ong-text";
 import { COPY } from "@/lib/bot/copy";
-import { renderPlainText, type OutMessage } from "@/lib/bot/out-message";
+import { fillOutMessage, renderPlainText, type OutMessage } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessage } from "@/lib/meta/send";
 import type { Channel } from "@/lib/meta/types";
@@ -42,7 +43,9 @@ export async function enviarConfirmacionFirma(
     const last = new Date(conv.last_inbound_at).getTime();
     if (!Number.isFinite(last) || deps.now().getTime() - last > VENTANA_MS) return "skipped";
 
-    const m: OutMessage = { body: COPY.asoc.firmaConfirmada };
+    // Sin ONG (deps inyectadas sin tenantId, solo en tests) → nombre neutro; nunca el de otra ONG.
+    const ong = await getOngTextVars(db.tenantId ?? "");
+    const m: OutMessage = fillOutMessage({ body: COPY.asoc.firmaConfirmada }, ong);
     const res = await deps.send("whatsapp", conv.external_id, m);
     if (!res.ok) {
       console.error("[asociacion] no se pudo enviar la confirmación de firma");

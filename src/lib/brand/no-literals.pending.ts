@@ -4,10 +4,6 @@
  * (no-literals.test.ts falla si un archivo de la lista ya está limpio). Formato: "ruta", // Tn: razón.
  */
 export const NO_LITERAL_PENDING: readonly string[] = [
-  "src/lib/bot/copy.ts", // T7: mensajes del bot con el nombre de la ONG -> {{ong.*}}
-  "src/lib/publico/chat-script.ts", // T7: saludo del asistente web -> {{ong.*}}
-  "src/lib/publico/guias.ts", // T7: contenido de las guías ("Texto propio de The Green God") -> {{ong.*}}
-  "src/lib/site-copy/schema.ts", // T7: textos por defecto del sitio (hero.brand, etc.) -> {{ong.*}}
   "src/lib/asociacion/declaracion-pdf.ts", // T8: setProducer del PDF de la declaración jurada -> nombre de la ONG (sanitizeMetaText)
   "src/lib/dispensario/ticket-pdf.ts", // T8: línea 57, fallback "The Green God" del nombre de ONG + productor del PDF del comprobante
   "src/lib/dispensario/logo-data.ts", // T8: rostro de TGG embebido para el PDF -> logo de la ONG desde Storage

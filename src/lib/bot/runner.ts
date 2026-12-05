@@ -2,6 +2,7 @@ import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
+import { getOngTextVars } from "@/lib/brand/ong-text";
 import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessage } from "@/lib/meta/send";
@@ -20,7 +21,7 @@ import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, 
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyReply, detectGlobalIntent, normalize } from "./nlu";
 import { redactInboundText } from "./redaccion";
-import { renderPlainText, type OutMessage } from "./out-message";
+import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
   freshSession,
@@ -389,6 +390,10 @@ export async function runBot(
       else out.push(msg);
     }
   }
+
+  // Nombre y datos de ESTA ONG en los textos ({{ong.*}}): se completa al final, una sola vez, con lo que sale al paciente.
+  const ong = await getOngTextVars(tenantId);
+  for (let i = 0; i < out.length; i++) out[i] = fillOutMessage(out[i], ong);
 
   // ------------------------------------------------------------------ envío (antes de persistir)
   // Si Meta rechaza un mensaje, el paciente no lo vio y el estado no debe avanzar (si no, los

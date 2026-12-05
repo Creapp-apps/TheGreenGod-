@@ -11,7 +11,8 @@ export type ChatNode = {
   action?: ChatAction;
 };
 
-export const GREETING = ["¡Hola! 👋 Soy The Green God!", "¿En qué te puedo ayudar?"];
+/** Saludo con {{ong.name}}: el widget lo completa con el nombre de la ONG (fillOng). */
+export const GREETING = ["¡Hola! 👋 Soy {{ong.name}}!", "¿En qué te puedo ayudar?"];
 
 export const ROOT: string[] = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "datos", "persona"];
 
