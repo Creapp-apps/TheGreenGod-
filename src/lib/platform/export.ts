@@ -47,9 +47,18 @@ const ORDER_BY: Record<string, string> = { business_settings: "key", tenant_bran
 
 type Row = Record<string, unknown>;
 
+/** Inicios que una planilla interpreta como fórmula (OWASP CSV injection). */
+const FORMULA_START = /^[=+\-@\t\r]/;
+/** Número plano con signo: un saldo negativo legítimo no es una fórmula y no se toca. */
+const PLAIN_NUMBER = /^-\d+(\.\d+)?$/;
+
 function cell(v: unknown): string {
   if (v === null || v === undefined) return "";
-  const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+  let s = typeof v === "object" ? JSON.stringify(v) : String(v);
+  // Neutraliza fórmulas: apóstrofo al inicio de los textos (no de los números reales, que llegan como number o como
+  // numeric plano "-12.50"). Un texto cargado por un usuario que empiece con = + - @ queda como '=...; al reimportar
+  // basta con sacar el apóstrofo inicial.
+  if (typeof v !== "number" && typeof v !== "bigint" && FORMULA_START.test(s) && !PLAIN_NUMBER.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

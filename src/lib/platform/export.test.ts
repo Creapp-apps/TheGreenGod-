@@ -182,4 +182,14 @@ describe("toCsv", () => {
     const csv = toCsv([{ a: 1, secrets_encrypted: "x", some_token_hash: "y", b: null }]);
     expect(csv).toBe("﻿a,b\r\n1,\r\n");
   });
+
+  test("neutraliza fórmulas con apóstrofo inicial y no rompe números ni texto es-AR", () => {
+    const csv = toCsv([
+      { a: '=HYPERLINK("http://x")', b: "+54 11 5555", c: "@SUMA(A1)", d: "\tx", e: "\rx", f: "-cmd|' /C calc'!A0", g: -12.5, h: "-12.50", i: "Ñandú, Córdoba", j: "- guion", k: "ok=1" },
+    ]);
+    const row = csv.split("\r\n")[1];
+    expect(row).toBe(
+      `"'=HYPERLINK(""http://x"")",'+54 11 5555,'@SUMA(A1),'\tx,"'\rx",'-cmd|' /C calc'!A0,-12.5,-12.50,"Ñandú, Córdoba",'- guion,ok=1`,
+    );
+  });
 });
