@@ -133,8 +133,11 @@ alter table public.support_access_grants enable row level security;
 alter table public.support_access_grants force row level security;
 revoke all on public.plans, public.platform_audit_log, public.platform_alerts, public.support_access_settings, public.support_access_grants
   from anon, authenticated, tenant_service, public;
-grant all on public.plans, public.platform_audit_log, public.platform_alerts, public.support_access_settings, public.support_access_grants
-  to service_role;
+grant all on public.plans, public.platform_alerts, public.support_access_settings, public.support_access_grants to service_role;
+-- el registro de auditoría es de solo agregado: service_role solo lee e inserta (sin UPDATE, DELETE, TRUNCATE ni TRIGGER)
+-- (los privilegios por defecto de Supabase ya le dieron todo a service_role: se quitan antes de otorgar)
+revoke all on public.platform_audit_log from service_role;
+grant select, insert on public.platform_audit_log to service_role;
 
 -- ---------------------------------------------------------------- transición de estado de la ONG
 create function public.set_tenant_status(p_tenant uuid, p_to text, p_reason text, p_retention_days int default 90)
@@ -192,9 +195,13 @@ language plpgsql security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if current_setting('app.tenant_purge', true) = 'on' then
-    if tg_op = 'DELETE' then return old; end if;
-    return new;
+  -- la salida vale solo para DELETE, con el flag de la purga y con la ONG cancelada y vencida (no alcanza con el flag)
+  if tg_op = 'DELETE' and current_setting('app.tenant_purge', true) = 'on'
+     and exists (
+       select 1 from public.tenants
+       where id = old.tenant_id and status = 'cancelled' and purge_after <= now()
+     ) then
+    return old;
   end if;
   if old.role = 'presidente' and old.active
      and (tg_op = 'DELETE' or new.role <> 'presidente' or not new.active) then
@@ -212,8 +219,9 @@ begin
 end;
 $$;
 
--- Inmutabilidad de finanzas y compras: el DELETE de la purga pasa, y solo si lo ejecuta una sesión de plataforma
--- (solo los roles de plataforma: un rol de la ONG que prenda el flag igual queda rechazado).
+-- Inmutabilidad de finanzas, stock y compras: el DELETE de la purga pasa solo si lo ejecuta `postgres` (el dueño de
+-- purge_tenant_rows, security definer: ni service_role ni un rol de la ONG), con el flag prendido y con la ONG de la fila
+-- cancelada y con el plazo vencido.
 create or replace function public.finance_movements_immutable()
 returns trigger
 language plpgsql
@@ -221,7 +229,11 @@ set search_path = public, pg_temp
 as $$
 begin
   if tg_op = 'DELETE' and current_setting('app.tenant_purge', true) = 'on'
-     and current_user in ('postgres', 'supabase_admin', 'service_role') then
+     and current_user = 'postgres'
+     and exists (
+       select 1 from public.tenants
+       where id = old.tenant_id and status = 'cancelled' and purge_after <= now()
+     ) then
     return old;
   end if;
   raise exception 'Los movimientos de caja no se editan ni se borran: cargá un ajuste.'
@@ -250,6 +262,7 @@ declare
   ];
   tbl text;
   n bigint;
+  uids uuid[];
   result jsonb := '{}'::jsonb;
 begin
   select * into t from public.tenants where id = p_tenant for update;
@@ -261,6 +274,13 @@ begin
     raise exception 'not_purgeable' using detail = 'la ONG tiene que estar cancelada, con el plazo vencido y sin purgar';
   end if;
 
+  -- usuarios de Auth de la ONG (se anotan antes de borrar tenant_users y profiles)
+  select coalesce(array_agg(distinct u), '{}') into uids from (
+    select auth_user_id as u from public.tenant_users where tenant_id = p_tenant
+    union
+    select id from public.profiles where tenant_id = p_tenant
+  ) x;
+
   perform set_config('app.tenant_purge', 'on', true);
   foreach tbl in array ordered loop
     execute format('delete from public.%I where tenant_id = $1', tbl) using p_tenant;
@@ -268,6 +288,22 @@ begin
     result := result || jsonb_build_object(tbl, n);
   end loop;
   perform set_config('app.tenant_purge', 'off', true);
+
+  -- filas escritas por otra sesión mientras corría la purga (por ejemplo un mensaje entrante): se vuelven a contar y,
+  -- si queda alguna, se aborta SIN marcar purged_at (revierte lo borrado) para poder reintentar
+  foreach tbl in array ordered loop
+    execute format('select count(*) from public.%I where tenant_id = $1', tbl) into n using p_tenant;
+    if n > 0 then
+      raise exception 'purge_incomplete' using detail = format('quedaron %s filas en %s: se reintenta', n, tbl);
+    end if;
+  end loop;
+
+  -- Auth: borrar el usuario no pasa por la guarda del último Presidente porque su perfil ya no existe; así la baja de Auth
+  -- queda en la misma transacción (si falla, no se marca purged_at y se reintenta). Los datos propios de Auth
+  -- (sesiones, identidades, factores) caen por sus claves foráneas.
+  delete from auth.users where id = any(uids);
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('auth_users', n);
 
   update public.tenants set purged_at = now(), updated_at = now() where id = p_tenant;
   return result;

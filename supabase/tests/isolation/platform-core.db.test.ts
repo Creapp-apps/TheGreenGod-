@@ -267,11 +267,16 @@ describe("platform_audit_log", () => {
       await db.query("begin");
       try {
         await db.query("set local role service_role");
-        await expect(db.query(stmt, [id])).rejects.toThrow(/solo agregado/);
+        // service_role ni siquiera tiene el permiso (M4: solo select e insert); el trigger queda como segunda barrera
+        await expect(db.query(stmt, [id])).rejects.toThrow(/permission denied/);
       } finally {
         await db.query("rollback");
       }
     }
+    const grants = await db.query(
+      "select p, has_table_privilege('service_role', 'public.platform_audit_log', p) as ok from unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER']) p",
+    );
+    expect(Object.fromEntries(grants.rows.map((r) => [r.p, r.ok]))).toEqual({ SELECT: true, INSERT: true, UPDATE: false, DELETE: false, TRUNCATE: false, TRIGGER: false });
     await db.query("begin");
     try {
       await db.query("set local role service_role");
@@ -406,7 +411,7 @@ describe("purge_tenant_rows", () => {
     const id = await tmpTenant("active");
     await status("cancelled", id, "baja", 0);
     const res = await db.query("select public.purge_tenant_rows($1) as r", [id]);
-    const handled = Object.keys(res.rows[0].r as object).sort();
+    const handled = Object.keys(res.rows[0].r as object).filter((k) => k !== "auth_users").sort();
     const { rows } = await db.query<{ table_name: string }>(
       `select c.table_name from information_schema.columns c join information_schema.tables t using (table_schema, table_name)
        where c.table_schema = 'public' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE' order by 1`,
@@ -430,5 +435,62 @@ describe("purge_tenant_rows", () => {
     } finally {
       await db.query("rollback");
     }
+  });
+
+  test("M1/M2: el flag solo no alcanza; hace falta ONG cancelada y vencida, y service_role queda afuera", async () => {
+    const del = (sql: string, args: unknown[]) => db.query(sql, args);
+    // postgres + flag, pero B está activa: el trigger de finanzas y el de presidentes igual rechazan
+    await db.query("begin");
+    try {
+      await db.query("select set_config('app.tenant_purge', 'on', true)");
+      await db.query("savepoint s1");
+      await expect(del("delete from public.finance_movements where tenant_id = $1", [B])).rejects.toThrow(/no se editan ni se borran/);
+      await db.query("rollback to savepoint s1");
+      await expect(del("delete from public.profiles where id = $1", [seeded.users["B:presidente"].id])).rejects.toThrow(/ultimo_presidente/);
+    } finally {
+      await db.query("rollback");
+    }
+    // B cancelada y vencida (en una transacción que se revierte): service_role con el flag sigue sin poder borrar finanzas
+    await db.query("begin");
+    try {
+      await db.query("update public.tenants set status = 'cancelled', purge_after = now() - interval '1 second' where id = $1", [B]);
+      await db.query("select set_config('app.tenant_purge', 'on', true)");
+      await db.query("set local role service_role");
+      await expect(del("delete from public.finance_movements where tenant_id = $1", [B])).rejects.toThrow(/no se editan ni se borran|permission denied/);
+    } finally {
+      await db.query("rollback");
+    }
+    // el presidente: el UPDATE (baja/cambio de rol) no usa la salida de la purga aunque el flag y el estado estén
+    await db.query("begin");
+    try {
+      await db.query("update public.tenants set status = 'cancelled', purge_after = now() - interval '1 second' where id = $1", [B]);
+      await db.query("select set_config('app.tenant_purge', 'on', true)");
+      await expect(del("update public.profiles set active = false where id = $1", [seeded.users["B:presidente"].id])).rejects.toThrow(/ultimo_presidente/);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  test("M3: si quedan filas escritas durante la purga, aborta sin marcar purged_at y se puede reintentar", async () => {
+    const id = await tmpTenant("active");
+    await db.query("insert into public.support_access_settings (tenant_id, enabled) values ($1, true)", [id]);
+    await db.query("insert into public.tenant_limits (tenant_id, messages_month) values ($1, 5)", [id]);
+    await db.query(
+      `create function public.tmp_late_write() returns trigger language plpgsql as $$ begin
+         insert into public.tenant_limits (tenant_id, messages_month) values (old.tenant_id, 9) on conflict do nothing; return old; end $$`,
+    );
+    await db.query("create trigger tmp_late_write after delete on public.support_access_settings for each row execute function public.tmp_late_write()");
+    try {
+      await status("cancelled", id, "baja", 0);
+      await expect(db.query("select public.purge_tenant_rows($1)", [id])).rejects.toThrow(/purge_incomplete/);
+      expect((await row(id)).purged_at).toBeNull();
+      // revirtió todo: la fila de soporte sigue ahí
+      expect((await db.query("select count(*)::int n from public.support_access_settings where tenant_id = $1", [id])).rows[0].n).toBe(1);
+    } finally {
+      await db.query("drop trigger tmp_late_write on public.support_access_settings");
+      await db.query("drop function public.tmp_late_write()");
+    }
+    await db.query("select public.purge_tenant_rows($1)", [id]);
+    expect((await row(id)).purged_at).not.toBeNull();
   });
 });

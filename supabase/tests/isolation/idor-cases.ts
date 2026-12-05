@@ -1248,6 +1248,14 @@ Object.assign(IDOR_CASES, {
       await assertCron401(h, GET, "/api/cron/limpiar-borradores");
     },
   },
+  [`${CRON}/purga/route.ts#GET`]: {
+    kind: "fixed-tenant",
+    reason: "cron sin Host ni sesión: lista las ONG canceladas con el plazo vencido desde el cliente de plataforma y purga cada una aislada por su tenantId (una que falla no frena a las demás); sin CRON_SECRET válido responde 401 sin tocar la base; la respuesta lleva solo conteos",
+    assert: async (h) => {
+      const { GET } = await import("@/app/api/cron/purga/route");
+      await assertCron401(h, GET, "/api/cron/purga");
+    },
+  },
 } satisfies Record<string, IdorCase>);
 
 // ─── Dominios (Task 22): tenant_domains es tabla de plataforma; el servicio filtra por la ONG de la sesión ──────

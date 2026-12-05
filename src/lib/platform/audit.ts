@@ -7,7 +7,8 @@ import { findPiiInMeta, type SafeMeta } from "./pii";
 // emails, teléfonos ni tokens (se rechaza); el motivo se guarda pero NUNCA se escribe en la consola.
 
 export type AuditEntry = {
-  actor: { id: string; role: PlatformRole };
+  /** `"system"`: lo hizo un proceso automático (cron de purga), sin persona. */
+  actor: { id: string; role: PlatformRole } | "system";
   tenantId?: string;
   action: string;
   reason?: string;
@@ -29,8 +30,8 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
   const { error } = await createPlatformClient()
     .from("platform_audit_log")
     .insert({
-      actor_id: entry.actor.id,
-      actor_role: entry.actor.role,
+      actor_id: entry.actor === "system" ? null : entry.actor.id,
+      actor_role: entry.actor === "system" ? "system" : entry.actor.role,
       tenant_id: entry.tenantId ?? null,
       action: entry.action.trim(),
       reason: entry.reason?.trim().slice(0, MAX_REASON) || null,
