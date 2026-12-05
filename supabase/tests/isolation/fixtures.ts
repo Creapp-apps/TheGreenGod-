@@ -99,6 +99,12 @@ export async function cleanupTenants(): Promise<void> {
     await db.query("set local session_replication_role = replica").catch((e) => {
       throw new Error(`cleanupTenants necesita la conexión de superusuario (postgres): ${e instanceof Error ? e.message : e}`);
     });
+    for (const t of ["platform_audit_log", "platform_alerts"]) {
+      // el log es de solo agregado (el trigger no corre con session_replication_role = replica); sin FK, sus filas quedarían huérfanas
+      if ((await db.query("select to_regclass($1) as t", [`public.${t}`])).rows[0].t) {
+        await db.query(`delete from public.${t} where tenant_id = any($1::uuid[])`, [TENANT_IDS]);
+      }
+    }
     for (const e of [...SEED_ORDER].reverse()) {
       if (e.table === "profiles") continue;
       if ((await tableColumns(db, e.table)).has("tenant_id")) {

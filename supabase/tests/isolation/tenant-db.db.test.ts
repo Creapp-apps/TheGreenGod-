@@ -266,6 +266,7 @@ describe("plan B — supuestos del filtro", () => {
       where c.contype = 'f' and c.connamespace = 'public'::regnamespace
         and c.confrelid::regclass::text not like 'auth.%'
         and c.confrelid <> 'public.tenants'::regclass
+        and c.conrelid <> 'public.tenants'::regclass -- tenants.plan_id → plans (0048): tabla de plataforma, no de ONG
         and not exists (
           select 1
           from unnest(c.conkey, c.confkey) as k(src, dst)

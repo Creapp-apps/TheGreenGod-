@@ -706,6 +706,11 @@ const PLATFORM_ACCESS: Record<string, "sin_acceso" | "tenancy-core"> = {
   tenant_integrations: "sin_acceso",
   tenant_usage_daily: "sin_acceso",
   tenant_limits: "sin_acceso",
+  plans: "sin_acceso",
+  platform_audit_log: "sin_acceso",
+  platform_alerts: "sin_acceso",
+  support_access_settings: "sin_acceso",
+  support_access_grants: "sin_acceso",
 };
 
 describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, tenant_service ni anon", () => {
@@ -727,6 +732,11 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
     await db.query("insert into public.tenant_integrations (tenant_id, provider) values ($1, 'meta')", [tid("A")]);
     await db.query("insert into public.tenant_usage_daily (tenant_id, day, metric, value) values ($1, current_date, 'messages_out', 5)", [tid("A")]);
     await db.query("insert into public.tenant_limits (tenant_id, messages_month) values ($1, 100)", [tid("A")]);
+    await db.query("insert into public.plans (name, messages_month) values ('test-matrix', 100)");
+    await db.query("insert into public.platform_audit_log (tenant_id, action) values ($1, 'test.matrix')", [tid("A")]);
+    await db.query("insert into public.platform_alerts (tenant_id, kind, severity) values ($1, 'test.matrix', 'info')", [tid("A")]);
+    await db.query("insert into public.support_access_settings (tenant_id, enabled) values ($1, false)", [tid("A")]);
+    await db.query("insert into public.support_access_grants (tenant_id, admin_id, reason, expires_at) values ($1, $2, 'test-matrix', now() + interval '10 minutes')", [tid("A"), presA]);
     const sinAcceso = Object.keys(PLATFORM_ACCESS).filter((t) => PLATFORM_ACCESS[t] === "sin_acceso");
     const snap = async () => {
       const out: Record<string, string> = {};
@@ -786,6 +796,34 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
           match: `tenant_id=eq.${tid("A")}`,
           patch: { messages_month: null, hard_block: false },
         },
+        plans: {
+          // el ataque que importa: crearse o editar un plan sin topes
+          row: (a) => ({ name: `test-robado-${a.name}` }),
+          match: "name=eq.test-matrix",
+          patch: { messages_month: null },
+        },
+        platform_audit_log: {
+          // el ataque que importa: borrar o reescribir la auditoría
+          row: (a) => ({ tenant_id: tid(a.tenant), action: "test.robado" }),
+          match: "action=eq.test.matrix",
+          patch: { action: "test.borrado", reason: "x" },
+        },
+        platform_alerts: {
+          row: (a) => ({ tenant_id: tid(a.tenant), kind: "test.robado", severity: "info" }),
+          match: "kind=eq.test.matrix",
+          patch: { resolved_at: "2999-01-01T00:00:00Z" },
+        },
+        support_access_settings: {
+          // el ataque que importa: encenderse el acceso de soporte
+          row: (a) => ({ tenant_id: tid(a.tenant), enabled: true }),
+          match: `tenant_id=eq.${tid("A")}`,
+          patch: { enabled: true },
+        },
+        support_access_grants: {
+          row: (a) => ({ tenant_id: tid(a.tenant), admin_id: a.userId ?? presA, reason: "x", expires_at: "2999-01-01T00:00:00Z" }),
+          match: `tenant_id=eq.${tid("A")}`,
+          patch: { revoked_at: null, expires_at: "2999-01-01T00:00:00Z" },
+        },
       };
       expect(Object.keys(attacks).sort()).toEqual([...sinAcceso].sort());
       for (const t of sinAcceso) {
@@ -811,6 +849,15 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
       await db.query("delete from public.tenant_integrations where tenant_id = $1", [tid("A")]);
       await db.query("delete from public.tenant_usage_daily where tenant_id = $1", [tid("A")]);
       await db.query("delete from public.tenant_limits where tenant_id = $1", [tid("A")]);
+      await db.query("delete from public.support_access_grants where tenant_id = $1", [tid("A")]);
+      await db.query("delete from public.support_access_settings where tenant_id = $1", [tid("A")]);
+      await db.query("delete from public.plans where name like 'test-%'");
+      // el log es de solo agregado: se apaga el trigger de la sesión solo para limpiar las filas de prueba
+      await db.query("begin");
+      await db.query("set local session_replication_role = replica");
+      await db.query("delete from public.platform_audit_log where action like 'test.%'");
+      await db.query("delete from public.platform_alerts where kind like 'test.%'");
+      await db.query("commit");
     }
   }, T);
 });

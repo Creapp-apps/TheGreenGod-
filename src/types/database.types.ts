@@ -661,6 +661,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"plans": {
+                  Row: {
+                    "active": boolean,"created_at": string,"hard_block": boolean,"id": string,"messages_month": number | null,"name": string,"nlu_month": number | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"created_at"?: string,"hard_block"?: boolean,"id"?: string,"messages_month"?: number | null,"name": string,"nlu_month"?: number | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "active"?: boolean,"created_at"?: string,"hard_block"?: boolean,"id"?: string,"messages_month"?: number | null,"name"?: string,"nlu_month"?: number | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"platform_admins": {
                   Row: {
                     "auth_user_id": string,"created_at": string,"role": string
@@ -671,6 +685,34 @@ isOneToOne: false
                   }
                   Update: {
                     "auth_user_id"?: string,"created_at"?: string,"role"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"platform_alerts": {
+                  Row: {
+                    "at": string,"count": number,"dedupe_key": string | null,"id": number,"kind": string,"last_at": string,"meta": NonNullable<Json>,"resolved_at": string | null,"severity": string,"tenant_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at"?: string,"count"?: number,"dedupe_key"?: string | null,"id"?: never,"kind": string,"last_at"?: string,"meta"?: NonNullable<Json>,"resolved_at"?: string | null,"severity": string,"tenant_id"?: string | null
+                  }
+                  Update: {
+                    "at"?: string,"count"?: number,"dedupe_key"?: string | null,"id"?: never,"kind"?: string,"last_at"?: string,"meta"?: NonNullable<Json>,"resolved_at"?: string | null,"severity"?: string,"tenant_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"platform_audit_log": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"actor_role": string | null,"at": string,"id": number,"ip": string | null,"meta": NonNullable<Json>,"reason": string | null,"tenant_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"actor_role"?: string | null,"at"?: string,"id"?: never,"ip"?: string | null,"meta"?: NonNullable<Json>,"reason"?: string | null,"tenant_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"actor_role"?: string | null,"at"?: string,"id"?: never,"ip"?: string | null,"meta"?: NonNullable<Json>,"reason"?: string | null,"tenant_id"?: string | null
                   }
                   Relationships: [
                     
@@ -945,6 +987,46 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"support_access_grants": {
+                  Row: {
+                    "admin_id": string,"expires_at": string,"granted_at": string,"id": string,"reason": string,"revoked_at": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admin_id": string,"expires_at": string,"granted_at"?: string,"id"?: string,"reason": string,"revoked_at"?: string | null,"tenant_id": string
+                  }
+                  Update: {
+                    "admin_id"?: string,"expires_at"?: string,"granted_at"?: string,"id"?: string,"reason"?: string,"revoked_at"?: string | null,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_access_grants_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"support_access_settings": {
+                  Row: {
+                    "enabled": boolean,"tenant_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "enabled"?: boolean,"tenant_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "enabled"?: boolean,"tenant_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_access_settings_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: true
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tenant_branding": {
                   Row: {
                     "color_accent": string | null,"color_ink": string | null,"color_line": string | null,"color_mist": string | null,"color_muted": string | null,"color_night": string | null,"color_on_night": string | null,"color_on_night_dim": string | null,"color_primary": string | null,"color_primary_dark": string | null,"color_tint": string | null,"display_name": string | null,"favicon_path": string | null,"logo_mark_path": string | null,"logo_wordmark_path": string | null,"og_image_path": string | null,"tagline": string | null,"tenant_id": string,"updated_at": string
@@ -1107,17 +1189,23 @@ isOneToOne: false
                   ]
                 },"tenants": {
                   Row: {
-                    "cancelled_at": string | null,"created_at": string,"cuit": string | null,"id": string,"legal_name": string | null,"name": string,"slug": string,"status": string,"suspended_at": string | null,"updated_at": string
+                    "cancelled_at": string | null,"created_at": string,"cuit": string | null,"id": string,"legal_name": string | null,"name": string,"plan_id": string | null,"purge_after": string | null,"purged_at": string | null,"slug": string,"status": string,"status_reason": string | null,"suspended_at": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancelled_at"?: string | null,"created_at"?: string,"cuit"?: string | null,"id"?: string,"legal_name"?: string | null,"name": string,"slug": string,"status"?: string,"suspended_at"?: string | null,"updated_at"?: string
+                    "cancelled_at"?: string | null,"created_at"?: string,"cuit"?: string | null,"id"?: string,"legal_name"?: string | null,"name": string,"plan_id"?: string | null,"purge_after"?: string | null,"purged_at"?: string | null,"slug": string,"status"?: string,"status_reason"?: string | null,"suspended_at"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "cancelled_at"?: string | null,"created_at"?: string,"cuit"?: string | null,"id"?: string,"legal_name"?: string | null,"name"?: string,"slug"?: string,"status"?: string,"suspended_at"?: string | null,"updated_at"?: string
+                    "cancelled_at"?: string | null,"created_at"?: string,"cuit"?: string | null,"id"?: string,"legal_name"?: string | null,"name"?: string,"plan_id"?: string | null,"purge_after"?: string | null,"purged_at"?: string | null,"slug"?: string,"status"?: string,"status_reason"?: string | null,"suspended_at"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "tenants_plan_id_fkey"
+      columns: ["plan_id"]
+isOneToOne: false
+      referencedRelation: "plans"
+      referencedColumns: ["id"]
+    }
                   ]
                 }
           }
@@ -1207,11 +1295,17 @@ isOneToOne: false
 "next_tenant_counter":
 { Args: { "p_key": string }; Returns: number
                            },
+"purge_tenant_rows":
+{ Args: { "p_tenant": string }; Returns: Json
+                           },
 "requeue_reminders":
 { Args: { "p_case_id": string,"p_events": Json }; Returns: undefined
                            },
 "set_primary_domain":
 { Args: { "p_domain_id": string }; Returns: undefined
+                           },
+"set_tenant_status":
+{ Args: { "p_reason": string,"p_retention_days"?: number,"p_tenant": string,"p_to": string }; Returns: undefined
                            },
 "tenant_is_active":
 { Args: { "p_tenant": string }; Returns: boolean

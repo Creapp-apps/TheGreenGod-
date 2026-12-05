@@ -27,10 +27,12 @@ declare
   tgg constant uuid := '00000000-0000-4000-8000-000000000001';
   -- tablas de plataforma (igual que PLATFORM_TABLES en supabase/tests/isolation/guard.ts); platform_admins,
   -- password_resets y login_throttle son de 0035; tenant_slug_redirects, de 0038;
-  -- tenant_integrations, de 0046; tenant_usage_daily y tenant_limits, de 0047
+  -- tenant_integrations, de 0046; tenant_usage_daily y tenant_limits, de 0047;
+  -- plans, platform_audit_log, platform_alerts, support_access_settings y support_access_grants, de 0048
   platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters', 'platform_admins', 'password_resets', 'login_throttle',
                                     'tenant_slug_redirects', 'tenant_integrations',
-                                    'tenant_usage_daily', 'tenant_limits'];
+                                    'tenant_usage_daily', 'tenant_limits',
+                                    'plans', 'platform_audit_log', 'platform_alerts', 'support_access_settings', 'support_access_grants'];
   expected jsonb := nullif(current_setting('verify.expected', true), '')::jsonb;
   fails int := 0;
   n bigint;
@@ -312,6 +314,31 @@ begin
      or not has_function_privilege('service_role', 'public.usage_bump(uuid,text,bigint)', 'execute') then
     raise notice 'FAIL  uso y límites: RLS no forzada o permisos distintos de solo service_role'; fails := fails + 1;
   else raise notice 'PASS  tenant_usage_daily, tenant_limits y usage_bump solo de service_role (0047)';
+  end if;
+
+  -- ---------- 10d. núcleo de plataforma (0048): tablas solo de service_role, log de solo agregado, funciones definer, bucket privado ----------
+  if to_regclass('public.plans') is null or to_regclass('public.platform_audit_log') is null or to_regclass('public.platform_alerts') is null
+     or to_regclass('public.support_access_settings') is null or to_regclass('public.support_access_grants') is null
+     or to_regprocedure('public.set_tenant_status(uuid,text,text,integer)') is null or to_regprocedure('public.purge_tenant_rows(uuid)') is null then
+    raise notice 'FAIL  falta alguna tabla o función del núcleo de plataforma (0048)'; fails := fails + 1;
+  elsif exists (select 1 from pg_class c where c.oid in ('public.plans'::regclass, 'public.platform_audit_log'::regclass, 'public.platform_alerts'::regclass,
+                                                          'public.support_access_settings'::regclass, 'public.support_access_grants'::regclass)
+                  and not (c.relrowsecurity and c.relforcerowsecurity))
+     or exists (select 1 from unnest(array['anon', 'authenticated', 'tenant_service']) as rl(rname), unnest(array['plans', 'platform_audit_log', 'platform_alerts', 'support_access_settings', 'support_access_grants']) as tb(tname)
+                where has_table_privilege(rl.rname, 'public.' || tb.tname, 'select,insert,update,delete'))
+     or exists (select 1 from unnest(array['anon', 'authenticated', 'tenant_service']) as rl(rname)
+                where has_function_privilege(rl.rname, 'public.set_tenant_status(uuid,text,text,integer)', 'execute')
+                   or has_function_privilege(rl.rname, 'public.purge_tenant_rows(uuid)', 'execute'))
+     or not has_function_privilege('service_role', 'public.set_tenant_status(uuid,text,text,integer)', 'execute')
+     or not has_function_privilege('service_role', 'public.purge_tenant_rows(uuid)', 'execute') then
+    raise notice 'FAIL  núcleo de plataforma: RLS no forzada o permisos distintos de solo service_role'; fails := fails + 1;
+  elsif (select count(*) from pg_trigger where tgrelid = 'public.platform_audit_log'::regclass and not tgisinternal and tgname in ('platform_audit_log_no_change', 'platform_audit_log_no_truncate')) <> 2 then
+    raise notice 'FAIL  platform_audit_log sin los triggers de solo agregado (0048)'; fails := fails + 1;
+  elsif not exists (select 1 from storage.buckets where id = 'platform-exports' and not public) then
+    raise notice 'FAIL  falta el bucket privado platform-exports (0048)'; fails := fails + 1;
+  elsif not exists (select 1 from public.tenants where id = '00000000-0000-4000-8000-000000000001' and plan_id = (select id from public.plans where name = 'Piloto')) then
+    raise notice 'FAIL  TGG no quedó con el plan Piloto (0048)'; fails := fails + 1;
+  else raise notice 'PASS  núcleo de plataforma: tablas y funciones solo de service_role, log de solo agregado, bucket privado y TGG en Piloto (0048)';
   end if;
 
   select count(*) into n from pg_proc

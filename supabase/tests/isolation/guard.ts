@@ -41,6 +41,8 @@ export const gapKey = (g: Gap): string => `${g.kind}:${g.object}`;
  * tenant_slug_redirects (0038) tampoco: la lee el servidor para redirigir slugs viejos (routing.db.test.ts).
  * tenant_integrations (0046) guarda credenciales cifradas de Meta/Mercado Pago por ONG: solo service_role (integrations.db.test.ts).
  * tenant_usage_daily y tenant_limits (0047) son contadores y topes por ONG: solo service_role (usage.db.test.ts).
+ * plans, platform_audit_log, platform_alerts, support_access_settings y support_access_grants (0048) son del superadmin: solo
+ * service_role (platform-core.db.test.ts). El log y las alertas llevan tenant_id como dato, sin FK.
  */
 export const PLATFORM_TABLES: readonly string[] = [
   "tenants",
@@ -53,11 +55,22 @@ export const PLATFORM_TABLES: readonly string[] = [
   "tenant_integrations",
   "tenant_usage_daily",
   "tenant_limits",
+  "plans",
+  "platform_audit_log",
+  "platform_alerts",
+  "support_access_settings",
+  "support_access_grants",
 ];
 
 /**
+ * Buckets de plataforma (0048): sin política por prefijo de ONG a propósito, porque ningún rol de la ONG los toca (solo
+ * service_role, que no pasa por RLS). platform-core.db.test.ts verifica que sean privados y que ningún rol de la ONG vea objetos.
+ */
+export const PLATFORM_BUCKETS: readonly string[] = ["platform-exports"];
+
+/**
  * Funciones definer con parámetro de tenant aceptadas. tenant_is_active solo devuelve un booleano de estado de la ONG.
- * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035), y usage_bump (0047), son de plataforma: solo service_role las ejecuta (identity.db.test.ts
+ * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035), usage_bump (0047), set_tenant_status y purge_tenant_rows (0048), son de plataforma: solo service_role las ejecuta (identity.db.test.ts
  * lo verifica) y el servidor les pasa la ONG que resolvió del pedido, nunca una que elija el usuario.
  */
 export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
@@ -66,6 +79,8 @@ export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
   "login_throttle_hit(uuid, text, inet)",
   "login_throttle_locked_until(uuid, text, inet)",
   "usage_bump(uuid, text, bigint)",
+  "set_tenant_status(uuid, text, text, integer)",
+  "purge_tenant_rows(uuid)",
 ];
 
 /** Roles cuyo EXECUTE sobre funciones de public se compara con la lista permitida. */
@@ -198,6 +213,7 @@ export async function collectIsolationGaps(db: Client): Promise<Gap[]> {
     "select qual, with_check from pg_policies where schemaname = 'storage' and tablename = 'objects'",
   );
   for (const b of buckets.rows) {
+    if (PLATFORM_BUCKETS.includes(b.id)) continue;
     const covered = storagePolicies.rows.some((p) => {
       const text = `${p.qual ?? ""} ${p.with_check ?? ""}`;
       return text.includes(`'${b.id}'`) && text.includes("foldername");

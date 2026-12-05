@@ -5,7 +5,7 @@ import { TenantInactiveError } from "@/lib/tenant/db";
 import { getTenantStorage, type TenantBucket, type TenantStorage } from "@/lib/tenant/storage";
 import { getDb } from "./db";
 import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
-import { collectIsolationGaps, gapKey } from "./guard";
+import { collectIsolationGaps, gapKey, PLATFORM_BUCKETS } from "./guard";
 import { localEnv, signTenantServiceJwt } from "./rest";
 
 vi.mock("server-only", () => ({})); // tenant/db.ts y tenant/storage.ts son server-only; acá corre en Node
@@ -79,7 +79,9 @@ async function seedObject(bucket: string, tenant: string, file: string): Promise
 
 beforeAll(async () => {
   db = await getDb();
-  buckets = (await db.query<Bucket>("select id, public from storage.buckets order by id")).rows;
+  // los buckets de plataforma (platform-exports, 0048) no tienen acceso por prefijo de ONG a propósito: platform-core.db.test.ts
+  // prueba que ningún rol de la ONG los ve
+  buckets = (await db.query<Bucket>("select id, public from storage.buckets where id <> all($1::text[]) order by id", [[...PLATFORM_BUCKETS]])).rows;
   seeded = await seedTenants();
 });
 

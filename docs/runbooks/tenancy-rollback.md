@@ -161,11 +161,74 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 
 - `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0047 (22 bloques). `rollback-0046` borra la tabla `tenant_integrations`; `rollback-0047` borra `usage_bump`, `tenant_usage_daily` y `tenant_limits`. **Ensayo completo corrido el 2026-12-05 (Supabase local):** `verify` PASS (0 FAIL) al migrar y al reaplicar, la reversa 0047→0026 deja el esquema idéntico a 0025, y los dos respaldos se restauran con conteos y md5 idénticos (30 y 39 tablas). El ensayo destapó dos bugs del propio script de verificación (alias ambiguo en el chequeo 10c y `pgcrypto` creado fuera del esquema `extensions` al restaurar), ya corregidos. Detalle en `FASE-5-INFORME.md`.
 
+## Ensayo de la Fase 6: 0048 (ensayo completo de 0048 a 0026)
+
+- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0048 (23 bloques). `rollback-0048` devuelve `guard_last_presidente` y `finance_movements_immutable` a su definición anterior, borra `set_tenant_status`, `purge_tenant_rows`, las cinco tablas nuevas, las columnas nuevas de `tenants` y el bucket `platform-exports`. Pendiente de correr el ensayo completo (lo corre la última tarea de la Fase 6).
+
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
-Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046.
+Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046. Desde la Fase 6 empieza por 0048.
+
+### 0048: núcleo de plataforma (Fase 6)
+
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 6 que usa el panel de superadmin (planes, auditoría, alertas, acceso de soporte, cambio de estado y purga de ONG). Recién después corré el bloque.
+
+**Si lo hacés al revés** (código nuevo con 0048 revertida), el panel de plataforma falla porque las tablas y funciones no existen. No hay fuga de datos.
+
+Qué **se pierde**: los planes, **el registro de auditoría completo** (es de solo agregado: no se puede reconstruir), las alertas, los permisos de acceso de soporte y los objetos del bucket `platform-exports`. Las columnas `plan_id`, `purge_after`, `purged_at` y `status_reason` de `tenants` se borran. Si querés conservarlos, exportá antes `select * from public.platform_audit_log`, `platform_alerts`, `plans`, `support_access_settings`, `support_access_grants` y esas columnas de `tenants`. **Una purga ya hecha no se deshace**: las filas de una ONG purgada solo vuelven desde un respaldo.
+
+```sql rollback-0048
+-- Reversa 0048: sin el núcleo de plataforma. Las dos guardas vuelven a su definición de antes (las dos de 0030).
+begin;
+create or replace function public.guard_last_presidente()
+returns trigger
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if old.role = 'presidente' and old.active
+     and (tg_op = 'DELETE' or new.role <> 'presidente' or not new.active) then
+    -- un candado por ONG: dos bajas simultáneas en la misma ONG no pueden dejarla sin presidente
+    perform pg_advisory_xact_lock(hashtext('guard_last_presidente:' || old.tenant_id::text));
+    if not exists (
+      select 1 from public.profiles
+      where tenant_id = old.tenant_id and role = 'presidente' and active and id <> old.id
+    ) then
+      raise exception 'ultimo_presidente';
+    end if;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+create or replace function public.finance_movements_immutable()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  raise exception 'Los movimientos de caja no se editan ni se borran: cargá un ajuste.'
+    using errcode = '42501';
+end;
+$$;
+drop function if exists public.set_tenant_status(uuid, text, text, int);
+drop function if exists public.purge_tenant_rows(uuid);
+alter table public.tenants drop column if exists plan_id, drop column if exists purge_after, drop column if exists purged_at, drop column if exists status_reason;
+drop table if exists public.support_access_grants;
+drop table if exists public.support_access_settings;
+drop table if exists public.platform_alerts;
+drop table if exists public.platform_audit_log;
+drop function if exists public.platform_audit_log_append_only();
+drop table if exists public.plans;
+-- storage protege el borrado directo: el flag es local a esta transacción
+select set_config('storage.allow_delete_query', 'true', true);
+delete from storage.objects where bucket_id = 'platform-exports';
+delete from storage.buckets where id = 'platform-exports';
+delete from supabase_migrations.schema_migrations where version = '0048';
+commit;
+```
 
 ### 0047: uso y límites por ONG (Fase 5)
 
