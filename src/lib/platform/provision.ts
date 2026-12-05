@@ -132,11 +132,21 @@ async function claimTenant(db: Db, v: { slug: string; name: string; email: strin
 
 const colorColumn = (k: string) => `color_${k.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)}`;
 
-async function resolvePlan(db: Db, planId: string | undefined): Promise<{ id: string; messages_month: number | null; nlu_month: number | null; hard_block: boolean }> {
-  const q = db.from("plans").select("id, messages_month, nlu_month, hard_block").eq("active", true);
+type ResolvedPlan = {
+  id: string;
+  messages_month: number | null;
+  nlu_month: number | null;
+  hard_block: boolean;
+  staff_max: number | null;
+  members_max: number | null;
+  storage_mb: number | null;
+};
+
+async function resolvePlan(db: Db, planId: string | undefined): Promise<ResolvedPlan> {
+  const q = db.from("plans").select("id, messages_month, nlu_month, hard_block, staff_max, members_max, storage_mb").eq("active", true);
   const { data, error } = await (planId ? q.eq("id", planId) : q.eq("name", DEFAULT_PLAN)).maybeSingle();
   if (error || !data) fail("plan", error?.code);
-  return data as { id: string; messages_month: number | null; nlu_month: number | null; hard_block: boolean };
+  return data as ResolvedPlan;
 }
 
 /** Paso 8. Devuelve el enlace de invitación a mostrar (null si salió por mail o si la invitación ya se usó). */
@@ -241,7 +251,18 @@ export async function provisionTenant(actor: { id: string; role: PlatformRole },
         must(
           await db
             .from("tenant_limits")
-            .upsert({ tenant_id: tenantId, messages_month: p.messages_month, nlu_month: p.nlu_month, hard_block: p.hard_block }, { onConflict: "tenant_id", ignoreDuplicates: true }),
+            .upsert(
+              {
+                tenant_id: tenantId,
+                messages_month: p.messages_month,
+                nlu_month: p.nlu_month,
+                hard_block: p.hard_block,
+                staff_max: p.staff_max,
+                members_max: p.members_max,
+                storage_mb: p.storage_mb,
+              },
+              { onConflict: "tenant_id", ignoreDuplicates: true },
+            ),
           "tenant_limits",
         );
       },

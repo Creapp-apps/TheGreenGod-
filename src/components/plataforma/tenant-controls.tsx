@@ -82,6 +82,15 @@ function LimitsForm({ tenant }: { tenant: TenantDetail }) {
       <Field label="Interpretaciones por mes" hint="Vacío = sin tope">
         <input name="nluMonth" inputMode="numeric" defaultValue={tenant.limits?.nluMonth ?? ""} className={inputCls} />
       </Field>
+      <Field label="Usuarios (staff)" hint="Vacío = sin tope">
+        <input name="staffMax" inputMode="numeric" defaultValue={tenant.limits?.staffMax ?? ""} className={inputCls} />
+      </Field>
+      <Field label="Socios activos" hint="Vacío = sin tope">
+        <input name="membersMax" inputMode="numeric" defaultValue={tenant.limits?.membersMax ?? ""} className={inputCls} />
+      </Field>
+      <Field label="Almacenamiento (MB)" hint="Vacío = sin tope">
+        <input name="storageMb" inputMode="numeric" defaultValue={tenant.limits?.storageMb ?? ""} className={inputCls} />
+      </Field>
       <label className="flex items-center gap-2 text-sm text-pub-ink sm:col-span-2">
         <input type="checkbox" name="hardBlock" defaultChecked={tenant.limits?.hardBlock ?? false} /> Cortar el servicio al llegar al tope
       </label>

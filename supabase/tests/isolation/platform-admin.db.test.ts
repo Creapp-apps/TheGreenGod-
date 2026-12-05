@@ -137,7 +137,7 @@ describe("ONG cancelada o purgada (base real)", () => {
     try {
       const plan = (await db.query("select id from public.plans where active limit 1")).rows[0].id;
       await expect(admin.assignPlan(actor, B, plan)).rejects.toThrow("tenant_not_operable");
-      await expect(admin.setTenantLimitsOverride(actor, B, { messagesMonth: 1, nluMonth: 1, hardBlock: false })).rejects.toThrow("tenant_not_operable");
+      await expect(admin.setTenantLimitsOverride(actor, B, { messagesMonth: 1, nluMonth: 1, hardBlock: false, staffMax: null, membersMax: null, storageMb: null })).rejects.toThrow("tenant_not_operable");
       expect((await db.query("select count(*)::int n from public.tenant_limits where tenant_id = $1", [B])).rows[0].n).toBe(0);
     } finally {
       await admin.changeTenantStatus(actor, B, "active", "fin de la prueba");

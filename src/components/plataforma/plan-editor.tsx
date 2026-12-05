@@ -22,6 +22,15 @@ export function PlanEditor({ plan }: { plan?: PlanRecord }) {
       <Field label="Interpretaciones por mes" hint="Vacío = sin tope">
         <input name="nluMonth" inputMode="numeric" defaultValue={plan?.nluMonth ?? ""} className={inputCls} />
       </Field>
+      <Field label="Usuarios (staff)" hint="Vacío = sin tope">
+        <input name="staffMax" inputMode="numeric" defaultValue={plan?.staffMax ?? ""} className={inputCls} />
+      </Field>
+      <Field label="Socios activos" hint="Vacío = sin tope">
+        <input name="membersMax" inputMode="numeric" defaultValue={plan?.membersMax ?? ""} className={inputCls} />
+      </Field>
+      <Field label="Almacenamiento (MB)" hint="Vacío = sin tope">
+        <input name="storageMb" inputMode="numeric" defaultValue={plan?.storageMb ?? ""} className={inputCls} />
+      </Field>
       <label className="flex items-center gap-2 text-sm text-pub-ink">
         <input type="checkbox" name="hardBlock" defaultChecked={plan?.hardBlock ?? false} /> Cortar al llegar al tope
       </label>

@@ -37,9 +37,10 @@ const detail: TenantDetail = {
   cancelledAt: null,
   purgedAt: null,
   domains: [],
-  limits: { messagesMonth: 100, nluMonth: null, hardBlock: false },
+  limits: { messagesMonth: 100, nluMonth: null, hardBlock: false, staffMax: 5, membersMax: 50, storageMb: 100 },
+  quotas: null,
 };
-const plans: PlanRecord[] = [{ id: "p", name: "Piloto", messagesMonth: 100, nluMonth: null, hardBlock: false, active: true }];
+const plans: PlanRecord[] = [{ id: "p", name: "Piloto", messagesMonth: 100, nluMonth: null, hardBlock: false, staffMax: 5, membersMax: 50, storageMb: 100, active: true }];
 
 describe("panel de plataforma: componentes", () => {
   test("un support no ve los botones de escritura", () => {

@@ -25,7 +25,7 @@ export default async function PlansPage() {
         <ul className="grid gap-2">
           {plans.map((p) => (
             <li key={p.id} className="rounded-xl border border-pub-line bg-white p-3 text-sm">
-              <span className="font-semibold">{p.name}</span> · {p.messagesMonth ?? "sin tope"} mensajes · {p.nluMonth ?? "sin tope"} interpretaciones{p.active ? "" : " · inactivo"}
+              <span className="font-semibold">{p.name}</span> · {p.messagesMonth ?? "sin tope"} mensajes · {p.nluMonth ?? "sin tope"} interpretaciones · {p.staffMax ?? "sin tope"} usuarios · {p.membersMax ?? "sin tope"} socios · {p.storageMb === null ? "sin tope" : `${p.storageMb} MB`} de archivos{p.active ? "" : " · inactivo"}
             </li>
           ))}
         </ul>

@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
-import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
+import { QuotaError } from "@/lib/usage/quotas";
 
 const BUCKET = "strain-images";
 // Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).

@@ -129,3 +129,19 @@ describe("getQuotaSummary", () => {
     ]);
   });
 });
+
+describe("getQuotaNotices", () => {
+  test("avisa al 80 % y al 100 %, sin texto para los cupos holgados o sin tope", async () => {
+    limits = { staff_max: 10, members_max: 10, storage_mb: null, hard_block: false };
+    usage = { staff: 8, members: 10, storage_bytes: 0 };
+    const { getQuotaNotices } = await import("./quotas");
+    const n = await getQuotaNotices(T);
+    expect(n.map((x) => [x.kind, x.full])).toEqual([["staff", false], ["members", true]]);
+    expect(n[1].text).toBe("Llegaste al cupo de socios de tu plan. Pedí una ampliación a MiONG.");
+  });
+  test("falla abierto: sin datos, lista vacía", async () => {
+    usageError = { message: "boom" };
+    const { getQuotaNotices } = await import("./quotas");
+    expect(await getQuotaNotices(T)).toEqual([]);
+  });
+});

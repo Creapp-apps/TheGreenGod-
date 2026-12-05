@@ -73,10 +73,13 @@ export async function setLimitsAction(_prev: ActionResult | undefined, formData:
   if (!id) return { ok: false, error: INVALID_TENANT };
   const messagesMonth = capOf(text(formData, "messagesMonth"));
   const nluMonth = capOf(text(formData, "nluMonth"));
-  if (Number.isNaN(messagesMonth) || Number.isNaN(nluMonth)) return { ok: false, error: "Los topes tienen que ser números enteros o quedar vacíos (sin tope)." };
+  const staffMax = capOf(text(formData, "staffMax"));
+  const membersMax = capOf(text(formData, "membersMax"));
+  const storageMb = capOf(text(formData, "storageMb"));
+  if ([messagesMonth, nluMonth, staffMax, membersMax, storageMb].some(Number.isNaN)) return { ok: false, error: "Los topes tienen que ser números enteros o quedar vacíos (sin tope)." };
   if (!(await getTenantDetail(id))) return { ok: false, error: "No se encontró la ONG." };
   try {
-    await setTenantLimitsOverride(admin, id, { messagesMonth, nluMonth, hardBlock: formData.get("hardBlock") === "on" });
+    await setTenantLimitsOverride(admin, id, { messagesMonth, nluMonth, staffMax, membersMax, storageMb, hardBlock: formData.get("hardBlock") === "on" });
   } catch (e) {
     return { ok: false, error: actionError(e) };
   }

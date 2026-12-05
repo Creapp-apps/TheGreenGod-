@@ -11,7 +11,7 @@ const rpc = vi.fn(async (..._a: unknown[]) => ({ error: null as null | { message
 const updateUserById = vi.fn(async (..._a: unknown[]) => ({ error: null }));
 const upserts: Array<{ table: string; row: unknown }> = [];
 let tenantRow: unknown = { id: T, slug: "mi-ong", status: "active" };
-let planRow: unknown = { id: "p1", name: "Pro", messages_month: 1000, nlu_month: 500, hard_block: true };
+let planRow: unknown = { id: "p1", name: "Pro", messages_month: 1000, nlu_month: 500, hard_block: true, staff_max: 5, members_max: 200, storage_mb: 1024 };
 let members: Array<{ auth_user_id: string; disabled_at: string | null; login_email?: string }> = [];
 let presidents: Array<{ id: string }> = [];
 const send = vi.fn(async (..._a: unknown[]) => ({ ok: true }));
@@ -156,6 +156,17 @@ describe("changeTenantStatus", () => {
     expect(updateUserById).not.toHaveBeenCalled();
   });
 
+  test("setTenantLimitsOverride audita los tres cupos y rechaza negativos o decimales", async () => {
+    await setTenantLimitsOverride(actor, T, { messagesMonth: null, nluMonth: null, hardBlock: true, staffMax: 3, membersMax: null, storageMb: 50 });
+    expect(recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "tenant.limits.override", tenantId: T, meta: expect.objectContaining({ staff_max: 3, members_max: "sin tope", storage_mb: 50 }) }),
+    );
+    for (const bad of [{ staffMax: -1 }, { membersMax: 1.5 }, { storageMb: -5 }]) {
+      upserts.length = 0;
+      await expect(setTenantLimitsOverride(actor, T, { messagesMonth: null, nluMonth: null, hardBlock: false, staffMax: null, membersMax: null, storageMb: null, ...bad })).rejects.toThrow("limits_invalid");
+      expect(upserts).toHaveLength(0);
+    }
+  });
   test("no se puede operar _platform", async () => {
     await expect(changeTenantStatus(actor, PLATFORM, "suspended", "x")).rejects.toThrow("platform_tenant");
     expect(rpc).not.toHaveBeenCalled();
@@ -228,16 +239,32 @@ describe("el servicio exige la capacidad (support no puede escribir)", () => {
   test("resyncTenantBans", () => calls2(() => resyncTenantBans(support, T)));
   test("changeTenantStatus", () => calls2(() => changeTenantStatus(support, T, "suspended", "x")));
   test("assignPlan", () => calls2(() => assignPlan(support, T, "p1")));
-  test("setTenantLimitsOverride", () => calls2(() => setTenantLimitsOverride(support, T, { messagesMonth: 1, nluMonth: 1, hardBlock: false })));
-  test("upsertPlan", () => calls2(() => upsertPlan(support, { name: "X", messagesMonth: 1, nluMonth: 1, hardBlock: false })));
+  test("setTenantLimitsOverride", () => calls2(() => setTenantLimitsOverride(support, T, { messagesMonth: 1, nluMonth: 1, hardBlock: false, staffMax: null, membersMax: null, storageMb: null })));
+  test("upsertPlan", () => calls2(() => upsertPlan(support, { name: "X", messagesMonth: 1, nluMonth: 1, hardBlock: false, staffMax: null, membersMax: null, storageMb: null })));
   test("readonly tampoco", () => calls2(() => changeTenantStatus({ ...support, role: "readonly" }, T, "active", "x")));
+});
+
+describe("upsertPlan: cupos", () => {
+  const plan = { name: "Piloto", messagesMonth: null, nluMonth: null, hardBlock: false, staffMax: 5, membersMax: 200, storageMb: 1024 };
+  test("upsertPlan guarda cupos y los audita", async () => {
+    await upsertPlan(actor, { ...plan, id: "p1" });
+    expect(upserts.find((u) => u.table === "plans")?.row).toMatchObject({ staff_max: 5, members_max: 200, storage_mb: 1024 });
+    expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "plan.update", meta: expect.objectContaining({ staff_max: 5, members_max: 200, storage_mb: 1024 }) }));
+  });
+  test("upsertPlan rechaza cupos negativos o decimales sin guardar", async () => {
+    for (const bad of [{ staffMax: -1 }, { membersMax: 2.5 }, { storageMb: -1 }]) {
+      upserts.length = 0;
+      await expect(upsertPlan(actor, { ...plan, ...bad })).rejects.toThrow("plan_invalid");
+      expect(upserts).toHaveLength(0);
+    }
+  });
 });
 
 describe("assignPlan y límites", () => {
   test("assignPlan copia los topes del plan a tenant_limits y fija plan_id", async () => {
     await assignPlan(actor, T, "p1");
     const limits = upserts.find((u) => u.table === "tenant_limits");
-    expect(limits?.row).toEqual({ tenant_id: T, messages_month: 1000, nlu_month: 500, hard_block: true });
+    expect(limits?.row).toEqual({ tenant_id: T, messages_month: 1000, nlu_month: 500, hard_block: true, staff_max: 5, members_max: 200, storage_mb: 1024 });
     expect(upserts.find((u) => u.table === "tenants")?.row).toEqual({ plan_id: "p1" });
     expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "tenant.plan.assign", tenantId: T }));
     expect(invalidateTenantCaches).toHaveBeenCalledWith(T);
@@ -246,12 +273,31 @@ describe("assignPlan y límites", () => {
     planRow = null;
     await expect(assignPlan(actor, T, "nope")).rejects.toThrow("plan_not_found");
     expect(upserts).toHaveLength(0);
-    planRow = { id: "p1", name: "Pro", messages_month: 1000, nlu_month: 500, hard_block: true };
+    planRow = { id: "p1", name: "Pro", messages_month: 1000, nlu_month: 500, hard_block: true, staff_max: 5, members_max: 200, storage_mb: 1024 };
   });
   test("setTenantLimitsOverride valida y audita", async () => {
-    await setTenantLimitsOverride(actor, T, { messagesMonth: 5, nluMonth: null, hardBlock: false });
-    expect(upserts.find((u) => u.table === "tenant_limits")?.row).toEqual({ tenant_id: T, messages_month: 5, nlu_month: null, hard_block: false });
-    await expect(setTenantLimitsOverride(actor, T, { messagesMonth: -1, nluMonth: null, hardBlock: false })).rejects.toThrow("limits_invalid");
+    await setTenantLimitsOverride(actor, T, { messagesMonth: 5, nluMonth: null, hardBlock: false, staffMax: 3, membersMax: null, storageMb: 50 });
+    expect(upserts.find((u) => u.table === "tenant_limits")?.row).toEqual({
+      tenant_id: T,
+      messages_month: 5,
+      nlu_month: null,
+      hard_block: false,
+      staff_max: 3,
+      members_max: null,
+      storage_mb: 50,
+    });
+    await expect(setTenantLimitsOverride(actor, T, { messagesMonth: -1, nluMonth: null, hardBlock: false, staffMax: null, membersMax: null, storageMb: null })).rejects.toThrow("limits_invalid");
+  });
+  test("setTenantLimitsOverride audita los tres cupos y rechaza negativos o decimales", async () => {
+    await setTenantLimitsOverride(actor, T, { messagesMonth: null, nluMonth: null, hardBlock: true, staffMax: 3, membersMax: null, storageMb: 50 });
+    expect(recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "tenant.limits.override", tenantId: T, meta: expect.objectContaining({ staff_max: 3, members_max: "sin tope", storage_mb: 50 }) }),
+    );
+    for (const bad of [{ staffMax: -1 }, { membersMax: 1.5 }, { storageMb: -5 }]) {
+      upserts.length = 0;
+      await expect(setTenantLimitsOverride(actor, T, { messagesMonth: null, nluMonth: null, hardBlock: false, staffMax: null, membersMax: null, storageMb: null, ...bad })).rejects.toThrow("limits_invalid");
+      expect(upserts).toHaveLength(0);
+    }
   });
   test("no se puede operar _platform", async () => {
     await expect(assignPlan(actor, PLATFORM, "p1")).rejects.toThrow("platform_tenant");

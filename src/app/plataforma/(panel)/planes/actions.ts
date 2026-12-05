@@ -17,9 +17,12 @@ export async function savePlanAction(_prev: PlanActionResult | undefined, formDa
   if (!name) return { ok: false, error: "El nombre del plan es obligatorio." };
   const messagesMonth = capOf(text(formData, "messagesMonth"));
   const nluMonth = capOf(text(formData, "nluMonth"));
-  if (Number.isNaN(messagesMonth) || Number.isNaN(nluMonth)) return { ok: false, error: "Los topes tienen que ser números enteros o quedar vacíos (sin tope)." };
+  const staffMax = capOf(text(formData, "staffMax"));
+  const membersMax = capOf(text(formData, "membersMax"));
+  const storageMb = capOf(text(formData, "storageMb"));
+  if ([messagesMonth, nluMonth, staffMax, membersMax, storageMb].some(Number.isNaN)) return { ok: false, error: "Los topes tienen que ser números enteros o quedar vacíos (sin tope)." };
   try {
-    await upsertPlan(admin, { id: id ?? undefined, name, messagesMonth, nluMonth, hardBlock: formData.get("hardBlock") === "on", active: formData.get("active") === "on" });
+    await upsertPlan(admin, { id: id ?? undefined, name, messagesMonth, nluMonth, staffMax, membersMax, storageMb, hardBlock: formData.get("hardBlock") === "on", active: formData.get("active") === "on" });
   } catch (e) {
     return { ok: false, error: actionError(e) };
   }

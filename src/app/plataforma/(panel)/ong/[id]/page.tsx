@@ -10,7 +10,7 @@ import { IntegrationStatus } from "@/components/plataforma/integration-status";
 import { StatusBadge } from "@/components/plataforma/status-badge";
 import { TenantControls } from "@/components/plataforma/tenant-controls";
 import { Section } from "@/components/plataforma/ui";
-import { UsageBar } from "@/components/plataforma/usage-bar";
+import { QuotaBar, UsageBar } from "@/components/plataforma/usage-bar";
 
 export const dynamic = "force-dynamic";
 // La exportación baja y comprime los archivos de la ONG: la acción vive en esta página, así que el tope va acá
@@ -63,8 +63,11 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
         <div className="grid gap-2">
           {tenant.usage.length === 0 ? <p className="text-sm text-pub-muted">Sin datos de uso.</p> : tenant.usage.map((u) => <UsageBar key={u.metric} metric={u.metric} monthTotal={u.monthTotal} limit={u.limit} />)}
         </div>
+        <div className="grid gap-2">
+          {tenant.quotas ? tenant.quotas.map((q) => <QuotaBar key={q.kind} kind={q.kind} used={q.used} limit={q.limit} />) : <p className="text-sm text-pub-muted">Sin datos de cupos.</p>}
+        </div>
         <p className="text-xs text-pub-muted">
-          Topes: {tenant.limits ? `${tenant.limits.messagesMonth ?? "sin tope"} mensajes · ${tenant.limits.nluMonth ?? "sin tope"} interpretaciones${tenant.limits.hardBlock ? " · corta al llegar" : ""}` : "sin topes cargados"}
+          Topes: {tenant.limits ? `${tenant.limits.messagesMonth ?? "sin tope"} mensajes · ${tenant.limits.nluMonth ?? "sin tope"} interpretaciones · ${tenant.limits.staffMax ?? "sin tope"} usuarios · ${tenant.limits.membersMax ?? "sin tope"} socios · ${tenant.limits.storageMb === null ? "sin tope" : `${tenant.limits.storageMb} MB`} de archivos${tenant.limits.hardBlock ? " · corta al llegar" : ""}` : "sin topes cargados"}
         </p>
       </Section>
 

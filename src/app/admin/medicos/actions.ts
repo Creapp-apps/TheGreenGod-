@@ -5,7 +5,7 @@ import { canProfile, requireAnyPermission, requirePermission } from "@/lib/auth/
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
-import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
+import { QuotaError } from "@/lib/usage/quotas";
 
 export type DoctorInput = {
   full_name: string;

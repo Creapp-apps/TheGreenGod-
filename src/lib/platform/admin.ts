@@ -4,6 +4,7 @@ import type { PlatformRole } from "@/lib/platform/auth";
 import { getMailer } from "@/lib/mail/mailer";
 import { tenantStatusEmail } from "@/lib/mail/templates";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { getQuotaSummary, type QuotaKind } from "@/lib/usage/quotas";
 import { getUsageSummary, type UsageMetric } from "@/lib/usage/usage";
 import { raiseAlert } from "./alerts";
 import { recordAudit } from "./audit";
@@ -32,7 +33,9 @@ export type TenantDetail = TenantSummary & {
   cancelledAt: string | null;
   purgedAt: string | null;
   domains: Array<{ hostname: string; kind: string; status: string; isPrimary: boolean }>;
-  limits: { messagesMonth: number | null; nluMonth: number | null; hardBlock: boolean } | null;
+  limits: { messagesMonth: number | null; nluMonth: number | null; hardBlock: boolean; staffMax: number | null; membersMax: number | null; storageMb: number | null } | null;
+  /** Uso de los cupos de la ONG (almacenamiento en bytes); null si no se pudo medir. */
+  quotas: Array<{ kind: QuotaKind; used: number; limit: number | null }> | null;
 };
 
 const BAN_FOREVER = "876000h"; // mismo valor que identity/users.ts: "bloqueado" para el inicio de sesión
@@ -116,9 +119,11 @@ export async function getTenantDetail(id: string): Promise<TenantDetail | null> 
   const [summary, domains, limits] = await Promise.all([
     summarize(row),
     db.from("tenant_domains").select("hostname, kind, status, is_primary").eq("tenant_id", id).order("hostname"),
-    db.from("tenant_limits").select("messages_month, nlu_month, hard_block").eq("tenant_id", id).maybeSingle(),
+    db.from("tenant_limits").select("messages_month, nlu_month, hard_block, staff_max, members_max, storage_mb").eq("tenant_id", id).maybeSingle(),
   ]);
   if (domains.error || limits.error) throw new Error("tenants_read_failed");
+  // El consumo de cupos es informativo: si falla la medición el detalle igual se muestra.
+  const quotas = await getQuotaSummary(id).catch(() => null);
   return {
     ...summary,
     statusReason: publicReason(row.status_reason),
@@ -127,7 +132,17 @@ export async function getTenantDetail(id: string): Promise<TenantDetail | null> 
     cancelledAt: row.cancelled_at,
     purgedAt: row.purged_at,
     domains: (domains.data ?? []).map((d) => ({ hostname: d.hostname, kind: String(d.kind), status: String(d.status), isPrimary: d.is_primary })),
-    limits: limits.data ? { messagesMonth: limits.data.messages_month, nluMonth: limits.data.nlu_month, hardBlock: limits.data.hard_block } : null,
+    limits: limits.data
+      ? {
+          messagesMonth: limits.data.messages_month,
+          nluMonth: limits.data.nlu_month,
+          hardBlock: limits.data.hard_block,
+          staffMax: limits.data.staff_max,
+          membersMax: limits.data.members_max,
+          storageMb: limits.data.storage_mb,
+        }
+      : null,
+    quotas,
   };
 }
 
@@ -264,7 +279,16 @@ export async function changeTenantStatus(
   }
 }
 
-type PlanRow = { id: string; name: string; messages_month: number | null; nlu_month: number | null; hard_block: boolean };
+type PlanRow = {
+  id: string;
+  name: string;
+  messages_month: number | null;
+  nlu_month: number | null;
+  hard_block: boolean;
+  staff_max: number | null;
+  members_max: number | null;
+  storage_mb: number | null;
+};
 
 /** Asigna el plan y copia sus topes a tenant_limits (los que usa usage_bump). */
 export async function assignPlan(actor: Actor, tenantId: string, planId: string): Promise<void> {
@@ -272,12 +296,23 @@ export async function assignPlan(actor: Actor, tenantId: string, planId: string)
   assertOperable(tenantId);
   await assertWritable(tenantId);
   const db = createPlatformClient();
-  const { data } = await db.from("plans").select("id, name, messages_month, nlu_month, hard_block").eq("id", planId).eq("active", true).maybeSingle();
+  const { data } = await db.from("plans").select("id, name, messages_month, nlu_month, hard_block, staff_max, members_max, storage_mb").eq("id", planId).eq("active", true).maybeSingle();
   const plan = data as PlanRow | null;
   if (!plan) throw new Error("plan_not_found");
   const lim = await db
     .from("tenant_limits")
-    .upsert({ tenant_id: tenantId, messages_month: plan.messages_month, nlu_month: plan.nlu_month, hard_block: plan.hard_block }, { onConflict: "tenant_id" });
+    .upsert(
+      {
+        tenant_id: tenantId,
+        messages_month: plan.messages_month,
+        nlu_month: plan.nlu_month,
+        hard_block: plan.hard_block,
+        staff_max: plan.staff_max,
+        members_max: plan.members_max,
+        storage_mb: plan.storage_mb,
+      },
+      { onConflict: "tenant_id" },
+    );
   if (lim.error) throw new Error("plan_assign_failed");
   const t = await db.from("tenants").update({ plan_id: plan.id }).eq("id", tenantId);
   if (t.error) throw new Error("plan_assign_failed");
@@ -285,47 +320,105 @@ export async function assignPlan(actor: Actor, tenantId: string, planId: string)
   await recordAudit({ actor, tenantId, action: "tenant.plan.assign", meta: { plan_id: plan.id, plan: plan.name } });
 }
 
-export type PlanInput = { id?: string; name: string; messagesMonth: number | null; nluMonth: number | null; hardBlock: boolean; active?: boolean };
+export type PlanInput = {
+  id?: string;
+  name: string;
+  messagesMonth: number | null;
+  nluMonth: number | null;
+  hardBlock: boolean;
+  staffMax: number | null;
+  membersMax: number | null;
+  storageMb: number | null;
+  active?: boolean;
+};
 
 const validCap = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0);
 
 export async function upsertPlan(actor: Actor, input: PlanInput): Promise<void> {
   assertCan(actor, "plans:write");
   const name = input.name.trim();
-  if (!name || !validCap(input.messagesMonth) || !validCap(input.nluMonth)) throw new Error("plan_invalid");
+  if (!name || !validCap(input.messagesMonth) || !validCap(input.nluMonth) || !validCap(input.staffMax) || !validCap(input.membersMax) || !validCap(input.storageMb)) throw new Error("plan_invalid");
   const row = {
     ...(input.id ? { id: input.id } : {}),
     name,
     messages_month: input.messagesMonth,
     nlu_month: input.nluMonth,
     hard_block: input.hardBlock,
+    staff_max: input.staffMax,
+    members_max: input.membersMax,
+    storage_mb: input.storageMb,
     active: input.active ?? true,
   };
   const { error } = await createPlatformClient().from("plans").upsert(row, { onConflict: input.id ? "id" : "name" });
   if (error) throw new Error("plan_save_failed");
-  await recordAudit({ actor, action: input.id ? "plan.update" : "plan.create", meta: { plan: name } });
+  await recordAudit({ actor, action: input.id ? "plan.update" : "plan.create",
+    meta: {
+      plan: name,
+      messages_month: input.messagesMonth ?? "sin tope",
+      nlu_month: input.nluMonth ?? "sin tope",
+      staff_max: input.staffMax ?? "sin tope",
+      members_max: input.membersMax ?? "sin tope",
+      storage_mb: input.storageMb ?? "sin tope",
+    },
+  });
 }
 
-export type LimitsInput = { messagesMonth: number | null; nluMonth: number | null; hardBlock: boolean };
+export type LimitsInput = {
+  messagesMonth: number | null;
+  nluMonth: number | null;
+  hardBlock: boolean;
+  staffMax: number | null;
+  membersMax: number | null;
+  storageMb: number | null;
+};
 
 /** Tope propio de una ONG (pisa lo copiado del plan hasta la próxima asignación). */
 export async function setTenantLimitsOverride(actor: Actor, tenantId: string, limits: LimitsInput): Promise<void> {
   assertCan(actor, "tenants:write");
   assertOperable(tenantId);
-  if (!validCap(limits.messagesMonth) || !validCap(limits.nluMonth)) throw new Error("limits_invalid");
+  if (![limits.messagesMonth, limits.nluMonth, limits.staffMax, limits.membersMax, limits.storageMb].every(validCap)) throw new Error("limits_invalid");
   await assertWritable(tenantId);
   const { error } = await createPlatformClient()
     .from("tenant_limits")
-    .upsert({ tenant_id: tenantId, messages_month: limits.messagesMonth, nlu_month: limits.nluMonth, hard_block: limits.hardBlock }, { onConflict: "tenant_id" });
+    .upsert(
+      {
+        tenant_id: tenantId,
+        messages_month: limits.messagesMonth,
+        nlu_month: limits.nluMonth,
+        hard_block: limits.hardBlock,
+        staff_max: limits.staffMax,
+        members_max: limits.membersMax,
+        storage_mb: limits.storageMb,
+      },
+      { onConflict: "tenant_id" },
+    );
   if (error) throw new Error("limits_save_failed");
-  await recordAudit({ actor, tenantId, action: "tenant.limits.override", meta: { messages_month: limits.messagesMonth ?? "sin tope", nlu_month: limits.nluMonth ?? "sin tope", hard_block: limits.hardBlock } });
+  await recordAudit({ actor, tenantId, action: "tenant.limits.override", meta: {
+      messages_month: limits.messagesMonth ?? "sin tope",
+      nlu_month: limits.nluMonth ?? "sin tope",
+      hard_block: limits.hardBlock,
+      staff_max: limits.staffMax ?? "sin tope",
+      members_max: limits.membersMax ?? "sin tope",
+      storage_mb: limits.storageMb ?? "sin tope",
+    },
+  });
 }
 
-export type PlanRecord = { id: string; name: string; messagesMonth: number | null; nluMonth: number | null; hardBlock: boolean; active: boolean };
+export type PlanRecord = {
+  id: string;
+  name: string;
+  messagesMonth: number | null;
+  nluMonth: number | null;
+  hardBlock: boolean;
+  staffMax: number | null;
+  membersMax: number | null;
+  storageMb: number | null;
+  active: boolean;
+};
 
 /** Planes (todos, activos o no) para el panel; solo lectura. */
 export async function listPlans(): Promise<PlanRecord[]> {
-  const { data, error } = await createPlatformClient().from("plans").select("id, name, messages_month, nlu_month, hard_block, active").order("name");
+  const { data, error } = await createPlatformClient().from("plans").select("id, name, messages_month, nlu_month, hard_block, staff_max, members_max, storage_mb, active").order("name");
   if (error) throw new Error("plans_read_failed");
-  return (data ?? []).map((p) => ({ id: p.id, name: p.name, messagesMonth: p.messages_month, nluMonth: p.nlu_month, hardBlock: p.hard_block, active: p.active }));
+  return (data ?? []).map((p) => ({ id: p.id, name: p.name, messagesMonth: p.messages_month, nluMonth: p.nlu_month, hardBlock: p.hard_block, staffMax: p.staff_max, membersMax: p.members_max, storageMb: p.storage_mb, active: p.active }));
 }

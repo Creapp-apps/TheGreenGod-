@@ -179,13 +179,14 @@ const CASES: ActionCase[] = [
   {
     name: "savePlanAction (plan nuevo)",
     allowed: ["owner"],
-    run: () => m.planes.savePlanAction(undefined, fd({ name: `Plan roles ${rnd()}`, messagesMonth: "100", nluMonth: "50", active: "on" })),
+    run: () => m.planes.savePlanAction(undefined, fd({ name: `Plan roles ${rnd()}`, messagesMonth: "100", nluMonth: "50", staffMax: "7", membersMax: "70", storageMb: "700", active: "on" })),
     expectOk: (o) => expect(okValue(o)).toBe(true),
     verify: async () => {
       const p = (await q("select id from public.plans where name like 'Plan roles %' order by created_at desc limit 1"))[0];
       expect(p).toBeTruthy();
       planId = p.id;
       createdPlans.push(p.id);
+      expect((await q("select staff_max, members_max, storage_mb from public.plans where id = $1", [p.id]))[0]).toEqual({ staff_max: 7, members_max: 70, storage_mb: 700 });
     },
     audit: { action: "plan.create" },
   },
@@ -200,9 +201,10 @@ const CASES: ActionCase[] = [
   {
     name: "setLimitsAction (topes propios)",
     allowed: ["owner"],
-    run: () => m.ong.setLimitsAction(undefined, fd({ tenantId: A, messagesMonth: "777", nluMonth: "", hardBlock: "on" })),
+    run: () => m.ong.setLimitsAction(undefined, fd({ tenantId: A, messagesMonth: "777", nluMonth: "", staffMax: "9", membersMax: "", storageMb: "900", hardBlock: "on" })),
     expectOk: (o) => expect(okValue(o)).toBe(true),
-    verify: async () => expect(await count("select count(*)::int n from public.tenant_limits where tenant_id = $1 and messages_month = 777", [A])).toBe(1),
+    verify: async () =>
+      expect(await count("select count(*)::int n from public.tenant_limits where tenant_id = $1 and messages_month = 777 and staff_max = 9 and members_max is null and storage_mb = 900", [A])).toBe(1),
     audit: { action: "tenant.limits.override", tenant: () => A },
   },
   {
