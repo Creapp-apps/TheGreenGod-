@@ -47,6 +47,8 @@ check desconocido.com /asociarme/firmar/x.xml GET 0 "private, no-store" 404
 check "$ONG" /guias/reprocann.png GET 1 "" 404
 check "$ONG" /asociarme/firmar/x.xml GET 1 "" 200
 check desconocido.com /landing/bokeh.webp GET 0 "" 200
+check desconocido.com /miong/logo-texto.png GET 0 "" 200
+check "$ONG" /miong/favicon.png GET 0 "" 200
 echo "# normalización de rutas (curl --path-as-is): un matcher exento no puede dejar pasar el panel sin cabeceras"
 check "$ONG" /landing/../admin GET 0 "private, no-store" 307
 # fuera del matcher del proxy: Next responde 404 (nunca el panel) y no cacheable

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { BrandStyle } from "@/components/brand/brand-style";
 import { getBranding } from "@/lib/brand/branding";
-import { brandIdentity } from "@/lib/brand/identity";
 import { authPageMetadata } from "@/lib/brand/metadata";
 import { signOut } from "@/app/login/actions";
 import { Button, MobileScreen, PageHeader } from "@/components/mobile";
@@ -13,13 +12,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function AccesoDenegadoPage() {
-  const brand = await getBranding();
   return (
     <MobileScreen className="bg-pub-mist md:bg-pub-mist">
       <BrandStyle />
       <PageHeader title="Acceso denegado" />
       <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 pb-16 text-center">
-        <p className="text-sm font-semibold text-pub-ink">{brandIdentity(brand).name}</p>
         <p className="max-w-xs text-base leading-snug text-m-body">
           No tenés permiso para ver esta sección. Si recién se actualizó el sistema, volvé a iniciar sesión. Si sigue
           pasando, contactá a un administrador.

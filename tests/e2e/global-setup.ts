@@ -18,6 +18,12 @@ export async function setup(): Promise<void> {
       await db.query(`insert into public.business_settings (tenant_id, key, value) values ($1,'site_copy',$2),($1,'organization',$3)
         on conflict (tenant_id, key) do update set value = excluded.value`, [id, JSON.stringify(siteCopy(k)), JSON.stringify(organization(k))]);
     }
+    // B tiene favicon propio (ruta con el formato de uploadBrandAsset); A no tiene logos: debe caer al icono neutro de MiONG.
+    await db.query(
+      `insert into public.tenant_branding (tenant_id, favicon_path) values ($1,$2)
+       on conflict (tenant_id) do update set favicon_path = excluded.favicon_path`,
+      [TENANTS.B.id, `${TENANTS.B.id}/brand/favicon-6f1c2b9e-1a2b-4c3d-8e4f-0123456789ab.png`],
+    );
     await db.query("insert into public.tenant_slug_redirects (old_slug, tenant_id) values ($1,$2) on conflict (old_slug) do update set tenant_id = excluded.tenant_id", [
       HOSTS.oldSlug.replace(".localhost", ""), TENANTS.A.id,
     ]);
