@@ -181,7 +181,7 @@ describe("getBranding / getBrandingForTenant (por pedido, con getTenantDb de la 
 describe("getBrandingForDocument", () => {
   test("si la lectura de marca falla: marca neutra MiONG (con el tenantId pedido), sin lanzar", async () => {
     names.fail = true;
-    rows[TENANT_A] = [];
+    resetReqCtx(fakeRestTenantDb(TENANT_A, () => []).db, TENANT_A);
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const b = await getBrandingForDocument(TENANT_A);
