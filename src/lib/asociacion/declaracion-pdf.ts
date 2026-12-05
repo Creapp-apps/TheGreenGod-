@@ -1,3 +1,4 @@
+import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 export type DjPdfInput = {
@@ -8,6 +9,8 @@ export type DjPdfInput = {
   firmadaAt: string | null;
   version: string | null;
   hash: string | null;
+  /** Nombre de la ONG dueña del lead (Branding.displayName): va como autor del PDF. */
+  orgName?: string | null;
 };
 
 const PAGE = { w: 595.28, h: 841.89 };
@@ -41,7 +44,8 @@ function wrap(text: string, font: PDFFont, size: number, maxW: number): string[]
 export async function buildDeclaracionPdf(input: DjPdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle("Declaración jurada del paciente");
-  pdf.setProducer("The Green God");
+  pdf.setProducer("MiONG");
+  pdf.setAuthor(sanitizeMetaText(input.orgName, 80) || "MiONG");
   const font = await pdf.embedFont(StandardFonts.TimesRoman);
   const bold = await pdf.embedFont(StandardFonts.TimesRomanBold);
   const small = await pdf.embedFont(StandardFonts.Helvetica);

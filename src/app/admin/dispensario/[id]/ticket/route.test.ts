@@ -31,6 +31,10 @@ vi.mock("@/lib/tenant/db", async (orig) => ({
     return h.db;
   },
 }));
+vi.mock("@/lib/brand/branding", () => ({
+  getBrandingForTenant: async (id: string) => ({ tenantId: id, displayName: "ONG A", palette: {}, logoMarkUrl: null }),
+}));
+vi.mock("@/lib/brand/logo-bytes", () => ({ fetchLogoBytes: async () => null }));
 vi.mock("@/lib/dispensario/ticket-pdf", () => ({
   buildTicketPdf: async (i: { org: unknown; dispensation: unknown }) => {
     h.pdf.push(i);

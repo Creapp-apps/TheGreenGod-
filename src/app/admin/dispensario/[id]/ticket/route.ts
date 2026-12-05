@@ -3,6 +3,8 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { getClubTz, monthStartUtc } from "@/lib/time/zone";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { formatTicketNumber, sumByUnit, type Dispensation } from "@/lib/dispensario/dispensation";
+import { getBrandingForTenant } from "@/lib/brand/branding";
+import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
 import { buildTicketPdf } from "@/lib/dispensario/ticket-pdf";
 
 // Comprobante de dispensa en PDF.
@@ -40,7 +42,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     db.from("business_settings").select("value").eq("key", ORG_SETTINGS_KEY).maybeSingle(),
   ]);
 
+  // Marca de la ONG de la sesión (tenantId verificado): nombre, paleta y logo propio; sin logo si falla la descarga.
+  const brand = await getBrandingForTenant(tenantId);
+  const logo = await fetchLogoBytes(brand.logoMarkUrl, tenantId);
   const bytes = await buildTicketPdf({
+    brand,
+    logo,
     dispensation: d,
     org: parseOrg((org as { value?: unknown } | null)?.value),
     tz,

@@ -1,7 +1,10 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont } from "pdf-lib";
 import { winAnsiSafe } from "@/lib/asociacion/declaracion-pdf";
 import type { OrgSettings } from "@/lib/org/settings";
-import { LOGO_PNG_BASE64 } from "./logo-data";
+import type { Branding } from "@/lib/brand/branding";
+import { sniffImageType } from "@/lib/brand/assets";
+import { isHex } from "@/lib/brand/palette";
+import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import { formatQuantity, formatTicketNumber, formatTotals, type Dispensation, type Unit } from "./dispensation";
 
 export type TicketInput = {
@@ -10,20 +13,22 @@ export type TicketInput = {
   tz: string;
   /** Total dispensado al socio en el mes (sin anuladas, hasta esta dispensa inclusive). */
   monthTotal: Partial<Record<Unit, number>>;
+  /** Marca de la ONG dueña de la dispensa (de la sesión verificada, nunca del cliente). */
+  brand: Branding;
+  /** Bytes PNG o JPEG del logo (fetchLogoBytes) o null: sin logo el PDF sale solo con el nombre. WebP no se incrusta. */
+  logo: Uint8Array | null;
 };
 
-// A5 vertical. Paleta de The Green God.
+// A5 vertical. Los colores salen de la paleta de la ONG (Branding.palette, ya validada con isHex).
 const W = 419.53;
 const H = 595.28;
-const NIGHT = rgb(0.059, 0.165, 0.118); // #0f2a1e
-const NIGHT2 = rgb(0.086, 0.22, 0.165); // #16382a
-const LIME = rgb(0.722, 0.949, 0.29); // #b8f24a
-const GREEN = rgb(0.122, 0.353, 0.263); // #1f5a43
-const INK = rgb(0.078, 0.149, 0.118);
-const MUTED = rgb(0.275, 0.349, 0.31);
-const MIST = rgb(0.945, 0.965, 0.953);
-const LINE = rgb(0.827, 0.882, 0.847);
 const RED = rgb(0.75, 0.1, 0.1);
+/** "#rrggbb" -> rgb() de pdf-lib. Un valor inválido cae al gris oscuro (nunca lanza). */
+function hexRgb(hex: string) {
+  if (!isHex(hex)) return rgb(0.2, 0.2, 0.2);
+  const n = parseInt(hex.slice(1), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
 const MX = 30;
 
 function wrap(text: string, font: PDFFont, size: number, maxW: number): string[] {
@@ -41,33 +46,60 @@ function wrap(text: string, font: PDFFont, size: number, maxW: number): string[]
   return lines;
 }
 
-/** Comprobante de dispensa con la identidad visual de The Green God. */
-export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal }: TicketInput): Promise<Uint8Array> {
+/** Comprobante de dispensa con la identidad visual (nombre, logo y paleta) de la ONG dueña. */
+export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, brand, logo: logoBytes }: TicketInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const number = formatTicketNumber(d.ticket_number);
-  pdf.setTitle(`Comprobante de dispensa N° ${number}`);
-  pdf.setProducer("The Green God");
+  const brandName = sanitizeMetaText(brand.displayName, 80) || "MiONG";
+  pdf.setTitle(`Comprobante de dispensa N° ${number} - ${brandName}`);
+  pdf.setAuthor(brandName);
+  pdf.setProducer("MiONG");
+  const p = brand.palette;
+  const NIGHT = hexRgb(p.night);
+  const NIGHT2 = hexRgb(p.primaryDark);
+  const LIME = hexRgb(p.accent);
+  const GREEN = hexRgb(p.primary);
+  const INK = hexRgb(p.ink);
+  const MUTED = hexRgb(p.muted);
+  const MIST = hexRgb(p.mist);
+  const LINE = hexRgb(p.line);
+  const ON_NIGHT = hexRgb(p.onNight);
+  const ON_NIGHT_DIM = hexRgb(p.onNightDim);
   const page = pdf.addPage([W, H]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const serif = await pdf.embedFont(StandardFonts.TimesRomanBold);
-  const logo = await pdf.embedPng(Buffer.from(LOGO_PNG_BASE64, "base64"));
+  // pdf-lib solo incrusta PNG y JPEG; cualquier otra cosa (o un logo corrupto) => PDF sin logo, nunca error.
+  let logo: Awaited<ReturnType<typeof pdf.embedPng>> | null = null;
+  try {
+    const type = logoBytes ? sniffImageType(logoBytes) : null;
+    if (logoBytes && type === "image/png") logo = await pdf.embedPng(logoBytes);
+    else if (logoBytes && type === "image/jpeg") logo = await pdf.embedJpg(logoBytes);
+  } catch {
+    logo = null;
+  }
   const t = (s: string) => winAnsiSafe(s);
 
-  const orgName = org.display_name || org.legal_name || "The Green God";
+  const orgName = brandName;
 
   // --- Encabezado ---
   const headH = 104;
   page.drawRectangle({ x: 0, y: H - headH, width: W, height: headH, color: NIGHT });
   page.drawRectangle({ x: 0, y: H - headH - 3, width: W, height: 3, color: LIME });
-  page.drawCircle({ x: MX + 33, y: H - headH / 2, size: 36, color: NIGHT2, borderColor: rgb(0.17, 0.353, 0.26), borderWidth: 1 });
-  page.drawImage(logo, { x: MX + 7, y: H - headH / 2 - 26, width: 52, height: 53 });
-  page.drawText(t(orgName), { x: MX + 82, y: H - 44, size: 14, font: serif, color: rgb(0.92, 0.957, 0.925), maxWidth: 150 });
-  page.drawText("CLUB SOCIAL DE CULTIVO · ONG", { x: MX + 82, y: H - 60, size: 6.5, font: bold, color: LIME });
+  const textX = logo ? MX + 82 : MX;
+  if (logo) {
+    page.drawCircle({ x: MX + 33, y: H - headH / 2, size: 36, color: NIGHT2, borderColor: LINE, borderWidth: 1 });
+    const k = Math.min(52 / logo.width, 52 / logo.height);
+    const lw = logo.width * k;
+    const lh = logo.height * k;
+    page.drawImage(logo, { x: MX + 33 - lw / 2, y: H - headH / 2 - lh / 2, width: lw, height: lh });
+  }
+  page.drawText(t(orgName), { x: textX, y: H - 44, size: 14, font: serif, color: ON_NIGHT, maxWidth: logo ? 150 : 190 });
+  page.drawText("CLUB SOCIAL DE CULTIVO · ONG", { x: textX, y: H - 60, size: 6.5, font: bold, color: LIME });
   const tag = "COMPROBANTE DE DISPENSA";
   page.drawText(tag, { x: W - MX - bold.widthOfTextAtSize(tag, 6.5), y: H - 40, size: 6.5, font: bold, color: LIME });
   const nTxt = `N° ${number}`;
-  page.drawText(nTxt, { x: W - MX - serif.widthOfTextAtSize(nTxt, 20), y: H - 64, size: 20, font: serif, color: rgb(1, 1, 1) });
+  page.drawText(nTxt, { x: W - MX - serif.widthOfTextAtSize(nTxt, 20), y: H - 64, size: 20, font: serif, color: ON_NIGHT });
 
   // --- Datos ---
   let y = H - headH - 30;
@@ -125,7 +157,7 @@ export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal }: T
 
   // --- Pie ---
   page.drawRectangle({ x: 0, y: 0, width: W, height: 44, color: NIGHT });
-  page.drawText("Comprobante interno de entrega · Conservar junto al registro de la organización.", { x: MX, y: 26, size: 6.8, font, color: rgb(0.62, 0.753, 0.67) });
+  page.drawText("Comprobante interno de entrega · Conservar junto al registro de la organización.", { x: MX, y: 26, size: 6.8, font, color: ON_NIGHT_DIM });
   page.drawText(t(`${orgName} · Comprobante ${number}`), { x: MX, y: 14, size: 6.8, font: bold, color: LIME });
 
   // --- Anulado ---

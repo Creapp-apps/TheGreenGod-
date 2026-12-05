@@ -1,9 +1,10 @@
 import "server-only";
 import { isAlias } from "@/lib/identity/alias";
+import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import type { Mailer } from "./mailer";
 
 // Saca del nombre visible todo lo que podría romper el encabezado From (inyección de destinatarios o líneas).
-const safeName = (n: string) => n.replace(/[<>",;\u0000-\u001f\u007f]/g, "").trim();
+const safeName = (n: string) => sanitizeMetaText(n.replace(/[<>",;]/g, ""), 80);
 
 /** Mailer sobre la API de Resend, con fetch nativo (sin dependencias). Nunca lanza: devuelve ok:false. */
 export function createResendMailer(apiKey: string): Mailer {

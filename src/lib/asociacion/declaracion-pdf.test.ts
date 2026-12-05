@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { PDFDocument } from "pdf-lib";
 import { buildDeclaracionPdf, winAnsiSafe } from "./declaracion-pdf";
 import { buildDeclaracionJurada, djPlainText } from "./declaracion-jurada";
 import { EMPTY_ORG } from "@/lib/org/settings";
@@ -19,6 +20,7 @@ function texto(diagnostico = "dolor lumbar crónico") {
   return djPlainText(r.doc);
 }
 
+const OPT = { updateMetadata: false };
 describe("buildDeclaracionPdf", () => {
   test("genera un PDF válido con la firma incrustada", async () => {
     const bytes = await buildDeclaracionPdf({ texto: texto(), firma: PNG, firmadaAt: "2026-11-30T15:00:00Z", version: "v1", hash: "ab".repeat(32) });
@@ -35,5 +37,14 @@ describe("winAnsiSafe", () => {
   test("conserva acentos y reemplaza lo no soportado", () => {
     expect(winAnsiSafe("N° 5 – señor ñandú “ok”")).toBe("N° 5 – señor ñandú “ok”");
     expect(winAnsiSafe("hola 😀")).toBe("hola ??");
+  });
+
+  test("productor MiONG y autor = nombre saneado de la ONG", async () => {
+    const bytes = await buildDeclaracionPdf({ texto: texto(), firma: PNG, firmadaAt: null, version: null, hash: null, orgName: "ONG B\r\n\u202Ex" });
+    const d = await PDFDocument.load(bytes, OPT);
+    expect(d.getProducer()).toBe("MiONG");
+    expect(d.getAuthor()).toBe("ONG B x");
+    const sin = await PDFDocument.load(await buildDeclaracionPdf({ texto: texto(), firma: PNG, firmadaAt: null, version: null, hash: null }), OPT);
+    expect(sin.getAuthor()).toBe("MiONG");
   });
 });

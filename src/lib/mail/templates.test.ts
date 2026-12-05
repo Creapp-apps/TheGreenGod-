@@ -37,3 +37,25 @@ describe("guard del link", () => {
     expect(() => inviteEmail({ ...input, link: "http://localhost:3000/x" })).not.toThrow();
   });
 });
+
+describe("marca por ONG y pie de plataforma", () => {
+  const b = { orgName: "ONG B", link: "https://x.test/a", expiresHours: 2 };
+  it("el mail de B no contiene el nombre de otra ONG y trae el pie", () => {
+    for (const m of [inviteEmail(b), resetEmail(b)]) {
+      const all = m.subject + m.html + m.text;
+      expect(all).toContain("ONG B");
+      expect(all).not.toMatch(/green[\s_-]?god|ONG A/i);
+      expect(m.text).toContain("Gestionado con MiONG");
+      expect(m.html).toContain("Gestionado con MiONG");
+    }
+  });
+  it("platformFooter:false lo saca", () => {
+    const m = inviteEmail({ ...b, platformFooter: false });
+    expect(m.text + m.html).not.toContain("Gestionado con MiONG");
+  });
+  it("nombre con saltos de línea o bidi: asunto saneado en una línea", () => {
+    const m = inviteEmail({ ...b, orgName: "ONG\r\nBcc: x@y.com‮evil" });
+    expect(m.subject).not.toMatch(/[\r\n‮]/);
+    expect(m.text + m.html).not.toMatch(/[‮]/);
+  });
+});
