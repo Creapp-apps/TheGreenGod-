@@ -12,6 +12,7 @@ import { BRAND_ASSET_BUCKET, BRAND_ASSET_KINDS, isBrandAssetPath, type BrandAsse
 import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "./limits";
 import { BASE_PALETTE, MIONG_BRAND } from "./defaults";
 import { fixPalette, isHex, type BrandPalette, type PaletteKey } from "./palette";
+import { stripControlAndBidi } from "./sanitize";
 
 /**
  * Marca de una ONG (tabla tenant_branding, migración 0044).
@@ -210,13 +211,13 @@ function buildPatch(tenantId: string, input: BrandingInput, current: BrandingRow
 
   if (input.displayName !== undefined) {
     if (input.displayName !== null && typeof input.displayName !== "string") return null;
-    const v = text(input.displayName);
+    const v = text(stripControlAndBidi(input.displayName ?? ""));
     if (v !== null && v.length > BRAND_NAME_MAX) return null;
     patch.display_name = v;
   }
   if (input.tagline !== undefined) {
     if (input.tagline !== null && typeof input.tagline !== "string") return null;
-    const v = text(input.tagline);
+    const v = text(stripControlAndBidi(input.tagline ?? ""));
     if (v !== null && v.length > BRAND_TAGLINE_MAX) return null;
     patch.tagline = v;
   }

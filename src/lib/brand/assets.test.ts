@@ -18,7 +18,8 @@ vi.mock("@/lib/tenant/storage", () => ({
   },
 }));
 
-const { uploadBrandAsset, sniffImageType, isBrandAssetPath, BRAND_ASSET_MAX_BYTES, BrandAssetError } = await import("./assets");
+import sharp from "sharp";
+const { uploadBrandAsset, sniffImageType, isBrandAssetPath, decodeLogo, BRAND_ASSET_MAX_BYTES, BrandAssetError } = await import("./assets");
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -37,6 +38,41 @@ const png = (size = 64, w = 512, h = 512) => bytes(IHDR(w, h), Math.max(size, 33
 const jpeg = () => bytes([0xff, 0xd8, 0xff, 0xe0]);
 const webp = () => bytes([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
 const ascii = (s: string) => [...Buffer.from(s)];
+
+// Imágenes reales (las decodifica sharp): un PNG con cabecera falsa ya no alcanza.
+const real = async (fmt: "png" | "jpeg" | "webp", w = 64, h = 64): Promise<ArrayBuffer> => {
+  const buf = await sharp({ create: { width: w, height: h, channels: 3, background: { r: 40, g: 120, b: 80 } } })[fmt]().toBuffer();
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+};
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (b: Uint8Array) => {
+  let c = 0xffffffff;
+  for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+/** Agrega un chunk tEXt antes de IEND hasta llegar a `target` bytes (el PNG sigue siendo válido). */
+const padPng = (png: ArrayBuffer, target: number): ArrayBuffer => {
+  const src = new Uint8Array(png);
+  const body = src.subarray(0, src.length - 12);
+  const iend = src.subarray(src.length - 12);
+  const dataLen = target - src.length - 12;
+  const chunk = new Uint8Array(12 + dataLen);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, dataLen);
+  chunk.set(ascii("tEXt"), 4);
+  chunk.set(ascii("k\0"), 8);
+  chunk.fill(0x61, 10, 8 + dataLen);
+  dv.setUint32(8 + dataLen, crc32(chunk.subarray(4, 8 + dataLen)));
+  const out = new Uint8Array(target);
+  out.set(body, 0);
+  out.set(chunk, body.length);
+  out.set(iend, body.length + chunk.length);
+  return out.buffer;
+};
 
 beforeEach(() => {
   st.calls.length = 0;
@@ -84,8 +120,8 @@ describe("uploadBrandAsset — dimensiones", () => {
   test("lado de 4097 o más de 4 M píxeles: rechazo; 512x512 y 2000x2000 pasan", async () => {
     await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 4097, 10), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
     await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 4096, 4096), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
-    await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 512, 512), type: "image/png" })).resolves.toMatch(/\.png$/);
-    await expect(uploadBrandAsset(A, "mark", { bytes: png(100, 2000, 2000), type: "image/png" })).resolves.toMatch(/\.png$/);
+    await expect(uploadBrandAsset(A, "mark", { bytes: await real("png", 512, 512), type: "image/png" })).resolves.toMatch(/\.png$/);
+    await expect(uploadBrandAsset(A, "mark", { bytes: await real("png", 2000, 2000), type: "image/png" })).resolves.toMatch(/\.png$/);
   });
   test("PNG con IHDR truncado o sin chunk IHDR primero: rechazo", async () => {
     await expect(uploadBrandAsset(A, "mark", { bytes: bytes(PNG_SIG, 20), type: "image/png" })).rejects.toMatchObject({ code: "dimensiones" });
@@ -99,26 +135,57 @@ describe("uploadBrandAsset — dimensiones", () => {
 
 describe("uploadBrandAsset — subidas válidas", () => {
   test("acepta un PNG chico: ruta <tenantId>/brand/mark-<uuid>.png, en landing-media y con cacheControl 31536000", async () => {
-    const path = await uploadBrandAsset(A, "mark", { bytes: png(), type: "image/png" });
+    const img = await real("png");
+    const path = await uploadBrandAsset(A, "mark", { bytes: img, type: "image/png" });
     expect(path).toMatch(new RegExp(`^${A}/brand/mark-[0-9a-f-]{36}\\.png$`));
     expect(st.tenants).toEqual([A]);
     expect(st.calls).toHaveLength(1);
-    expect(st.calls[0]).toMatchObject({ tenantId: A, bucket: "landing-media", size: 64 });
+    expect(st.calls[0]).toMatchObject({ tenantId: A, bucket: "landing-media", size: img.byteLength });
     expect(st.calls[0].relPath).toMatch(/^brand\/mark-[0-9a-f-]{36}\.png$/);
     expect(st.calls[0].opts).toEqual({ contentType: "image/png", upsert: false, cacheControl: "31536000" });
   });
 
   test("la extensión sale del tipo verificado; cada subida es un nombre nuevo", async () => {
-    const j = await uploadBrandAsset(A, "og", { bytes: jpeg(), type: "image/jpeg" });
-    const w = await uploadBrandAsset(A, "favicon", { bytes: webp(), type: "image/webp" });
-    const w2 = await uploadBrandAsset(A, "favicon", { bytes: webp(), type: "image/webp" });
+    const j = await uploadBrandAsset(A, "og", { bytes: await real("jpeg"), type: "image/jpeg" });
+    const w = await uploadBrandAsset(A, "favicon", { bytes: await real("webp"), type: "image/webp" });
+    const w2 = await uploadBrandAsset(A, "favicon", { bytes: await real("webp"), type: "image/webp" });
     expect(j).toMatch(new RegExp(`^${A}/brand/og-[0-9a-f-]{36}\\.jpg$`));
     expect(w).toMatch(new RegExp(`^${A}/brand/favicon-[0-9a-f-]{36}\\.webp$`));
     expect(w2).not.toBe(w);
   });
 
   test("exactamente 512_000 bytes se acepta", async () => {
-    await expect(uploadBrandAsset(A, "wordmark", { bytes: png(BRAND_ASSET_MAX_BYTES), type: "image/png" })).resolves.toMatch(/\.png$/);
+    const exact = padPng(await real("png"), BRAND_ASSET_MAX_BYTES);
+    expect(exact.byteLength).toBe(BRAND_ASSET_MAX_BYTES);
+    await expect(uploadBrandAsset(A, "wordmark", { bytes: exact, type: "image/png" })).resolves.toMatch(/\.png$/);
+  });
+});
+
+describe("decodeLogo", () => {
+  test("acepta PNG, JPEG y WebP reales y devuelve tipo y dimensiones", async () => {
+    expect(await decodeLogo(new Uint8Array(await real("png", 30, 20)))).toEqual({ type: "image/png", w: 30, h: 20 });
+    expect(await decodeLogo(new Uint8Array(await real("jpeg", 31, 21)))).toEqual({ type: "image/jpeg", w: 31, h: 21 });
+    expect(await decodeLogo(new Uint8Array(await real("webp", 32, 22)))).toEqual({ type: "image/webp", w: 32, h: 22 });
+  });
+
+  test("rechaza un PNG real con HTML añadido (y también JPEG y WebP), y no sube nada", async () => {
+    const tail = ascii("<html><script>alert(1)</script></html>");
+    for (const [fmt, type] of [["png", "image/png"], ["jpeg", "image/jpeg"], ["webp", "image/webp"]] as const) {
+      const img = new Uint8Array(await real(fmt));
+      const evil = new Uint8Array(img.length + tail.length);
+      evil.set(img);
+      evil.set(tail, img.length);
+      await expect(decodeLogo(evil), fmt).rejects.toMatchObject({ code: "tipo" });
+      await expect(uploadBrandAsset(A, "mark", { bytes: evil.buffer, type }), fmt).rejects.toMatchObject({ code: "tipo" });
+    }
+    expect(st.calls).toEqual([]);
+  });
+
+  test("rechaza una cabecera válida con el cuerpo corrupto o truncado", async () => {
+    const img = new Uint8Array(await real("png", 200, 200));
+    await expect(decodeLogo(img.subarray(0, Math.floor(img.length / 2)))).rejects.toMatchObject({ code: "tipo" });
+    await expect(decodeLogo(new Uint8Array(png()))).rejects.toMatchObject({ code: "tipo" });
+    await expect(decodeLogo(new Uint8Array(ascii("<html>")))).rejects.toMatchObject({ code: "tipo" });
   });
 });
 

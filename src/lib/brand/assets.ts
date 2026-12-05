@@ -1,12 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { getTenantStorage, type TenantBucket } from "@/lib/tenant/storage";
 
 /**
  * Logos de una ONG: bucket público `landing-media`, carpeta `<tenant_id>/brand/` (getTenantStorage).
  * - Solo PNG, WebP o JPEG de hasta 512 KB. Sin SVG: puede traer scripts.
  * - El tipo se decide por los primeros bytes del archivo (firma), no por el nombre ni por el tipo que manda el
- *   navegador. Si el tipo declarado no coincide con la firma, se rechaza.
+ *   navegador. Si el tipo declarado no coincide con la firma, se rechaza. Además el archivo se decodifica entero con
+ *   sharp (decodeLogo) y no puede traer bytes después del final de la imagen (un PNG válido con HTML pegado al final se rechaza).
  * - El nombre lo arma el servidor: `<kind>-<uuid>.<ext>`, con la extensión del tipo verificado.
  * - Cada subida es un archivo nuevo (uuid): se puede guardar en caché un año sin riesgo de ver uno viejo.
  * - La URL pública sirve el archivo; listar la carpeta no está permitido (TenantStorage no tiene list).
@@ -85,6 +87,55 @@ export function imageDimensions(bytes: Uint8Array, type: BrandAssetType): { w: n
   return null;
 }
 
+const ASCII = (s: string) => Array.from(s, (c) => c.charCodeAt(0));
+
+/** Bytes que sobran después del final de la imagen (0 si el archivo termina donde termina la imagen). */
+function trailingBytes(bytes: Uint8Array, type: BrandAssetType): number {
+  const end = bytes.length;
+  if (type === "image/png") {
+    // recorre los chunks hasta IEND (largo + tipo + datos + CRC)
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let i = 8;
+    while (i + 12 <= end) {
+      const len = dv.getUint32(i);
+      if (startsWith(bytes, ASCII("IEND"), i + 4)) return end - (i + 12 + len);
+      i += 12 + len;
+    }
+    return end; // sin IEND: no es un PNG completo
+  }
+  if (type === "image/webp") {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const riff = dv.getUint32(4, true) + 8;
+    return end - Math.min(end, riff + (riff % 2));
+  }
+  // JPEG: el último EOI (FF D9) tiene que ser el final del archivo (se toleran ceros de relleno).
+  let j = end;
+  while (j > 0 && bytes[j - 1] === 0) j--;
+  return j >= 2 && bytes[j - 2] === 0xff && bytes[j - 1] === 0xd9 ? end - j : end;
+}
+
+/**
+ * Decodifica el logo de verdad (sharp/libvips): rechaza (BrandAssetError "tipo") todo archivo que no decodifica o que
+ * trae datos pegados después del final de la imagen (p. ej. un PNG real con HTML añadido). La firma por cabecera
+ * (sniffImageType) deja de ser la única barrera. Devuelve el tipo y las dimensiones reales.
+ */
+export async function decodeLogo(bytes: Uint8Array): Promise<{ type: BrandAssetType; w: number; h: number }> {
+  const claimed = sniffImageType(bytes);
+  if (claimed === null) throw new BrandAssetError("tipo");
+  try {
+    if (trailingBytes(bytes, claimed) > 0) throw new BrandAssetError("tipo");
+    const opts = { limitInputPixels: BRAND_ASSET_MAX_PIXELS, failOn: "error" } as const;
+    const meta = await sharp(bytes, opts).metadata();
+    await sharp(bytes, opts).raw().toBuffer(); // decodifica todos los píxeles: un archivo truncado o corrupto lanza
+    const real: BrandAssetType | null = meta.format === "png" ? "image/png" : meta.format === "jpeg" ? "image/jpeg" : meta.format === "webp" ? "image/webp" : null;
+    if (real === null || real !== claimed || !meta.width || !meta.height) throw new BrandAssetError("tipo");
+    return { type: real, w: meta.width, h: meta.height };
+  } catch (e) {
+    if (e instanceof BrandAssetError) throw e;
+    throw new BrandAssetError("tipo");
+  }
+}
+
 /** ¿Las dimensiones entran en el tope (4096 por lado, 4 millones de píxeles)? */
 export const dimensionsOk = (d: { w: number; h: number }): boolean =>
   d.w > 0 && d.h > 0 && d.w <= BRAND_ASSET_MAX_SIDE && d.h <= BRAND_ASSET_MAX_SIDE && d.w * d.h <= BRAND_ASSET_MAX_PIXELS;
@@ -111,6 +162,10 @@ export async function uploadBrandAsset(tenantId: string, kind: BrandAssetKind, f
   // PNG: cabecera obligatoria y dentro del tope (lo decodifica pdf-lib). JPEG/WebP: se rechaza si declaran más del tope.
   const dims = imageDimensions(new Uint8Array(file.bytes), real);
   if (real === "image/png" ? !dims || !dimensionsOk(dims) : dims !== null && !dimensionsOk(dims)) throw new BrandAssetError("dimensiones");
+  // Decodificación real: lo que no decodifica (o trae datos pegados al final) no se sube.
+  const decoded = await decodeLogo(new Uint8Array(file.bytes));
+  if (decoded.type !== real) throw new BrandAssetError("tipo");
+  if (!dimensionsOk(decoded)) throw new BrandAssetError("dimensiones");
 
   const full = await getTenantStorage(tenantId).upload(BRAND_ASSET_BUCKET, `brand/${kind}-${randomUUID()}.${EXT[real]}`, file.bytes, {
     contentType: real,

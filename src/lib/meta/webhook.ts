@@ -1,6 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { readBodyCapped, WEBHOOK_BODY_MAX_BYTES } from "@/lib/http/body";
 import { credsFromIntegration, matchesIdentifiers, type MetaCreds } from "@/lib/integrations/meta";
 import type { IntegrationRow } from "@/lib/integrations/service";
 import type { SecretPayload } from "@/lib/crypto/integration-secrets";
@@ -52,7 +53,10 @@ export function handleMetaGet(request: Request, integration: ResolvedIntegration
  */
 export async function handleMetaPost(request: Request, integration: ResolvedIntegration | null): Promise<Response> {
   if (!integration) return notFound();
-  const raw = await request.text();
+  // Tope de cuerpo ANTES de firmar: un cuerpo enorme no cuesta memoria ni HMAC (413, sin alerta ni dato de la ONG).
+  const capped = await readBodyCapped(request, WEBHOOK_BODY_MAX_BYTES);
+  if (!capped.ok) return new Response("Payload too large", { status: 413 });
+  const raw = capped.text;
   if (!verifySignature(raw, request.headers.get("x-hub-signature-256"), integration.creds.appSecret)) {
     // Firma inválida repetida sobre la URL de esta ONG: alerta del día (con contador), sin tocar la respuesta.
     await raiseTenantAlert({ kind: "webhook_invalid_signature", severity: "warning", tenantId: integration.tenantId });

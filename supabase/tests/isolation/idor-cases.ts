@@ -1458,10 +1458,10 @@ const MARCA = "src/app/admin/ajustes/marca/actions.ts";
 const marca = () => import("@/app/admin/ajustes/marca/actions");
 const brandRow = async (h: Harness, k: "A" | "B" | "C") =>
   (await rowsOf(h, "select display_name, tagline, color_primary, logo_mark_path, og_image_path from public.tenant_branding where tenant_id = $1", [h.tenantIdOf(k)]))[0];
-/** PNG mínimo con cabecera válida de 64x64 (alcanza para uploadBrandAsset: solo lee cabeceras). */
+/** PNG real de 8x8 (uploadBrandAsset ahora lo decodifica con sharp: una cabecera sola ya no alcanza). */
+const PNG_1X1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPQqAjAihiGlgQAaCE8AU6H7qMAAAAASUVORK5CYII=", "base64");
 const logoForm = (h: Harness, type = "image/png") => {
-  const b = new Uint8Array(128);
-  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 64, 0, 0, 0, 64]);
+  const b = new Uint8Array(PNG_1X1);
   const f = new FormData();
   f.set("file", new File([b], "logo.png", { type }));
   for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v as string);

@@ -4,6 +4,7 @@ import {
   derivePalette,
   fixPalette,
   isHex,
+  onPrimaryRatio,
   validatePalette,
   type BrandPalette,
 } from "./palette";
@@ -64,7 +65,7 @@ describe("validatePalette", () => {
     expect(issues[0].ratio).toBeLessThan(4.5);
   });
   test("detecta white/primary y accent/night", () => {
-    const issues = validatePalette({ ...TGG, primary: "#ffff00", accent: "#0f3a2e" });
+    const issues = validatePalette({ ...TGG, primary: "#808080", accent: "#0f3a2e" });
     expect(issues.map((i) => i.pair).sort()).toEqual(["accent/night", "white/primary"]);
   });
   test("límite: exactamente sobre 4.5 pasa, justo debajo falla", () => {
@@ -100,10 +101,22 @@ describe("fixPalette", () => {
     expect(fixed.night).toBe("#f0f0f0");
     expect(validatePalette(fixed)).toEqual([]);
   });
-  test("white/primary: oscurece primary (primer plano blanco fijo)", () => {
-    const fixed = fixPalette({ ...TGG, primary: "#ffff00" });
+  test("white/primary: si ni el blanco ni el texto real llegan a 4.5, oscurece primary", () => {
+    const fixed = fixPalette({ ...TGG, primary: "#808080" });
     expect(validatePalette(fixed)).toEqual([]);
+    expect(fixed.primary).not.toBe("#808080");
     expect(fixed.night).toBe(TGG.night);
+  });
+  test("fixPalette evalúa el contraste del texto sobre primary contra el color de texto real, no solo blanco", () => {
+    // amarillo: blanco no llega (1.07) pero el texto oscuro (ink) sí (~14): una ONG con primary claro sigue válida
+    const light = { ...TGG, primary: "#ffff00" };
+    expect(validatePalette(light)).toEqual([]);
+    expect(fixPalette(light).primary).toBe("#ffff00");
+    expect(onPrimaryRatio("#ffff00", TGG.ink)).toBeGreaterThan(4.5);
+    // con un ink claro (poco contraste con el amarillo) vuelve a corregirse
+    const lightInk = { ...TGG, primary: "#ffff00", ink: "#e8e8a0" };
+    expect(validatePalette(lightInk).map((i) => i.pair)).toContain("white/primary");
+    expect(validatePalette(fixPalette(lightInk))).toEqual([]);
   });
   test("accent/night corrige accent", () => {
     const fixed = fixPalette({ ...TGG, accent: "#0f3a2e" });
@@ -112,6 +125,19 @@ describe("fixPalette", () => {
 });
 
 describe("derivePalette", () => {
+  test("night de un primary gris o negro no es rojizo (s = 0 se conserva)", () => {
+    for (const c of ["#777777", "#000000", "#808080"]) {
+      const p = derivePalette(c);
+      for (const k of ["night", "onNight", "onNightDim", "line", "mist", "ink", "muted", "tint", "primaryDark"] as const) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(p[k].slice(i, i + 2), 16));
+        expect(Math.max(r, g, b) - Math.min(r, g, b), `${c} ${k} ${p[k]}`).toBeLessThanOrEqual(1);
+      }
+    }
+    // un primary con matiz sigue teñido
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(derivePalette("#0a8a66").night.slice(i, i + 2), 16));
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(3);
+  });
+
   test.each(["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#777777", "#0a8a66"])(
     "derivePalette(%s) pasa el contraste",
     (c) => {

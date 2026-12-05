@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { brandCssVars, brandStyleCss } from "./css";
-import type { BrandPalette } from "./palette";
+import { derivePalette, type BrandPalette } from "./palette";
 
 // Paleta actual de The Green God (los valores fijos de globals.css).
 const TGG: BrandPalette = {
@@ -43,5 +43,45 @@ describe("brandStyleCss", () => {
   });
   test("lanza si un valor no es hex (inyección)", () => {
     expect(() => brandStyleCss({ ...TGG, accent: "red;}</style><script>" })).toThrow();
+  });
+});
+
+// Snapshot de los derivados de TGG (primary #2c7554): si cambia la derivación de la paleta (palette.ts) o la mezcla de css.ts,
+// la marca de The Green God cambiaría sin querer. Cualquier cambio acá tiene que ser deliberado.
+describe("derivados de TGG", () => {
+  test("derivePalette(primary de TGG) y sus variables CSS no cambian", () => {
+    expect(derivePalette(TGG.primary)).toMatchInlineSnapshot(`
+      {
+        "accent": "#69bdd3",
+        "ink": "#18261f",
+        "line": "#d8e4de",
+        "mist": "#f0f5f2",
+        "muted": "#485b52",
+        "night": "#16221d",
+        "onNight": "#ebf4f0",
+        "onNightDim": "#a5c0b4",
+        "primary": "#2c7554",
+        "primaryDark": "#133224",
+        "tint": "#e1f4eb",
+      }
+    `);
+    expect(brandCssVars(derivePalette(TGG.primary))).toMatchInlineSnapshot(`
+      {
+        "--color-pub-green-100": "#e1f4eb",
+        "--color-pub-green-600": "#2c7554",
+        "--color-pub-green-700": "#20543c",
+        "--color-pub-green-800": "#133224",
+        "--color-pub-ink": "#18261f",
+        "--color-pub-lime": "#69bdd3",
+        "--color-pub-line": "#d8e4de",
+        "--color-pub-line-dark": "#3a5a4d",
+        "--color-pub-mist": "#f0f5f2",
+        "--color-pub-muted": "#485b52",
+        "--color-pub-night": "#16221d",
+        "--color-pub-night-2": "#22352d",
+        "--color-pub-on-night": "#ebf4f0",
+        "--color-pub-on-night-dim": "#a5c0b4",
+      }
+    `);
   });
 });

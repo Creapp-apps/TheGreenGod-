@@ -256,6 +256,17 @@ describe("saveBranding (colores validados y corregidos, rutas solo de la ONG)", 
     expect(writes()).toEqual([]);
   });
 
+  test("display_name y tagline se guardan sin caracteres de control ni bidi", async () => {
+    const r = await saveBranding(TENANT_A, { displayName: "ONG\u202E A\u200B\u0007", tagline: "\u2066Cuidamos\u2069 el\u0000 monte" });
+    expect(r.ok).toBe(true);
+    const body = writes()[0].body as Record<string, string>;
+    expect(body.display_name).toBe("ONG A");
+    expect(body.tagline).toBe("Cuidamos el monte");
+    // solo caracteres invisibles → queda vacío (null)
+    expect(await saveBranding(TENANT_A, { displayName: "\u202E\u200B" })).toMatchObject({ ok: true });
+    expect((writes()[1].body as Record<string, unknown>).display_name).toBeNull();
+  });
+
   test("paleta válida → upsert sobre tenant_branding (on_conflict=tenant_id) con la paleta corregida por fixPalette", async () => {
     // onNight casi igual a night: fixPalette lo corrige antes de guardar
     const r = await saveBranding(TENANT_A, { displayName: " ONG A ", palette: { night: "#102030", onNight: "#112131", primary: "#ABCDEF" } });

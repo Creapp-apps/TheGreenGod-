@@ -206,8 +206,7 @@ describe("Presidente de A: Ajustes → Marca (nombre, colores y logos)", () => {
   const h = asRole("presidente");
   const marca = () => import("@/app/admin/ajustes/marca/actions");
   const png = () => {
-    const b = new Uint8Array(128);
-    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 64, 0, 0, 0, 64]);
+    const b = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPQqAjAihiGlgQAaCE8AU6H7qMAAAAASUVORK5CYII=", "base64")); // PNG real de 8x8: uploadBrandAsset lo decodifica con sharp
     const f = new FormData();
     f.set("file", new File([b], "logo.png", { type: "image/png" }));
     return f;

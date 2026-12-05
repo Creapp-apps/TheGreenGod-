@@ -16,3 +16,13 @@ export function sanitizeMetaText(value: unknown, max: number): string {
   const clean = Array.from(value, (ch) => (isUnsafe(ch.codePointAt(0)!) ? " " : ch)).join("").replace(/\s+/g, " ").trim();
   return Array.from(clean).slice(0, max).join("").trim();
 }
+
+/**
+ * Quita (sin reemplazar por espacio) los caracteres de control, bidi y de ancho cero de un texto que la ONG guarda
+ * (nombre visible, tagline): un nombre con un override bidi no puede invertir el texto que lo rodea ni colarse en un <title>.
+ * No colapsa espacios ni recorta el largo: eso lo hace quien guarda.
+ */
+export function stripControlAndBidi(s: string): string {
+  if (typeof s !== "string") return "";
+  return Array.from(s, (ch) => (isUnsafe(ch.codePointAt(0)!) ? "" : ch)).join("");
+}

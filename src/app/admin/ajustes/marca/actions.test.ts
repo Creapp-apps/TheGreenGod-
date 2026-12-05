@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import sharp from "sharp";
 import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
 import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
 import { derivePalette, validatePalette } from "@/lib/brand/palette";
@@ -57,7 +58,10 @@ beforeEach(() => {
   vi.mocked(requirePermission).mockClear();
 });
 
+// PNG real de 64x64 (la subida ahora decodifica el archivo con sharp); los tamaños raros usan cabeceras falsas que se rechazan antes.
+const REAL_PNG = new Uint8Array(await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 40, g: 120, b: 80 } } }).png().toBuffer());
 const png = (type = "image/png", w = 64, hgt = 64, size = 128) => {
+  if (w === 64 && hgt === 64 && size === 128) return new File([REAL_PNG], "logo.png", { type });
   const b = new Uint8Array(size);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
   new DataView(b.buffer).setUint32(16, w);

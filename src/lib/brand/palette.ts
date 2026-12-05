@@ -109,15 +109,19 @@ function normalize(hex: string): string {
 
 const WHITE = "#ffffff";
 
+/** Mejor contraste del texto sobre `primary`: blanco o el color de texto real (`ink`) de la paleta, el que más contraste dé. */
+export function onPrimaryRatio(primary: string, ink: string): number {
+  return Math.max(contrastRatio(WHITE, primary), contrastRatio(ink, primary));
+}
+
 export function validatePalette(p: BrandPalette): PaletteIssue[] {
-  const checks: Array<[PaletteIssue["pair"], string, string]> = [
-    ["onNight/night", p.onNight, p.night],
-    ["white/primary", WHITE, p.primary],
-    ["accent/night", p.accent, p.night],
+  const checks: Array<[PaletteIssue["pair"], number]> = [
+    ["onNight/night", contrastRatio(p.onNight, p.night)],
+    ["white/primary", onPrimaryRatio(p.primary, p.ink)], // un primary claro es válido si el texto oscuro (ink) llega a 4.5
+    ["accent/night", contrastRatio(p.accent, p.night)],
   ];
   const issues: PaletteIssue[] = [];
-  for (const [pair, fg, bg] of checks) {
-    const ratio = contrastRatio(fg, bg);
+  for (const [pair, ratio] of checks) {
     if (ratio < MIN_RATIO) issues.push({ pair, ratio, min: MIN_RATIO });
   }
   return issues;
@@ -161,14 +165,15 @@ function directionAgainst(bg: string): "lighten" | "darken" {
 
 /**
  * Corrige los pares que no llegan a 4.5. Ajusta el color de primer plano
- * (onNight y accent contra night) y no toca night. Para white/primary el
- * primer plano es blanco fijo, así que se oscurece `primary`.
+ * (onNight y accent contra night) y no toca night. Para primary se evalúa el
+ * texto blanco y el texto real (ink): solo si ninguno llega a 4.5 se oscurece `primary`.
  */
 export function fixPalette(p: BrandPalette): BrandPalette {
   const out = { ...p };
   out.onNight = adjustUntilContrast(out.onNight, out.night, directionAgainst(out.night));
   out.accent = adjustUntilContrast(out.accent, out.night, directionAgainst(out.night));
-  out.primary = adjustUntilContrast(out.primary, WHITE, "darken");
+  // Con texto blanco o con el texto real (ink): solo se oscurece si ninguno de los dos llega a 4.5.
+  if (onPrimaryRatio(out.primary, out.ink) < MIN_RATIO) out.primary = adjustUntilContrast(out.primary, WHITE, "darken");
   return out;
 }
 
@@ -183,6 +188,9 @@ export function derivePalette(primary: string, accent?: string): BrandPalette {
   const base = hexToHsl(primary);
   const h = base.h;
   const s = base.s;
+  // Un primary gris o negro (s = 0) no tiene matiz: los derivados quedan neutros en vez de teñirse de rojo (h = 0).
+  const gray = s === 0;
+  const sat = (v: number) => (gray ? 0 : v);
 
   const accentHex =
     accent !== undefined
@@ -192,15 +200,15 @@ export function derivePalette(primary: string, accent?: string): BrandPalette {
   const draft: BrandPalette = {
     primary: normalize(primary),
     primaryDark: hslToHex({ h, s, l: clamp(base.l - 18, 8, 30) }),
-    tint: hslToHex({ h, s: clamp(s, 20, 45), l: 92 }),
+    tint: hslToHex({ h, s: sat(clamp(s, 20, 45)), l: 92 }),
     accent: accentHex,
-    night: hslToHex({ h, s: clamp(s * 0.5, 15, 45), l: 11 }),
-    onNight: hslToHex({ h, s: clamp(s, 10, 30), l: 94 }),
-    onNightDim: hslToHex({ h, s: clamp(s * 0.4, 10, 25), l: 70 }),
-    line: hslToHex({ h, s: clamp(s * 0.4, 10, 22), l: 87 }),
-    mist: hslToHex({ h, s: clamp(s * 0.4, 10, 25), l: 95 }),
-    ink: hslToHex({ h, s: clamp(s * 0.5, 15, 35), l: 12 }),
-    muted: hslToHex({ h, s: clamp(s * 0.25, 8, 18), l: 32 }),
+    night: hslToHex({ h, s: sat(clamp(s * 0.5, 15, 45)), l: 11 }),
+    onNight: hslToHex({ h, s: sat(clamp(s, 10, 30)), l: 94 }),
+    onNightDim: hslToHex({ h, s: sat(clamp(s * 0.4, 10, 25)), l: 70 }),
+    line: hslToHex({ h, s: sat(clamp(s * 0.4, 10, 22)), l: 87 }),
+    mist: hslToHex({ h, s: sat(clamp(s * 0.4, 10, 25)), l: 95 }),
+    ink: hslToHex({ h, s: sat(clamp(s * 0.5, 15, 35)), l: 12 }),
+    muted: hslToHex({ h, s: sat(clamp(s * 0.25, 8, 18)), l: 32 }),
   };
   return fixPalette(draft);
 }

@@ -63,7 +63,7 @@
   --color-m-accent: var(--color-pub-lime);
   --color-m-ink: var(--color-pub-ink);
   --color-m-body: var(--color-pub-muted);
-  --color-m-subtle: color-mix(in srgb, var(--color-pub-muted) 85%, white);
+  --color-m-subtle: color-mix(in srgb, var(--color-pub-muted) 92%, white);
   --color-m-surface: var(--color-pub-mist);
   --color-m-line: var(--color-pub-line);
   --color-m-bar: #fafcfb;
@@ -91,7 +91,7 @@
   --color-neutral-200: var(--color-pub-line);
   --color-neutral-300: color-mix(in srgb, var(--color-pub-line) 70%, var(--color-pub-muted));
   --color-neutral-400: color-mix(in srgb, var(--color-pub-line) 40%, var(--color-pub-muted));
-  --color-neutral-500: color-mix(in srgb, var(--color-pub-muted) 85%, white);
+  --color-neutral-500: color-mix(in srgb, var(--color-pub-muted) 92%, white); /* ≥ 4.5:1 sobre blanco, mist y tint (test de contraste) */
   --color-neutral-600: var(--color-pub-muted);
   --color-neutral-700: color-mix(in srgb, var(--color-pub-green-800) 70%, var(--color-pub-muted));
   --color-neutral-800: var(--color-pub-green-800);
