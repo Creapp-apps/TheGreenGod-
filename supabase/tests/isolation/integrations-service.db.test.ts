@@ -99,4 +99,36 @@ describe("servicio de integraciones (base real)", () => {
       await db.query("update public.tenants set status = 'active' where id = $1", [B]);
     }
   });
+
+  test("listActiveMetaTenants: orden por last_polled_at ascendente (nulls primero), límite y exclusión de desconectadas", async () => {
+    await svc.saveIntegration(A, "meta", { publicIdentifiers: { ig_user_id: "ig-A" }, secrets: FULL });
+    await svc.saveIntegration(B, "meta", { publicIdentifiers: { ig_user_id: "ig-B" }, secrets: FULL });
+    const mine = (l: { tenantId: string }[]) => l.filter((x) => x.tenantId === A || x.tenantId === B).map((x) => x.tenantId);
+    const setPolled = (id: string, ts: string | null) =>
+      db.query("update public.tenant_integrations set last_polled_at = $2 where tenant_id = $1 and provider = 'meta'", [id, ts]);
+
+    await setPolled(A, "2020-01-02T00:00:00Z");
+    await setPolled(B, "2020-01-01T00:00:00Z");
+    expect(mine(await svc.listActiveMetaTenants({}))).toEqual([B, A]);
+    await setPolled(B, "2020-01-03T00:00:00Z");
+    expect(mine(await svc.listActiveMetaTenants({}))).toEqual([A, B]);
+    await setPolled(A, null);
+    expect(mine(await svc.listActiveMetaTenants({}))).toEqual([A, B]);
+
+    // el límite recorta el mismo orden: el resultado con límite n es el prefijo de n de la lista completa
+    const full = await svc.listActiveMetaTenants({});
+    expect(full.length).toBeGreaterThanOrEqual(2);
+    expect((await svc.listActiveMetaTenants({ limit: 1 })).map((x) => x.tenantId)).toEqual(full.slice(0, 1).map((x) => x.tenantId));
+    expect((await svc.listActiveMetaTenants({ limit: 2 })).map((x) => x.tenantId)).toEqual(full.slice(0, 2).map((x) => x.tenantId));
+
+    // una integración desconectada y una ONG suspendida no aparecen
+    await svc.disconnectIntegration(A, "meta");
+    expect(mine(await svc.listActiveMetaTenants({}))).toEqual([B]);
+    await db.query("update public.tenants set status = 'suspended' where id = $1", [B]);
+    try {
+      expect(mine(await svc.listActiveMetaTenants({}))).toEqual([]);
+    } finally {
+      await db.query("update public.tenants set status = 'active' where id = $1", [B]);
+    }
+  });
 });

@@ -113,7 +113,38 @@ describe("integration-secrets", () => {
 
   test("last4", () => {
     expect(last4("abcdef1234")).toBe("1234");
-    expect(last4("ab")).toBe("ab");
+    expect(last4("ab")).not.toContain("ab");
+    expect(last4("abcd")).toBe("••••");
+    expect(last4("abcde")).toBe("bcde");
+  });
+
+  test("KEK base64 mal formada o con otro largo lanza integrations_kek_invalid", () => {
+    for (const bad of ["no-es-base64!!", K1.slice(0, -1), `${K1}AA`, K1.replace("=", ""), randomBytes(33).toString("base64")]) {
+      vi.stubEnv("INTEGRATIONS_KEK_1", bad);
+      expect(() => encryptSecrets(T1, "meta", SECRETS)).toThrow("integrations_kek_invalid");
+    }
+  });
+
+  test("fromPgBytea rechaza hex inválido o de largo impar", () => {
+    expect(() => fromPgBytea("\\xzz")).toThrow("integrations_bytea_invalid");
+    expect(() => fromPgBytea("\\xabc")).toThrow("integrations_bytea_invalid");
+    expect(() => fromPgBytea("abcd")).toThrow("integrations_bytea_invalid");
+    expect(fromPgBytea("\\xabcd").length).toBe(2);
+  });
+
+  test("un plaintext autenticado que no es un objeto de strings se rechaza", async () => {
+    const { createCipheriv } = await import("node:crypto");
+    const forge = (payload: unknown) => {
+      const iv = randomBytes(12);
+      const c = createCipheriv("aes-256-gcm", Buffer.from(K1, "base64"), iv, { authTagLength: 16 });
+      c.setAAD(Buffer.from(`${T1}|meta`));
+      const ct = Buffer.concat([c.update(JSON.stringify(payload), "utf8"), c.final()]);
+      return Buffer.concat([iv, c.getAuthTag(), ct]);
+    };
+    for (const bad of [[1, 2], { a: 1 }, "x", null, { a: { b: "c" } }]) {
+      expect(() => decryptSecrets(T1, "meta", forge(bad), 1)).toThrow("integrations_decrypt_failed");
+    }
+    expect(decryptSecrets(T1, "meta", forge({ a: "b" }), 1)).toEqual({ a: "b" });
   });
 
   test("toPgBytea/fromPgBytea roundtrip", () => {

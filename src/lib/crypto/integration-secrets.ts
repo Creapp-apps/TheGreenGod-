@@ -38,8 +38,11 @@ export function currentKeyVersion(): number {
 function kekFor(version: number): Buffer {
   const raw = process.env[`INTEGRATIONS_KEK_${version}`];
   if (!raw) throw new Error(`integrations_kek_missing_${version}`);
-  const key = Buffer.from(raw, "base64");
-  if (key.length !== 32) throw new Error("integrations_kek_invalid");
+  // base64 estricto de exactamente 32 bytes (44 caracteres con un "="): una clave mal pegada que justo decodifique no pasa
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(trimmed)) throw new Error("integrations_kek_invalid");
+  const key = Buffer.from(trimmed, "base64");
+  if (key.length !== 32 || key.toString("base64") !== trimmed) throw new Error("integrations_kek_invalid");
   return key;
 }
 
@@ -72,7 +75,16 @@ export function decryptSecrets(
     decipher.setAAD(aad(tenantId, provider));
     decipher.setAuthTag(bytes.subarray(IV_LEN, IV_LEN + TAG_LEN));
     const pt = Buffer.concat([decipher.update(bytes.subarray(IV_LEN + TAG_LEN)), decipher.final()]);
-    return JSON.parse(pt.toString("utf8")) as SecretPayload;
+    const parsed: unknown = JSON.parse(pt.toString("utf8"));
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      !Object.values(parsed).every((v) => typeof v === "string")
+    ) {
+      throw new Error("shape");
+    }
+    return parsed as SecretPayload;
   } catch {
     // sin el error original: puede traer fragmentos del material
     throw new Error("integrations_decrypt_failed");
@@ -88,9 +100,9 @@ export function reencryptSecrets(
   return encryptSecrets(tenantId, provider, decryptSecrets(tenantId, provider, bytes, fromVersion));
 }
 
-/** Últimos 4 caracteres, para mostrar "…1234" sin exponer el valor. */
+/** Últimos 4 caracteres, para mostrar "…1234" sin exponer el valor. Un valor de 4 o menos no se revela: devuelve un marcador. */
 export function last4(value: string): string {
-  return value.slice(-4);
+  return value.length > 4 ? value.slice(-4) : "••••";
 }
 
 /** bytea por PostgREST: texto hexadecimal con prefijo \x. */
@@ -100,5 +112,7 @@ export function toPgBytea(b: Buffer): string {
 
 export function fromPgBytea(v: string): Buffer {
   if (!v.startsWith("\\x")) throw new Error("integrations_bytea_invalid");
-  return Buffer.from(v.slice(2), "hex");
+  const hex = v.slice(2);
+  if (!/^(?:[0-9a-fA-F]{2})*$/.test(hex)) throw new Error("integrations_bytea_invalid");
+  return Buffer.from(hex, "hex");
 }

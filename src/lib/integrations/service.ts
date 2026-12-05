@@ -129,7 +129,22 @@ export async function findByWebhookKey(webhookKey: string): Promise<{ row: Integ
   const t = await db.from("tenants").select("status").eq("id", data.tenant_id).maybeSingle();
   if (t.error) throw new Error(`integrations_read_failed: ${t.error.message}`);
   if (t.data?.status !== "active") return null;
-  return toResult(data);
+  try {
+    return toResult(data);
+  } catch (e) {
+    // credenciales ilegibles (ciphertext de otra ONG, clave ausente): igual que una clave inexistente, nunca un 500 con detalle
+    if (isSecretUnreadableError(e)) {
+      console.error(JSON.stringify({ event: "webhook_integration_unreadable", tenant_id: data.tenant_id }));
+      return null;
+    }
+    throw e;
+  }
+}
+
+/** ¿El error es de credenciales que no se pueden leer (descifrado o clave de cifrado), y no de la base? */
+export function isSecretUnreadableError(e: unknown): boolean {
+  const m = e instanceof Error ? e.message : "";
+  return m === "integrations_decrypt_failed" || m === "integrations_secret_invalid" || m === "integrations_bytea_invalid" || m.startsWith("integrations_kek_");
 }
 
 export async function saveIntegration(

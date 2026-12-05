@@ -7,7 +7,7 @@ Comando: `pnpm e2e:f3` (en primer plano; levanta y mata el servidor solo, tambi�
    Todo el entorno va por línea de comandos: no lee ni edita `.env.local` (que apunta al proyecto hospedado) ni `.env.development.local`.
 2. Compila con `next build` en `.next-e2e` (no toca el `.next` del `next dev`) y levanta `next start` en el puerto `E2E_PORT` (3219).
    Variables de prueba: `MIONG_ROOT_DOMAIN=localhost`, `PLATFORM_HOST=plataforma.localhost`, `TENANT_HEADER_SECRET` aleatorio,
-   `CRON_SECRET` y `META_APP_SECRET` aleatorios (el E2E nunca los usa: prueba que sin ellos el endpoint dice 401).
+   `CRON_SECRET`, la clave `INTEGRATIONS_KEK_1` y los secretos/verify tokens de Meta de prueba, todos aleatorios por corrida (Meta ya no va por variables de entorno: `global-setup.ts` siembra la integración de A y la de TGG, cifradas, con `saveIntegration`). El script se niega a correr si `NEXT_PUBLIC_SUPABASE_URL` no es local.
 3. Corre `vitest run -c vitest.e2e.config.ts` DOS veces: `TENANT_DB_MODE=jwt` y `filter` (con el servidor reiniciado en cada pasada).
 4. `tests/e2e/global-setup.ts` siembra con `seedTenants()` (ONG A y B activas, C suspendida), textos y contacto distintos para A y B
    (`MARCAALFA` / `MARCABETA`, ver `markers.ts`), un slug viejo de A, dominios propios (A verificado; B pendiente y B `misconfigured`)
@@ -23,7 +23,7 @@ Comando: `pnpm e2e:f3` (en primer plano; levanta y mata el servidor solo, tambi�
   Server Action con cookie ajena sin efectos en la base (huella md5 de tablas); refresh real; ninguna cookie con `Domain=`.
 - `cache-ab.e2e.ts`: A/B/A/B x10 y ráfaga concurrente en rutas públicas y del panel; `Vary: Host` en lo público; `private, no-store`
   en panel, cuenta y plataforma; `If-None-Match` de A no produce 304 en B.
-- `security.e2e.ts`: cron y webhook de Meta sin secret/firma (o con uno falso, con cualquier Host) → 401 sin efectos en la base.
+- `security.e2e.ts`: cron y webhook de Meta sin secret/firma (o con uno falso, con cualquier Host) → 401 sin efectos en la base. Fase 5: los tres crons con `CRON_SECRET` válido → 200 y JSON solo con conteos; webhook por clave (`/api/webhooks/meta/<clave>`) firmado con el secreto guardado de A → 200, firma ajena → 401, clave inexistente → 404, verificación GET con el verify token de A; cuña legada firmada con el secreto de TGG → 200.
 
 ## Requisitos y notas
 - Supabase local arriba (`pnpm db:start`). Las pruebas escriben (siembran usuarios `iso-*@isolation.invalid` y ONG `ong-a/b/c`).

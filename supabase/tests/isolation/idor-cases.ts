@@ -3,13 +3,13 @@
 // o en IDOR_CASES (con su caso) o en IDOR_PENDING (con la tarea del plan de la Fase 3 que lo cubre).
 // Cada tarea que migra un módulo (Tasks 11–18, 22, 23) saca sus filas de IDOR_PENDING, agrega sus casos a
 // IDOR_CASES y sube IDOR_CURRENT_TASK. La Task 24 deja IDOR_PENDING vacío.
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { buildAlias } from "@/lib/identity/alias";
 import type { Harness, Outcome } from "./app-harness";
 import { drainAfter, expectNoEncontrado, isDenied, spoofBody } from "./app-harness";
 import { can, canAny, type Permission, type Role } from "@/lib/auth/permissions";
-import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { LEGACY_INTEGRATION_TENANT_ID, PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { ROLE_KEYS, SEED_PASSWORD, seedEmail, type Seeded } from "./fixtures";
 import { localEnv } from "./rest";
 
@@ -999,6 +999,7 @@ Object.assign(IDOR_CASES, {
 const ADM = "src/app/admin/actions.ts";
 const CONV = "src/app/admin/conversation-actions.ts";
 const WEBHOOK = "src/app/api/webhooks/meta/route.ts";
+const WEBHOOK_KEYED = "src/app/api/webhooks/meta/[webhookKey]/route.ts";
 const CRON = "src/app/api/cron";
 const inbox = () => import("@/app/admin/actions");
 const convActions = () => import("@/app/admin/conversation-actions");
@@ -1040,6 +1041,60 @@ async function assertCron401(h: Harness, handler: (req: Request) => unknown, pat
   });
   const after = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
   if (JSON.stringify(before) !== JSON.stringify(after)) fail(`${path}: un request sin secret válido cambió datos`);
+}
+
+/** App Secret conocido de la integración de Meta que se siembra en estos casos. */
+const IDOR_APP_SECRET = "idor-app-secret-conocido";
+const IDOR_OWN_PHONE = "idor-phone-propio";
+const sign = (raw: string, secret: string = IDOR_APP_SECRET) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
+
+/**
+ * Siembra una integración de Meta (por saveIntegration, con KEK de prueba) para `tenantId`, corre `fn` y la borra.
+ * `igUserId` undefined = sin Instagram configurado.
+ */
+async function withMetaIntegration<T>(
+  h: Harness,
+  tenantId: string,
+  ids: Record<string, string>,
+  fn: (webhookKey: string) => Promise<T>,
+): Promise<T> {
+  const saved = { k1: process.env.INTEGRATIONS_KEK_1, cur: process.env.INTEGRATIONS_KEK_CURRENT };
+  process.env.INTEGRATIONS_KEK_1 = Buffer.alloc(32, 7).toString("base64");
+  process.env.INTEGRATIONS_KEK_CURRENT = "1";
+  const svc = await import("@/lib/integrations/service");
+  try {
+    await h.db.query("delete from public.tenant_integrations where tenant_id = $1 and provider = 'meta'", [tenantId]);
+    svc.invalidateIntegrationCache();
+    const row = await svc.saveIntegration(tenantId, "meta", {
+      publicIdentifiers: ids,
+      secrets: { appSecret: IDOR_APP_SECRET, verifyToken: "idor-verify-token", graphToken: "idor-graph-token" },
+    });
+    return await fn(row.webhookKey);
+  } finally {
+    await h.db.query("delete from public.tenant_integrations where tenant_id = $1 and provider = 'meta'", [tenantId]);
+    svc.invalidateIntegrationCache();
+    for (const [k, v] of [["INTEGRATIONS_KEK_1", saved.k1], ["INTEGRATIONS_KEK_CURRENT", saved.cur]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+/** Payload de WhatsApp con el phone_number_id dado y un mensaje de un teléfono/id únicos. */
+function waPayload(h: Harness, phoneNumberId: string) {
+  const msgId = `wamid.idor-${uniq()}`;
+  const phone = "5491100000999";
+  const raw = JSON.stringify({
+    object: "whatsapp_business_account",
+    // tenant_id/slug de B en el payload: se ignoran
+    ...spoofB(h),
+    entry: [{ ...spoofB(h), changes: [{ field: "messages", value: {
+      metadata: { phone_number_id: phoneNumberId },
+      contacts: [{ wa_id: phone, profile: { name: "Intruso" } }],
+      messages: [{ from: phone, id: msgId, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "hola" } }],
+    } }] }],
+  });
+  return { raw, msgId, phone };
 }
 
 Object.assign(IDOR_CASES, {
@@ -1095,67 +1150,94 @@ Object.assign(IDOR_CASES, {
     expectDenied: expectJson({ ok: true, pendingSigningLink: false }),
   },
 
-  // ── Webhook de Meta: sin Host ni sesión; hasta la Fase 5 atado a LEGACY_INTEGRATION_TENANT_ID ──
+  // ── Webhook de Meta: sin Host ni sesión; la ONG sale de la integración (clave de la URL o cuña legada) ──
   [`${WEBHOOK}#GET`]: {
     kind: "public",
-    reason: "verificación del webhook de Meta: compara hub.verify_token con el de la integración de la ONG legada (leído de la base) y devuelve el challenge; no lee ni escribe datos de ninguna ONG",
+    reason: "verificación del webhook de Meta (cuña legada): compara hub.verify_token con el de la integración de la ONG legada (leído de la base) y devuelve el challenge; no lee ni escribe datos de ninguna ONG",
   },
   [`${WEBHOOK}#POST`]: {
     kind: "fixed-tenant",
-    reason: "webhook de Meta sin Host ni sesión: verifica X-Hub-Signature-256 y cuña legada: verifica con el App Secret de la integración de LEGACY_INTEGRATION_TENANT_ID leído de la base; una cuenta desconocida se descarta",
+    reason: "cuña legada del webhook de Meta, sin Host ni sesión: verifica X-Hub-Signature-256 con el App Secret de la integración de LEGACY_INTEGRATION_TENANT_ID leído de la base; una cuenta desconocida se descarta",
     assert: async (h) => {
       const { POST } = await import("@/app/api/webhooks/meta/route");
-      const msgId = `wamid.idor-${uniq()}`;
-      const phone = "5491100000999";
-      const raw = JSON.stringify({
-        object: "whatsapp_business_account",
-        // tenant_id/slug de B en el payload: se ignoran
-        ...spoofB(h),
-        entry: [{ ...spoofB(h), changes: [{ field: "messages", value: {
-          metadata: { phone_number_id: "idor-phone-desconocido" },
-          contacts: [{ wa_id: phone, profile: { name: "Intruso" } }],
-          messages: [{ from: phone, id: msgId, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "hola" } }],
-        } }] }],
-      });
+      const { raw, msgId, phone } = waPayload(h, "idor-phone-desconocido");
       const send = (signature?: string) => h.callRoute(POST as never, { method: "POST", path: "/api/webhooks/meta", body: raw, headers: signature ? { "x-hub-signature-256": signature } : {} });
-      const before = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
-      // firma ausente o inválida → 401 (o 404 si la ONG legada no tiene integración conectada): nunca 200
-      for (const out of [await send(), await send(`sha256=${"0".repeat(64)}`)]) {
-        const st = statusOf(out);
-        if (st !== 401 && st !== 404) fail("webhook: sin firma válida debe dar 401 o 404", out);
-      }
-      // ninguna ONG recibió el contacto ni el mensaje
-      await noRows(h, "select tenant_id from public.conversations where external_id = $1", [phone], "webhook: se creó una conversación para una cuenta desconocida");
-      await noRows(h, "select tenant_id from public.messages where external_id = $1", [msgId], "webhook: se guardó un mensaje de una cuenta desconocida");
-      const after = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
-      if (JSON.stringify(before) !== JSON.stringify(after)) fail("webhook: un request sin efecto cambió datos de alguna ONG");
+      await withMetaIntegration(h, LEGACY_INTEGRATION_TENANT_ID, { phone_number_id: IDOR_OWN_PHONE }, async () => {
+        const before = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+        // firma ausente o inválida → exactamente 401
+        for (const out of [await send(), await send(`sha256=${"0".repeat(64)}`), await send(sign(raw, "otro-secreto"))]) {
+          if (statusOf(out) !== 401) fail("webhook legado: sin firma válida debe dar exactamente 401", out);
+        }
+        // firmado con el secreto correcto pero de una cuenta (phone_number_id) que no es la de la ONG → 200 y se descarta
+        const dropped = await send(sign(raw));
+        if (statusOf(dropped) !== 200) fail("webhook legado: firma válida con phone_number_id ajeno debe dar 200", dropped);
+        // ninguna ONG recibió el contacto ni el mensaje
+        await noRows(h, "select tenant_id from public.conversations where external_id = $1", [phone], "webhook: se creó una conversación para una cuenta desconocida");
+        await noRows(h, "select tenant_id from public.messages where external_id = $1", [msgId], "webhook: se guardó un mensaje de una cuenta desconocida");
+        const after = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+        if (JSON.stringify(before) !== JSON.stringify(after)) fail("webhook: un request sin efecto cambió datos de alguna ONG");
+      });
+    },
+  },
+  [`${WEBHOOK_KEYED}#GET`]: {
+    kind: "public",
+    reason: "verificación del webhook de Meta por ONG: la clave de la URL elige la integración y se compara hub.verify_token con su verify token (hash y timingSafeEqual); clave inexistente o ONG no activa dan 404 idéntico; no lee ni escribe datos de ninguna ONG",
+  },
+  [`${WEBHOOK_KEYED}#POST`]: {
+    kind: "fixed-tenant",
+    reason: "webhook de Meta por ONG, sin Host ni sesión: la clave de la URL elige la integración y verifica X-Hub-Signature-256 con el App Secret de ESA ONG antes de parsear; una clave inexistente da 404 y un payload de otra cuenta se descarta",
+    assert: async (h) => {
+      const { POST } = await import("@/app/api/webhooks/meta/[webhookKey]/route");
+      const { raw, msgId, phone } = waPayload(h, "idor-phone-desconocido");
+      const send = (key: string, signature?: string) =>
+        h.callRoute(POST as never, { method: "POST", path: `/api/webhooks/meta/${key}`, params: { webhookKey: key }, body: raw, headers: signature ? { "x-hub-signature-256": signature } : {} });
+      // la integración sembrada es la de B: el arnés es de A, y A no puede llegar a ella ni por su sesión ni por su Host
+      await withMetaIntegration(h, h.tenantIdOf("B"), { phone_number_id: IDOR_OWN_PHONE }, async (key) => {
+        const before = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+        const unknown = await send("0".repeat(48), sign(raw));
+        if (statusOf(unknown) !== 404) fail("webhook por clave: una clave inexistente debe dar 404", unknown);
+        for (const out of [await send(key), await send(key, `sha256=${"0".repeat(64)}`), await send(key, sign(raw, "secreto-de-otra-ong"))]) {
+          if (statusOf(out) !== 401) fail("webhook por clave: sin firma válida debe dar exactamente 401", out);
+        }
+        // firma válida de la ONG dueña de la clave, pero de una cuenta ajena: 200 y se descarta
+        const dropped = await send(key, sign(raw));
+        if (statusOf(dropped) !== 200) fail("webhook por clave: firma válida con phone_number_id ajeno debe dar 200", dropped);
+        await noRows(h, "select tenant_id from public.conversations where external_id = $1", [phone], "webhook por clave: se creó una conversación para una cuenta desconocida");
+        await noRows(h, "select tenant_id from public.messages where external_id = $1", [msgId], "webhook por clave: se guardó un mensaje de una cuenta desconocida");
+        const after = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
+        if (JSON.stringify(before) !== JSON.stringify(after)) fail("webhook por clave: un request sin efecto cambió datos de alguna ONG");
+      });
     },
   },
 
   // ── Crons: sin Host ni sesión; CRON_SECRET obligatorio y falla cerrado ──
   [`${CRON}/inactividad/route.ts#GET`]: {
     kind: "fixed-tenant",
-    reason: "cron sin Host ni sesión: opera solo la ONG dueña de las credenciales de WhatsApp (LEGACY_INTEGRATION_TENANT_ID) por getTenantDb hasta la Fase 5; sin CRON_SECRET válido responde 401",
+    reason: "cron sin Host ni sesión: recorre las ONG activas con Meta conectada y procesa cada una aislada por getTenantDb(id) y sus credenciales; sin CRON_SECRET válido responde 401 sin tocar la base; la respuesta lleva solo conteos",
     assert: async (h) => {
       const { GET } = await import("@/app/api/cron/inactividad/route");
       await assertCron401(h, GET, "/api/cron/inactividad");
-      // con el secret válido corre sobre la ONG legada: las demás ONG y `_platform` quedan intactas (el arnés lo verifica)
+      // con el secret válido recorre las ONG con Meta conectada (ninguna en el arnés): las ONG y `_platform` quedan intactas (el arnés lo verifica)
       const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/inactividad", headers: { authorization: "Bearer idor-cron-secret" } }));
       if (statusOf(out) !== 200) fail("inactividad: con el secret válido debe responder 200", out);
       const body = JSON.stringify(await (out as { value: Response }).value.json());
-      if (!/^\{"nudged":\d+,"closed":\d+\}$/.test(body)) fail("inactividad: la respuesta solo lleva contadores", body);
+      if (!/^\{"nudged":\d+,"closed":\d+,"failed":\d+,"skipped":\d+\}$/.test(body)) fail("inactividad: la respuesta solo lleva contadores", body);
       if ((await rowsOf(h, "select id from public.conversations where tenant_id = $1 and bot_nudged_at is not null", [h.tenantId])).length) fail("inactividad: tocó conversaciones de A");
     },
   },
   [`${CRON}/instagram-sync/route.ts#GET`]: {
     kind: "fixed-tenant",
-    reason: "cron sin Host ni sesión: sondea Instagram con las credenciales de tenant_integrations y escribe solo en la ONG dueña de esas credenciales (LEGACY_INTEGRATION_TENANT_ID) hasta la Fase 5; sin CRON_SECRET válido responde 401",
+    reason: "cron sin Host ni sesión: sondea Instagram de las ONG activas con Meta conectada, cada una aislada y con sus propias credenciales, y escribe solo en cada ONG; sin CRON_SECRET válido responde 401; la respuesta lleva solo conteos",
     assert: async (h) => {
       const { GET } = await import("@/app/api/cron/instagram-sync/route");
       await assertCron401(h, GET, "/api/cron/instagram-sync");
-      // sin red: sin integración de Instagram conectada responde 200 {skipped:true}; con ella sondea solo la ONG legada
-      const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/instagram-sync", headers: { authorization: "Bearer idor-cron-secret" } }));
-      if (statusOf(out) !== 200 && statusOf(out) !== 500) fail("instagram-sync: con el secret válido debe responder 200 (o 500 sin filtrar credenciales)", out);
+      // sin red: una ONG con Meta conectada y el identificador de Instagram vacío se salta (no sondea) y la respuesta es exacta
+      await withMetaIntegration(h, LEGACY_INTEGRATION_TENANT_ID, { phone_number_id: IDOR_OWN_PHONE, ig_user_id: "" }, async () => {
+        const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/instagram-sync", headers: { authorization: "Bearer idor-cron-secret" } }));
+        if (statusOf(out) !== 200) fail("instagram-sync: con el secret válido debe responder exactamente 200", out);
+        const body = JSON.stringify(await (out as { value: Response }).value.json());
+        if (body !== '{"polled":0,"failed":0,"skipped":1}') fail("instagram-sync: una ONG sin igUserId se salta y no se sondea nadie", body);
+      });
     },
   },
   [`${CRON}/limpiar-borradores/route.ts#GET`]: {

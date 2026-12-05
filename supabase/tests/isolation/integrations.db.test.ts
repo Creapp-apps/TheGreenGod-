@@ -157,14 +157,16 @@ describe("tenant_integrations: reglas", () => {
       expect(a.webhook_key).not.toBe(b.webhook_key);
       await expect(db.query("update public.tenant_integrations set webhook_key = $1 where id = $2", [a.webhook_key, b.id])).rejects.toThrow(/duplicate key|unique/i);
     });
+    // now() no cambia dentro de una transacción: el insert y el update van en transacciones separadas y se exige `>`
     await db.query("begin");
+    const created = (await ins(TENANTS.A.id, "meta")).rows[0];
+    await db.query("commit");
     try {
-      const a = (await ins(TENANTS.A.id, "meta")).rows[0];
-      await db.query("select pg_sleep(0.01)");
-      const u = await db.query("update public.tenant_integrations set status = 'connected' where id = $1 returning updated_at, now() as n", [a.id]);
-      expect(new Date(u.rows[0].updated_at).getTime()).toBeGreaterThanOrEqual(new Date(a.updated_at).getTime());
+      await db.query("select pg_sleep(0.05)");
+      const u = await db.query("update public.tenant_integrations set status = 'connected' where id = $1 returning updated_at", [created.id]);
+      expect(new Date(u.rows[0].updated_at).getTime()).toBeGreaterThan(new Date(created.updated_at).getTime());
     } finally {
-      await db.query("rollback");
+      await db.query("delete from public.tenant_integrations where id = $1", [created.id]);
     }
   });
 });

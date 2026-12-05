@@ -1,7 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { matchesIdentifiers, type MetaCreds } from "@/lib/integrations/meta";
+import { credsFromIntegration, matchesIdentifiers, type MetaCreds } from "@/lib/integrations/meta";
 import type { IntegrationRow } from "@/lib/integrations/service";
 import type { SecretPayload } from "@/lib/crypto/integration-secrets";
 import { handleEvent } from "./receive";
@@ -16,23 +16,10 @@ export type ResolvedIntegration = {
 
 /** Arma la integración resuelta desde la fila; null si no es de Meta, no está conectada o le faltan secretos. */
 export function toResolvedIntegration(got: { row: IntegrationRow; secrets: SecretPayload } | null): ResolvedIntegration | null {
-  if (!got || got.row.provider !== "meta" || got.row.status !== "connected") return null;
-  const { appSecret, verifyToken, graphToken } = got.secrets;
-  if (!appSecret || !verifyToken || !graphToken) return null;
-  const ids = got.row.publicIdentifiers;
-  return {
-    tenantId: got.row.tenantId,
-    publicIdentifiers: ids,
-    creds: {
-      appSecret,
-      verifyToken,
-      graphToken,
-      phoneNumberId: ids.phone_number_id || undefined,
-      igUserId: ids.ig_user_id || undefined,
-      pageId: ids.page_id || undefined,
-      wabaId: ids.waba_id || undefined,
-    },
-  };
+  if (!got || got.row.provider !== "meta") return null;
+  const creds = credsFromIntegration(got);
+  if (!creds) return null;
+  return { tenantId: got.row.tenantId, publicIdentifiers: got.row.publicIdentifiers, creds };
 }
 
 // Comparación en tiempo constante: se comparan los hashes (largo fijo) para no filtrar el largo del token.

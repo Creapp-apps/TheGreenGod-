@@ -1,5 +1,6 @@
 import "server-only";
-import { getIntegrationSecrets } from "./service";
+import type { SecretPayload } from "@/lib/crypto/integration-secrets";
+import { getIntegrationSecrets, type IntegrationRow } from "./service";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -13,9 +14,8 @@ export type MetaCreds = {
   wabaId?: string;
 };
 
-/** Credenciales de Meta de la ONG, o null si no hay integración conectada con los tres secretos. */
-export async function getMetaCreds(tenantId: string): Promise<MetaCreds | null> {
-  const got = await getIntegrationSecrets(tenantId, "meta");
+/** Arma las credenciales desde una integración leída; null si no está conectada o le faltan los tres secretos. */
+export function credsFromIntegration(got: { row: IntegrationRow; secrets: SecretPayload } | null): MetaCreds | null {
   if (!got || got.row.status !== "connected") return null;
   const { appSecret, verifyToken, graphToken } = got.secrets;
   if (!appSecret || !verifyToken || !graphToken) return null;
@@ -29,6 +29,11 @@ export async function getMetaCreds(tenantId: string): Promise<MetaCreds | null> 
     pageId: ids.page_id || undefined,
     wabaId: ids.waba_id || undefined,
   };
+}
+
+/** Credenciales de Meta de la ONG, o null si no hay integración conectada con los tres secretos. */
+export async function getMetaCreds(tenantId: string): Promise<MetaCreds | null> {
+  return credsFromIntegration(await getIntegrationSecrets(tenantId, "meta"));
 }
 
 const own = (v: string | undefined): string | null => (v && v.trim() ? v.trim() : null);
