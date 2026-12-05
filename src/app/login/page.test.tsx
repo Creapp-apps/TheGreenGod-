@@ -9,8 +9,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ prefetch: () => {}, repl
 vi.mock("./actions", () => ({ signIn: async () => undefined }));
 
 const page = await import("./page");
+const { BRAND_ASSET_BUCKET } = await import("@/lib/brand/assets");
 
-const brand = (name: string, logo: string | null) => ({ tenantId: "t", displayName: name, logoWordmarkUrl: logo, faviconUrl: null, ogImageUrl: null, tagline: null });
+const TID = "00000000-0000-4000-8000-0000000000aa";
+const bucketUrl = `https://sb.example/storage/v1/object/public/${BRAND_ASSET_BUCKET}/${TID}/brand/wordmark-6f1c2b9e-1a2b-4c3d-8e4f-0123456789ab.png`;
+const brand = (name: string, logo: string | null) => ({ tenantId: TID, displayName: name, logoWordmarkUrl: logo, faviconUrl: null, ogImageUrl: null, tagline: null });
 
 describe("/login", () => {
   test("es dinámica", () => {
@@ -18,11 +21,19 @@ describe("/login", () => {
   });
 
   test("muestra el logo de la ONG con alt = nombre", async () => {
-    st.branding = brand("ONG A", "https://sb.example/a.png");
+    st.branding = brand("ONG A", bucketUrl);
     const html = renderToStaticMarkup(await page.default());
     expect(html).toContain('alt="ONG A"');
-    expect(html).toContain("https://sb.example/a.png");
+    expect(html).toContain(bucketUrl);
     expect(html).not.toMatch(/Green God|logo-thegreengod/);
+  });
+
+  test("un logo que no es del bucket de la ONG no se muestra; el nombre sale saneado", async () => {
+    st.branding = brand("ONG\u202E A", "https://evil.example/x.png");
+    const html = renderToStaticMarkup(await page.default());
+    expect(html).not.toContain("evil.example");
+    expect(html).not.toContain("\u202E");
+    expect(html).toContain("ONG A");
   });
 
   test("sin logo muestra el nombre de la ONG", async () => {

@@ -2,11 +2,11 @@ import { describe, expect, test } from "vitest";
 import { advance, freshSession, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
 import { nodeMessage, temaMessage } from "./flow";
 import { NODES } from "@/lib/publico/chat-script";
-import { SITE_URL } from "@/lib/meta/config";
 import { isBotStateId, type BotStateId } from "./flow.types";
 import { COPY } from "./copy";
 
-const ctx = { channel: "whatsapp" as const };
+const SITE_URL = "https://ong-b.example";
+const ctx = { channel: "whatsapp" as const, siteBase: SITE_URL };
 const s = (state: BotStateId, over: Partial<BotSession> = {}): BotSession => ({
   state,
   retries: 0,
@@ -318,7 +318,7 @@ describe("consultas", () => {
     const orig = n.answer;
     n.answer = ["a".repeat(2000)];
     try {
-      const b = temaMessage("asociarme").body;
+      const b = temaMessage("asociarme", SITE_URL).body;
       expect(b.length).toBeLessThanOrEqual(1024);
       expect(b.endsWith(`${n.action!.label}: ${SITE_URL}${n.action!.href}`)).toBe(true);
       expect(b).toContain("…");
@@ -338,5 +338,21 @@ describe("consultas", () => {
       expect(advance(s(st), { kind: "intent", intent: "menu" }, ctx).session.state).toBe("menu");
     }
     expect(advance(s("consultas"), { kind: "text", text: "hola" }, ctx).session.retries).toBe(1);
+  });
+});
+
+describe("enlaces del bot por ONG", () => {
+  const B = "https://ong-b.example";
+  test("el enlace usa el host de la ONG y nunca el de TGG", () => {
+    const g = advance(s("guias"), { kind: "option", optionId: "guia:reprocann" }, { channel: "whatsapp", siteBase: B });
+    expect(g.out[0].link?.url.startsWith(`${B}/guias/`)).toBe(true);
+    const t = temaMessage("asociarme", B).body;
+    expect(t).toContain(B);
+    for (const body of [JSON.stringify(g.out), t]) expect(body).not.toMatch(/green[\s_-]?god|vercel\.app/i);
+  });
+  test("sin base de la ONG no hay enlace (falla cerrado)", () => {
+    const g = advance(s("guias"), { kind: "option", optionId: "guia:reprocann" }, { channel: "whatsapp" });
+    expect(g.out[0].link).toBeUndefined();
+    expect(temaMessage("asociarme").body).not.toContain("http");
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BrandStyle } from "@/components/brand/brand-style";
 import { getBranding } from "@/lib/brand/branding";
+import { brandIdentity } from "@/lib/brand/identity";
 import { authPageMetadata } from "@/lib/brand/metadata";
 import { LoginForm } from "./login-form";
 
@@ -17,7 +18,7 @@ export default async function LoginPage() {
   return (
     <>
       <BrandStyle />
-      <LoginForm brand={{ displayName: brand.displayName, logoWordmarkUrl: brand.logoWordmarkUrl }} />
+      <LoginForm brand={brandIdentity(brand)} />
     </>
   );
 }

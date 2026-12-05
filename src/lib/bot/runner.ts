@@ -2,7 +2,7 @@ import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
-import { SITE_URL } from "@/lib/meta/config";
+import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessage } from "@/lib/meta/send";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
@@ -39,12 +39,14 @@ export type RunnerDeps = {
   db: Db;
   turno: TurnoDeps;
   now: () => Date;
+  /** Base https://<host de la ONG> para los enlaces; null = sin enlaces. Sin inyectar se resuelve por tenantId. */
+  siteBase: string | null;
 };
 
 const WINDOW_MS = 24 * 3600_000;
 const NLU_TIMEOUT_MS = 8_000;
 const CONSENT_TEXT_VERSION = "v1";
-const SIGNING_PATH = `${SITE_URL}/asociarme/firmar/`;
+const signingPath = (base: string) => `${base}/asociarme/firmar/`;
 
 /** Una sesión a medias sin tocar por más de esto se reinicia al volver a escribir. */
 const SESSION_TTL_MS = 4 * 3600_000;
@@ -166,8 +168,8 @@ async function classifyBounded(text: string, options: BotOption[]): Promise<BotE
 const toOptions = (m: OutMessage): BotOption[] => (m.buttons ?? m.list?.rows ?? []).map((o) => ({ id: o.id, label: o.title }));
 
 /** El link de firma nunca se guarda en la bandeja: el token es de un solo uso y solo del paciente. */
-function inboxText(m: OutMessage): string {
-  if (m.link?.url.startsWith(SIGNING_PATH)) return renderPlainText({ ...m, link: { ...m.link, url: `${SIGNING_PATH}…` } });
+function inboxText(m: OutMessage, siteBase: string | null): string {
+  if (siteBase && m.link?.url.startsWith(signingPath(siteBase))) return renderPlainText({ ...m, link: { ...m.link, url: `${signingPath(siteBase)}…` } });
   return renderPlainText(m);
 }
 
@@ -184,6 +186,7 @@ export async function runBot(
   if (deps.db && deps.db.tenantId !== tenantId) throw new Error("runBot: el cliente de datos no es de la ONG indicada");
   const db = deps.db ?? getTenantDb(tenantId);
   const now = deps.now ?? (() => new Date());
+  const siteBase = deps.siteBase !== undefined ? deps.siteBase : await getTenantSiteBase(tenantId);
   let turnoDeps = deps.turno;
   const getTurno = async () => (turnoDeps ??= buildTurnoDeps(db, await loadClubTz(db)));
 
@@ -228,7 +231,7 @@ export async function runBot(
     const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel)) : null;
     outcome =
       first?.kind === "intent" && first.intent === "humano"
-        ? advance(prev, first, { channel: conv.channel })
+        ? advance(prev, first, { channel: conv.channel, siteBase })
         : welcomeOutcome(conv.channel);
   } else if (isExpired(stored, now())) {
     // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
@@ -236,7 +239,7 @@ export async function runBot(
     // Un pedido de persona escala igual (como en la sesión nueva).
     const g = text ? detectGlobalIntent(text) : null;
     if (g?.kind === "intent" && g.intent === "humano") {
-      outcome = advance(freshSession(), g, { channel: conv.channel });
+      outcome = advance(freshSession(), g, { channel: conv.channel, siteBase });
     } else {
       // El diagnóstico no se persiste aunque la sesión haya vencido (misma regla que el camino normal).
       healthText = stored.state === "a_diagnostico" && !!text && !optionId && !g;
@@ -281,7 +284,7 @@ export async function runBot(
 
     outcome = isTurnoState(prev.state)
       ? await advanceTurno(prev, event, await getTurno(), tctx)
-      : advance(prev, event, { channel: conv.channel });
+      : advance(prev, event, { channel: conv.channel, siteBase });
 
     // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
     if (outcome.session.state === "t_medico" && outcome.out.length === 0) {
@@ -353,14 +356,16 @@ export async function runBot(
         await restartAsoc();
         continue;
       }
-      const r = await createSigningToken(db, conv.id, now());
-      if (r.ok) {
-        out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${SIGNING_PATH}${r.token}` } });
+      // Sin base de la ONG no se crea el token ni se manda un enlace (falla cerrado).
+      const r = siteBase ? await createSigningToken(db, conv.id, now()) : null;
+      if (siteBase && r?.ok) {
+        out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${signingPath(siteBase)}${r.token}` } });
       } else {
+        if (!siteBase) console.error("[bot] sin base pública de la ONG: no se manda el enlace de firma");
         // Sin link: desde el resumen se vuelve al resumen (Confirmar de nuevo); desde a_firma queda en
         // a_firma (botón «Nuevo enlace»).
         session = { ...session, state: prev.state === "a_firma" ? "a_firma" : "a_resumen", retries: 0 };
-        out.push({ body: COPY.asoc.demasiadosLinks });
+        out.push({ body: siteBase ? COPY.asoc.demasiadosLinks : COPY.asoc.sinEnlace });
       }
     }
   }
@@ -415,7 +420,7 @@ export async function runBot(
 
   const recordSent = async () => {
     for (const { m, messageId } of sent) {
-      await recordOutbound(tenantId, { conversationId: conv.id, text: inboxText(m), messageExternalId: messageId });
+      await recordOutbound(tenantId, { conversationId: conv.id, text: inboxText(m, siteBase), messageExternalId: messageId });
     }
   };
 

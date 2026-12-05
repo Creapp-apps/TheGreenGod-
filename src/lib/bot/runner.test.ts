@@ -100,11 +100,12 @@ const TID = "11111111-1111-4111-8111-111111111111";
 const getTenantDb = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb }));
+vi.mock("@/lib/platform/tenants", () => ({ getTenantSiteBase: async () => "https://ong-b.example" }));
 vi.mock("@/lib/meta/send", () => ({ sendMessage }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound, recordInbound: vi.fn() }));
 vi.mock("./nlu", async (importOriginal) => ({ ...(await importOriginal<typeof import("./nlu")>()), classifyReply }));
 
-import { SITE_URL } from "@/lib/meta/config";
+const SITE_URL = "https://ong-b.example";
 import { assertAllScoped } from "@/lib/tenant/testing/instrumented";
 import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
 import { COPY } from "./copy";

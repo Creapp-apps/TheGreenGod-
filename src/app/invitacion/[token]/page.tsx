@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BrandStyle } from "@/components/brand/brand-style";
 import { getBranding } from "@/lib/brand/branding";
+import { brandIdentity } from "@/lib/brand/identity";
 import { authPageMetadata } from "@/lib/brand/metadata";
 import { AuthCard } from "@/components/auth/auth-card";
 import { setPassword } from "./actions";
@@ -22,7 +23,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ tok
   return (
     <>
       <BrandStyle />
-      <AuthCard brand={brand} title="Elegí tu contraseña" subtitle="La vas a usar para ingresar con tu email.">
+      <AuthCard brand={brandIdentity(brand)} title="Elegí tu contraseña" subtitle="La vas a usar para ingresar con tu email.">
         <SetPasswordForm action={setPassword.bind(null, token)} />
       </AuthCard>
     </>

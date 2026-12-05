@@ -316,6 +316,6 @@ describe("proxy: rutas técnicas y configuración", () => {
   });
 
   test("matcher negativo de proxy.md", () => {
-    expect(config.matcher).toEqual(["/((?!_next/static|_next/image|favicon\\.ico$|landing/|logo-[\\w-]+\\.png$).*)"]);
+    expect(config.matcher).toEqual(["/((?!_next/static|_next/image|favicon\\.ico$|landing/).*)"]);
   });
 });

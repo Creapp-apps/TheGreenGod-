@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { BrandStyle } from "@/components/brand/brand-style";
 import { getBranding } from "@/lib/brand/branding";
+import { brandIdentity } from "@/lib/brand/identity";
 import { authPageMetadata } from "@/lib/brand/metadata";
 import { AuthCard } from "@/components/auth/auth-card";
 import { RecoverForm } from "./recover-form";
@@ -19,7 +20,7 @@ export default async function RecoverPage() {
   return (
     <>
       <BrandStyle />
-      <AuthCard brand={brand} title="Recuperar contraseña" subtitle="Escribí el email con el que ingresás y te mandamos un enlace.">
+      <AuthCard brand={brandIdentity(brand)} title="Recuperar contraseña" subtitle="Escribí el email con el que ingresás y te mandamos un enlace.">
         <RecoverForm />
       </AuthCard>
     </>

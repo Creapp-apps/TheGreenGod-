@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NO_LITERAL_PENDING } from "./no-literals.pending";
+import { NO_LITERAL_ALLOWED, NO_LITERAL_PENDING } from "./no-literals.pending";
 
 // Cero literales de una ONG en el código: el nombre y el logo salen de getBranding().
-const LITERAL = /the green god|green god|greengod|thegreengod/i;
+const LITERAL = /green[\s_-]?god/i; // cubre "The Green God", greengod, thegreengod, green_god, the-green-god
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src");
 const SKIP_DIR = (rel: string) => rel === "src/lib/tenant/testing";
@@ -27,7 +27,14 @@ const offenders = walk(SRC, []).filter((f) => LITERAL.test(readFileSync(join(ROO
 
 describe("cero literales de marca", () => {
   it("solo los archivos de la lista de pendientes tienen el nombre de una ONG", () => {
-    expect(offenders.filter((f) => !NO_LITERAL_PENDING.includes(f))).toEqual([]);
+    expect(offenders.filter((f) => !NO_LITERAL_PENDING.includes(f) && !(f in NO_LITERAL_ALLOWED))).toEqual([]);
+  });
+
+  it("la allowlist tiene razón escrita y no sobra ninguna entrada", () => {
+    for (const [f, why] of Object.entries(NO_LITERAL_ALLOWED)) {
+      expect(why.length, f).toBeGreaterThan(20);
+      expect(offenders, f).toContain(f);
+    }
   });
 
   it("ningún archivo pendiente ya está limpio", () => {

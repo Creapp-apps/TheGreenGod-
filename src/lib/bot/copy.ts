@@ -141,6 +141,8 @@ export const COPY = {
     reiniciar:
       "🙏 Tus datos vencieron o hay alguno que revisar, así que empecemos de nuevo. Te los pedimos de a uno.\n\n" +
       "Por favor, indicanos tu *nombre completo* 👤",
+    sinEnlace:
+      "No pudimos generar el enlace en este momento. Escribí «persona» y te ayuda alguien del equipo.",
     demasiadosLinks:
       "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y volvé a intentarlo, o escribí «persona» y te ayuda alguien del equipo.",
     /** Usuario existente detectado por DNI al armar el resumen (se deriva al equipo). */

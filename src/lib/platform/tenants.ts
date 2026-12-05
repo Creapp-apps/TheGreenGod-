@@ -1,7 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { siteBaseUrl, linkBaseFor } from "@/lib/identity/reset";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { hostConfigFromEnv } from "@/lib/tenant/host";
 import { createPlatformClient } from "./db";
 
 /**
@@ -25,4 +27,32 @@ export async function getTenantNameById(tenantId: string, client: SupabaseClient
   if (error) throw new Error(`getTenantNameById: ${error.message}`);
   if (!data?.name) throw new Error("getTenantNameById: ONG inexistente");
   return data.name;
+}
+
+/**
+ * Base pública (`https://<host>`) de una ONG para enlaces fuera de un request (bot, webhooks, crons):
+ * 1) su dominio propio verificado y principal; 2) `<slug>.<MIONG_ROOT_DOMAIN>`; 3) SITE_URL del entorno.
+ * Falla cerrado: si nada alcanza devuelve null y quien llama OMITE el enlace. Nunca un literal de otra ONG.
+ * `tenantId` sale de la fila que se procesa (conversación del webhook), nunca de input del usuario. Sin caché.
+ */
+export async function getTenantSiteBase(tenantId: string, client: SupabaseClient<Database> = createPlatformClient()): Promise<string | null> {
+  try {
+    const dom = await client
+      .from("tenant_domains")
+      .select("hostname")
+      .eq("tenant_id", tenantId)
+      .eq("is_primary", true)
+      .eq("status", "verified")
+      .not("verified_at", "is", null)
+      .maybeSingle();
+    if (dom.error) throw new Error(dom.error.message);
+    if (dom.data?.hostname) return linkBaseFor({ host: dom.data.hostname });
+
+    const t = await client.from("tenants").select("slug").eq("id", tenantId).eq("status", "active").maybeSingle();
+    if (t.error) throw new Error(t.error.message);
+    if (t.data?.slug) return linkBaseFor({ host: `${t.data.slug}.${hostConfigFromEnv().rootDomain}` });
+  } catch (e) {
+    console.error("[site-base] no se pudo resolver el host de la ONG", e instanceof Error ? e.message : "error");
+  }
+  return siteBaseUrl();
 }
