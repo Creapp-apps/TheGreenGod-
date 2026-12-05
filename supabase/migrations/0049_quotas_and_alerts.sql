@@ -5,12 +5,13 @@
 -- gobierna todos los cupos.
 --
 -- quota_usage(p_tenant): lo que la ONG usa hoy. staff = profiles activos con role <> 'paciente'; members = members con
--- status = 'activo'; storage_bytes = suma del tamaño de storage.objects bajo el prefijo '<p_tenant>/'. Security definer,
+-- status = 'activo'; storage_bytes = suma del tamaño de storage.objects bajo el prefijo '<p_tenant>/', sin el bucket de plataforma platform-exports (las exportaciones no cuentan para el cupo). Security definer,
 -- search_path fijo, solo service_role: el servidor le pasa la ONG que resolvió del pedido.
 --
 -- raise_platform_alert(...): abre una alerta de plataforma o, si ya hay una abierta con el mismo dedupe_key, suma 1 a count.
 -- Una sola sentencia (insert … on conflict do update) para que 20 llamadas simultáneas dejen una fila con count 20.
--- Security definer, solo service_role.
+-- Con dedupe_key null nunca hay conflicto: cada llamada abre una fila. La severidad solo sube a 'critical'. p_meta no debe llevar PII
+-- ni secretos (solo conteos). Security definer, solo service_role.
 --
 -- Solo suma: el código viejo sigue andando con esta migración aplicada. Reversa: bloque `rollback-0049`.
 
@@ -37,7 +38,7 @@ as $$
     (select count(*) from public.profiles p where p.tenant_id = p_tenant and p.active and p.role <> 'paciente'),
     (select count(*) from public.members m where m.tenant_id = p_tenant and m.status = 'activo'),
     (select coalesce(sum((o.metadata ->> 'size')::bigint), 0)::bigint
-       from storage.objects o where starts_with(o.name, p_tenant::text || '/'));
+       from storage.objects o where o.bucket_id <> 'platform-exports' and starts_with(o.name, p_tenant::text || '/'));
 $$;
 
 create or replace function public.raise_platform_alert(p_kind text, p_severity text, p_tenant uuid, p_dedupe text, p_meta jsonb)
@@ -50,7 +51,8 @@ begin
   insert into public.platform_alerts as a (kind, severity, tenant_id, dedupe_key, meta)
   values (p_kind, p_severity, p_tenant, p_dedupe, coalesce(p_meta, '{}'::jsonb))
   on conflict (dedupe_key) where resolved_at is null
-  do update set count = a.count + 1, last_at = now();
+  do update set count = a.count + 1, last_at = now(),
+    severity = case when excluded.severity = 'critical' then 'critical' else a.severity end;
 end;
 $$;
 

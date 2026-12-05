@@ -26,10 +26,10 @@ const usage = async (t: string) => (await db.query("select * from public.quota_u
 const alerts = async (dedupe?: string) =>
   (await db.query("select * from public.platform_alerts where kind = $1 and ($2::text is null or dedupe_key = $2) order by id", [KIND, dedupe ?? null])).rows;
 
-async function putObject(tenant: string, file: string, size: number) {
+async function putObject(tenant: string, file: string, size: number, bucket?: string) {
   await db.query(
-    "insert into storage.objects (bucket_id, name, metadata) values ((select id from storage.buckets order by id limit 1), $1, $2::jsonb)",
-    [`${tenant}/${file}`, JSON.stringify({ size })],
+    "insert into storage.objects (bucket_id, name, metadata) values (coalesce($3, (select id from storage.buckets where id <> 'platform-exports' order by id limit 1)), $1, $2::jsonb)",
+    [`${tenant}/${file}`, JSON.stringify({ size }), bucket ?? null],
   );
 }
 
@@ -84,6 +84,9 @@ describe("quota_usage", () => {
     expect(Number(ua.storage_bytes)).toBe(Number(base) + 1234);
     expect(Number(ub.storage_bytes)).toBeGreaterThanOrEqual(999_999);
     expect(Number(ub.storage_bytes)).not.toBe(Number(ua.storage_bytes));
+    // las exportaciones de plataforma no cuentan para el cupo
+    await putObject(A, "qa-export.zip", 5_000_000, "platform-exports");
+    expect((await usage(A)).storage_bytes).toBe(ua.storage_bytes);
     // una ONG sin nada devuelve ceros, no los números de otra
     expect(await usage(randomUUID())).toEqual({ staff: "0", members: "0", storage_bytes: "0" });
   }, T);
@@ -118,7 +121,7 @@ describe("raise_platform_alert", () => {
     expect(rows[0].count).toBe(20);
   }, T);
 
-  test("con otra ONG o dedupe distinto abre fila aparte; resuelta, abre una nueva", async () => {
+  test("con dedupe distinto (también de otra ONG) abre fila aparte; resuelta, abre una nueva", async () => {
     const raise = (tenant: string, dedupe: string) =>
       db.query("select public.raise_platform_alert($1, 'info', $2, $3, '{}'::jsonb)", [KIND, tenant, dedupe]);
     await raise(A, "test:x");
@@ -132,6 +135,15 @@ describe("raise_platform_alert", () => {
     await db.query("update public.platform_alerts set resolved_at = now() where kind = $1 and dedupe_key = 'test:x'", [KIND]);
     await raise(A, "test:x");
     expect((await alerts("test:x")).map((r) => r.count).sort()).toEqual([1, 2]);
+  }, T);
+
+  test("la severidad sube a critical y no baja", async () => {
+    const raise = (sev: string) => db.query("select public.raise_platform_alert($1, $2, $3, 'test:sev2', '{}'::jsonb)", [KIND, sev, A]);
+    await raise("warning");
+    await raise("critical");
+    await raise("info");
+    const r = (await alerts("test:sev2"))[0];
+    expect([r.severity, r.count]).toEqual(["critical", 3]);
   }, T);
 
   test("rechaza una severidad inválida", async () => {

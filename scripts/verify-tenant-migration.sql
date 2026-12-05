@@ -353,7 +353,7 @@ begin
      or not has_function_privilege('service_role', 'public.quota_usage(uuid)', 'execute')
      or not has_function_privilege('service_role', 'public.raise_platform_alert(text,text,uuid,text,jsonb)', 'execute')
      or (select count(*) from pg_proc where oid in ('public.quota_usage(uuid)'::regprocedure, 'public.raise_platform_alert(text,text,uuid,text,jsonb)'::regprocedure)
-           and prosecdef and proconfig is not null) <> 2 then
+           and prosecdef and array_to_string(proconfig, ',') like '%search_path=%') <> 2 then
     raise notice 'FAIL  quota_usage y raise_platform_alert: permisos distintos de solo service_role o sin security definer con search_path fijo (0049)'; fails := fails + 1;
   elsif (select prosecdef from pg_proc where oid = 'public.finance_account_balances()'::regprocedure)
      or has_function_privilege('anon', 'public.finance_account_balances()', 'execute')
