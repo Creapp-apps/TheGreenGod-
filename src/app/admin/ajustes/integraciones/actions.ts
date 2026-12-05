@@ -12,6 +12,8 @@ import {
   ID_NO_PERTENECE,
   INVALID_INPUT,
   META_NO_DISPONIBLE,
+  PAGINA_REQUERIDA,
+  WABA_REQUERIDA,
   ROTATE_FAILED,
   ROTATE_NEEDS_INTEGRATION,
   SAVE_FAILED,
@@ -100,20 +102,24 @@ export async function saveMetaIntegration(input: SaveMetaInput): Promise<Integra
 
   try {
     const current = await getIntegration(tenantId, "meta");
-    // Ausente = se conserva; "" = se borra; con valor = se reemplaza.
-    const publicIdentifiers: Record<string, string> = { ...(current?.publicIdentifiers ?? {}) };
+    // Ausente = se conserva; "" = se borra; con valor = se reemplaza. Solo se mandan los CAMBIOS: se mezclan al
+    // escribir, así un guardado concurrente de otros ids no se pisa.
+    const stored: Record<string, string> = { ...(current?.publicIdentifiers ?? {}) };
+    const set: Record<string, string> = {};
+    const del: string[] = [];
     for (const [field, key] of Object.entries(PUBLIC_KEYS) as [keyof typeof PUBLIC_KEYS, string][]) {
       const v = d[field];
       if (v === undefined) continue;
-      if (v === "") delete publicIdentifiers[key];
-      else publicIdentifiers[key] = v;
+      if (v === "") {
+        del.push(key);
+        delete stored[key];
+      } else set[key] = v;
     }
     const secrets: Record<string, string> = {};
     for (const f of ["appSecret", "verifyToken", "graphToken"] as const) if (d[f]) secrets[f] = d[f];
 
     // Propiedad de los ids: solo los que cambiaron se verifican contra Graph, con el token de ESTA ONG (el nuevo o el
     // guardado). Sin token no se pueden guardar ids. Todo esto va antes de escribir: si falla, no se toca nada.
-    const stored = current?.publicIdentifiers ?? {};
     const changed: Partial<Record<MetaIdField, string>> = {};
     for (const [field, key] of Object.entries(VERIFIED_KEYS) as [keyof typeof VERIFIED_KEYS, MetaIdField][]) {
       const v = d[field];
@@ -133,12 +139,13 @@ export async function saveMetaIntegration(input: SaveMetaInput): Promise<Integra
       if (!v.ok) {
         if (v.reason === "invalid_token") return { ok: false, error: TOKEN_INVALIDO };
         if (v.reason === "unavailable") return { ok: false, error: META_NO_DISPONIBLE };
+        if (v.reason === "missing_parent") return { ok: false, error: v.parent === "page_id" ? PAGINA_REQUERIDA : WABA_REQUERIDA };
         const field = (Object.entries(VERIFIED_KEYS).find(([, k]) => k === v.field)?.[0] ?? "phoneNumberId") as IdentifierField;
         return { ok: false, error: ID_NO_PERTENECE(field) };
       }
     }
 
-    await saveIntegration(tenantId, "meta", { publicIdentifiers, secrets });
+    await saveIntegration(tenantId, "meta", { identifierPatch: { set, delete: del }, secrets });
     invalidateIntegrationCache(tenantId);
     return { ok: true };
   } catch (e) {

@@ -164,6 +164,15 @@ export function isSecretUnreadableError(e: unknown): boolean {
 
 const SAVE_MAX_ATTEMPTS = 3;
 
+// Ids públicos: `publicIdentifiers` reemplaza el mapa entero (scripts de migración); `identifierPatch` aplica solo los
+// cambios (set/delete) sobre lo que haya guardado en el momento de escribir, en cada reintento, para no pisar lo que
+// otro guardado concurrente haya cambiado.
+export type SaveInput = {
+  publicIdentifiers?: Record<string, string>;
+  identifierPatch?: { set?: Record<string, string>; delete?: string[] };
+  secrets: Partial<SecretPayload>;
+};
+
 /**
  * Guarda con concurrencia optimista: lee la fila (y su updated_at), mezcla los secretos y escribe condicionando a
  * ese updated_at. Si otra escritura se coló en el medio no afecta filas: se relee, se vuelve a mezclar y se
@@ -173,7 +182,7 @@ const SAVE_MAX_ATTEMPTS = 3;
 export async function saveIntegration(
   tenantId: string,
   provider: IntegrationProvider,
-  input: { publicIdentifiers: Record<string, string>; secrets: Partial<SecretPayload> },
+  input: SaveInput,
 ): Promise<IntegrationRow> {
   try {
     for (let attempt = 0; attempt < SAVE_MAX_ATTEMPTS; attempt++) {
@@ -189,7 +198,7 @@ export async function saveIntegration(
 async function trySave(
   tenantId: string,
   provider: IntegrationProvider,
-  input: { publicIdentifiers: Record<string, string>; secrets: Partial<SecretPayload> },
+  input: SaveInput,
 ): Promise<IntegrationRow | null> {
   const existing = await readRow(tenantId, provider);
   const required = REQUIRED_SECRETS[provider];
@@ -208,8 +217,14 @@ async function trySave(
   const keys = Object.keys(merged);
   const complete = required.every((k) => merged[k]) && (required.length > 0 || keys.length > 0);
   const enc = keys.length > 0 ? encryptSecrets(tenantId, provider, merged) : null;
+  let publicIdentifiers: Record<string, string> = { ...input.publicIdentifiers };
+  if (input.identifierPatch) {
+    publicIdentifiers = { ...(input.publicIdentifiers ?? ((existing?.public_identifiers ?? {}) as Record<string, string>)) };
+    for (const k of input.identifierPatch.delete ?? []) delete publicIdentifiers[k];
+    Object.assign(publicIdentifiers, input.identifierPatch.set ?? {});
+  }
   const values = {
-    public_identifiers: input.publicIdentifiers,
+    public_identifiers: publicIdentifiers,
     secrets_encrypted: enc ? toPgBytea(enc.bytes) : null,
     key_version: enc ? enc.keyVersion : null,
     status: complete ? "connected" : "disconnected",

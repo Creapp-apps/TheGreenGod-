@@ -24,4 +24,10 @@ $$;
 revoke execute on function public.finance_account_balances() from public, anon;
 grant execute on function public.finance_account_balances() to authenticated, tenant_service;
 
+-- tenant_integrations: el waba_id no tenía índice único como phone_number_id, page_id e ig_user_id (0046): una última
+-- defensa en la base para que una cuenta de WhatsApp Business no esté en dos ONG. Reversa en el mismo bloque.
+create unique index if not exists tenant_integrations_waba_id_key
+  on public.tenant_integrations (provider, (public_identifiers ->> 'waba_id'))
+  where public_identifiers ->> 'waba_id' is not null;
+
 commit;

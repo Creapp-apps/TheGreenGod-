@@ -42,6 +42,10 @@ Ajustes → Integraciones verifica contra Graph, con el token de la propia ONG, 
    ```
    Si da más de 0, hay ONG nuevas: confirmar que TGG ya tiene su fila en `tenant_integrations` y que sus ids se cargaron antes de abrirles Ajustes.
 
+3. **Re-verificar los ids guardados antes de este cambio:** nunca se verificaron contra Graph. Para cada fila de `tenant_integrations` que no sea la de TGG, que la Presidencia de esa ONG vuelva a cargar sus ids en Ajustes (la verificación solo corre cuando un id cambia, así que hay que borrar el id y cargarlo de nuevo con el token vigente), o bien confirmar a mano que cada `phone_number_id`, `page_id`, `ig_user_id` y `waba_id` es de esa ONG. Mientras no se haga, un id sin verificar sigue guardado.
+
+La verificación es por tipo (un GET al propio id no prueba nada: las Páginas públicas responden a cualquier token): `page_id` debe figurar en `/me/accounts` (o ser `/me` con token de página); `ig_user_id`, ser el `instagram_business_account` de la Página; `waba_id`, responder `/{waba}/phone_numbers` con el token; `phone_number_id`, estar en los números de la WABA. Para Instagram hace falta la Página y para el número la WABA (nuevas en el mismo guardado, o ya guardadas).
+
 Mensajes que puede ver la Presidencia al guardar: "no pertenece a la cuenta de Meta de tu token" (id ajeno), "Meta rechazó el token" (vencido, códigos 190/10) y "No pudimos comunicarnos con Meta" (red/5xx; un reintento y 5 s de espera por id). El guardado de credenciales es sin carrera: lee `updated_at` y escribe condicionado; tras 3 intentos perdidos falla con `integrations_conflict` (se muestra "No pudimos guardar").
 
 ## Orden del cutover de TGG

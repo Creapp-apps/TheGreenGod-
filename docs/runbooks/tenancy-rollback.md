@@ -185,6 +185,7 @@ Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y s
 -- Reversa 0050: sin la función de saldos (la vista finance_account_balances de 0021 no se toca).
 begin;
 drop function if exists public.finance_account_balances();
+drop index if exists public.tenant_integrations_waba_id_key;
 delete from supabase_migrations.schema_migrations where version = '0050';
 commit;
 ```

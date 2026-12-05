@@ -45,6 +45,20 @@ describe("guardado de integraciones (base real)", () => {
     expect(rows.map((r) => r.tenant_id)).toEqual([A]);
   }, T);
 
+  test("dos ONG no pueden guardar el mismo waba_id (índice único)", async () => {
+    await svc.saveIntegration(A, "meta", { publicIdentifiers: { waba_id: "309876543210" }, secrets: FULL });
+    await expect(svc.saveIntegration(B, "meta", { publicIdentifiers: { waba_id: "309876543210" }, secrets: FULL })).rejects.toThrow(/duplicate key|23505|unique/i);
+  }, T);
+
+  test("guardados concurrentes de ids distintos conservan ambos", async () => {
+    await svc.saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    await Promise.all([
+      svc.saveIntegration(A, "meta", { identifierPatch: { set: { page_id: "100000001" } }, secrets: {} }),
+      svc.saveIntegration(A, "meta", { identifierPatch: { set: { ig_user_id: "200000002" } }, secrets: {} }),
+    ]);
+    expect((await svc.getIntegration(A, "meta"))?.publicIdentifiers).toEqual({ page_id: "100000001", ig_user_id: "200000002" });
+  }, T);
+
   test("guardado concurrente real no pierde secretos", async () => {
     await svc.saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
     await Promise.all([

@@ -178,6 +178,15 @@ describe("servicio de integraciones", () => {
     expect((await getIntegrationSecrets(A, "meta"))?.secrets).toEqual({ ...FULL, graphToken: "token-nuevo-AAAA", appSecret: "secret-nuevo-BBBB" });
   });
 
+  test("dos guardados concurrentes de ids distintos conservan ambos (el parche se mezcla al escribir)", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: { chat_number: "5491155551234" }, secrets: FULL });
+    await Promise.all([
+      saveIntegration(A, "meta", { identifierPatch: { set: { page_id: "100000001" } }, secrets: {} }),
+      saveIntegration(A, "meta", { identifierPatch: { set: { ig_user_id: "200000002" }, delete: ["chat_number"] }, secrets: {} }),
+    ]);
+    expect((await getIntegration(A, "meta"))?.publicIdentifiers).toEqual({ page_id: "100000001", ig_user_id: "200000002" });
+  });
+
   test("tras 3 intentos perdidos lanza integrations_conflict y el caché igual se invalida", async () => {
     await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
     const row = store.tenant_integrations[0];

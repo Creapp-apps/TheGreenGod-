@@ -78,15 +78,15 @@ describe("Ajustes → Integraciones: acciones", () => {
   test("campo secreto vacío conserva el guardado", async () => {
     const r = await saveMetaIntegration({ appSecret: "", verifyToken: undefined, graphToken: "  ", phoneNumberId: "555000111222" });
     expect(r).toEqual({ ok: true });
-    const input = h.saved[0][2] as { secrets: Record<string, string>; publicIdentifiers: Record<string, string> };
+    const input = h.saved[0][2] as { secrets: Record<string, string>; identifierPatch: { set: Record<string, string>; delete: string[] } };
     expect(input.secrets).toEqual({});
-    // lo que no vino se conserva; lo que vino se actualiza
-    expect(input.publicIdentifiers).toEqual({ ig_user_id: "17841400000000000", phone_number_id: "555000111222" });
+    // solo viajan los cambios (lo que no vino no se toca; se mezcla al escribir)
+    expect(input.identifierPatch).toEqual({ set: { phone_number_id: "555000111222" }, delete: [] });
   });
 
   test("un identificador enviado vacío se borra", async () => {
     await saveMetaIntegration({ igUserId: "" });
-    expect((h.saved[0][2] as { publicIdentifiers: Record<string, string> }).publicIdentifiers).toEqual({});
+    expect((h.saved[0][2] as { identifierPatch: unknown }).identifierPatch).toEqual({ set: {}, delete: ["ig_user_id"] });
   });
 
   test("appSecret con espacios o largo fuera de rango → error es-AR", async () => {
@@ -107,13 +107,13 @@ describe("Ajustes → Integraciones: acciones", () => {
     expect((await saveMetaIntegration({ phoneNumberId: "12ab" })).ok).toBe(false);
     expect((await saveMetaIntegration({ chatNumber: "123" })).ok).toBe(false);
     expect((await saveMetaIntegration({ chatNumber: "+54 9 11 5555-1234" })).ok).toBe(true);
-    expect((h.saved[0][2] as { publicIdentifiers: Record<string, string> }).publicIdentifiers.chat_number).toBe("5491155551234");
+    expect((h.saved[0][2] as { identifierPatch: { set: Record<string, string> } }).identifierPatch.set.chat_number).toBe("5491155551234");
   });
 
   test("phoneNumberId ya registrado por otra ONG → error es-AR sin revelar cuál ONG", async () => {
     h.saveError = new Error('integrations_save_failed: duplicate key value violates unique constraint "tenant_integrations_phone_number_id_key"');
     const r = await saveMetaIntegration(OK);
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/ya está (registrado|en uso)/) });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/No pudimos guardar ese identificador/) });
     expect(JSON.stringify(r)).not.toMatch(/duplicate|tenant_integrations|11111111/);
   });
 
@@ -181,5 +181,19 @@ describe("Ajustes → Integraciones: acciones", () => {
   test("integrations_conflict devuelve el mensaje genérico", async () => {
     h.saveError = new Error("integrations_conflict");
     expect(await saveMetaIntegration(OK)).toEqual({ ok: false, error: expect.stringMatching(/No pudimos guardar/) });
+  });
+
+  test("falta la Página o la WABA padre: mensaje claro, sin guardar", async () => {
+    h.verify = { ok: false, reason: "missing_parent", field: "ig_user_id", parent: "page_id" } as never;
+    expect(await saveMetaIntegration({ ...OK, igUserId: "17841499999999999" })).toEqual({ ok: false, error: expect.stringMatching(/página de Facebook/) });
+    h.verify = { ok: false, reason: "missing_parent", field: "phone_number_id", parent: "waba_id" } as never;
+    expect(await saveMetaIntegration(OK)).toEqual({ ok: false, error: expect.stringMatching(/WhatsApp Business/) });
+    expect(h.saved.length).toBe(0);
+  });
+
+  test("el mensaje de duplicado no revela que el id está en otra cuenta", async () => {
+    h.saveError = new Error("duplicate key value violates unique constraint");
+    const r = await saveMetaIntegration(OK);
+    expect(JSON.stringify(r)).not.toMatch(/otra cuenta|otra ONG|registrado/);
   });
 });
