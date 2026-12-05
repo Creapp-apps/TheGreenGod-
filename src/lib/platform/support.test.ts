@@ -56,8 +56,12 @@ function from(table: string) {
   return b;
 }
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from }) }));
-const recordAudit = vi.fn(async (..._a: unknown[]) => {});
-vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => recordAudit(...a) }));
+// el fake de la auditoría escribe en platform_audit_log (support.ts consulta si ya auditó este minuto)
+const recordAudit = vi.fn(async (...a: unknown[]) => {
+  const e = a[0] as { action: string; tenantId?: string; meta?: { grant_id?: string } };
+  (tables.platform_audit_log ??= []).push({ action: e.action, tenant_id: e.tenantId, "meta->>grant_id": e.meta?.grant_id, at: new Date().toISOString() });
+});
+vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => recordAudit(...a), assertAuditReasonSafe: () => {} }));
 vi.mock("./alerts", () => ({ listAlerts: vi.fn(async () => [{ kind: "auth.ban_sync", severity: "critical", count: 2, meta: { secreto: "x" }, tenantId: A, id: 1 }]) }));
 vi.mock("./admin", () => ({
   getTenantDetail: vi.fn(async (id: string) => ({
@@ -143,12 +147,32 @@ describe("diagnóstico", () => {
     for (const t of SUPPORT_COUNT_TABLES) tables[t] = [{ tenant_id: A, first_name: "Socio", dni: "123", body: "mensaje" }];
   });
 
-  test("entra con grant vigente y audita cada lectura", async () => {
+  const reads = () => recordAudit.mock.calls.filter((c) => (c[0] as { action: string }).action === "support.diagnostics.read");
+
+  test("entra con grant vigente y refrescar dos veces en un minuto audita una sola vez", async () => {
     const g = await grantFor(A);
     recordAudit.mockClear();
     await getSupportDiagnostics(owner, A, g);
     await getSupportDiagnostics(owner, A, g);
-    expect(recordAudit.mock.calls.filter((c) => (c[0] as { action: string }).action === "support.diagnostics.read")).toHaveLength(2);
+    expect(reads()).toHaveLength(1);
+  });
+
+  test("pasado el minuto vuelve a auditar; otro grant audita aparte", async () => {
+    const g = await grantFor(A);
+    recordAudit.mockClear();
+    await getSupportDiagnostics(owner, A, g);
+    for (const r of tables.platform_audit_log) r.at = new Date(Date.now() - 61_000).toISOString();
+    await getSupportDiagnostics(owner, A, g);
+    expect(reads()).toHaveLength(2);
+    const g2 = await grantFor(A);
+    await getSupportDiagnostics(owner, A, g2);
+    expect(reads()).toHaveLength(3);
+  });
+
+  test("con auditoría caída no devuelve datos", async () => {
+    const g = await grantFor(A);
+    recordAudit.mockRejectedValueOnce(new Error("audit_failed"));
+    await expect(getSupportDiagnostics(owner, A, g)).rejects.toThrow("audit_failed");
   });
 
   test("grant vencido o revocado no entra", async () => {

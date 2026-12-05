@@ -16,6 +16,8 @@ import { cleanupIdorFixtures, IDOR_ALLOWED_TASKS, IDOR_CASES, IDOR_CURRENT_TASK,
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", async () => (await import("./app-harness")).nextHeadersMock);
 vi.mock("next/cache", async () => (await import("./app-harness")).nextCacheMock);
+// La propiedad de los ids de Meta se prueba en integrations-save/verify-meta.test; acá solo importa el aislamiento por ONG (sin llamar a Graph).
+vi.mock("@/lib/integrations/verify-meta", async (orig) => ({ ...(await orig<object>()), verifyMetaOwnership: async () => ({ ok: true }) }));
 vi.mock("next/server", async (orig) => (await import("./app-harness")).nextServerMock(await orig<object>()));
 
 const T = 240_000;
@@ -60,6 +62,18 @@ describe("inventario de entrypoints (parser de TypeScript sobre src/)", () => {
 
   test("los casos public/platform/fixed-tenant traen su justificación", () => {
     expect(problems().noReason).toEqual([]);
+  });
+
+  test("cada caso `platform` apunta a platform-roles.db.test.ts y esa prueba ejecuta la acción de verdad", () => {
+    const roles = fs.readFileSync(path.join(__dirname, "platform-roles.db.test.ts"), "utf8");
+    const bad: string[] = [];
+    for (const [id, c] of Object.entries(IDOR_CASES)) {
+      if (c.kind !== "platform") continue;
+      const action = id.split("#")[1];
+      if (!c.reason.includes("platform-roles.db.test.ts")) bad.push(`${id}: la razón no cita platform-roles.db.test.ts`);
+      if (!roles.includes(`${action}`)) bad.push(`${id}: platform-roles.db.test.ts no ejecuta ${action}`);
+    }
+    expect(bad).toEqual([]);
   });
 
   test("un `public` no importa guardas de sesión y la razón de public/webhook/cron nombra el mecanismo de protección (≥ 40 caracteres)", () => {

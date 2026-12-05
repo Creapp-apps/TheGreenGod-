@@ -39,7 +39,20 @@ function builder() {
   };
   return b;
 }
-vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: () => builder() }) }));
+/** Fake de la RPC raise_platform_alert (0049): abre o suma a la abierta con la misma clave, en una sola operación. */
+function rpc(name: string, a: { p_kind: string; p_severity: string; p_tenant: string | null; p_dedupe: string; p_meta: unknown }) {
+  if (name !== "raise_platform_alert") return Promise.resolve({ data: null, error: { code: "42883" } });
+  const open = rows.find((r) => r.dedupe_key === a.p_dedupe && r.resolved_at === null);
+  if (open) {
+    open.count += 1;
+    if (a.p_severity === "critical") open.severity = "critical";
+  } else {
+    rows.push({ id: nextId++, tenant_id: a.p_tenant, kind: a.p_kind, severity: a.p_severity, dedupe_key: a.p_dedupe, count: 1, last_at: "now", resolved_at: null, meta: a.p_meta });
+  }
+  return Promise.resolve({ data: null, error: null });
+}
+const rpcSpy = vi.fn(rpc);
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: () => builder(), rpc: rpcSpy }) }));
 const recordAudit = vi.fn(async () => {});
 vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => (recordAudit as (...x: unknown[]) => Promise<void>)(...a) }));
 
@@ -49,6 +62,7 @@ const actor = { id: "11111111-1111-4111-8111-111111111111", role: "owner" as con
 beforeEach(() => {
   rows = [];
   nextId = 1;
+  rpcSpy.mockReset().mockImplementation(rpc);
   recordAudit.mockClear();
   resetRaisedAlerts();
 });
@@ -78,6 +92,21 @@ describe("raiseAlert", () => {
     await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" });
     await resolveAlert(rows[0].id, actor);
     expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ actor, action: "alert.resolve" }));
+  });
+  test("usa la RPC y 20 llamadas simultáneas dejan count 20", async () => {
+    await Promise.all(Array.from({ length: 20 }, () => raiseAlert({ kind: "a", severity: "warning", dedupeKey: "k1" })));
+    expect(rpcSpy).toHaveBeenCalledTimes(20);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].count).toBe(20);
+  });
+  test("un error de la RPC falla con alert_failed", async () => {
+    rpcSpy.mockResolvedValueOnce({ data: null, error: { code: "XX000" } });
+    await expect(raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" })).rejects.toThrow("alert_failed");
+  });
+  test("rechaza un reason con PII sin devolver el valor", async () => {
+    const e = await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1", reason: "ana@example.com" }).catch((x: Error) => x);
+    expect((e as Error).message).toBe("alert_reason_pii");
+    expect(rpcSpy).not.toHaveBeenCalled();
   });
   test("rechaza meta con un email", async () => {
     await expect(raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1", meta: { quien: "ana@example.com" } })).rejects.toThrow("alert_meta_pii");
@@ -114,19 +143,36 @@ describe("raiseTenantAlert (desde el camino principal)", () => {
     expect(rows[0].tenant_id).toBe(T1);
   });
 
-  test("raise → resolver → a los 5 minutos el mismo problema abre una alerta nueva (antes, no)", async () => {
+  test("resolver una alerta limpia el memo y la siguiente reabre; sin resolver, el memo evita la RPC", async () => {
+    const a = { kind: "integration_unreadable", severity: "critical" as const, tenantId: T1 };
+    await raiseTenantAlert(a);
+    await raiseTenantAlert(a);
+    expect(rpcSpy).toHaveBeenCalledTimes(1); // memo
+    await resolveAlert(rows[0].id, { id: "11111111-1111-4111-8111-111111111111", role: "owner" });
+    await raiseTenantAlert(a);
+    expect(rpcSpy).toHaveBeenCalledTimes(2);
+    expect(rows.filter((r) => !r.resolved_at)).toHaveLength(1);
+  });
+
+  test("si la RPC falla no se memoiza: el siguiente evento reintenta", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    rpcSpy.mockResolvedValueOnce({ data: null, error: { code: "XX000" } });
+    const a = { kind: "k", severity: "warning" as const, tenantId: T1 };
+    await raiseTenantAlert(a);
+    await raiseTenantAlert(a);
+    expect(rpcSpy).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveLength(1);
+    err.mockRestore();
+  });
+
+  test("el memo vence al minuto", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const a = { kind: "integration_unreadable", severity: "critical" as const, tenantId: T1 };
+      const a = { kind: "k", severity: "warning" as const, tenantId: T1 };
       await raiseTenantAlert(a);
-      expect(rows).toHaveLength(1);
-      await resolveAlert(rows[0].id, { id: "11111111-1111-4111-8111-111111111111", role: "owner" });
-      vi.setSystemTime(Date.now() + 60_000);
+      vi.setSystemTime(Date.now() + 61_000);
       await raiseTenantAlert(a);
-      expect(rows.filter((r) => !r.resolved_at)).toHaveLength(0); // dentro de la ventana: no consulta la base
-      vi.setSystemTime(Date.now() + 5 * 60_000);
-      await raiseTenantAlert(a);
-      expect(rows.filter((r) => !r.resolved_at)).toHaveLength(1);
+      expect(rpcSpy).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

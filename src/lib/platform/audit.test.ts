@@ -22,6 +22,20 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe("recordAudit: PII en el motivo", () => {
+  test("rechaza un reason con email, teléfono, token o DNI sin escribir ni devolver el valor", async () => {
+    for (const reason of ["pidió ana@example.com", "llamó al 11 5555-1234", "token eyJabcdefghij", "dni 30123456"]) {
+      const e = await recordAudit({ actor, action: "x.y", reason }).catch((x: Error) => x);
+      expect((e as Error).message).toBe("audit_reason_pii");
+    }
+    expect(insert).not.toHaveBeenCalled();
+  });
+  test("acepta un motivo normal", async () => {
+    await recordAudit({ actor, action: "x.y", reason: "pedido de la ONG por ticket 123" });
+    expect(insert).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("recordAudit", () => {
   test("inserta la fila con actor, ONG, acción, motivo, ip y meta", async () => {
     await recordAudit({ actor, tenantId: TENANT, action: "tenant.status.suspended", reason: "falta de pago", ip: "10.0.0.1", meta: { to: "suspended", days: 90, ok: true } });

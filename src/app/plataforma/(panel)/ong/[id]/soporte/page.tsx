@@ -14,7 +14,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleString("es-AR");
 function Diagnostics({ d }: { d: SupportDiagnostics }) {
   return (
     <Section title="Diagnóstico (solo lectura)">
-      <p className="text-xs text-pub-muted">Vence {fmt(d.grant.expiresAt)}. Cada lectura queda auditada. No incluye registros de socios, pacientes ni mensajes.</p>
+      <p className="text-xs text-pub-muted">Vence {fmt(d.grant.expiresAt)}. La lectura queda auditada (una vez por minuto). No incluye registros de socios, pacientes ni mensajes.</p>
       <dl className="grid gap-1 text-sm">
         <div>Estado: {d.tenant.status} · Plan: {d.tenant.plan ?? "sin plan"}</div>
         <div>

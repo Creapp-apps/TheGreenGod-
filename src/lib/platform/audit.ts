@@ -1,7 +1,7 @@
 import "server-only";
 import { createPlatformClient } from "@/lib/platform/db";
 import type { PlatformRole } from "@/lib/platform/auth";
-import { findPiiInMeta, type SafeMeta } from "./pii";
+import { findPiiInMeta, findPiiInText, type SafeMeta } from "./pii";
 
 // Registro de auditoría de plataforma (platform_audit_log, solo agregado, solo service_role). El `meta` no lleva
 // emails, teléfonos ni tokens (se rechaza); el motivo se guarda pero NUNCA se escribe en la consola.
@@ -23,10 +23,16 @@ export function assertAuditMetaSafe(meta: Record<string, unknown> | undefined): 
   if (findPiiInMeta(meta) !== null) throw new Error("audit_meta_pii");
 }
 
+/** Lanza `audit_reason_pii` si el motivo parece traer un email, teléfono, token o DNI (no devuelve el valor). */
+export function assertAuditReasonSafe(reason: string | undefined): void {
+  if (reason !== undefined && findPiiInText(reason)) throw new Error("audit_reason_pii");
+}
+
 /** Agrega una fila al registro. Lanza si el meta no es seguro o si la base falla (el llamador decide qué hacer). */
 export async function recordAudit(entry: AuditEntry): Promise<void> {
   if (!entry.action || !entry.action.trim()) throw new Error("audit_invalid");
   assertAuditMetaSafe(entry.meta);
+  assertAuditReasonSafe(entry.reason);
   const { error } = await createPlatformClient()
     .from("platform_audit_log")
     .insert({

@@ -3,13 +3,14 @@ import { createPlatformClient } from "@/lib/platform/db";
 import type { PlatformRole } from "@/lib/platform/auth";
 import { recordAudit } from "./audit";
 import { can } from "./capability-table";
-import { findPiiInMeta, type SafeMeta } from "./pii";
+import type { Json } from "@/types/database.types";
+import { findPiiInMeta, findPiiInText, type SafeMeta } from "./pii";
 
 // Alertas persistentes de plataforma (platform_alerts). Mientras haya una abierta con el mismo dedupeKey, una alerta
 // nueva solo suma al contador; al resolverla, la siguiente abre una fila nueva.
 
 export type AlertSeverity = "info" | "warning" | "critical";
-export type RaiseAlert = { kind: string; severity: AlertSeverity; tenantId?: string; dedupeKey: string; meta?: SafeMeta };
+export type RaiseAlert = { kind: string; severity: AlertSeverity; tenantId?: string; dedupeKey: string; meta?: SafeMeta; /** Texto libre opcional: se revisa (sin PII) y no se guarda. */ reason?: string };
 export type PlatformAlert = {
   id: number;
   at: string;
@@ -23,40 +24,22 @@ export type PlatformAlert = {
   meta: Record<string, unknown>;
 };
 
-const MAX_ATTEMPTS = 4;
-const UNIQUE_VIOLATION = "23505";
-
+/**
+ * Levanta (o suma a) una alerta con UNA sola sentencia en la base (RPC raise_platform_alert, 0049): 20 llamadas
+ * simultáneas con la misma clave dejan una fila con count 20, sin leer-y-escribir desde acá.
+ */
 export async function raiseAlert(a: RaiseAlert): Promise<void> {
   if (!a.kind.trim() || !a.dedupeKey.trim()) throw new Error("alert_invalid");
+  if (a.reason !== undefined && findPiiInText(a.reason)) throw new Error("alert_reason_pii"); // sin devolver el valor
   if (findPiiInMeta(a.meta) !== null) throw new Error("alert_meta_pii");
-  const db = createPlatformClient();
-  for (let i = 0; i < MAX_ATTEMPTS; i++) {
-    const open = await db.from("platform_alerts").select("id, count").eq("dedupe_key", a.dedupeKey).is("resolved_at", null).maybeSingle();
-    if (open.error) throw new Error("alert_failed");
-    if (open.data) {
-      // optimista: si otro la sumó en el medio, el count ya no coincide y se reintenta
-      const upd = await db
-        .from("platform_alerts")
-        .update({ count: open.data.count + 1, last_at: new Date().toISOString() })
-        .eq("id", open.data.id)
-        .eq("count", open.data.count)
-        .is("resolved_at", null)
-        .select("id");
-      if (upd.error) throw new Error("alert_failed");
-      if (upd.data && upd.data.length > 0) return;
-      continue;
-    }
-    const ins = await db.from("platform_alerts").insert({
-      kind: a.kind,
-      severity: a.severity,
-      tenant_id: a.tenantId ?? null,
-      dedupe_key: a.dedupeKey,
-      meta: a.meta ?? {},
-    });
-    if (!ins.error) return;
-    if (ins.error.code !== UNIQUE_VIOLATION) throw new Error("alert_failed"); // carrera: otra abrió la misma, se suma
-  }
-  throw new Error("alert_failed");
+  const { error } = await createPlatformClient().rpc("raise_platform_alert", {
+    p_kind: a.kind,
+    p_severity: a.severity,
+    p_tenant: (a.tenantId ?? null) as unknown as string, // la función acepta null (alerta global)
+    p_dedupe: a.dedupeKey,
+    p_meta: (a.meta ?? {}) as Json,
+  });
+  if (error) throw new Error("alert_failed");
 }
 
 export async function listAlerts(filter: { open?: boolean; tenantId?: string; limit?: number } = {}): Promise<PlatformAlert[]> {
@@ -86,9 +69,10 @@ export async function resolveAlert(id: number, actor: { id: string; role: Platfo
     .update({ resolved_at: new Date().toISOString() })
     .eq("id", id)
     .is("resolved_at", null)
-    .select("id, tenant_id");
+    .select("id, tenant_id, dedupe_key");
   if (error) throw new Error("alert_failed");
   if (!data || data.length === 0) return; // ya resuelta o inexistente: idempotente
+  if (data[0].dedupe_key) raised.delete(data[0].dedupe_key); // la siguiente alerta de este tipo reabre una fila nueva
   await recordAudit({ actor, tenantId: data[0].tenant_id ?? undefined, action: "alert.resolve", meta: { alert_id: id } });
 }
 
@@ -98,10 +82,14 @@ export async function resolveAlert(id: number, actor: { id: string; role: Platfo
 export const alertDay = (now: Date = new Date()): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(now);
 
-/** Claves ya levantadas en este proceso en los últimos minutos: evita una consulta a la base por cada evento (p. ej. cada mensaje sobre el 80 %). */
+/**
+ * Claves que la base CONFIRMÓ en este proceso hace menos de RAISED_TTL_MS: evita una llamada por cada evento (p. ej. cada
+ * mensaje sobre el 80 %). Solo se guarda tras una RPC exitosa y resolveAlert la limpia (misma instancia); en otras
+ * instancias vence sola.
+ */
 const RAISED_MAX = 500;
 /** Vigencia de la memoria: corta, para que un problema que el owner ya resolvió y sigue pasando vuelva a abrir la alerta. */
-export const RAISED_TTL_MS = 5 * 60_000;
+export const RAISED_TTL_MS = 60_000;
 let raised = new Map<string, number>();
 /** Solo para tests. */
 export const resetRaisedAlerts = () => {
@@ -120,7 +108,7 @@ export type TenantAlertInput = {
 /**
  * Levanta una alerta de una ONG con dedupe por tipo + ONG + día (`<kind>:<tenant>:<yyyy-mm-dd>[:<scope>]`) y NUNCA lanza:
  * si falla (base caída, meta rechazado) solo registra el error, sin secretos ni datos del evento. Quien llama sigue su camino.
- * Un mismo proceso no vuelve a consultar la base por una clave que ya levantó hoy (el contador exacto vive en la base).
+ * Un mismo proceso no vuelve a llamar a la base por una clave que ya confirmó hace menos de un minuto.
  */
 export async function raiseTenantAlert(a: TenantAlertInput): Promise<void> {
   try {

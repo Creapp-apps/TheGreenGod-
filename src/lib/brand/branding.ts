@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { raiseTenantAlert } from "@/lib/platform/alerts";
 import { getTenantNameById } from "@/lib/platform/tenants";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getTenant } from "@/lib/tenant/current";
@@ -118,7 +119,7 @@ async function readRow(tenantId: string): Promise<BrandingRow | null> {
       "display_name,tagline,logo_mark_path,logo_wordmark_path,favicon_path,og_image_path,color_primary,color_primary_dark,color_tint,color_accent,color_night,color_on_night,color_on_night_dim,color_line,color_mist,color_ink,color_muted",
     )
     .maybeSingle();
-  if (error) throw new Error(`tenant_branding: ${error.message}`);
+  if (error) throw new Error(`tenant_branding: ${error.code ?? ""} ${error.message}`.trim());
   return (data as BrandingRow | null) ?? null;
 }
 
@@ -130,6 +131,12 @@ export async function readBrandLogoPaths(tenantId: string): Promise<Record<Brand
   return out;
 }
 
+/** ¿El error es de tabla o columna inexistente (esquema sin migrar)? PostgREST: PGRST205 / 42P01 / 42703. */
+function isMissingBrandingTable(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : "";
+  return /PGRST20[0-9]|42P01|42703|schema cache|does not exist/i.test(msg);
+}
+
 /** Lee y arma la marca de `tenantId`. Una denegación de ONG (inactiva, sin firma) se relanza; otro error → marca base. */
 async function loadBranding(tenantId: string, tenantName: () => Promise<string>): Promise<Branding> {
   let row: BrandingRow | null = null;
@@ -138,6 +145,10 @@ async function loadBranding(tenantId: string, tenantName: () => Promise<string>)
   } catch (e) {
     rethrowTenantDenial(e);
     console.error("[marca] no se pudo leer tenant_branding", e);
+    // Si falta la tabla (migración 0045 sin aplicar) la marca base tapa el problema: se avisa a la plataforma.
+    if (isMissingBrandingTable(e)) {
+      await raiseTenantAlert({ kind: "branding_table_missing", severity: "critical", tenantId, scope: "tenant_branding", meta: { table: "tenant_branding" } });
+    }
   }
   const name = text(row?.display_name) ?? (await tenantName());
   const storage = getTenantStorage(tenantId);

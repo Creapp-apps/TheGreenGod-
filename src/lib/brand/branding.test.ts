@@ -15,6 +15,8 @@ vi.mock("@/lib/tenant/storage", () => ({
     },
   }),
 }));
+const alertSpy = vi.hoisted(() => vi.fn(async (_a: unknown) => {}));
+vi.mock("@/lib/platform/alerts", () => ({ raiseTenantAlert: (a: unknown) => alertSpy(a) }));
 const names = vi.hoisted(() => ({ calls: [] as string[], fail: false }));
 vi.mock("@/lib/platform/tenants", () => ({
   getTenantNameById: async (id: string) => {
@@ -175,6 +177,36 @@ describe("getBranding / getBrandingForTenant (por pedido, con getTenantDb de la 
     expect((await getBrandingForTenant(TENANT_A)).displayName).toBe("Propia");
     expect(names.calls).toEqual([]);
     expect((await getBrandingForTenant(PLATFORM_TENANT_ID)).displayName).toBe("MiONG");
+  });
+});
+
+describe("loadBranding con la tabla de marca ausente (0045)", () => {
+  const dbWith = (message: string, code?: string) =>
+    ({ tenantId: TENANT_A, from: () => ({ select: () => ({ maybeSingle: async () => ({ data: null, error: { message, code } }) }) }) }) as never;
+
+  test("levanta alerta cuando falta la tabla de branding y sigue con la marca base", async () => {
+    resetReqCtx(dbWith("Could not find the table 'public.tenant_branding' in the schema cache", "PGRST205"), TENANT_A);
+    alertSpy.mockClear();
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const b = await getBranding();
+      expect(b.palette).toEqual(BASE_PALETTE);
+      expect(alertSpy).toHaveBeenCalledWith(expect.objectContaining({ kind: "branding_table_missing", tenantId: TENANT_A, severity: "critical" }));
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  test("otro error de lectura no levanta esa alerta", async () => {
+    resetReqCtx(dbWith("timeout", "57014"), TENANT_A);
+    alertSpy.mockClear();
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await getBranding();
+      expect(alertSpy).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import type { PlatformRole } from "@/lib/platform/auth";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getTenantDetail } from "./admin";
 import { listAlerts } from "./alerts";
-import { recordAudit } from "./audit";
+import { assertAuditReasonSafe, recordAudit } from "./audit";
 import { can } from "./capability-table";
 
 // Soporte de solo lectura con acceso temporal (Fase 6). Apagado por defecto: la ONG (su Presidente) lo habilita; un
@@ -14,6 +14,8 @@ import { can } from "./capability-table";
 // Tablas de plataforma: se leen y escriben con el cliente de plataforma y el tenantId explícito.
 
 export const MAX_GRANT_MINUTES = 60;
+/** Ventana de la auditoría de lecturas del diagnóstico: una fila por acceso y minuto. */
+const DIAGNOSTICS_AUDIT_WINDOW_MS = 60_000;
 const MIN_REASON = 10;
 const MAX_REASON = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -102,6 +104,7 @@ export async function requestSupportGrant(actor: Actor, tenantId: string, reason
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_GRANT_MINUTES) throw new SupportError("minutes_invalid");
   const why = (typeof reason === "string" ? reason : "").trim();
   if (why.length < MIN_REASON || why.length > MAX_REASON) throw new SupportError("reason_invalid");
+  assertAuditReasonSafe(why); // antes de guardarlo en el acceso
   const db = createPlatformClient();
   const t = await db.from("tenants").select("id").eq("id", id).maybeSingle();
   if (t.error) throw new Error("support_read_failed");
@@ -175,8 +178,22 @@ export async function getSupportDiagnostics(actor: Actor, tenantId: string, gran
     .maybeSingle();
   if (g.error) throw new Error("support_read_failed");
   if (!g.data || !(await isSupportEnabled(id))) throw new SupportError("grant_invalid");
-  // cada lectura se audita ANTES de devolver: si la auditoría falla, no se entrega nada
-  await recordAudit({ actor, tenantId: id, action: "support.diagnostics.read", meta: { grant_id: gid } });
+  // la lectura se audita ANTES de devolver (si la auditoría falla, no se entrega nada), pero una sola vez por acceso y
+  // minuto: refrescar el diagnóstico dentro del minuto reutiliza la auditoría ya escrita (se consulta en la base, así
+  // vale entre instancias).
+  const since = new Date(Date.now() - DIAGNOSTICS_AUDIT_WINDOW_MS).toISOString();
+  const recent = await db
+    .from("platform_audit_log")
+    .select("id")
+    .eq("action", "support.diagnostics.read")
+    .eq("tenant_id", id)
+    .eq("meta->>grant_id", gid)
+    .gt("at", since)
+    .limit(1);
+  if (recent.error) throw new Error("support_read_failed");
+  if ((recent.data ?? []).length === 0) {
+    await recordAudit({ actor, tenantId: id, action: "support.diagnostics.read", meta: { grant_id: gid } });
+  }
 
   const tenant = await getTenantDetail(id);
   if (!tenant) throw new SupportError("tenant_not_found");

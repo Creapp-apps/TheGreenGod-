@@ -29,3 +29,13 @@ export function findPiiInMeta(meta: Record<string, unknown> | undefined): string
   }
   return null;
 }
+
+// DNI argentino: 7 u 8 dígitos solos o con puntos (12.345.678)
+const DNI = /(?<![\d.])(?:\d{1,2}\.\d{3}\.\d{3}|\d{7,8})(?![\d])/;
+
+/** ¿El texto libre (motivo) parece traer un email, teléfono, token o DNI? Nunca devuelve el valor. */
+export function findPiiInText(text: string): boolean {
+  if (typeof text !== "string") return false;
+  const s = text.replace(UUID, "");
+  return EMAIL.test(s) || PHONE.test(s) || TOKEN.test(s) || DNI.test(s);
+}

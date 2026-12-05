@@ -7,7 +7,7 @@ import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getQuotaSummary, type QuotaKind } from "@/lib/usage/quotas";
 import { getUsageSummary, type UsageMetric } from "@/lib/usage/usage";
 import { raiseAlert } from "./alerts";
-import { recordAudit } from "./audit";
+import { assertAuditReasonSafe, recordAudit } from "./audit";
 import { can, type Capability } from "./capability-table";
 import { invalidateTenantCaches } from "./invalidate";
 
@@ -253,6 +253,7 @@ export async function changeTenantStatus(
   if (!UUID.test(tenantId)) throw new Error("tenant_not_found");
   const why = reason.trim();
   if (!why) throw new Error("reason_required");
+  assertAuditReasonSafe(why); // antes del cambio: el motivo se guarda en tenants y en la auditoría
   const db = createPlatformClient();
   const before = await db.from("tenants").select("status").eq("id", tenantId).maybeSingle();
   const from = (before.data as { status?: string } | null)?.status;

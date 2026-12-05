@@ -68,7 +68,7 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
   },
   "src/lib/platform/alerts.ts::raised": {
     class: "clave_con_tenant_id",
-    why: "Claves de dedupe ya levantadas en este proceso (`tipo:tenantId:día[:alcance]`, vencen a los 5 min, tope 500); solo evita consultar la base en cada evento, no guarda datos de la ONG ni cambia lo que se muestra.",
+    why: "Claves de dedupe ya levantadas en este proceso (`tipo:tenantId:día[:alcance]`, vencen al minuto y se limpian al resolver la alerta, tope 500; solo se guardan tras confirmar la base); solo evita llamar a la base en cada evento, no guarda datos de la ONG ni cambia lo que se muestra.",
   },
   "src/lib/integrations/service.ts::generations": {
     class: "clave_con_tenant_id",

@@ -61,7 +61,7 @@ vi.mock("@/lib/platform/db", () => ({
 const recordAudit = vi.fn(async (..._a: unknown[]) => {
   calls.push("audit");
 });
-vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => recordAudit(...a) }));
+vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => recordAudit(...a), assertAuditReasonSafe: () => {} }));
 const invalidateTenantCaches = vi.fn((_id: string) => {
   calls.push("invalidate");
 });

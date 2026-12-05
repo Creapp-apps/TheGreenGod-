@@ -613,6 +613,10 @@ const expectNull = (o: Outcome) => {
 const expectVoid = (o: Outcome) => {
   if (o.kind !== "value" || o.value !== undefined) fail("se esperaba void sin efecto", o);
 };
+/** setMemberStatus devuelve null (sin cupo: "cupo_socios"): una denegación no devuelve "cupo_socios" ni cambia nada. */
+const expectVoidOrNull = (o: Outcome) => {
+  if (o.kind !== "value" || (o.value !== undefined && o.value !== null)) fail("se esperaba void/null sin efecto", o);
+};
 const photoFormOf = (name: string) => {
   const f = new FormData();
   f.set(name, new File([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])], "x.webp", { type: "image/webp" }));
@@ -769,7 +773,7 @@ Object.assign(IDOR_CASES, {
     foreignIds: foreignOf("members"),
     expectDenied: expectNoEncontrado,
   },
-  [`${SOC}#setMemberStatus`]: { kind: "by-id", run: async (_h, id) => (await socios()).setMemberStatus(id, "inactivo"), foreignIds: foreignOf("members"), expectDenied: expectVoid },
+  [`${SOC}#setMemberStatus`]: { kind: "by-id", run: async (_h, id) => (await socios()).setMemberStatus(id, "inactivo"), foreignIds: foreignOf("members"), expectDenied: expectVoidOrNull },
   [`${SOC}#deleteMember`]: { kind: "by-id", run: async (_h, id) => (await socios()).deleteMember(id), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
   [`${SOC_PAGE}.onSubmit`]: {
     kind: "by-id",
@@ -777,7 +781,7 @@ Object.assign(IDOR_CASES, {
     foreignIds: foreignOf("members"),
     expectDenied: expectNoEncontrado,
   },
-  [`${SOC_PAGE}.toggleStatus`]: { kind: "by-id", run: async (_h, id) => (await socios()).setMemberStatus(id, "activo"), foreignIds: foreignOf("members"), expectDenied: expectVoid },
+  [`${SOC_PAGE}.toggleStatus`]: { kind: "by-id", run: async (_h, id) => (await socios()).setMemberStatus(id, "activo"), foreignIds: foreignOf("members"), expectDenied: expectVoidOrNull },
   [`${SOC_NEW}.onSubmit`]: {
     kind: "no-id",
     run: run("nso", async (h) => (await socios()).createMember(memberInput(h, uniq()) as never)),
@@ -1981,7 +1985,7 @@ Object.assign(IDOR_CASES, {
 // el input; ninguna toma el tenantId de la sesión de una ONG.
 const PANEL = "src/app/plataforma/(panel)";
 const panelReason = (what: string) =>
-  `${what}: fuera del host de plataforma o sin sesión aal2 de superadmin con la capacidad responde redirect/404 antes de leer el input, así que B, C y _platform quedan intactos (se ejecuta de verdad, con superadmin real en aal2, en platform-roles.db.test.ts)`;
+  `${what}: fuera del host de plataforma o sin sesión aal2 de superadmin con la capacidad responde redirect/404 antes de leer el input, así que B, C y _platform quedan intactos. Se ejecuta de verdad en supabase/tests/isolation/platform-roles.db.test.ts ("matriz rol × acción"): un support y un readonly reales (h.platformAdmin) reciben 404 y el estado completo de plataforma no cambia (ni una fila de auditoría); con la capacidad, anda y audita con su rol`;
 Object.assign(IDOR_CASES, {
   [`${PANEL}/ong/[id]/actions.ts#changeStatusAction`]: { kind: "platform", reason: panelReason("changeStatusAction (tenants:write)") },
   [`${PANEL}/ong/[id]/actions.ts#assignPlanAction`]: { kind: "platform", reason: panelReason("assignPlanAction (tenants:write)") },
