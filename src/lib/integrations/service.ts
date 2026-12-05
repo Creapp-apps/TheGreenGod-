@@ -1,0 +1,200 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { createPlatformClient } from "@/lib/platform/db";
+import {
+  decryptSecrets,
+  encryptSecrets,
+  fromPgBytea,
+  last4,
+  toPgBytea,
+  type IntegrationProvider,
+  type SecretPayload,
+} from "@/lib/crypto/integration-secrets";
+import type { Database } from "@/types/database.types";
+
+// Servicio de integraciones por ONG (tenant_integrations, tabla de plataforma). Cada operación recibe el tenantId
+// de la sesión o de la fila ya resuelta y filtra por él; nunca sale de input del usuario. Los secretos se descifran
+// solo acá, para módulos de servidor; la fila pública (IntegrationRow) solo trae los últimos 4 de cada uno.
+
+export type IntegrationStatus = "connected" | "disconnected" | "error";
+
+export type IntegrationRow = {
+  id: string;
+  tenantId: string;
+  provider: IntegrationProvider;
+  webhookKey: string;
+  publicIdentifiers: Record<string, string>;
+  status: IntegrationStatus;
+  hasSecrets: boolean;
+  secretHints: Record<string, string>;
+  lastOkAt: string | null;
+  lastErrorAt: string | null;
+  lastPolledAt: string | null;
+};
+
+type DbRow = Database["public"]["Tables"]["tenant_integrations"]["Row"];
+
+const REQUIRED_SECRETS: Record<IntegrationProvider, readonly string[]> = {
+  meta: ["appSecret", "verifyToken", "graphToken"],
+  mercadopago: [],
+  whatsapp: [],
+  instagram: [],
+};
+
+const CACHE_TTL_MS = 15_000;
+const cache = new Map<string, { at: number; value: { row: IntegrationRow; secrets: SecretPayload } | null }>();
+const cacheKey = (tenantId: string, provider: IntegrationProvider) => `${tenantId}|${provider}`;
+
+export function invalidateIntegrationCache(tenantId?: string): void {
+  if (!tenantId) return cache.clear();
+  for (const k of [...cache.keys()]) if (k.startsWith(`${tenantId}|`)) cache.delete(k);
+}
+
+function decryptRow(r: DbRow): SecretPayload {
+  if (!r.secrets_encrypted || r.key_version == null) return {};
+  return decryptSecrets(r.tenant_id, r.provider as IntegrationProvider, fromPgBytea(r.secrets_encrypted), r.key_version);
+}
+
+function toResult(r: DbRow): { row: IntegrationRow; secrets: SecretPayload } {
+  const secrets = decryptRow(r);
+  const hints: Record<string, string> = {};
+  for (const [k, v] of Object.entries(secrets)) hints[k] = last4(v);
+  return {
+    secrets,
+    row: {
+      id: r.id,
+      tenantId: r.tenant_id,
+      provider: r.provider as IntegrationProvider,
+      webhookKey: r.webhook_key,
+      publicIdentifiers: (r.public_identifiers ?? {}) as Record<string, string>,
+      status: r.status as IntegrationStatus,
+      hasSecrets: Object.keys(secrets).length > 0,
+      secretHints: hints,
+      lastOkAt: r.last_ok_at,
+      lastErrorAt: r.last_error_at,
+      lastPolledAt: r.last_polled_at,
+    },
+  };
+}
+
+async function readRow(tenantId: string, provider: IntegrationProvider): Promise<DbRow | null> {
+  const { data, error } = await createPlatformClient()
+    .from("tenant_integrations")
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .eq("provider", provider)
+    .maybeSingle();
+  if (error) throw new Error(`integrations_read_failed: ${error.message}`);
+  return data;
+}
+
+export async function getIntegration(tenantId: string, provider: IntegrationProvider): Promise<IntegrationRow | null> {
+  const r = await readRow(tenantId, provider);
+  return r ? toResult(r).row : null;
+}
+
+export async function getIntegrationSecrets(
+  tenantId: string,
+  provider: IntegrationProvider,
+): Promise<{ row: IntegrationRow; secrets: SecretPayload } | null> {
+  const key = cacheKey(tenantId, provider);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  const r = await readRow(tenantId, provider);
+  const value = r ? toResult(r) : null;
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** Resuelve la integración por la clave de la URL del webhook. null = clave inexistente, ONG no activa o integración no conectada. */
+export async function findByWebhookKey(webhookKey: string): Promise<{ row: IntegrationRow; secrets: SecretPayload } | null> {
+  const db = createPlatformClient();
+  const { data, error } = await db.from("tenant_integrations").select("*").eq("webhook_key", webhookKey).maybeSingle();
+  if (error) throw new Error(`integrations_read_failed: ${error.message}`);
+  if (!data || data.status !== "connected") return null;
+  const t = await db.from("tenants").select("status").eq("id", data.tenant_id).maybeSingle();
+  if (t.error) throw new Error(`integrations_read_failed: ${t.error.message}`);
+  if (t.data?.status !== "active") return null;
+  return toResult(data);
+}
+
+export async function saveIntegration(
+  tenantId: string,
+  provider: IntegrationProvider,
+  input: { publicIdentifiers: Record<string, string>; secrets: Partial<SecretPayload> },
+): Promise<IntegrationRow> {
+  const existing = await readRow(tenantId, provider);
+  const merged: SecretPayload = existing ? decryptRow(existing) : {};
+  for (const [k, v] of Object.entries(input.secrets)) if (typeof v === "string" && v !== "") merged[k] = v;
+
+  const required = REQUIRED_SECRETS[provider];
+  const keys = Object.keys(merged);
+  const complete = required.every((k) => merged[k]) && (required.length > 0 || keys.length > 0);
+  const enc = keys.length > 0 ? encryptSecrets(tenantId, provider, merged) : null;
+
+  const { data, error } = await createPlatformClient()
+    .from("tenant_integrations")
+    .upsert(
+      {
+        tenant_id: tenantId,
+        provider,
+        public_identifiers: input.publicIdentifiers,
+        secrets_encrypted: enc ? toPgBytea(enc.bytes) : null,
+        key_version: enc ? enc.keyVersion : null,
+        status: complete ? "connected" : "disconnected",
+      },
+      { onConflict: "tenant_id,provider" },
+    )
+    .select("*")
+    .single();
+  invalidateIntegrationCache(tenantId);
+  if (error) throw new Error(`integrations_save_failed: ${error.message}`);
+  return toResult(data).row;
+}
+
+async function patch(tenantId: string, provider: IntegrationProvider, values: Database["public"]["Tables"]["tenant_integrations"]["Update"]) {
+  const { error } = await createPlatformClient()
+    .from("tenant_integrations")
+    .update(values)
+    .eq("tenant_id", tenantId)
+    .eq("provider", provider);
+  invalidateIntegrationCache(tenantId);
+  if (error) throw new Error(`integrations_update_failed: ${error.message}`);
+}
+
+export async function disconnectIntegration(tenantId: string, provider: IntegrationProvider): Promise<void> {
+  await patch(tenantId, provider, { secrets_encrypted: null, key_version: null, status: "disconnected" });
+}
+
+export async function rotateWebhookKey(tenantId: string, provider: IntegrationProvider): Promise<string> {
+  const webhookKey = randomBytes(24).toString("hex");
+  await patch(tenantId, provider, { webhook_key: webhookKey });
+  return webhookKey;
+}
+
+export const markIntegrationOk = (tenantId: string, provider: IntegrationProvider) =>
+  patch(tenantId, provider, { last_ok_at: new Date().toISOString() });
+
+export const markIntegrationError = (tenantId: string, provider: IntegrationProvider) =>
+  patch(tenantId, provider, { last_error_at: new Date().toISOString() });
+
+export const markPolled = (tenantId: string, provider: IntegrationProvider) =>
+  patch(tenantId, provider, { last_polled_at: new Date().toISOString() });
+
+/** ONG activas con Meta conectada, las nunca consultadas primero. Para los crons por ONG. */
+export async function listActiveMetaTenants(
+  opts: { requireIg?: boolean; limit?: number } = {},
+): Promise<Array<{ tenantId: string; publicIdentifiers: Record<string, string> }>> {
+  let q = createPlatformClient()
+    .from("tenant_integrations")
+    .select("tenant_id, public_identifiers, tenants!inner(status)")
+    .eq("provider", "meta")
+    .eq("status", "connected")
+    .eq("tenants.status", "active");
+  if (opts.requireIg) q = q.not("public_identifiers->>ig_user_id", "is", null);
+  q = q.order("last_polled_at", { ascending: true, nullsFirst: true });
+  if (opts.limit) q = q.limit(opts.limit);
+  const { data, error } = await q;
+  if (error) throw new Error(`integrations_list_failed: ${error.message}`);
+  return (data ?? []).map((r) => ({ tenantId: r.tenant_id, publicIdentifiers: (r.public_identifiers ?? {}) as Record<string, string> }));
+}

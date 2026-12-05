@@ -1,0 +1,115 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+type Row = Record<string, unknown>;
+const store: { tenant_integrations: Row[]; tenants: Row[] } = { tenant_integrations: [], tenants: [] };
+let seq = 0;
+
+// Cliente de plataforma falso: solo las cadenas que usa service.ts (select/eq/maybeSingle/single, upsert, update).
+function table(name: keyof typeof store) {
+  return {
+    select() {
+      const filters: [string, unknown][] = [];
+      const q = {
+        eq(c: string, v: unknown) { filters.push([c, v]); return q; },
+        maybeSingle: async () => ({ data: store[name].find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+      };
+      return q;
+    },
+    upsert(payload: Row) {
+      return {
+        select: () => ({
+          single: async () => {
+            let r = store.tenant_integrations.find((x) => x.tenant_id === payload.tenant_id && x.provider === payload.provider);
+            if (!r) {
+              r = { id: `i${++seq}`, webhook_key: `wk${seq}`, last_ok_at: null, last_error_at: null, last_polled_at: null, secrets_encrypted: null, key_version: null };
+              store.tenant_integrations.push(r);
+            }
+            Object.assign(r, payload);
+            return { data: { ...r }, error: null };
+          },
+        }),
+      };
+    },
+    update(patch: Row) {
+      const filters: [string, unknown][] = [];
+      const q: { eq: (c: string, v: unknown) => typeof q; then: (f: (v: unknown) => unknown) => unknown } = {
+        eq(c, v) { filters.push([c, v]); return q; },
+        then: (f) => {
+          for (const r of store.tenant_integrations) if (filters.every(([c, v]) => r[c] === v)) Object.assign(r, patch);
+          return Promise.resolve({ error: null }).then(f);
+        },
+      };
+      return q;
+    },
+  };
+}
+vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: (n: keyof typeof store) => table(n) }) }));
+
+import { disconnectIntegration, findByWebhookKey, getIntegration, getIntegrationSecrets, invalidateIntegrationCache, saveIntegration } from "./service";
+
+const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const FULL = { appSecret: "app-secret-1234", verifyToken: "verify-5678", graphToken: "graph-token-ABCD" };
+
+beforeEach(() => {
+  store.tenant_integrations = [];
+  store.tenants = [{ id: A, status: "active" }];
+  invalidateIntegrationCache();
+  vi.stubEnv("INTEGRATIONS_KEK_1", Buffer.alloc(32, 7).toString("base64"));
+  vi.stubEnv("INTEGRATIONS_KEK_CURRENT", "1");
+});
+
+describe("servicio de integraciones", () => {
+  test("saveIntegration con secreto vacío conserva el guardado", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: { phone_number_id: "1" }, secrets: FULL });
+    await saveIntegration(A, "meta", { publicIdentifiers: { phone_number_id: "1" }, secrets: { appSecret: "", graphToken: "nuevo-token-WXYZ" } });
+    const got = await getIntegrationSecrets(A, "meta");
+    expect(got?.secrets).toEqual({ ...FULL, graphToken: "nuevo-token-WXYZ" });
+    expect(got?.row.status).toBe("connected");
+  });
+
+  test("saveIntegration incompleta deja status disconnected", async () => {
+    const row = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { appSecret: "solo-uno" } });
+    expect(row.status).toBe("disconnected");
+    expect(row.hasSecrets).toBe(true);
+  });
+
+  test("secretHints solo trae los últimos 4", async () => {
+    const row = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    expect(row.secretHints).toEqual({ appSecret: "1234", verifyToken: "5678", graphToken: "ABCD" });
+    expect(JSON.stringify(row)).not.toContain("app-secret");
+  });
+
+  test("el caché se invalida al guardar", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets.graphToken).toBe(FULL.graphToken);
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { graphToken: "otro-token-9999" } });
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets.graphToken).toBe("otro-token-9999");
+  });
+
+  test("disconnectIntegration borra los secretos y conserva la webhook_key", async () => {
+    const saved = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    await disconnectIntegration(A, "meta");
+    const row = await getIntegration(A, "meta");
+    expect(row).toMatchObject({ status: "disconnected", hasSecrets: false, webhookKey: saved.webhookKey });
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets).toEqual({});
+  });
+
+  test("findByWebhookKey devuelve la integración conectada", async () => {
+    const saved = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    expect((await findByWebhookKey(saved.webhookKey))?.row.tenantId).toBe(A);
+    expect(await findByWebhookKey("inexistente")).toBeNull();
+  });
+
+  test("findByWebhookKey devuelve null para ONG suspendida", async () => {
+    const saved = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    store.tenants[0].status = "suspended";
+    expect(await findByWebhookKey(saved.webhookKey)).toBeNull();
+  });
+
+  test("findByWebhookKey devuelve null si la integración no está conectada", async () => {
+    const saved = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { appSecret: "x" } });
+    expect(await findByWebhookKey(saved.webhookKey)).toBeNull();
+  });
+});
