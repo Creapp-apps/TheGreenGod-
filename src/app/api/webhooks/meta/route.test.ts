@@ -7,6 +7,8 @@ const handleEvent = vi.hoisted(() => vi.fn());
 const getIntegrationSecrets = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/meta/receive", () => ({ handleEvent }));
 vi.mock("@/lib/integrations/service", () => ({ getIntegrationSecrets }));
+const listActiveTenantIds = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/platform/tenants", () => ({ listActiveTenantIds }));
 
 import { GET, POST } from "./route";
 
@@ -25,6 +27,7 @@ const post = (raw: string, signature: string | null) =>
 beforeEach(() => {
   handleEvent.mockReset().mockResolvedValue(undefined);
   getIntegrationSecrets.mockReset().mockResolvedValue(conn);
+  listActiveTenantIds.mockReset().mockResolvedValue([LEGACY_INTEGRATION_TENANT_ID]);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -54,6 +57,13 @@ describe("cuña /api/webhooks/meta", () => {
     expect((await GET(new Request("http://x/?hub.mode=subscribe&hub.verify_token=x&hub.challenge=c"))).status).toBe(404);
     getIntegrationSecrets.mockResolvedValue({ ...conn, row: { ...conn.row, status: "disconnected" } });
     expect((await POST(post(waBody("1111"), null))).status).toBe(404);
+  });
+  test("ONG legada suspendida -> 404 en GET y POST aunque tenga integración conectada", async () => {
+    listActiveTenantIds.mockResolvedValue([]);
+    const raw = waBody("1111");
+    expect((await POST(post(raw, sign(raw)))).status).toBe(404);
+    expect((await GET(new Request(`http://x/?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=c`))).status).toBe(404);
+    expect(handleEvent).not.toHaveBeenCalled();
   });
   test("GET con el verify_token de la base -> challenge", async () => {
     const res = await GET(new Request(`http://x/?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=c1`));

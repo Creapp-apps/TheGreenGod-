@@ -95,7 +95,11 @@ export async function sendReply(
   if (takeErr) return { ok: false, error: "No se pudo tomar la conversación." };
 
   const sent = await sendTextForTenant(me.tenantId, conv.channel as Channel, conv.external_id, body);
-  if (!sent.ok) return { ok: false, error: friendlySendError(sent.error) };
+  if (!sent.ok) {
+    if (sent.error === "integration_missing") return { ok: false, error: "Esta organización no tiene Meta conectado. Conectalo en Ajustes → Integraciones." };
+    if (sent.error === "limit_reached") return { ok: false, error: "Se alcanzó el tope mensual de mensajes de tu plan." };
+    return { ok: false, error: friendlySendError(sent.error) };
+  }
 
   // El mensaje ya salió: un fallo al registrarlo no debe tirar la acción.
   try {

@@ -119,6 +119,17 @@ describe("sendReply", () => {
     expect((await sendReply(C1, "hola")).ok).toBe(true);
   });
 
+  test("integration_missing y limit_reached devuelven mensajes es-AR", async () => {
+    state.conv = { id: "c3", channel: "messenger", external_id: "psid", last_inbound_at: hoursAgo(1) };
+    sendText.mockResolvedValue({ ok: false, error: "integration_missing" });
+    expect(await sendReply(C1, "hola")).toEqual({
+      ok: false,
+      error: "Esta organización no tiene Meta conectado. Conectalo en Ajustes → Integraciones.",
+    });
+    sendText.mockResolvedValue({ ok: false, error: "limit_reached" });
+    expect(await sendReply(C1, "hola")).toEqual({ ok: false, error: "Se alcanzó el tope mensual de mensajes de tu plan." });
+  });
+
   test("si sendText falla el bot queda apagado (ya tomó el humano)", async () => {
     sendText.mockResolvedValue({ ok: false, error: "boom" });
     state.conv = {

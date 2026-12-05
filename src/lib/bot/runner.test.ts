@@ -297,6 +297,36 @@ describe("runBot", () => {
     expect(botState().retries).toBe(0);
   });
 
+  test("el envío usa sendMessageForTenant con el tenantId de la conversación (dos ONG)", async () => {
+    const OTRA = "22222222-2222-4222-8222-222222222222";
+    await runBot(TID, "c1", null, "asociarme");
+    seedConv({ bot_state: session() });
+    await runBot(OTRA, "c1", null, "asociarme");
+    expect(sendMessage.mock.calls.map((c) => c[0])).toEqual([TID, OTRA]);
+  });
+
+  test("integration_missing no rompe el turno ni reintenta ni avanza el estado", async () => {
+    sendMessage.mockResolvedValue({ ok: false, error: "integration_missing" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const before = db.tables.conversations[0].bot_state;
+    await expect(runBot(TID, "c1", null, "asociarme")).resolves.toBeUndefined();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(db.tables.conversations[0].bot_state).toBe(before);
+    err.mockRestore();
+  });
+
+  test("limit_reached deja la conversación derivada a humano sin bucle", async () => {
+    sendMessage.mockResolvedValue({ ok: false, error: "limit_reached" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const before = db.tables.conversations[0].bot_state;
+    await runBot(TID, "c1", null, "asociarme");
+    const conv = db.tables.conversations[0];
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(conv).toMatchObject({ handled_by: "human", bot_active: false });
+    expect(conv.bot_state).toBe(before);
+    err.mockRestore();
+  });
+
   test("derivación a humano se guarda aunque el envío falle", async () => {
     sendMessage.mockResolvedValue({ ok: false, error: "x" });
     seedConv({ bot_state: session({ state: "consultas" }) });

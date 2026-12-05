@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+const bumpUsage = vi.hoisted(() => vi.fn());
+const generateText = vi.hoisted(() => vi.fn());
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/usage/usage", () => ({ bumpUsage }));
+vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
+
 import { classifyReply, detectGlobalIntent, mapLlmResult } from "./nlu";
 import type { BotOption } from "./flow.types";
 
@@ -9,11 +16,18 @@ const OPTIONS: BotOption[] = [
   { id: "otra_consulta", label: "Otra consulta" },
 ];
 
+const TID = "11111111-1111-4111-8111-111111111111";
+const cr = (i: { text: string; options?: BotOption[] }) => classifyReply({ ...i, tenantId: TID, ongName: "ONG Uno" });
+
+beforeEach(() => {
+  bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+  generateText.mockReset().mockResolvedValue({ output: { optionId: "renovar" } });
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("classifyReply (determinista)", () => {
   test("match numérico directo", async () => {
-    expect(await classifyReply({ text: "2", options: OPTIONS })).toEqual({
+    expect(await cr({ text: "2", options: OPTIONS })).toEqual({
       kind: "option",
       optionId: "renovar",
     });
@@ -21,25 +35,25 @@ describe("classifyReply (determinista)", () => {
 
   test("número fuera de rango no matchea", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    expect(await classifyReply({ text: "9", options: OPTIONS })).toEqual({
+    expect(await cr({ text: "9", options: OPTIONS })).toEqual({
       kind: "intent",
       intent: "no_entendido",
     });
   });
 
   test("match exacto de label (sin tildes/mayúsculas)", async () => {
-    expect(await classifyReply({ text: "renovar reprocann", options: OPTIONS })).toEqual({
+    expect(await cr({ text: "renovar reprocann", options: OPTIONS })).toEqual({
       kind: "option",
       optionId: "renovar",
     });
   });
 
   test("pedido de humano determinista", async () => {
-    expect(await classifyReply({ text: "quiero hablar con una persona", options: OPTIONS })).toEqual({
+    expect(await cr({ text: "quiero hablar con una persona", options: OPTIONS })).toEqual({
       kind: "intent",
       intent: "humano",
     });
-    expect(await classifyReply({ text: "Me atiende alguien?" })).toEqual({
+    expect(await cr({ text: "Me atiende alguien?" })).toEqual({
       kind: "intent",
       intent: "humano",
     });
@@ -47,7 +61,7 @@ describe("classifyReply (determinista)", () => {
 
   test("la palabra sola «persona»/«humano» deriva (classifyReply y detectGlobalIntent)", async () => {
     for (const text of ["persona", "Persona.", "humano", "una persona", "HUMANO!", "asesora", "operador", "agente"]) {
-      expect(await classifyReply({ text, options: OPTIONS })).toEqual({ kind: "intent", intent: "humano" });
+      expect(await cr({ text, options: OPTIONS })).toEqual({ kind: "intent", intent: "humano" });
       expect(detectGlobalIntent(text)).toEqual({ kind: "intent", intent: "humano" });
     }
   });
@@ -59,32 +73,32 @@ describe("classifyReply (determinista)", () => {
 
   test("consultas de compra, catálogo o dispensa se derivan a una persona", async () => {
     for (const text of ["¿tienen catálogo de genéticas?", "quiero comprar flores", "cuánto sale el gramo de aceite", "hacen dispensa?"]) {
-      expect(await classifyReply({ text })).toEqual({ kind: "intent", intent: "humano" });
+      expect(await cr({ text })).toEqual({ kind: "intent", intent: "humano" });
     }
   });
   test("preguntas del trámite no se derivan", async () => {
     for (const text of ["cuánto cuesta el trámite", "cuánto tarda el reprocann", "quiero asociarme"]) {
-      expect(await classifyReply({ text })).not.toEqual({ kind: "intent", intent: "humano" });
+      expect(await cr({ text })).not.toEqual({ kind: "intent", intent: "humano" });
     }
   });
   test("intent menu por palabras clave", async () => {
     for (const text of ["menu", "Menú", "inicio", "Volver", "volver al menú", "empezar de nuevo", "Empezar de nuevo!"]) {
-      expect(await classifyReply({ text, options: OPTIONS })).toEqual({ kind: "intent", intent: "menu" });
+      expect(await cr({ text, options: OPTIONS })).toEqual({ kind: "intent", intent: "menu" });
     }
   });
   test("menu no se dispara dentro de texto largo", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     for (const text of ["vivo en inicio de calle 5", "quiero volver a tramitar el reprocann"]) {
-      expect(await classifyReply({ text })).not.toEqual({ kind: "intent", intent: "menu" });
+      expect(await cr({ text })).not.toEqual({ kind: "intent", intent: "menu" });
     }
   });
   test("sin match en modo simulado → no_entendido", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    expect(await classifyReply({ text: "qué onda con el clima", options: OPTIONS })).toEqual({
+    expect(await cr({ text: "qué onda con el clima", options: OPTIONS })).toEqual({
       kind: "intent",
       intent: "no_entendido",
     });
-    expect(await classifyReply({ text: "asdf" })).toEqual({
+    expect(await cr({ text: "asdf" })).toEqual({
       kind: "intent",
       intent: "no_entendido",
     });
@@ -103,5 +117,37 @@ describe("mapLlmResult", () => {
   });
   test("vacío → no_entendido", () => {
     expect(mapLlmResult({}, undefined)).toEqual({ kind: "intent", intent: "no_entendido" });
+  });
+});
+
+describe("classifyReply (medición por ONG)", () => {
+  test("capa determinista no llama a bumpUsage", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "key");
+    await cr({ text: "2", options: OPTIONS });
+    await cr({ text: "quiero hablar con una persona", options: OPTIONS });
+    expect(bumpUsage).not.toHaveBeenCalled();
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
+  test("llamada al modelo suma 1 nlu_calls para el tenantId recibido", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "key");
+    expect(await cr({ text: "quiero renovar la mía", options: OPTIONS })).toEqual({ kind: "option", optionId: "renovar" });
+    expect(bumpUsage).toHaveBeenCalledTimes(1);
+    expect(bumpUsage).toHaveBeenCalledWith(TID, "nlu_calls");
+  });
+
+  test("nivel hard → NO_ENTENDIDO sin llamar a generateText", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "key");
+    bumpUsage.mockResolvedValue({ level: "hard", monthTotal: 11, limit: 10 });
+    expect(await cr({ text: "quiero renovar la mía", options: OPTIONS })).toEqual({ kind: "intent", intent: "no_entendido" });
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
+  test("el system prompt contiene el nombre de la ONG y ningún texto de otra", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "key");
+    await cr({ text: "quiero renovar la mía", options: OPTIONS });
+    const system = generateText.mock.calls[0][0].system as string;
+    expect(system).toContain("ONG Uno");
+    expect(system).not.toMatch(/ONG Dos|The Green God/);
   });
 });

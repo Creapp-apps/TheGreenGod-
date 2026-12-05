@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: vi.fn() }));
@@ -77,5 +78,14 @@ describe("enviarConfirmacionFirma", () => {
     expect(await enviarConfirmacionFirma(dbWith(wa(1)), "c1", d)).toBe("failed");
     expect(spy.mock.calls).toEqual([["[asociacion] no se pudo enviar la confirmación de firma"]]);
     spy.mockRestore();
+  });
+});
+
+describe("realDeps", () => {
+  test("sin deps inyectadas, send pasa el tenantId de la ONG del cliente", async () => {
+    vi.mocked(sendMessageForTenant).mockResolvedValue({ ok: true, messageId: "w" });
+    const db = dbWith({ ...wa(1), last_inbound_at: new Date().toISOString() }) as unknown as { tenantId: string };
+    expect(await enviarConfirmacionFirma(db as never, "c1")).toBe("sent");
+    expect(vi.mocked(sendMessageForTenant).mock.calls[0][0]).toBe(db.tenantId);
   });
 });

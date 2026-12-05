@@ -150,11 +150,11 @@ function isExpired(s: BotSession, now: Date): boolean {
 }
 
 /** NLU acotado: si tarda o falla, cuenta como "no entendido". */
-async function classifyBounded(text: string, options: BotOption[]): Promise<BotEvent> {
+async function classifyBounded(text: string, options: BotOption[], tenantId: string): Promise<BotEvent> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      classifyReply({ text, options }),
+      getOngTextVars(tenantId).then((ong) => classifyReply({ text, options, tenantId, ongName: ong.name })),
       new Promise<BotEvent>((resolve) => {
         timer = setTimeout(() => resolve(NO_ENTENDIDO), NLU_TIMEOUT_MS);
       }),
@@ -229,7 +229,7 @@ export async function runBot(
   let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
-    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel)) : null;
+    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel), tenantId) : null;
     outcome =
       first?.kind === "intent" && first.intent === "humano"
         ? advance(prev, first, { channel: conv.channel, siteBase })
@@ -271,7 +271,7 @@ export async function runBot(
         const extra = toOptions(nodeMessage("consultas", conv.channel)).filter((o) => !options.some((b) => b.id === o.id));
         options = [...options, ...extra];
       }
-      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options));
+      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId));
     } else {
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
@@ -400,6 +400,7 @@ export async function runBot(
   // reintentos acumulados lo derivan a humano sin haber visto nada).
   const sent: { m: OutMessage; messageId: string | null }[] = [];
   let failed = false;
+  let limitReached = false;
   const outsideWindow =
     conv.channel === "whatsapp" &&
     now().getTime() - (conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0) > WINDOW_MS; // texto libre no permitido
@@ -412,6 +413,7 @@ export async function runBot(
         if (!res.ok) {
           console.error("[bot] sendMessage falló", res.error);
           failed = true;
+          if (res.error === "limit_reached") limitReached = true;
         } else {
           sent.push({ m, messageId: res.messageId ?? null });
         }
@@ -428,6 +430,14 @@ export async function runBot(
       await recordOutbound(tenantId, { conversationId: conv.id, text: inboxText(m, siteBase), messageExternalId: messageId });
     }
   };
+
+  // Tope mensual de mensajes: se deriva a una persona (sin reintentos ni bucle) y no se avanza el estado.
+  if (limitReached) {
+    await recordSent();
+    const { error: lerr } = await db.from("conversations").update({ handled_by: "human", bot_active: false }).eq("id", conv.id);
+    if (lerr) throw new Error(`runBot: conversations update: ${lerr.message}`);
+    return;
+  }
 
   // Envío fallido: no se avanza el estado. Salvo la derivación a humano, que se guarda igual para que
   // el equipo vea el lead en la bandeja, y una reserva ya hecha (`committed`), que pasa a `fin`.
