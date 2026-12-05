@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import http from "node:http";
 import { createServerClient } from "@supabase/ssr";
 import { getDb } from "../../supabase/tests/isolation/db";
-import { SEED_PASSWORD } from "../../supabase/tests/isolation/fixtures";
+import { ensurePlatformAdminUser, SEED_PASSWORD, type PlatformRoleKey } from "../../supabase/tests/isolation/fixtures";
+import { totp } from "../../supabase/tests/isolation/totp";
 import { SESSION_COOKIE_OPTIONS } from "../../src/lib/supabase/cookie-options";
 
 export const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3219";
@@ -99,3 +100,65 @@ export async function dbFingerprint(tables: string[]): Promise<Record<string, st
 }
 
 export const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 12);
+
+/** Cookie de un superadmin REAL en aal2: usuario `_platform` con fila en platform_admins, TOTP enrolado y verificado contra GoTrue. */
+export async function platformAdminCookie(role: PlatformRoleKey = "owner"): Promise<string> {
+  const db = await getDb();
+  let email: string;
+  try {
+    const u = await ensurePlatformAdminUser(db, role);
+    if (!u.fresh) await db.query("delete from auth.mfa_factors where user_id = $1", [u.id]);
+    email = u.email;
+  } finally {
+    await db.end();
+  }
+  const jar = new Map<string, string>();
+  const sb = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookieOptions: SESSION_COOKIE_OPTIONS,
+    cookies: {
+      getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+      setAll: (list) => list.forEach(({ name, value }) => (value ? jar.set(name, value) : jar.delete(name))),
+    },
+  });
+  const login = await sb.auth.signInWithPassword({ email, password: SEED_PASSWORD });
+  if (login.error) throw new Error(`login ${email}: ${login.error.message}`);
+  const en = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "e2e-platform" });
+  if (en.error || !en.data) throw new Error(`enroll: ${en.error?.message}`);
+  const ver = await sb.auth.mfa.challengeAndVerify({ factorId: en.data.id, code: totp(en.data.totp.secret) });
+  if (ver.error) throw new Error(`verify: ${ver.error.message}`);
+  await new Promise((r) => setTimeout(r, 150)); // setAll corre en un callback asíncrono
+  return [...jar].map(([n, v]) => `${n}=${v}`).join("; ");
+}
+
+const unescapeHtml = (v: string) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const attr = (tag: string, name: string) => {
+  const m = new RegExp(`\\s${name.replace(/[$]/g, "\\$")}="([^"]*)"`).exec(tag);
+  return m ? unescapeHtml(m[1]) : null;
+};
+
+/** Los <form> del HTML con sus campos (name → value) de los <input> y <textarea>. Incluye los ocultos `$ACTION_*` de los Server Actions. */
+export function htmlForms(html: string): Record<string, string>[] {
+  const out: Record<string, string>[] = [];
+  for (const f of html.matchAll(/<form\b[\s\S]*?<\/form>/g)) {
+    const fields: Record<string, string> = {};
+    for (const t of f[0].matchAll(/<(?:input|textarea|select)\b[^>]*>/g)) {
+      const name = attr(t[0], "name");
+      if (name) fields[name] = attr(t[0], "value") ?? "";
+    }
+    out.push(fields);
+  }
+  return out;
+}
+
+/**
+ * Manda un formulario como lo haría el navegador sin JavaScript (envío progresivo de un Server Action real): `base` son
+ * los campos del formulario que salió en la página (con los `$ACTION_*`), `fields` los que se completan o pisan.
+ */
+export async function submitForm(host: string, path: string, base: Record<string, string>, fields: Record<string, string>, cookie: string): Promise<Res> {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries({ ...base, ...fields })) fd.append(k, v);
+  const enc = new Response(fd);
+  const type = enc.headers.get("content-type")!;
+  const body = Buffer.from(await enc.arrayBuffer()).toString("utf8");
+  return req(path, { host, method: "POST", cookie, body, headers: { "Content-Type": type, Origin: `http://${host}` } });
+}

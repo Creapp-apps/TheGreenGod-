@@ -17,8 +17,9 @@ import { PLATFORM_TENANT_ID, PLATFORM_TENANT_NAME, PLATFORM_TENANT_SLUG } from "
 import type { ResolvedTenant } from "@/lib/tenant/host-cache";
 import { writeTenantHeaders } from "@/lib/tenant/signed-header";
 import { getDb } from "./db";
-import { ROLE_KEYS, SEED_PASSWORD, seedEmail, TENANT_KEYS, TENANTS, type RoleKey, type Seeded, type TenantKey } from "./fixtures";
+import { ensurePlatformAdminUser, ROLE_KEYS, SEED_PASSWORD, seedEmail, TENANT_KEYS, TENANTS, type PlatformRoleKey, type RoleKey, type Seeded, type TenantKey } from "./fixtures";
 import { localEnv } from "./rest";
+import { totp } from "./totp";
 
 /**
  * Cómo llega el request:
@@ -30,10 +31,13 @@ import { localEnv } from "./rest";
  * - `foreign-host`: request legítimo al Host de la otra ONG con la sesión de la del arnés → la ONG del JWT no es la
  *   del pedido → denegado (y la sesión local se cierra: se usa una sesión descartable).
  * - `platform-host`: request al host de plataforma (`_platform`) con la sesión de una ONG → denegado.
+ * - `platform-admin-aal2`: request al host de plataforma con la sesión REAL de un superadmin (usuario `_platform` con fila
+ *   en platform_admins, factor TOTP enrolado y verificado → aal2). El rol y las variantes (aal1, host de ONG) se eligen con
+ *   `withPlatformAdmin`; sin eso, el rol es `owner`.
  * - `anonymous`: Host y headers firmados de la ONG del arnés pero SIN cookies (nadie inició sesión): el modo de las
  *   pantallas de login. La sesión que cree la action queda en un jar propio de ese request.
  */
-export type RequestMode = "normal" | "spoof-client" | "copied-signature" | "foreign-host" | "platform-host" | "anonymous";
+export type RequestMode = "normal" | "spoof-client" | "copied-signature" | "foreign-host" | "platform-host" | "anonymous" | "platform-admin-aal2";
 /** Modos en los que toda action con sesión tiene que denegar, sea cual sea el id. */
 export const HOSTILE_MODES = ["copied-signature", "foreign-host", "platform-host"] as const satisfies readonly RequestMode[];
 
@@ -174,6 +178,13 @@ export interface Harness {
   hostOf(k: TenantKey): string;
   /** Corre `fn` con el request en el modo dado (por defecto todo corre en `normal`). */
   withRequest<T>(mode: RequestMode, fn: () => Promise<T>): Promise<T>;
+  /** Superadmin real del rol dado (se crea y enrola TOTP la primera vez). */
+  platformAdmin(role: PlatformRoleKey): Promise<{ id: string; email: string }>;
+  /**
+   * Corre `fn` como el superadmin del rol dado (modo `platform-admin-aal2`). `aal: 1` presenta una sesión sin MFA;
+   * `host: "ong"` presenta la sesión aal2 en el host de la ONG del arnés.
+   */
+  withPlatformAdmin<T>(role: PlatformRoleKey, opts: { aal?: 1 | 2; host?: "platform" | "ong" } | undefined, fn: () => Promise<T>): Promise<T>;
   /** Corre una action y captura redirect/notFound/errores como Outcome (nunca lanza). */
   invoke(fn: () => Promise<unknown>): Promise<Outcome>;
   /**
@@ -211,6 +222,10 @@ const PLATFORM_EMAIL = "iso-platform-idor@isolation.invalid";
 
 /** Inicia sesión con @supabase/ssr sobre un jar en memoria: las cookies quedan como las deja el navegador. */
 async function loginJar(email: string): Promise<Jar> {
+  return (await loginSession(email)).jar;
+}
+
+async function loginSession(email: string) {
   const env = localEnv();
   const jar: Jar = new Map();
   const store = cookieStore(jar);
@@ -225,6 +240,19 @@ async function loginJar(email: string): Promise<Jar> {
   // el adaptador de @supabase/ssr escribe las cookies después del evento SIGNED_IN
   for (let i = 0; i < 20 && jar.size === 0; i++) await new Promise((r) => setTimeout(r, 10));
   if (jar.size === 0) throw new Error("app-harness: @supabase/ssr no escribió las cookies de sesión");
+  return { jar, client };
+}
+
+/** Superadmin real: sesión en aal2 (TOTP enrolado y verificado) y una sesión nueva en aal1 a pedido. */
+type PlatformSession = { id: string; email: string; aal2: Jar };
+
+async function enrollAal2(email: string): Promise<Jar> {
+  const { jar, client } = await loginSession(email);
+  const en = await client.auth.mfa.enroll({ factorType: "totp", friendlyName: "iso-platform-harness" });
+  if (en.error || !en.data) throw new Error(`app-harness: enroll ${email}: ${en.error?.message}`);
+  const ver = await client.auth.mfa.challengeAndVerify({ factorId: en.data.id, code: totp(en.data.totp.secret) });
+  if (ver.error) throw new Error(`app-harness: verify ${email}: ${ver.error.message}`);
+  await new Promise((r) => setTimeout(r, 100)); // el adaptador escribe las cookies después del evento MFA_CHALLENGE_VERIFIED
   return jar;
 }
 
@@ -326,7 +354,25 @@ export async function createHarness(s: Seeded, as: { tenant: TenantKey; role: Ro
         return { headers: signedHeaders(platform, platform.host), jar: await loginJar(email) };
       case "anonymous":
         return { headers: signedHeaders(own, own.host), jar: new Map() };
+      case "platform-admin-aal2": {
+        const a = await platformSession(adminSel.role);
+        const jar = adminSel.aal === 1 ? await loginJar(a.email) : a.aal2;
+        return { headers: adminSel.host === "ong" ? signedHeaders(own, own.host) : signedHeaders(platform, platform.host), jar };
+      }
     }
+  }
+
+  const platformSessions = new Map<PlatformRoleKey, PlatformSession>();
+  let adminSel: { role: PlatformRoleKey; aal: 1 | 2; host: "platform" | "ong" } = { role: "owner", aal: 2, host: "platform" };
+  async function platformSession(role: PlatformRoleKey): Promise<PlatformSession> {
+    const have = platformSessions.get(role);
+    if (have) return have;
+    const u = await ensurePlatformAdminUser(db, role);
+    // un usuario reutilizado ya tiene factor: se borra y se enrola de nuevo (el secreto del anterior no se conserva)
+    if (!u.fresh) await db.query("delete from auth.mfa_factors where user_id = $1", [u.id]);
+    const made = { id: u.id, email: u.email, aal2: await enrollAal2(u.email) };
+    platformSessions.set(role, made);
+    return made;
   }
 
   current = normalCtx();
@@ -396,6 +442,19 @@ export async function createHarness(s: Seeded, as: { tenant: TenantKey; role: Ro
       }
     },
     invoke,
+    async platformAdmin(role) {
+      const a = await platformSession(role);
+      return { id: a.id, email: a.email };
+    },
+    async withPlatformAdmin(role, opts, fn) {
+      const prevSel = adminSel;
+      adminSel = { role, aal: opts?.aal ?? 2, host: opts?.host ?? "platform" };
+      try {
+        return await this.withRequest("platform-admin-aal2", fn);
+      } finally {
+        adminSel = prevSel;
+      }
+    },
     async callRoute(handler, opts = {}) {
       const ctx = requireCtx();
       const headers = new Headers(ctx.headers);

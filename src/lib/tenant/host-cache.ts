@@ -92,10 +92,16 @@ export function createHostCache(opts: {
   };
 }
 
-/** Instancia del proceso. */
-export const hostCache: HostCache = createHostCache({
+/**
+ * Instancia del proceso. Cuelga de globalThis a propósito: Next empaqueta el proxy y las Server Actions/páginas por separado
+ * (cada bundle trae su copia de este módulo), y la invalidación que hace una action (suspender, reactivar, alta, dominio)
+ * tiene que llegar al caché que lee el proxy; con una copia por bundle el proxy seguía sirviendo la ONG vieja hasta el TTL
+ * (verificado con `next start`: la ONG suspendida respondía 500 en vez de 503 durante hasta 30 s).
+ */
+const shared = globalThis as typeof globalThis & { __miongHostCache?: HostCache };
+export const hostCache: HostCache = (shared.__miongHostCache ??= createHostCache({
   ttlMs: HOST_CACHE_TTL_MS,
   negativeTtlMs: HOST_CACHE_NEGATIVE_TTL_MS,
   maxEntries: HOST_CACHE_MAX,
   maxNegativeEntries: HOST_CACHE_NEGATIVE_MAX,
-});
+}));

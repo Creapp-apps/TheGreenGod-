@@ -47,7 +47,7 @@ describe("(4) sesión entre ONG", () => {
     expect(noData(r)).toBe(true);
   });
   it("cookie de A en un dominio propio de B / ONG C suspendida: nada", async () => {
-    expect((await get(HOSTS.C, "/admin", { cookie: a.header })).status).toBe(404);
+    expect((await get(HOSTS.C, "/admin", { cookie: a.header })).status).toBe(503); // suspendida: página genérica, sin sesión ni datos
     expect((await get(HOSTS.customPending, "/admin", { cookie: a.header })).status).toBe(404);
   });
   it("cookie de A en el host de plataforma → denegada (a /plataforma/login) y borrada", async () => {

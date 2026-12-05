@@ -1981,7 +1981,7 @@ Object.assign(IDOR_CASES, {
 // el input; ninguna toma el tenantId de la sesión de una ONG.
 const PANEL = "src/app/plataforma/(panel)";
 const panelReason = (what: string) =>
-  `${what}: fuera del host de plataforma o sin sesión aal2 de superadmin con la capacidad responde redirect/404 antes de leer el input, así que B, C y _platform quedan intactos`;
+  `${what}: fuera del host de plataforma o sin sesión aal2 de superadmin con la capacidad responde redirect/404 antes de leer el input, así que B, C y _platform quedan intactos (se ejecuta de verdad, con superadmin real en aal2, en platform-roles.db.test.ts)`;
 Object.assign(IDOR_CASES, {
   [`${PANEL}/ong/[id]/actions.ts#changeStatusAction`]: { kind: "platform", reason: panelReason("changeStatusAction (tenants:write)") },
   [`${PANEL}/ong/[id]/actions.ts#assignPlanAction`]: { kind: "platform", reason: panelReason("assignPlanAction (tenants:write)") },

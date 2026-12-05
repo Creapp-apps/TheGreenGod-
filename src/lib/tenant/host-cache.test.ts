@@ -117,3 +117,18 @@ describe("hostCache", () => {
     expect(cache.get("2.test")).toBeDefined();
   });
 });
+
+describe("instancia compartida entre bundles", () => {
+  test("dos copias del módulo (proxy y actions de Next) comparten el mismo caché: invalidar en una vale en la otra", async () => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    const a = await import("./host-cache");
+    vi.resetModules();
+    const b = await import("./host-cache");
+    expect(a).not.toBe(b);
+    expect(a.hostCache).toBe(b.hostCache);
+    a.hostCache.set("x.test", tenant("t1", "x.test"));
+    b.hostCache.invalidateTenant("t1");
+    expect(a.hostCache.get("x.test")).toBeUndefined();
+  });
+});

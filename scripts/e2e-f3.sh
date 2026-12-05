@@ -68,7 +68,10 @@ for MODE in $MODES; do
   READY=0
   for _ in $(seq 1 60); do curl -s -o /dev/null -H "Host: listo.invalid" "$E2E_BASE_URL/" && { READY=1; break; }; sleep 0.5; done
   if [ "$READY" != 1 ]; then echo "FALLÓ: el servidor no levantó (log: $LOGS/e2e-f3-server-$MODE.log)"; FAIL=1; stop_server; break; fi
-  E2E_DB_MODE="$MODE" pnpm exec vitest run -c vitest.e2e.config.ts || FAIL=1
+  if ! E2E_DB_MODE="$MODE" pnpm exec vitest run -c vitest.e2e.config.ts; then
+    FAIL=1
+    echo "# --- cola del log del servidor ($MODE) ---"; tail -n "${E2E_LOG_TAIL:-30}" "$LOGS/e2e-f3-server-$MODE.log"
+  fi
   stop_server
 done
 [ "$FAIL" = 0 ] && echo "E2E F3: OK (modos: $MODES)" || echo "E2E F3: FALLÓ"

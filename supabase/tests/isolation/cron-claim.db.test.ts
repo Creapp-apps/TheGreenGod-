@@ -18,6 +18,7 @@ vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: sendMessage
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: vi.fn(async () => {}) }));
 vi.mock("@/lib/integrations/service", () => ({
   listActiveMetaTenants: async () => state.active.map((tenantId) => ({ tenantId, publicIdentifiers: {} })),
+  markInactivityRun: async () => {},
 }));
 
 let db: Client;

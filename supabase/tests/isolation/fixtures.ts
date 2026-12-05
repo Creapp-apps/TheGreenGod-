@@ -208,3 +208,39 @@ export async function seedTenants(): Promise<Seeded> {
 export function asUser(s: Seeded, t: TenantKey, r: RoleKey): Rest {
   return restAs(s.users[`${t}:${r}`].token);
 }
+
+// ─── Superadmins de plataforma reales (Fase 6, Task 9) ───────────────────────────────────────────────────────────
+
+export type PlatformRoleKey = "owner" | "support" | "readonly";
+export const PLATFORM_ROLE_KEYS: PlatformRoleKey[] = ["owner", "support", "readonly"];
+const PLATFORM_TENANT = "00000000-0000-4000-8000-0000000000ff";
+
+/** Mismo patrón `iso-%@isolation.invalid` que el resto: cleanupTenants los borra (platform_admins cae por cascada). */
+export const platformAdminEmail = (r: PlatformRoleKey) => `iso-platform-${r}@isolation.invalid`;
+
+/**
+ * Usuario de Auth del tenant técnico `_platform` con fila en platform_admins para el rol dado. Idempotente: si ya existe
+ * con ese rol, lo reutiliza (conserva su factor TOTP); si existe con otro rol, lo borra y lo crea de nuevo.
+ */
+export async function ensurePlatformAdminUser(db: Client, role: PlatformRoleKey): Promise<{ id: string; email: string; fresh: boolean }> {
+  const email = platformAdminEmail(role);
+  const found = (
+    await db.query<{ id: string; role: string | null }>(
+      "select u.id, a.role from auth.users u left join public.platform_admins a on a.auth_user_id = u.id where u.email = $1",
+      [email],
+    )
+  ).rows[0];
+  if (found && found.role === role) return { id: found.id, email, fresh: false };
+  if (found) await db.query("delete from auth.users where id = $1", [found.id]);
+  const env = localEnv();
+  const admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password: SEED_PASSWORD,
+    email_confirm: true,
+    app_metadata: { tenant_id: PLATFORM_TENANT },
+  });
+  if (error || !data.user) throw new Error(`createUser ${email}: ${error?.message}`);
+  await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, $2)", [data.user.id, role]);
+  return { id: data.user.id, email, fresh: true };
+}

@@ -37,8 +37,8 @@ describe("(1) cada ONG sirve lo suyo por su Host", () => {
 });
 
 describe("(2) 404 uniforme y slug viejo", () => {
-  it("host desconocido, ONG suspendida, dominio sin verificar y misconfigured dan el MISMO 404 (status, cuerpo, cabeceras de caché)", async () => {
-    const hosts = [HOSTS.unknown, HOSTS.C, HOSTS.customPending, HOSTS.customMisconfigured, "otro.example.test", "www.localhost", "localhost", "127.0.0.1"];
+  it("host desconocido, dominio sin verificar y misconfigured dan el MISMO 404 (status, cuerpo, cabeceras de caché)", async () => {
+    const hosts = [HOSTS.unknown, HOSTS.customPending, HOSTS.customMisconfigured, "otro.example.test", "www.localhost", "localhost", "127.0.0.1"];
     const rs = await Promise.all(hosts.map((h) => get(h, "/")));
     for (const [i, r] of rs.entries()) {
       expect(r.status, hosts[i]).toBe(404);
@@ -48,9 +48,15 @@ describe("(2) 404 uniforme y slug viejo", () => {
       expect(r.setCookies, hosts[i]).toEqual([]);
     }
   });
-  it("ONG suspendida: 404 también en /admin, /login y POST", async () => {
-    for (const p of ["/admin", "/login", "/catalogo"]) expect((await get(HOSTS.C, p)).status, p).toBe(404);
-    expect((await get(HOSTS.C, "/", { method: "POST", body: "x" })).status).toBe(404);
+  it("ONG suspendida (Fase 6): 503 genérico sin caché en todo (público, /admin, /login, /api y POST), sin datos de ninguna ONG", async () => {
+    for (const p of ["/", "/admin", "/login", "/catalogo", "/api/pacientes"]) {
+      const r = await get(HOSTS.C, p);
+      expect(r.status, p).toBe(503);
+      expect(noStore(r), p).toBe(true);
+      expect(none(r.body), p).toBe(true);
+      expect(r.setCookies, p).toEqual([]);
+    }
+    expect((await get(HOSTS.C, "/", { method: "POST", body: "x" })).status).toBe(503);
   });
   it("slug viejo → 308 al slug nuevo conservando path y query, con Cache-Control no-store", async () => {
     const r = await get(HOSTS.oldSlug, "/catalogo?x=1&y=dos");
@@ -94,13 +100,13 @@ describe("(3) spoofing de Host y de headers del cliente", () => {
       expect(only(r.body, "A"), p).toBe(true);
     }
   });
-  it("host desconocido o suspendido + headers de A/B del cliente: 404 igual, sin datos", async () => {
+  it("host desconocido o suspendido + headers de A/B del cliente: 404 (503 si está suspendida), sin datos", async () => {
     for (const h of [HOSTS.unknown, HOSTS.C, HOSTS.customPending]) {
       for (const k of ["A", "B"] as const) {
         const r = await get(h, "/", {
           headers: { "X-Forwarded-Host": HOSTS[k], Forwarded: `host=${HOSTS[k]}`, "X-Original-Host": HOSTS[k], "X-Tenant-Id": TENANTS[k].id, "X-Tenant-Slug": `ong-${k.toLowerCase()}` },
         });
-        expect(r.status, `${h} + ${k}`).toBe(404);
+        expect(r.status, `${h} + ${k}`).toBe(h === HOSTS.C ? 503 : 404);
         expect(none(r.body)).toBe(true);
       }
     }
