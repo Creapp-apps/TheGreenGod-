@@ -99,3 +99,12 @@ Sin infraestructura compartida (sin Redis). Cada instancia de Vercel tiene su ca
 ## Qué no cubre esta guía todavía
 
 Cobro (P1), cupos de staff, socios y almacenamiento, lectura de registros de negocio por soporte y exportación de ONG grandes (>200 MB): F7.
+
+## Runbooks de la Fase 7
+
+- Incidente de aislamiento: `incidente-aislamiento.md`.
+- Restaurar una sola ONG: `restore-por-ong.md`.
+- Rotación de claves y secretos: `rotacion-claves.md`.
+- Prueba de penetración (checklist para el pentester): `pentest-checklist.md`.
+- Prueba de carga con N ONG: `prueba-de-carga.md`.
+- Borradores legales (para el asesor, no vigentes): `docs/legal/DPA-encargado-BORRADOR.md` y `docs/legal/registro-bases-BORRADOR.md`.

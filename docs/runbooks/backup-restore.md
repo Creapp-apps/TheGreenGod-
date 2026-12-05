@@ -23,3 +23,6 @@ pg_restore --no-owner --no-privileges -d restore_test <archivo.dump>
 
 ## Verificar
 Comparar `select count(*)` de cada tabla de `public` entre origen y restauración. En el ensayo: **29 de 29 tablas idénticas** (con filas de prueba en `business_settings` y `suppliers`, luego borradas). Verificar también el `.sha256` (`shasum -a 256 -c`).
+
+## Restaurar una sola ONG
+Si hay que recuperar una ONG sin tocar a las demás, **no** se restaura el respaldo completo sobre la base viva: ver `restore-por-ong.md`. Las claves y su rotación: `rotacion-claves.md`. Incidentes: `incidente-aislamiento.md`.
