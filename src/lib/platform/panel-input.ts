@@ -16,10 +16,10 @@ export const text = (f: FormData, k: string): string => {
   return typeof v === "string" ? v.trim() : "";
 };
 
-/** Tope numérico del formulario: vacío = sin tope (null); entero >= 0; cualquier otra cosa = NaN. */
+/** Tope numérico del formulario: vacío = sin tope (null); entero entre 0 y 2147483647 (int4 de la base); cualquier otra cosa = NaN. */
 export function capOf(raw: string): number | null {
   if (raw === "") return null;
-  return /^\d{1,12}$/.test(raw) ? Number(raw) : Number.NaN;
+  return /^\d{1,12}$/.test(raw) && Number(raw) <= 2_147_483_647 ? Number(raw) : Number.NaN;
 }
 
 const BY_CODE: Record<string, string> = {

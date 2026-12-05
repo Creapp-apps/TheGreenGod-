@@ -332,7 +332,7 @@ export type PlanInput = {
   active?: boolean;
 };
 
-const validCap = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0);
+const validCap = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0 && n <= 2_147_483_647);
 
 export async function upsertPlan(actor: Actor, input: PlanInput): Promise<void> {
   assertCan(actor, "plans:write");

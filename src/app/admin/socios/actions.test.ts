@@ -147,8 +147,16 @@ describe("createMember: cupo de socios", () => {
   test("reactivar un socio sin lugar no cambia el estado", async () => {
     results["members.select"] = { data: { status: "inactivo" } };
     quota.block = true;
-    await setMemberStatus(M1, "activo");
+    expect(await setMemberStatus(M1, "activo")).toBe("cupo_socios");
     expect(ops("members", "update")).toHaveLength(0);
+  });
+
+  test("reactivar un socio ya activo o desactivar no chequea el cupo y actualiza", async () => {
+    quota.block = true;
+    results["members.select"] = { data: { status: "activo" } };
+    expect(await setMemberStatus(M1, "activo")).toBeNull();
+    expect(await setMemberStatus(M1, "inactivo")).toBeNull();
+    expect(ops("members", "update")).toHaveLength(2);
   });
 });
 

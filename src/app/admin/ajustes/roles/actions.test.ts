@@ -74,6 +74,18 @@ vi.mock("@/lib/identity/users", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Cupos: por defecto hay lugar; los tests de cupo lo hacen lanzar QuotaError (hard_block y tope alcanzado).
+const quota = vi.hoisted(() => ({ block: false, calls: 0 }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return {
+    ...actual,
+    assertQuota: async (_t: string, kind: "staff" | "members" | "storage") => {
+      quota.calls++;
+      if (quota.block) throw new actual.QuotaError(kind);
+    },
+  };
+});
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
   requirePermission: vi.fn(async () => ({ id: h.actor, role: "presidente", full_name: null, doctor_id: null, active: true, tenantId: ONG_SESION })),
@@ -134,6 +146,8 @@ import { createUser, deleteUser, listOrgUsers, setUserActive, setUserPassword, s
 const ops = (table: string, op: string) => (h.ops as Op[]).filter((x) => x.table === table && x.op === op);
 
 beforeEach(() => {
+  quota.block = false;
+  quota.calls = 0;
   h.actor = "p1";
   h.profiles = [
     { id: "p1", role: "presidente", active: true, doctor_id: null, full_name: "Pres", tenant_id: ONG_SESION },
@@ -281,6 +295,37 @@ describe("setUserRole", () => {
       { id: "a2", role: "administracion", active: true, doctor_id: null, full_name: null, tenant_id: ONG_SESION },
     ];
     expect(await setUserRole("a2", "medico")).toEqual({ ok: false, error: "medico_requiere_nombre" });
+  });
+});
+
+describe("cupo de usuarios al reactivar o promover", () => {
+  const setProfile = (id: string, patch: Record<string, unknown>) => {
+    h.profiles = (h.profiles as Profile[]).map((p) => (p.id === id ? { ...p, ...patch } : p));
+  };
+  test("setUserActive: reactivar staff inactivo sin cupo -> cupo_staff y no actualiza", async () => {
+    setProfile("a1", { active: false });
+    quota.block = true;
+    expect(await setUserActive("a1", true)).toEqual({ ok: false, error: "cupo_staff" });
+    expect(ops("profiles", "update")).toHaveLength(0);
+    expect(h.authUpdates).toHaveLength(0);
+  });
+  test("setUserActive: un usuario ya activo o un paciente inactivo no chequea el cupo", async () => {
+    quota.block = true;
+    expect(await setUserActive("a1", true)).toEqual({ ok: true }); // ya activo
+    setProfile("a1", { role: "paciente", active: false });
+    await setUserActive("a1", true); // paciente: no cuenta como staff
+    expect(quota.calls).toBe(0);
+  });
+  test("setUserRole: paciente activo a staff sin cupo -> cupo_staff y no actualiza", async () => {
+    setProfile("a1", { role: "paciente" });
+    quota.block = true;
+    expect(await setUserRole("a1", "tesoreria")).toEqual({ ok: false, error: "cupo_staff" });
+    expect(ops("profiles", "update")).toHaveLength(0);
+  });
+  test("setUserRole: un cambio entre roles de staff no chequea el cupo", async () => {
+    quota.block = true;
+    expect(await setUserRole("a1", "tesoreria")).toEqual({ ok: true });
+    expect(quota.calls).toBe(0);
   });
 });
 

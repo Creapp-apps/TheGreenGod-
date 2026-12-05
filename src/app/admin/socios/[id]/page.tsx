@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getMember, setMemberStatus, updateMember, type MemberInput } from "../actions";
 import { MemberActions } from "@/components/admin/socios/member-actions";
 import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
@@ -14,13 +14,16 @@ export const dynamic = "force-dynamic";
 
 export default async function SocioDetallePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
   const profile = await requireAnyPermission("socios.todos", "socios.propios");
   const canEdit = canProfile(profile, "socios.editar");
   const canDelete = canProfile(profile, "eliminar");
   const { id } = await params;
+  const { error } = await searchParams;
   const m = await getMember(id);
   if (!m) notFound();
 
@@ -30,7 +33,8 @@ export default async function SocioDetallePage({
   }
   async function toggleStatus() {
     "use server";
-    await setMemberStatus(id, m!.status === "activo" ? "inactivo" : "activo");
+    const res = await setMemberStatus(id, m!.status === "activo" ? "inactivo" : "activo");
+    if (res === "cupo_socios") redirect(`/admin/socios/${id}?error=cupo_socios`);
   }
 
   const active = m.status === "activo";
@@ -40,6 +44,12 @@ export default async function SocioDetallePage({
       <Link href="/admin/socios" className="text-sm text-neutral-500 hover:underline">
         ← Socios
       </Link>
+
+      {error === "cupo_socios" && (
+        <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+          Llegaste al cupo de socios de tu plan. Pedí una ampliación a MiONG.
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

@@ -26,6 +26,13 @@ const T = 120_000;
 let cache: Record<string, string[]> | undefined;
 const used = () => (cache ??= scanTenantDbUsage(["src"]));
 
+// Un `revoke` o un `grant execute on function` (permiso de una RPC, no políticas ni privilegios de tablas) no cuentan.
+const touchesTenantService = (sql: string) =>
+  sql
+    .replace(/--[^\n]*/g, "")
+    .split(";")
+    .some((st) => /\btenant_service\b/.test(st) && !/^\s*revoke\b/i.test(st) && !/^\s*grant\s+execute\s+on\s+function\b/i.test(st));
+
 describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0040/0043)", () => {
   test("lo que usa el código ⊆ tenant-service-grants.json (si alguien agrega un update nuevo, falla)", () => {
     const g = granted();
@@ -55,13 +62,14 @@ describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0
     expect(readFileSync(path.join(MIGRATIONS_DIR, LATEST_GENERATED), "utf8")).toBe(renderTenantServiceRegen(granted(), LATEST_GENERATED));
     // ninguna migración posterior cambia políticas o privilegios de tenant_service por fuera del generador
     // (un `revoke … tenant_service` solo quita acceso, como en las tablas de plataforma, y no cuenta; los comentarios tampoco)
-    const touchesTenantService = (sql: string) =>
-      sql
-        .replace(/--[^\n]*/g, "")
-        .split(";")
-        .some((st) => /\btenant_service\b/.test(st) && !/^\s*revoke\b/i.test(st));
     const later = readdirSync(MIGRATIONS_DIR).filter((f) => f > LATEST_GENERATED && touchesTenantService(readFileSync(path.join(MIGRATIONS_DIR, f), "utf8")));
     expect(later).toEqual([]);
+  });
+
+  test("touchesTenantService ignora grant execute on function pero marca un grant de tabla", () => {
+    expect(touchesTenantService("grant execute on function public.f(uuid) to authenticated, tenant_service;")).toBe(false);
+    expect(touchesTenantService("revoke all on public.t from tenant_service;")).toBe(false);
+    expect(touchesTenantService("grant select on public.t to tenant_service;")).toBe(true);
   });
 
   test("0043 quedó fija: coincide con tenant-service-grants.0043.json (el JSON de la Task 1 de la Fase 4)", () => {

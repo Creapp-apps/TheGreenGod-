@@ -252,7 +252,7 @@ describe("upsertPlan: cupos", () => {
     expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "plan.update", meta: expect.objectContaining({ staff_max: 5, members_max: 200, storage_mb: 1024 }) }));
   });
   test("upsertPlan rechaza cupos negativos o decimales sin guardar", async () => {
-    for (const bad of [{ staffMax: -1 }, { membersMax: 2.5 }, { storageMb: -1 }]) {
+    for (const bad of [{ staffMax: -1 }, { membersMax: 2.5 }, { storageMb: 2 ** 31 }]) {
       upserts.length = 0;
       await expect(upsertPlan(actor, { ...plan, ...bad })).rejects.toThrow("plan_invalid");
       expect(upserts).toHaveLength(0);

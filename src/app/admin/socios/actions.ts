@@ -168,9 +168,9 @@ export async function updateMember(
 export async function setMemberStatus(
   memberId: string,
   status: MemberStatus,
-): Promise<void> {
+): Promise<"cupo_socios" | null> {
   const { tenantId } = await requirePermission("socios.editar");
-  if (!UUID.test(memberId) || (status !== "activo" && status !== "inactivo")) return;
+  if (!UUID.test(memberId) || (status !== "activo" && status !== "inactivo")) return null;
   const db = getTenantDb(tenantId);
   if (status === "activo") {
     // Reactivar un socio inactivo suma al cupo de socios: sin lugar, no cambia (la ficha lo muestra por el estado).
@@ -179,7 +179,7 @@ export async function setMemberStatus(
       try {
         await assertQuota(tenantId, "members");
       } catch (e) {
-        if (e instanceof QuotaError) return;
+        if (e instanceof QuotaError) return "cupo_socios";
         throw e;
       }
     }
@@ -187,6 +187,7 @@ export async function setMemberStatus(
   await db.from("members").update({ status }).eq("id", memberId);
   revalidatePath("/admin/socios");
   revalidatePath(`/admin/socios/${memberId}`);
+  return null;
 }
 
 type RawRow = Omit<MemberRow, "display_name" | "phone" | "email"> & {
