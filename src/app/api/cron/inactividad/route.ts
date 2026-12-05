@@ -184,7 +184,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "list_failed", nudged: 0, closed: 0, failed: 0, skipped: 0 }, { status: 500 });
   }
 
-  const { results, skipped } = await runFanout({ tenantIds, budgetMs: 50_000, perTenantMs: 20_000 }, processTenant);
+  const { results, skipped } = await runFanout({ tenantIds, budgetMs: 45_000, perTenantMs: 20_000, hardDeadlineMs: 55_000 }, processTenant);
   let nudged = 0;
   let closed = 0;
   let failed = 0;

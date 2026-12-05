@@ -8,6 +8,19 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("runFanout", () => {
+  test("hardDeadlineMs recorta el timeout de cada ONG: ninguna corre más allá del tope", async () => {
+    const p = runFanout(
+      { tenantIds: ["a", "b", "c"], budgetMs: 10_000, perTenantMs: 5_000, hardDeadlineMs: 6_000, concurrency: 1 },
+      () => new Promise<number>(() => {}),
+    );
+    // a cuelga 5 s (perTenantMs); b arranca con 1 s restante y se corta al tope; c queda salteada
+    await vi.advanceTimersByTimeAsync(6_000);
+    const { results, skipped } = await p;
+    expect(results).toHaveLength(2);
+    expect(results.every((r) => !r.ok && r.timedOut)).toBe(true);
+    expect(skipped).toEqual(["c"]);
+  });
+
   test("una ONG que lanza no frena a las demás", async () => {
     const { results, skipped } = await runFanout({ ...base, tenantIds: IDS }, async (id) => {
       if (id === IDS[1]) throw new Error("boom");

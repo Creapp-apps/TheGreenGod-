@@ -15,19 +15,22 @@ export const IG_SYNC_BATCH = 40;
 const BUDGET_MS = 50_000;
 const PER_TENANT_MS = 12_000;
 const CONCURRENCY = 4;
+const HARD_DEADLINE_MS = 55_000; // maxDuration 60 con margen
 
 type Outcome = "polled" | "skipped";
 
 async function syncTenant(tenantId: string, signal: AbortSignal): Promise<Outcome> {
-  const creds = await getMetaCreds(tenantId);
-  if (!creds?.igUserId) return "skipped";
   try {
-    await pollInstagram(tenantId, creds, Date.now(), signal);
+    const creds = await getMetaCreds(tenantId);
+    if (!creds?.igUserId) return "skipped";
+    try {
+      await pollInstagram(tenantId, creds, Date.now(), signal);
+    } catch (e) {
+      await markIntegrationError(tenantId, "meta").catch(() => {});
+      throw e;
+    }
     await markIntegrationOk(tenantId, "meta").catch(() => {});
     return "polled";
-  } catch (e) {
-    await markIntegrationError(tenantId, "meta").catch(() => {});
-    throw e;
   } finally {
     // Aun si falla: una ONG rota no acapara el turno de las siguientes corridas.
     await markPolled(tenantId, "meta").catch(() => {});
@@ -47,15 +50,18 @@ export async function GET(request: Request) {
   }
 
   const { results, skipped } = await runFanout(
-    { tenantIds, budgetMs: BUDGET_MS, perTenantMs: PER_TENANT_MS, concurrency: CONCURRENCY },
+    { tenantIds, budgetMs: BUDGET_MS, perTenantMs: PER_TENANT_MS, hardDeadlineMs: HARD_DEADLINE_MS, concurrency: CONCURRENCY },
     syncTenant,
   );
   let polled = 0;
   let failed = 0;
   let skippedCount = skipped.length;
   for (const r of results) {
-    if (!r.ok) failed++;
-    else if (r.value === "polled") polled++;
+    if (!r.ok) {
+      failed++;
+      // Si se cortó por tiempo, el finally de syncTenant puede no haber corrido: se marca igual.
+      if (r.timedOut) await markPolled(r.tenantId, "meta").catch(() => {});
+    } else if (r.value === "polled") polled++;
     else skippedCount++;
   }
   if (failed > 0) console.error(`[instagram-sync] ONG con error: ${failed}`);

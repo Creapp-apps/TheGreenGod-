@@ -53,7 +53,7 @@ export async function GET(request: Request) {
   }
 
   const { results, skipped } = await runFanout(
-    { tenantIds, budgetMs: 50_000, perTenantMs: 15_000 },
+    { tenantIds, budgetMs: 45_000, perTenantMs: 15_000, hardDeadlineMs: 55_000 },
     (tenantId) => cleanTenant(tenantId, nowIso, oldIso),
   );
   let deleted = 0;

@@ -163,6 +163,20 @@ describe("GET /api/cron/inactividad", () => {
       expect(recordOutbound.mock.calls.map(([id]) => id).sort()).toEqual([TID_A, TID_B]);
     });
 
+    it("una ONG que cuelga se corta a 20 s y B se procesa", async () => {
+      byTenant[TID_B] = [conv({ id: "b1" })];
+      active = [TID_A, TID_B];
+      getTenantDb.mockImplementation((id: string) =>
+        id === TID_A ? { from: () => ({ select: () => new Promise(() => {}) }) } : makeDb(id),
+      );
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const p = run();
+      await vi.advanceTimersByTimeAsync(20_000);
+      const res = await p;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ nudged: 1, closed: 0, failed: 1, skipped: 0 });
+    });
+
     it("si la ONG A falla, B se procesa", async () => {
       byTenant[TID_B] = [conv({ id: "b1" })];
       active = [TID_A, TID_B];

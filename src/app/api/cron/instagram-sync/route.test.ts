@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -38,7 +38,38 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe("GET /api/cron/instagram-sync", () => {
+  it("getMetaCreds que rechaza: la ONG se marca como sondeada y las demás siguen", async () => {
+    list.mockResolvedValue(tenants(A, B));
+    getMetaCreds.mockImplementation(async (id: string) => {
+      if (id === A) throw new Error("descifrado");
+      return { graphToken: "t", igUserId: "ig", appSecret: "s", verifyToken: "v" };
+    });
+    expect(await (await run()).json()).toEqual({ polled: 1, failed: 1, skipped: 0 });
+    expect(markPolled.mock.calls.map((c) => c[0]).sort()).toEqual([A, B]);
+  });
+
+  it("ONG sin ig_user_id también se marca como sondeada", async () => {
+    getMetaCreds.mockResolvedValue({ graphToken: "t", appSecret: "s", verifyToken: "v" });
+    await run();
+    expect(markPolled).toHaveBeenCalledWith(A, "meta");
+  });
+
+  it("una ONG que cuelga se corta a 12 s, se marca sondeada y B se procesa", async () => {
+    vi.useFakeTimers();
+    list.mockResolvedValue(tenants(A, B));
+    pollInstagram.mockImplementation((id: string) => (id === A ? new Promise(() => {}) : Promise.resolve(1)));
+    const p = run();
+    await vi.advanceTimersByTimeAsync(12_000);
+    const res = await p;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ polled: 1, failed: 1, skipped: 0 });
+    expect(markPolled).toHaveBeenCalledWith(A, "meta");
+    expect(pollInstagram.mock.calls.find((c) => c[0] === A)![3].aborted).toBe(true);
+  });
+
   it("401 sin secret y 401 con secret erróneo", async () => {
     expect((await GET(req())).status).toBe(401);
     expect((await GET(req("Bearer nope"))).status).toBe(401);

@@ -2,6 +2,9 @@
 // presupuesto de tiempo total. Los errores devueltos son códigos fijos: nunca incluyen el tenantId ni el mensaje
 // original (pueden traer datos de la ONG).
 
+/** Si queda menos que esto del tope duro, no se arranca otra ONG. */
+const MIN_TENANT_MS = 500;
+
 export type FanoutResult<T> =
   | { tenantId: string; ok: true; value: T }
   | { tenantId: string; ok: false; error: "timeout" | "error"; timedOut: boolean };
@@ -12,6 +15,8 @@ export type FanoutOptions = {
   budgetMs: number;
   /** Tiempo máximo de cada ONG; al vencer se aborta su `signal` y se sigue con las demás. */
   perTenantMs: number;
+  /** Tope duro desde el inicio (maxDuration de la ruta menos margen): el timeout de cada ONG se recorta al tiempo restante. */
+  hardDeadlineMs?: number;
   concurrency?: number;
   now?: () => number;
 };
@@ -26,14 +31,14 @@ export async function runFanout<T>(
   const results: FanoutResult<T>[] = [];
   const skipped: string[] = [];
 
-  async function runOne(tenantId: string): Promise<FanoutResult<T>> {
+  async function runOne(tenantId: string, limitMs: number): Promise<FanoutResult<T>> {
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
       timer = setTimeout(() => {
         ac.abort();
         resolve("timeout");
-      }, opts.perTenantMs);
+      }, limitMs);
     });
     try {
       const work = Promise.resolve().then(() => fn(tenantId, ac.signal));
@@ -56,7 +61,12 @@ export async function runFanout<T>(
         skipped.push(tenantId);
         continue;
       }
-      results.push(await runOne(tenantId));
+      const remaining = opts.hardDeadlineMs === undefined ? Infinity : opts.hardDeadlineMs - (now() - start);
+      if (remaining < MIN_TENANT_MS) {
+        skipped.push(tenantId);
+        continue;
+      }
+      results.push(await runOne(tenantId, Math.min(opts.perTenantMs, remaining)));
     }
   }
 
