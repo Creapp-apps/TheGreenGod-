@@ -1,4 +1,3 @@
-import { SITE_URL } from "@/lib/meta/config";
 import { NODES } from "@/lib/publico/chat-script";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
@@ -59,12 +58,13 @@ const CONSULTA_BUTTONS: OutMessage["buttons"] = [
 ];
 
 /** Respuesta de un tema: texto del chat web (fuente única) + línea con el enlace si el nodo tiene acción. */
-export function temaMessage(temaId: string): OutMessage {
+export function temaMessage(temaId: string, siteBase: string | null = null): OutMessage {
   const n = consultaNode(temaId);
   if (!n) return BOT_FLOW.consulta_tema.message;
   const answer = n.answer.join("\n\n");
   // Se recorta solo la respuesta: la línea del enlace nunca se corta.
-  const link = n.action ? `\n\n${n.action.label}: ${SITE_URL}${n.action.href}` : "";
+  // Sin base de la ONG no hay enlace (falla cerrado): nunca la URL de otra ONG.
+  const link = n.action && siteBase ? `\n\n${n.action.label}: ${siteBase}${n.action.href}` : "";
   return { body: clip(answer, 1024 - link.length) + link, buttons: CONSULTA_BUTTONS };
 }
 
@@ -219,10 +219,10 @@ export function nodeOptions(id: BotStateId, channel: string): BotOption[] {
 }
 
 /** Resumen de una guía con el link a la web. */
-export function guideMessage(slug: Guide["slug"]): OutMessage {
+export function guideMessage(slug: Guide["slug"], siteBase: string | null = null): OutMessage {
   const g = guide(slug);
   return {
     body: `📖 *${g.title}*\n\n${g.short}\n\n${COPY.guias.footer}`,
-    link: { label: COPY.guias.leer, url: `${SITE_URL}/guias/${slug}` },
+    ...(siteBase ? { link: { label: COPY.guias.leer, url: `${siteBase}/guias/${slug}` } } : {}),
   };
 }

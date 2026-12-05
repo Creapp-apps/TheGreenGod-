@@ -1,3 +1,5 @@
+import type { TenantDb } from "@/lib/tenant/db";
+
 export const DEFAULT_TZ = "America/Argentina/Buenos_Aires";
 
 // Offset (ms) de `tz` en el instante `utcMs`: (wall local interpretado como UTC) - utcMs.
@@ -34,6 +36,12 @@ export function zonedTimeToUtc(wall: { date: string; time: string }, tz: string)
   return new Date(refined);
 }
 
+/** Primer instante del mes calendario de `at` en la zona `tz`. */
+export async function monthStartUtc(at: Date, tz: string): Promise<Date> {
+  const ym = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(at).slice(0, 7);
+  return zonedTimeToUtc({ date: `${ym}-01`, time: "00:00" }, tz);
+}
+
 export function resolveTz(settingsValue: unknown): string {
   if (settingsValue && typeof settingsValue === "object") {
     const tz = (settingsValue as { tz?: unknown }).tz;
@@ -42,7 +50,15 @@ export function resolveTz(settingsValue: unknown): string {
   return DEFAULT_TZ;
 }
 
-export async function getClubTz(): Promise<string> {
+/**
+ * Zona horaria del club. Con `db` (TenantDb de la ONG del Host: sitio público y bot) lee con ese cliente;
+ * sin `db` usa la sesión del panel (RLS). `import type`: este módulo no arrastra código server-only.
+ */
+export async function getClubTz(db?: TenantDb): Promise<string> {
+  if (db) {
+    const { data } = await db.from("business_settings").select("value").eq("key", "business_hours").maybeSingle();
+    return resolveTz((data as { value?: unknown } | null)?.value);
+  }
   // Import dinámico: next/headers no debe cargarse en tests de los helpers puros.
   const { createServerClient } = await import("@/lib/supabase/server");
   const supabase = await createServerClient();

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import type { AppointmentRow } from "@/app/admin/turnos/actions";
+import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { AppointmentActions } from "./appointment-actions";
 import { formatDay, formatTime, originBadge, STATUS_LABEL } from "./helpers";
 
@@ -26,11 +27,6 @@ export function AppointmentPopover({
   onClose: () => void;
   onRemoved: (id: string) => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
   const [copied, setCopied] = useState(false);
   async function copy() {
     if (!code) return;
@@ -44,11 +40,9 @@ export function AppointmentPopover({
   }
   const origin = originBadge(appointment.origin);
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/30 p-4"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div role="dialog" aria-modal="true" className="mt-20 w-full max-w-md space-y-3 rounded-lg bg-white p-4 shadow-xl">
+    <AnimatedModal onClose={onClose} label="Detalle del turno" maxWidth="max-w-md">
+      {(requestClose) => (
+      <div className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold">{patient}</h2>
@@ -63,7 +57,7 @@ export function AppointmentPopover({
               )}
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
+          <button type="button" onClick={requestClose} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
             <X className="size-4" />
           </button>
         </div>
@@ -94,6 +88,7 @@ export function AppointmentPopover({
           onRemoved={onRemoved}
         />
       </div>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

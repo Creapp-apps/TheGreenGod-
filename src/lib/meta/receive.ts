@@ -1,7 +1,9 @@
 import { recordInbound } from "./inbox";
 import { fetchIgProfile } from "./ig-profile";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 import { parseWhatsAppMessage } from "./whatsapp-inbound";
+import { bumpUsage } from "@/lib/usage/usage";
+import type { MetaCreds } from "@/lib/integrations/meta";
 import { maybeRunBot } from "@/lib/bot/runner";
 import type { Channel } from "./types";
 
@@ -13,26 +15,29 @@ import type { Channel } from "./types";
 
 // Persiste el inbound y, SOLO si es nuevo (no duplicado de Meta), corre el bot.
 // El bot es best-effort: un error nunca rompe la respuesta 200 del webhook.
-async function ingest(msg: Parameters<typeof recordInbound>[0]): Promise<void> {
-  const isNew = await recordInbound(msg);
+async function ingest(tenantId: string, msg: Parameters<typeof recordInbound>[1]): Promise<void> {
+  const isNew = await recordInbound(tenantId, msg);
   if (!isNew) return;
+  await bumpUsage(tenantId, "messages_in");
   try {
-    await maybeRunBot(msg.channel, msg.externalId, msg.text ?? null, msg.interactiveId ?? null, msg.messageExternalId ?? null);
+    await maybeRunBot(tenantId, msg.channel, msg.externalId, msg.text ?? null, msg.interactiveId ?? null, msg.messageExternalId ?? null);
   } catch (e) {
     console.error("[bot] error en runner", e);
   }
 }
 
-export async function handleEvent(payload: any): Promise<void> {
+// `tenantId` y `creds` los resuelve el llamador (la integración de la URL del webhook; el sondeo de Instagram usa la ONG de
+// sus credenciales): nunca sale del contenido del payload.
+export async function handleEvent(tenantId: string, creds: MetaCreds, payload: any): Promise<void> {
   const object = payload?.object;
-  if (object === "whatsapp_business_account") return handleWhatsApp(payload);
-  if (object === "instagram") return handleMessaging(payload, "instagram");
+  if (object === "whatsapp_business_account") return handleWhatsApp(tenantId, payload);
+  if (object === "instagram") return handleMessaging(tenantId, creds, payload, "instagram");
   // Messenger ya no se usa: se ignora a propósito.
   // otros objects (p. ej. suscripciones de campos no-mensajería) se ignoran.
 }
 
 // Instagram + Messenger comparten el array entry[].messaging[].
-async function handleMessaging(payload: any, channel: Channel): Promise<void> {
+async function handleMessaging(tenantId: string, creds: MetaCreds, payload: any, channel: Channel): Promise<void> {
   for (const entry of payload.entry ?? []) {
     for (const ev of entry.messaging ?? []) {
       const m = ev.message;
@@ -46,16 +51,16 @@ async function handleMessaging(payload: any, channel: Channel): Promise<void> {
       let profile: Awaited<ReturnType<typeof fetchIgProfile>> = null;
       if (channel === "instagram") {
         // Solo si todavía no tenemos el @usuario de este contacto (1 consulta a Meta por contacto).
-        const { data: known } = await createAdminClient()
+        const { data: known } = await getTenantDb(tenantId)
           .from("conversations")
           .select("contact_handle")
           .eq("channel", channel)
           .eq("external_id", String(senderId))
           .maybeSingle();
-        if (!known?.contact_handle) profile = await fetchIgProfile(String(senderId));
+        if (!known?.contact_handle) profile = await fetchIgProfile(creds, String(senderId));
       }
 
-      await ingest({
+      await ingest(tenantId, {
         channel,
         externalId: String(senderId),
         contactName: profile?.name ?? null,
@@ -70,7 +75,7 @@ async function handleMessaging(payload: any, channel: Channel): Promise<void> {
   }
 }
 
-async function handleWhatsApp(payload: any): Promise<void> {
+async function handleWhatsApp(tenantId: string, payload: any): Promise<void> {
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
       if (change.field !== "messages") continue;
@@ -90,7 +95,7 @@ async function handleWhatsApp(payload: any): Promise<void> {
 
         const { text, interactiveId, mediaType } = parseWhatsAppMessage(msg);
 
-        await ingest({
+        await ingest(tenantId, {
           channel: "whatsapp",
           externalId: String(from),
           contactName: names[from] || null,

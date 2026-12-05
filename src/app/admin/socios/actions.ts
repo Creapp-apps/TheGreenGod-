@@ -1,14 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { scopeDoctorId } from "@/lib/auth/scope";
 import { patientContactIds } from "@/lib/auth/patients";
 import { normalizeDni } from "@/lib/socios/rules";
 import {
   memberErrorCode,
+  pickMemberInput,
   resolveContactId,
   splitInput,
 } from "@/lib/socios/contacts";
@@ -77,20 +78,15 @@ export type MemberDetail = {
   lead: { id: string } | null;
 };
 
-async function getUser() {
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
-}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 
 export async function createMember(
   input: MemberInput,
 ): Promise<{ ok: boolean; memberId?: string; error?: string }> {
-  await requirePermission("socios.editar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("socios.editar");
+  const supabase = getTenantDb(tenantId);
+  input = pickMemberInput(input) as MemberInput;
 
   const { contact: contactData, member: memberData } = splitInput(input);
   const email = input.email?.trim() || null;
@@ -118,9 +114,17 @@ export async function createMember(
     if (existing) return { ok: false, error: "ya_socio" };
   }
 
+  // Cupo de socios del plan: ANTES de insertar.
+  try {
+    await assertQuota(tenantId, "members");
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    throw e;
+  }
+
   const { data, error } = await supabase
     .from("members")
-    .insert({ ...memberData, contact_id: contactId, origin: "directa" })
+    .insert({ ...memberData, contact_id: contactId, origin: "directa" } as never)
     .select("id")
     .single();
   if (error) {
@@ -134,34 +138,25 @@ export async function updateMember(
   memberId: string,
   input: Partial<MemberInput>,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("socios.editar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(memberId)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
 
-  const { contact, member } = splitInput(input);
+  // El socio tiene que ser de la ONG de la sesión ANTES de escribir nada (socio ni contacto).
+  const { data: own } = await supabase.from("members").select("id,contact_id").eq("id", memberId).maybeSingle();
+  if (!own) return NOT_FOUND;
+
+  const { contact, member } = splitInput(pickMemberInput(input));
 
   if (Object.keys(member).length) {
-    const { error } = await supabase
-      .from("members")
-      .update(member)
-      .eq("id", memberId);
+    const { error } = await supabase.from("members").update(member as never).eq("id", memberId);
     if (error) {
       return { ok: false, error: memberErrorCode(error) };
     }
   }
 
   if (Object.keys(contact).length) {
-    const { data: m } = await supabase
-      .from("members")
-      .select("contact_id")
-      .eq("id", memberId)
-      .maybeSingle();
-    const contactId = (m as { contact_id: string } | null)?.contact_id;
-    if (!contactId) return { ok: false, error: "no_encontrado" };
-    const { error } = await supabase
-      .from("contacts")
-      .update(contact)
-      .eq("id", contactId);
+    const { error } = await supabase.from("contacts").update(contact as never).eq("id", own.contact_id);
     if (error) return { ok: false, error: "contacto_error" };
   }
 
@@ -173,13 +168,26 @@ export async function updateMember(
 export async function setMemberStatus(
   memberId: string,
   status: MemberStatus,
-): Promise<void> {
-  await requirePermission("socios.editar");
-  const { supabase, user } = await getUser();
-  if (!user) return;
-  await supabase.from("members").update({ status }).eq("id", memberId);
+): Promise<"cupo_socios" | null> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(memberId) || (status !== "activo" && status !== "inactivo")) return null;
+  const db = getTenantDb(tenantId);
+  if (status === "activo") {
+    // Reactivar un socio inactivo suma al cupo de socios: sin lugar, no cambia (la ficha lo muestra por el estado).
+    const { data: cur } = await db.from("members").select("status").eq("id", memberId).maybeSingle();
+    if (cur && (cur as { status: string }).status !== "activo") {
+      try {
+        await assertQuota(tenantId, "members");
+      } catch (e) {
+        if (e instanceof QuotaError) return "cupo_socios";
+        throw e;
+      }
+    }
+  }
+  await db.from("members").update({ status }).eq("id", memberId);
   revalidatePath("/admin/socios");
   revalidatePath(`/admin/socios/${memberId}`);
+  return null;
 }
 
 type RawRow = Omit<MemberRow, "display_name" | "phone" | "email"> & {
@@ -191,13 +199,13 @@ export async function listMembers(filter?: {
   q?: string;
 }): Promise<MemberRow[]> {
   // Médico: solo sus pacientes. Tesorería: lectura de todos.
-  const scope = scopeDoctorId(await requireAnyPermission("socios.todos", "socios.propios"), "socios");
+  const profile = await requireAnyPermission("socios.todos", "socios.propios");
+  const scope = scopeDoctorId(profile, "socios");
   if (scope === null) return [];
-  const { supabase, user } = await getUser();
-  if (!user) return [];
+  const supabase = getTenantDb(profile.tenantId);
   let ownContacts: string[] | null = null;
   if (scope !== "all") {
-    ownContacts = [...(await patientContactIds(supabase as never, scope))];
+    ownContacts = [...(await patientContactIds(supabase, scope))];
     if (ownContacts.length === 0) return [];
   }
   let query = supabase
@@ -232,10 +240,11 @@ export async function listMembers(filter?: {
 export async function getMember(
   memberId: string,
 ): Promise<MemberDetail | null> {
-  const scope = scopeDoctorId(await requireAnyPermission("socios.todos", "socios.propios"), "socios");
+  const profile = await requireAnyPermission("socios.todos", "socios.propios");
+  const scope = scopeDoctorId(profile, "socios");
   if (scope === null) return null;
-  const { supabase, user } = await getUser();
-  if (!user) return null;
+  if (!UUID.test(memberId)) return null;
+  const supabase = getTenantDb(profile.tenantId);
   const { data } = await supabase
     .from("members")
     .select("*,contact:contacts(id,display_name,phone,email)")
@@ -243,7 +252,7 @@ export async function getMember(
     .maybeSingle();
   if (!data) return null;
   const m = data as unknown as Omit<MemberDetail, "lead">;
-  if (scope !== "all" && !(await patientContactIds(supabase as never, scope)).has((data as { contact_id: string }).contact_id)) {
+  if (scope !== "all" && !(await patientContactIds(supabase, scope)).has((data as { contact_id: string }).contact_id)) {
     return null;
   }
   return { ...m, lead: m.source_lead_id ? { id: m.source_lead_id } : null };
@@ -256,10 +265,14 @@ export async function getMember(
 export async function deleteMember(
   memberId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("eliminar");
-  const admin = createAdminClient();
-  const count = async (table: string) => {
-    const { count: n } = await admin
+  const { tenantId } = await requirePermission("eliminar");
+  if (!UUID.test(memberId)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  // Un socio de otra ONG no existe para esta sesión: ni se cuentan sus movimientos ni se borra.
+  const { data: own } = await db.from("members").select("id").eq("id", memberId).maybeSingle();
+  if (!own) return NOT_FOUND;
+  const count = async (table: "dispensations" | "member_payments" | "finance_movements") => {
+    const { count: n } = await db
       .from(table)
       .select("id", { count: "exact", head: true })
       .eq("member_id", memberId);
@@ -271,7 +284,7 @@ export async function deleteMember(
     count("finance_movements"),
   ]);
   if (disp + pays + movs > 0) return { ok: false, error: "con_historial" };
-  const { data, error } = await admin
+  const { data, error } = await db
     .from("members")
     .delete()
     .eq("id", memberId)

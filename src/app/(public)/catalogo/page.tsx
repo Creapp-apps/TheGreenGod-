@@ -13,8 +13,7 @@ export const metadata: Metadata = {
   description: "Conocé las genéticas del club: tipo, perfil de cannabinoides, terpenos y efectos.",
 };
 
-// Se regenera al editar el catálogo desde el panel; el margen es solo una red de seguridad.
-export const revalidate = 300;
+// Dinámica (la define el layout): el catálogo es el de la ONG del Host, no se cachea entre ONG.
 
 export default async function CatalogoPage() {
   const [strains, media, { v: copy }] = await Promise.all([getPublishedStrains(), getLandingMedia(), getSiteCopy()]);

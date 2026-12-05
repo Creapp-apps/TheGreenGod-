@@ -1,5 +1,5 @@
 import "server-only";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { requestTenantDb, rethrowTenantDenial } from "@/lib/tenant/request-db";
 import { ORG_SETTINGS_KEY, parseOrg } from "./settings";
 
 export type PublicContact = { email: string | null; phone: string | null; address: string | null };
@@ -7,8 +7,9 @@ export type PublicContact = { email: string | null; phone: string | null; addres
 // Datos de contacto que el pie de página del sitio muestra al público. Respeta los interruptores
 // de Ajustes: lo oculto o vacío llega como null. Ante cualquier falla no se muestra nada.
 export async function getPublicContact(): Promise<PublicContact> {
+  const db = await requestTenantDb();
   try {
-    const { data } = await createAdminClient()
+    const { data } = await db
       .from("business_settings")
       .select("value")
       .eq("key", ORG_SETTINGS_KEY)
@@ -21,6 +22,7 @@ export async function getPublicContact(): Promise<PublicContact> {
       address: o.show_address ? address : null,
     };
   } catch (e) {
+    rethrowTenantDenial(e);
     console.error("[footer] getPublicContact falló", e);
     return { email: null, phone: null, address: null };
   }
@@ -30,8 +32,9 @@ export async function getPublicContact(): Promise<PublicContact> {
 // datos). A diferencia del pie de página, NO respeta el interruptor "mostrar correo": la ley
 // exige un canal de contacto visible. Si no hay correo cargado devuelve null.
 export async function getPrivacyContactEmail(): Promise<string | null> {
+  const db = await requestTenantDb();
   try {
-    const { data } = await createAdminClient()
+    const { data } = await db
       .from("business_settings")
       .select("value")
       .eq("key", ORG_SETTINGS_KEY)
@@ -39,6 +42,7 @@ export async function getPrivacyContactEmail(): Promise<string | null> {
     const o = parseOrg((data as { value?: unknown } | null)?.value);
     return o.contact_email || null;
   } catch (e) {
+    rethrowTenantDenial(e);
     console.error("[privacidad] getPrivacyContactEmail falló", e);
     return null;
   }

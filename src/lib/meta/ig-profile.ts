@@ -1,4 +1,5 @@
-import { GRAPH_BASE, META_GRAPH_TOKEN } from "./config";
+import type { MetaCreds } from "@/lib/integrations/meta";
+import { GRAPH_BASE } from "./send";
 
 export type IgProfile = { name: string | null; username: string | null };
 
@@ -7,12 +8,12 @@ export type IgProfile = { name: string | null; username: string | null };
  * Mejor esfuerzo: si Meta lo rechaza (permisos) o falla la red, devuelve null y la bandeja
  * sigue mostrando el ID.
  */
-export async function fetchIgProfile(igsid: string): Promise<IgProfile | null> {
-  if (!META_GRAPH_TOKEN) return null;
+export async function fetchIgProfile(creds: MetaCreds, igsid: string): Promise<IgProfile | null> {
+  if (!creds.graphToken) return null;
   try {
     const url = new URL(`${GRAPH_BASE}/${encodeURIComponent(igsid)}`);
     url.searchParams.set("fields", "name,username");
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${META_GRAPH_TOKEN}` } });
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${creds.graphToken}` } });
     if (!res.ok) return null;
     const j = (await res.json().catch(() => null)) as { name?: string; username?: string } | null;
     if (!j || (!j.name && !j.username)) return null;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -14,11 +15,12 @@ type FormIn = z.input<typeof leadFormSchema>;
 type FormOut = z.output<typeof leadFormSchema>;
 
 const field =
-  "w-full max-md:text-center rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
-const labelCls = "mb-1 block max-md:text-center text-sm font-medium text-pub-on-night";
-const errCls = "mt-1 max-md:text-center text-sm text-red-400";
+  "w-full max-md:min-h-[50px] max-md:rounded-xl max-md:px-4 max-md:text-left max-md:font-medium rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500";
+const labelCls = "mb-1 block max-md:px-1 max-md:text-left text-sm font-medium text-pub-on-night";
+const errCls = "mt-1 max-md:px-1 max-md:text-left text-sm text-red-400";
 
 export function LeadForm() {
+  const brand = useBrandIdentity();
   const [done, setDone] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -61,7 +63,7 @@ export function LeadForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4 text-center">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4 text-center max-md:text-left">
       {/* Honeypot: fuera de pantalla pero presente, para que los bots lo completen. */}
       <div
         aria-hidden="true"
@@ -93,7 +95,7 @@ export function LeadForm() {
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="lead-telefono" className={labelCls}>
             Teléfono
@@ -162,7 +164,7 @@ export function LeadForm() {
             <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
           </span>
           <span className="text-sm leading-relaxed text-pub-on-night-dim">
-            Acepto que The Green God guarde mis datos para contactarme por esta consulta, de
+            Acepto que {brand.name} guarde mis datos para contactarme por esta consulta, de
             acuerdo con la Ley 25.326 de Protección de Datos Personales. Puedo pedir su acceso,
             corrección o eliminación cuando quiera. Más información en la{" "}
             <a href="/privacidad" className="font-medium text-pub-lime underline underline-offset-2">
@@ -188,7 +190,7 @@ export function LeadForm() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="inline-flex min-h-11 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60"
+          className="inline-flex min-h-11 items-center rounded-md max-md:w-full max-md:min-h-[51px] max-md:justify-center max-md:rounded-full max-md:px-8 max-md:text-base bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60"
         >
           {isSubmitting ? "Enviando…" : "Enviar consulta"}
         </button>

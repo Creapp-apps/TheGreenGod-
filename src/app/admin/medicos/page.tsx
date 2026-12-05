@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { UrlSegmented } from "@/components/admin/ui/segmented";
-import { Plus } from "lucide-react";
 import { listDoctors } from "./actions";
 import { canProfile, requirePermission } from "@/lib/auth/roles";
 import { DoctorsTable } from "@/components/admin/medicos/doctors-table";
@@ -32,12 +31,8 @@ export default async function MedicosPage({
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Médicos</h1>
         {canManage && (
-        <Link
-            href="/admin/medicos/nuevo"
-            className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
-          >
-            <Plus className="size-4" />
-            Nuevo médico
+          <Link href="/admin/ajustes/roles" className="text-sm text-neutral-600 underline hover:text-neutral-900">
+            Para sumar un médico, creá un usuario con rol Médico
           </Link>
         )}
       </div>

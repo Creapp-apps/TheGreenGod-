@@ -37,7 +37,7 @@ export const GROUPS: GroupDef[] = [
       line("hero.badge", "Etiqueta superior", "Club social de cultivo · ONG · Ley 27.350", 70, "También aparece sobre el mensaje grande de «Nuestro club»."),
       line("hero.headline", "Frase principal", "Tu ONG más cerca.", 60),
       text("hero.subheadline", "Frase secundaria", "Cannabis medicinal con respaldo legal y médico real.", 140, "Se oculta en celulares."),
-      line("hero.brand", "Nombre gigante", "The Green God", 24, "Se muestra enorme al pie de la portada: conviene que sea corto."),
+      line("hero.brand", "Nombre gigante", "{{ong.name}}", 24, "Se muestra enorme al pie de la portada: conviene que sea corto. {{ong.name}} es el nombre de tu ONG."),
       line("hero.cta_primary", "Botón principal", "Quiero asociarme", 30),
       line("hero.cta_secondary", "Botón secundario", "Más información", 30),
       line("hero.card_title", "Título de la tarjeta", "Empezá tu asociación", 40),
@@ -148,7 +148,7 @@ export const GROUPS: GroupDef[] = [
     title: "Cierre",
     description: "El llamado final al terminar la portada.",
     fields: [
-      line("outro.title", "Título", "Sos parte.", 24, "Se muestra gigante: conviene que sea corto."),
+      line("outro.title", "Título", "Sos parte.", 24, "Se muestra gigante: conviene que sea corto. {{ong.name}} es el nombre de tu ONG."),
       text("outro.subtitle", "Frase", "Cultivo, aceites y comunidad, con respaldo legal.", 120),
       line("outro.button", "Botón", "Quiero asociarme", 30),
     ],

@@ -33,12 +33,11 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({
   requirePermission: vi.fn(async (needed: string) => {
     if (needed === "eliminar" && h.role !== "admin") throw new Error("REDIRECT:/acceso-denegado");
-    return { id: "staff1", role: h.role, full_name: null };
+    return { id: "staff1", role: h.role, full_name: null, tenantId: "11111111-1111-4111-8111-111111111111" };
   }),
 }));
-vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({}) }));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => {
+vi.mock("@/lib/tenant/db", () => ({
+  getTenantDb: () => {
     h.adminCreated++;
     return { from: () => query(h.rows) };
   },

@@ -8,7 +8,7 @@ import { GuideMock } from "@/components/publico/guias/guide-mock";
 import { CalloutBox } from "@/components/publico/guias/callout-box";
 
 const btn =
-  "group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
+  "group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-5 text-sm font-bold max-md:min-h-[51px] max-md:rounded-full max-md:text-base transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/30 active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
 export function LinkCodeWizard({
   steps,

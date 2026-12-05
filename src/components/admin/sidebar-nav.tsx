@@ -49,7 +49,7 @@ const BASE_TITLE_RE = /^\(\d+\)\s+/;
 // Menú lateral con badges numéricos rojos (animación "breathe") en las secciones con algo sin
 // atender. Se actualiza solo: sondea cada 20 s, al volver a la pestaña y al navegar. Si entran
 // formularios o mensajes nuevos mientras estás en la Bandeja, refresca la lista.
-export function SidebarNav({ groups, rail = false }: { groups: NavGroup[]; rail?: boolean }) {
+export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGroup[]; rail?: boolean; brandName: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -102,12 +102,12 @@ export function SidebarNav({ groups, rail = false }: { groups: NavGroup[]; rail?
     };
   }, [load, pathname]);
 
-  // Contador total en la pestaña del navegador: "(3) The Green God".
+  // Contador total en la pestaña del navegador: "(3) <nombre de la ONG>".
   const total = counts ? counts.bandeja + counts.turnos + counts.expedientes : 0;
   useEffect(() => {
-    const base = document.title.replace(BASE_TITLE_RE, "");
+    const base = document.title.replace(BASE_TITLE_RE, "") || brandName;
     document.title = total > 0 ? `(${total}) ${base}` : base;
-  }, [total, pathname]);
+  }, [total, pathname, brandName]);
 
   const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 

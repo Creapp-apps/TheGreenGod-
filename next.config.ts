@@ -10,7 +10,13 @@ const supabaseHost = (() => {
 })();
 
 const nextConfig: NextConfig = {
+  // Solo para scripts/verify-cache-headers.sh: compila en otra carpeta y no pisa el .next del `next dev` del usuario.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Probar desde el celular en la red local (dev): sin esto Next bloquea los recursos de desarrollo.
+  allowedDevOrigins: ["192.168.*.*"],
   // Archivos que se suben desde el panel (comprobantes de compras y documentos de la ONG: hasta 10 MB).
+  // El límite es GLOBAL (no se puede fijar por action), así que no baja a 1 MB. Los logos de Ajustes → Marca (512 KB)
+  // se acotan en la action (uploadBrandLogo) sobre File.size, antes de leer los bytes, y de nuevo en uploadBrandAsset.
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
   images: {
     remotePatterns: supabaseHost
@@ -24,6 +30,21 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  // Pantallas con enlaces de un solo uso: el token de la URL no se manda como Referer ni queda en caché.
+  async headers() {
+    const noLeak = [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Cache-Control", value: "no-store" },
+    ];
+    // Panel de plataforma (superadmin, spec §21 P3): no se indexa ni se guarda en caché.
+    const platform = [...noLeak, { key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    return [
+      { source: "/recuperar", headers: noLeak },
+      { source: "/invitacion/:token*", headers: noLeak },
+      { source: "/plataforma", headers: platform },
+      { source: "/plataforma/:path*", headers: platform },
+    ];
   },
   async redirects() {
     return [

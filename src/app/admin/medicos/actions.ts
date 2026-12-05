@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { canProfile, requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
+import { getTenantDb } from "@/lib/tenant/db";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError } from "@/lib/usage/quotas";
 
 export type DoctorInput = {
   full_name: string;
@@ -60,12 +61,15 @@ export type DoctorDetail = DoctorRow & {
   time_off: TimeOffRow[];
 };
 
-async function getUser() {
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
+const DOCTOR_FIELDS = ["full_name", "matricula", "refeps", "especialidad", "fee_amount", "active", "notes"] as const;
+
+/** Solo las columnas de DoctorInput: un cuerpo con tenant_id/id/etc. no llega a la base. */
+function pickDoctorFields(input: Partial<DoctorInput>): Partial<DoctorInput> {
+  const out: Record<string, unknown> = {};
+  for (const k of DOCTOR_FIELDS) if (k in input) out[k] = (input as Record<string, unknown>)[k];
+  return out as Partial<DoctorInput>;
 }
 
 function revalidate(doctorId?: string) {
@@ -74,42 +78,23 @@ function revalidate(doctorId?: string) {
   revalidatePath("/admin/medicos/[id]", "page");
 }
 
-export async function createDoctor(
-  input: DoctorInput,
-): Promise<{ ok: boolean; doctorId?: string; error?: string }> {
-  await requirePermission("medicos.gestionar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  if (!input.full_name?.trim()) return { ok: false, error: "nombre_requerido" };
-
-  const { data, error } = await supabase
-    .from("doctors")
-    .insert({ ...input, full_name: input.full_name.trim(), active: input.active ?? true })
-    .select("id")
-    .single();
-  if (error || !data) return { ok: false, error: "error_crear" };
-  revalidate();
-  return { ok: true, doctorId: (data as { id: string }).id };
-}
-
 export async function updateDoctor(
   id: string,
   input: Partial<DoctorInput>,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("medicos.gestionar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  const { error } = await supabase.from("doctors").update(input).eq("id", id);
+  const { tenantId } = await requirePermission("medicos.gestionar");
+  if (!UUID.test(id)) return NOT_FOUND;
+  const { data, error } = await getTenantDb(tenantId).from("doctors").update(pickDoctorFields(input)).eq("id", id).select("id");
   if (error) return { ok: false, error: "error_actualizar" };
+  if (!data?.length) return NOT_FOUND;
   revalidate(id);
   return { ok: true };
 }
 
 export async function setDoctorActive(id: string, active: boolean): Promise<void> {
-  await requirePermission("medicos.gestionar");
-  const { supabase, user } = await getUser();
-  if (!user) return;
-  await supabase.from("doctors").update({ active }).eq("id", id);
+  const { tenantId } = await requirePermission("medicos.gestionar");
+  if (!UUID.test(id)) return;
+  await getTenantDb(tenantId).from("doctors").update({ active }).eq("id", id);
   revalidate(id);
 }
 
@@ -118,10 +103,8 @@ export async function listDoctors(filter?: {
   q?: string;
 }): Promise<DoctorRow[]> {
   // Fichas de médicos: quien gestiona, opera turnos/expedientes o edita horarios (el médico las usa para su propia agenda).
-  await requireAnyPermission("medicos.ver", "turnos.propios", "horarios.propios", "expedientes.propios");
-  const { supabase, user } = await getUser();
-  if (!user) return [];
-  let query = supabase
+  const { tenantId } = await requireAnyPermission("medicos.ver", "turnos.propios", "horarios.propios", "expedientes.propios");
+  let query = getTenantDb(tenantId)
     .from("doctors")
     .select("id,full_name,matricula,refeps,especialidad,fee_amount,active,avatar_url")
     .order("full_name", { ascending: true });
@@ -141,8 +124,8 @@ export async function getDoctor(id: string): Promise<DoctorDetail | null> {
   const profile = await requireAnyPermission("medicos.ver", "horarios.propios");
   // Un médico solo abre su propia ficha.
   if (!canProfile(profile, "medicos.ver") && !allowsDoctor(scopeDoctorId(profile, "horarios"), id)) return null;
-  const { supabase, user } = await getUser();
-  if (!user) return null;
+  if (!UUID.test(id)) return null;
+  const supabase = getTenantDb(profile.tenantId);
   const { data: doc } = await supabase
     .from("doctors")
     .select("id,full_name,matricula,refeps,especialidad,fee_amount,active,notes,avatar_url")
@@ -174,8 +157,7 @@ export async function getDoctor(id: string): Promise<DoctorDetail | null> {
 
 /**
  * Reemplaza la disponibilidad del médico. RLS no da DELETE a `authenticated`,
- * así que el borrado usa service_role (createAdminClient), igual que el
- * webhook/bot. El usuario staff se valida antes con el cliente de sesión.
+ * así que el borrado va por getTenantDb (ONG de la sesión verificada).
  */
 export async function setDoctorAvailability(
   doctorId: string,
@@ -183,8 +165,7 @@ export async function setDoctorAvailability(
 ): Promise<{ ok: boolean; error?: string }> {
   const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
   if (!allowsDoctor(scopeDoctorId(profile, "horarios"), doctorId)) return { ok: false, error: "no_autorizado" };
-  const { user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  if (!UUID.test(doctorId)) return NOT_FOUND;
 
   // Validar ANTES de borrar: sin transacción, un insert fallido dejaría al
   // médico sin disponibilidad.
@@ -201,7 +182,10 @@ export async function setDoctorAvailability(
   );
   if (!valid) return { ok: false, error: "disponibilidad_invalida" };
 
-  const admin = createAdminClient();
+  const admin = getTenantDb(profile.tenantId);
+  // El médico tiene que ser de la ONG de la sesión (si no, no se borra ni se inserta nada).
+  const { data: own } = await admin.from("doctors").select("id").eq("id", doctorId).maybeSingle();
+  if (!own) return NOT_FOUND;
   const { error: delError } = await admin
     .from("doctor_availability")
     .delete()
@@ -224,9 +208,11 @@ export async function addTimeOff(
 ): Promise<{ ok: boolean; error?: string }> {
   const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
   if (!allowsDoctor(scopeDoctorId(profile, "horarios"), doctorId)) return { ok: false, error: "no_autorizado" };
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  const { error } = await supabase.from("doctor_time_off").insert({
+  if (!UUID.test(doctorId)) return NOT_FOUND;
+  const db = getTenantDb(profile.tenantId);
+  const { data: own } = await db.from("doctors").select("id").eq("id", doctorId).maybeSingle();
+  if (!own) return NOT_FOUND;
+  const { error } = await db.from("doctor_time_off").insert({
     doctor_id: doctorId,
     date: t.date,
     start_time: t.start_time ?? null,
@@ -238,24 +224,23 @@ export async function addTimeOff(
   return { ok: true };
 }
 
-/** Delete vía service_role (RLS sin DELETE para authenticated). */
+/** Delete por getTenantDb (RLS sin DELETE para authenticated). */
 export async function removeTimeOff(
   timeOffId: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
   const scope = scopeDoctorId(profile, "horarios");
-  const { user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  if (!UUID.test(timeOffId)) return NOT_FOUND;
+  const db = getTenantDb(profile.tenantId);
   if (scope !== "all") {
     // El médico solo borra licencias de su ficha: se verifica de quién es la licencia.
-    const { data: row } = await createAdminClient().from("doctor_time_off").select("doctor_id").eq("id", timeOffId).maybeSingle();
-    if (!row || !allowsDoctor(scope, (row as { doctor_id: string }).doctor_id)) return { ok: false, error: "no_autorizado" };
+    const { data: row } = await db.from("doctor_time_off").select("doctor_id").eq("id", timeOffId).maybeSingle();
+    if (!row) return NOT_FOUND;
+    if (!allowsDoctor(scope, (row as { doctor_id: string }).doctor_id)) return { ok: false, error: "no_autorizado" };
   }
-  const { error } = await createAdminClient()
-    .from("doctor_time_off")
-    .delete()
-    .eq("id", timeOffId);
+  const { data, error } = await db.from("doctor_time_off").delete().eq("id", timeOffId).select("id");
   if (error) return { ok: false, error: "error_licencia" };
+  if (!data?.length) return NOT_FOUND;
   revalidatePath("/admin/medicos");
   revalidatePath("/admin/medicos/[id]", "page");
   return { ok: true };
@@ -263,33 +248,39 @@ export async function removeTimeOff(
 
 const PHOTO_BUCKET = "doctor-photos";
 const MAX_PHOTO_BYTES = 1_000_000;
+// Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).
+const photoRel = (doctorId: string) => `${doctorId.toLowerCase()}.webp`;
 
-/** Sube la foto recortada (WebP) y guarda su URL pública. Service_role: el bucket no tiene policies de escritura. */
+/** Sube la foto recortada (WebP) y guarda su URL pública. Storage por getTenantStorage (ONG de la sesión). */
 export async function uploadDoctorPhoto(
   doctorId: string,
   formData: FormData,
 ): Promise<{ ok: boolean; url?: string; error?: string }> {
-  await requirePermission("medicos.gestionar");
-  const { user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  // El rol de la app se valida ANTES de tocar Storage: la política de storage del rol tenant_service no mira el rol.
+  const { tenantId } = await requirePermission("medicos.gestionar");
   const file = formData.get("photo");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "foto_invalida" };
+  // Bucket público: solo WebP (nunca svg/html), con extensión y contentType fijos.
+  if (file.type !== "image/webp") return { ok: false, error: "foto_invalida" };
   if (file.size > MAX_PHOTO_BYTES) return { ok: false, error: "foto_muy_grande" };
+  if (!UUID.test(doctorId)) return NOT_FOUND;
 
-  const admin = createAdminClient();
-  const { data: doc } = await admin.from("doctors").select("id").eq("id", doctorId).maybeSingle();
-  if (!doc) return { ok: false, error: "medico_inexistente" };
+  const db = getTenantDb(tenantId);
+  const { data: doc } = await db.from("doctors").select("id").eq("id", doctorId).maybeSingle();
+  if (!doc) return NOT_FOUND;
 
-  const path = `${doctorId}.webp`;
-  const { error: upError } = await admin.storage
-    .from(PHOTO_BUCKET)
-    .upload(path, file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
-  if (upError) return { ok: false, error: "error_foto" };
-
-  // Versión en la URL para saltear el caché al cambiar la foto.
-  const base = admin.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
-  const url = `${base}?v=${Date.now()}`;
-  const { error } = await admin.from("doctors").update({ avatar_url: url }).eq("id", doctorId);
+  let url: string;
+  try {
+    const storage = getTenantStorage(tenantId);
+    const path = await storage.upload(PHOTO_BUCKET, photoRel(doctorId), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
+    // Versión en la URL para saltear el caché al cambiar la foto.
+    url = `${storage.publicUrl(PHOTO_BUCKET, path)}?v=${Date.now()}`;
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    console.error("[medicos] uploadDoctorPhoto falló", e);
+    return { ok: false, error: "error_foto" };
+  }
+  const { error } = await db.from("doctors").update({ avatar_url: url }).eq("id", doctorId);
   if (error) return { ok: false, error: "error_foto" };
   revalidate(doctorId);
   revalidatePath("/turnos");
@@ -297,12 +288,17 @@ export async function uploadDoctorPhoto(
 }
 
 export async function removeDoctorPhoto(doctorId: string): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("medicos.gestionar");
-  const { user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  const admin = createAdminClient();
-  await admin.storage.from(PHOTO_BUCKET).remove([`${doctorId}.webp`]);
-  const { error } = await admin.from("doctors").update({ avatar_url: null }).eq("id", doctorId);
+  const { tenantId } = await requirePermission("medicos.gestionar");
+  if (!UUID.test(doctorId)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  const { data: doc } = await db.from("doctors").select("id").eq("id", doctorId).maybeSingle();
+  if (!doc) return NOT_FOUND;
+  try {
+    await getTenantStorage(tenantId).remove(PHOTO_BUCKET, [`${tenantId}/${photoRel(doctorId)}`]);
+  } catch (e) {
+    console.error("[medicos] removeDoctorPhoto: no se pudo borrar el archivo", e);
+  }
+  const { error } = await db.from("doctors").update({ avatar_url: null }).eq("id", doctorId);
   if (error) return { ok: false, error: "error_foto" };
   revalidate(doctorId);
   revalidatePath("/turnos");
@@ -318,9 +314,9 @@ export type DoctorDeleteImpact = {
 
 /** Cuenta lo que se pierde (o desvincula) al eliminar, para mostrarlo en el modal. */
 export async function getDoctorDeleteImpact(id: string): Promise<DoctorDeleteImpact | null> {
-  await requirePermission("medicos.gestionar");
-  const { supabase, user } = await getUser();
-  if (!user) return null;
+  const { tenantId } = await requirePermission("medicos.gestionar");
+  if (!UUID.test(id)) return null;
+  const supabase = getTenantDb(tenantId);
   const { data: doc } = await supabase
     .from("doctors")
     .select("full_name")
@@ -367,22 +363,21 @@ export async function deleteDoctor(
   id: string,
   confirmName: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("medicos.gestionar");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
-  const { data: doc } = await supabase
-    .from("doctors")
-    .select("full_name")
-    .eq("id", id)
-    .maybeSingle();
-  if (!doc) return { ok: false, error: "medico_inexistente" };
+  const { tenantId } = await requirePermission("medicos.gestionar");
+  if (!UUID.test(id)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  const { data: doc } = await db.from("doctors").select("full_name").eq("id", id).maybeSingle();
+  if (!doc) return NOT_FOUND;
   if (confirmName !== (doc as { full_name: string }).full_name) {
     return { ok: false, error: "confirmacion_invalida" };
   }
-  const admin = createAdminClient();
-  const { error } = await admin.from("doctors").delete().eq("id", id);
+  const { error } = await db.from("doctors").delete().eq("id", id);
   if (error) return { ok: false, error: "error_eliminar" };
-  await admin.storage.from(PHOTO_BUCKET).remove([`${id}.webp`]);
+  try {
+    await getTenantStorage(tenantId).remove(PHOTO_BUCKET, [`${tenantId}/${photoRel(id)}`]);
+  } catch (e) {
+    console.error("[medicos] deleteDoctor: no se pudo borrar la foto", e);
+  }
   revalidate(id);
   revalidatePath("/admin/turnos");
   revalidatePath("/turnos");

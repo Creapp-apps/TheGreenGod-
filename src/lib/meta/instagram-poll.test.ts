@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./receive", () => ({ handleEvent: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/tenant/db", () => ({ getTenantDb: vi.fn() }));
 import { parseGraphTime, pickInbound, toWebhookPayload, POLL_WINDOW_MS } from "./instagram-poll";
 
 const SELF = "17841418777758771";
@@ -40,5 +40,15 @@ describe("instagram-poll", () => {
     expect(p.object).toBe("instagram");
     expect(ev.sender.id).toBe("99");
     expect(ev.message).toEqual({ mid: "m1", text: "Hola" });
+  });
+});
+
+describe("pollInstagram sin igUserId", () => {
+  it("devuelve 0 sin llamar a Meta", async () => {
+    const f = vi.fn();
+    vi.stubGlobal("fetch", f);
+    const { pollInstagram } = await import("./instagram-poll");
+    expect(await pollInstagram("t1", { appSecret: "s", verifyToken: "v", graphToken: "g" })).toBe(0);
+    expect(f).not.toHaveBeenCalled();
   });
 });

@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
 import { patientContactIds } from "@/lib/auth/patients";
@@ -41,23 +40,18 @@ export type BookInput = {
 };
 
 const PG_EXCLUSION_VIOLATION = "23P01";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 const DAY_MS = 86_400_000;
 
-/** Alcance del usuario sobre Turnos: "all" (gestión), su ficha (médico) o null (sin acceso). */
-async function turnosScope() {
+/** Alcance del usuario sobre Turnos ("all", su ficha de médico o null) y el cliente de datos de SU ONG (la de la sesión). */
+async function turnosCtx() {
   const profile = await requireAnyPermission("turnos.todos", "turnos.propios");
-  return scopeDoctorId(profile, "turnos");
+  return { scope: scopeDoctorId(profile, "turnos"), supabase: getTenantDb(profile.tenantId) };
 }
 
-async function getUser() {
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
-}
-
-type Supa = Awaited<ReturnType<typeof createServerClient>>;
+type Supa = TenantDb;
 
 /** Carga disponibilidad, time_off y turnos activos del médico en una ventana UTC. */
 /** `includeInactive`: trae también cancelados/ausentes (solo para mostrarlos en la agenda; no bloquean horarios). */
@@ -112,11 +106,9 @@ export async function getDoctorAgenda(
   doctorId: string,
   range: { from: string; to: string },
 ): Promise<{ slots: Slot[]; appointments: AppointmentRow[] }> {
-  const scope = await turnosScope();
-  if (!allowsDoctor(scope, doctorId)) return { slots: [], appointments: [] };
-  const { supabase, user } = await getUser();
-  if (!user) return { slots: [], appointments: [] };
-  const tz = await getClubTz();
+  const { scope, supabase } = await turnosCtx();
+  if (!isUuid(doctorId) || !allowsDoctor(scope, doctorId)) return { slots: [], appointments: [] };
+  const tz = await getClubTz(supabase);
   // Ventana UTC con margen de 1 día a cada lado (el día local difiere del UTC).
   const fromIso = new Date(Date.parse(`${range.from}T00:00:00Z`) - DAY_MS).toISOString();
   const toIso = new Date(Date.parse(`${range.to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
@@ -135,9 +127,8 @@ export async function getDoctorAgenda(
 export async function bookAppointment(
   input: BookInput,
 ): Promise<{ ok: boolean; appointmentId?: string; error?: string }> {
-  await requirePermission("turnos.todos");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const profile = await requirePermission("turnos.todos");
+  const supabase = getTenantDb(profile.tenantId);
   if (input.meeting_url?.trim() && !isSafeHttpUrl(input.meeting_url)) {
     return { ok: false, error: "url_invalida" };
   }
@@ -151,12 +142,19 @@ export async function bookAppointment(
   const { data: doctor } = await supabase
     .from("doctors")
     .select("id,fee_amount,active")
-    .eq("id", input.doctorId)
-    .single();
+    .eq("id", isUuid(input.doctorId) ? input.doctorId : "")
+    .maybeSingle();
   if (!doctor) return { ok: false, error: "medico_no_encontrado" };
   if (!(doctor as { active?: boolean }).active) return { ok: false, error: "medico_inactivo" };
 
-  const tz = await getClubTz();
+  // Contacto, lead y socio elegidos por el cliente: tienen que ser de la ONG de la sesión.
+  for (const [table, ref] of [["contacts", input.contact?.contactId], ["leads", input.leadId], ["members", input.memberId]] as const) {
+    if (ref === undefined || ref === null || ref === "") continue;
+    const found = isUuid(ref) ? (await supabase.from(table).select("id").eq("id", ref).maybeSingle()).data : null;
+    if (!found) return NOT_FOUND;
+  }
+
+  const tz = await getClubTz(supabase);
   const sched = await loadSchedule(
     supabase,
     input.doctorId,
@@ -198,7 +196,7 @@ export async function bookAppointment(
       meeting_url: input.meeting_url?.trim() || null,
       notes: input.notes ?? null,
       fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
-      created_by: user.id,
+      created_by: profile.id,
     })
     .select("id")
     .single();
@@ -217,12 +215,11 @@ export async function setAppointmentStatus(
   id: string,
   event: ApptEvent,
 ): Promise<{ ok: boolean; error?: string }> {
-  const scope = await turnosScope();
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { scope, supabase } = await turnosCtx();
+  if (!isUuid(id)) return NOT_FOUND;
 
-  const { data: cur } = await supabase.from("appointments").select("status,doctor_id").eq("id", id).single();
-  if (!cur) return { ok: false, error: "no_encontrado" };
+  const { data: cur } = await supabase.from("appointments").select("status,doctor_id").eq("id", id).maybeSingle();
+  if (!cur) return NOT_FOUND;
   if (!allowsDoctor(scope, (cur as { doctor_id: string }).doctor_id)) return { ok: false, error: "no_autorizado" };
   let next: ApptStatus;
   try {
@@ -238,9 +235,8 @@ export async function setAppointmentStatus(
 }
 
 export async function getAppointment(id: string): Promise<AppointmentRow | null> {
-  const scope = await turnosScope();
-  const { supabase, user } = await getUser();
-  if (!user) return null;
+  const { scope, supabase } = await turnosCtx();
+  if (!isUuid(id)) return null;
   const { data } = await supabase.from("appointments").select("*").eq("id", id).maybeSingle();
   const row = (data as AppointmentRow | null) ?? null;
   return row && allowsDoctor(scope, row.doctor_id) ? row : null;
@@ -252,10 +248,8 @@ export async function listAppointments(filter?: {
   from?: string;
   to?: string;
 }): Promise<AppointmentRow[]> {
-  const scope = await turnosScope();
+  const { scope, supabase } = await turnosCtx();
   if (scope === null) return [];
-  const { supabase, user } = await getUser();
-  if (!user) return [];
   let q = supabase.from("appointments").select("*");
   // Un médico solo ve su agenda, aunque pida otra.
   const doctorId = scope === "all" ? filter?.doctorId : scope;
@@ -271,9 +265,9 @@ export async function updateAppointmentDetails(
   id: string,
   patch: { meeting_url?: string | null; notes?: string | null },
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("turnos.todos");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("turnos.todos");
+  if (!isUuid(id)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
   const clean = (v?: string | null) => (v && v.trim() !== "" ? v.trim() : null);
   const update: Record<string, string | null> = {};
   if (patch.meeting_url !== undefined) {
@@ -282,7 +276,7 @@ export async function updateAppointmentDetails(
     update.meeting_url = url;
   }
   if (patch.notes !== undefined) update.notes = clean(patch.notes);
-  const { data, error } = await supabase.from("appointments").update(update).eq("id", id).select("id");
+  const { data, error } = await supabase.from("appointments").update(update as never).eq("id", id).select("id");
   if (error) return { ok: false, error: "error" };
   if (!data || data.length === 0) return { ok: false, error: "no_encontrado" };
   revalidatePath("/admin/turnos");
@@ -297,9 +291,8 @@ export type ContactHit = {
 };
 
 export async function searchContacts(q: string): Promise<ContactHit[]> {
-  await requirePermission("turnos.todos");
-  const { supabase, user } = await getUser();
-  if (!user) return [];
+  const { tenantId } = await requirePermission("turnos.todos");
+  const supabase = getTenantDb(tenantId);
   const term = q.trim().replace(/[,()%*]/g, " ").trim();
   if (term.length < 2) return [];
   const { data } = await supabase
@@ -311,12 +304,12 @@ export async function searchContacts(q: string): Promise<ContactHit[]> {
 }
 
 export async function getContactNames(ids: string[]): Promise<Record<string, string>> {
-  const scope = await turnosScope();
+  const { scope, supabase } = await turnosCtx();
   if (scope === null) return {};
-  const { supabase, user } = await getUser();
-  if (!user || ids.length === 0) return {};
+  ids = Array.isArray(ids) ? ids.filter(isUuid) : [];
+  if (ids.length === 0) return {};
   if (scope !== "all") {
-    const own = await patientContactIds(supabase as never, scope);
+    const own = await patientContactIds(supabase, scope);
     ids = ids.filter((id) => own.has(id));
     if (ids.length === 0) return {};
   }
@@ -330,12 +323,12 @@ export async function getContactNames(ids: string[]): Promise<Record<string, str
 
 /** contact_id -> código de vinculación del expediente activo (solo contactos que lo tienen). */
 export async function getLinkCodes(contactIds: string[]): Promise<Record<string, string>> {
-  const scope = await turnosScope(); // dato sensible: solo quien opera turnos
+  const { scope, supabase } = await turnosCtx(); // dato sensible: solo quien opera turnos
   if (scope === null) return {};
-  const { supabase, user } = await getUser();
-  if (!user || contactIds.length === 0) return {};
+  contactIds = Array.isArray(contactIds) ? contactIds.filter(isUuid) : [];
+  if (contactIds.length === 0) return {};
   if (scope !== "all") {
-    const own = await patientContactIds(supabase as never, scope);
+    const own = await patientContactIds(supabase, scope);
     contactIds = contactIds.filter((id) => own.has(id));
     if (contactIds.length === 0) return {};
   }
@@ -353,19 +346,35 @@ export async function getLinkCodes(contactIds: string[]): Promise<Record<string,
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Horarios libres (futuros) del médico en una fecha, para elegir uno al agendar un turno nuevo. */
+export async function getFreeSlots(
+  doctorId: string,
+  date: string,
+): Promise<{ ok: boolean; slots?: Slot[]; error?: string }> {
+  await requirePermission("turnos.todos");
+  if (!DATE_RE.test(date)) return { ok: false, error: "slot_invalido" };
+  try {
+    const { slots } = await getDoctorAgenda(doctorId, { from: date, to: date });
+    const now = Date.now();
+    return { ok: true, slots: slots.filter((s) => Date.parse(s.starts_at) > now) };
+  } catch {
+    return { ok: false, error: "agenda_error" };
+  }
+}
+
 /** Horarios libres del médico de un turno en una fecha; el horario del propio turno cuenta como libre. */
 export async function getRescheduleSlots(
   id: string,
   date: string,
 ): Promise<{ ok: boolean; slots?: Slot[]; error?: string }> {
-  await requirePermission("turnos.todos");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("turnos.todos");
+  const supabase = getTenantDb(tenantId);
   if (!DATE_RE.test(date)) return { ok: false, error: "slot_invalido" };
+  if (!isUuid(id)) return NOT_FOUND;
   const { data: cur } = await supabase.from("appointments").select("doctor_id").eq("id", id).maybeSingle();
-  if (!cur) return { ok: false, error: "no_encontrado" };
+  if (!cur) return NOT_FOUND;
   const doctorId = (cur as { doctor_id: string }).doctor_id;
-  const tz = await getClubTz();
+  const tz = await getClubTz(supabase);
   const fromIso = new Date(Date.parse(`${date}T00:00:00Z`) - DAY_MS).toISOString();
   const toIso = new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY_MS).toISOString();
   const sched = await loadSchedule(supabase, doctorId, fromIso, toIso);
@@ -387,15 +396,15 @@ export async function rescheduleAppointment(
   id: string,
   startsAt: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("turnos.todos");
-  const { supabase, user } = await getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  const { tenantId } = await requirePermission("turnos.todos");
+  if (!isUuid(id)) return NOT_FOUND;
+  const supabase = getTenantDb(tenantId);
   const { data: cur } = await supabase
     .from("appointments")
     .select("doctor_id,starts_at,ends_at,status")
     .eq("id", id)
     .maybeSingle();
-  if (!cur) return { ok: false, error: "no_encontrado" };
+  if (!cur) return NOT_FOUND;
   const c = cur as { doctor_id: string; starts_at: string; ends_at: string; status: ApptStatus };
   if (c.status !== "pendiente_pago" && c.status !== "confirmado") return { ok: false, error: "transicion_invalida" };
   const startMs = Date.parse(startsAt);
@@ -405,7 +414,7 @@ export async function rescheduleAppointment(
   if (!(doc as { active?: boolean } | null)?.active) return { ok: false, error: "medico_inactivo" };
   const durationMin = Math.round((Date.parse(c.ends_at) - Date.parse(c.starts_at)) / 60_000);
 
-  const tz = await getClubTz();
+  const tz = await getClubTz(supabase);
   const sched = await loadSchedule(
     supabase,
     c.doctor_id,
@@ -441,10 +450,11 @@ export async function rescheduleAppointment(
   return { ok: true };
 }
 
-/** Elimina un turno. Solo admin; sin policy de DELETE para authenticated, el borrado va por service_role. */
+/** Elimina un turno de la ONG de la sesión. Solo admin. */
 export async function deleteAppointment(id: string): Promise<{ ok: boolean; error?: string }> {
-  await requirePermission("eliminar");
-  const { data, error } = await createAdminClient().from("appointments").delete().eq("id", id).select("id,doctor_id");
+  const { tenantId } = await requirePermission("eliminar");
+  if (!isUuid(id)) return NOT_FOUND;
+  const { data, error } = await getTenantDb(tenantId).from("appointments").delete().eq("id", id).select("id,doctor_id");
   if (error || !data || data.length === 0) {
     console.error("[turnos] deleteAppointment falló", { id, error });
     return { ok: false, error: error ? "error" : "no_encontrado" };

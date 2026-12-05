@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
-import { Building2, FolderOpen, ImageIcon, MapPin, Type, Users, type LucideIcon } from "lucide-react";
+import { Building2, FolderOpen, Globe, ImageIcon, LifeBuoy, MapPin, Palette, PlugZap, Type, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const GROUPS: { label: string; items: { href: string; label: string; Icon: LucideIcon }[] }[] = [
@@ -14,12 +14,16 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
       { href: "/admin/ajustes", label: "Datos legales", Icon: Building2 },
       { href: "/admin/ajustes/documentos", label: "Documentos", Icon: FolderOpen },
       { href: "/admin/ajustes/roles", label: "Roles de la ONG", Icon: Users },
+      { href: "/admin/ajustes/dominios", label: "Dominios", Icon: Globe },
+      { href: "/admin/ajustes/integraciones", label: "Integraciones", Icon: PlugZap },
+      { href: "/admin/ajustes/soporte", label: "Soporte", Icon: LifeBuoy },
     ],
   },
   {
     label: "Personalización web",
     items: [
       { href: "/admin/ajustes/textos", label: "Textos del sitio", Icon: Type },
+      { href: "/admin/ajustes/marca", label: "Marca", Icon: Palette },
       { href: "/admin/ajustes/imagenes", label: "Imágenes del sitio", Icon: ImageIcon },
       { href: "/admin/ajustes/contacto", label: "Contacto y pie de página", Icon: MapPin },
     ],

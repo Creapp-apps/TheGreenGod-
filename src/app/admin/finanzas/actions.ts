@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
+import { getTenantDb } from "@/lib/tenant/db";
 import {
   feeStatus,
   financeErrorMessage,
@@ -14,17 +14,21 @@ import {
   type FeeStatus,
 } from "@/lib/finanzas/rules";
 
-// Las tablas de finanzas todavía no están en database.types.ts (se genera desde la base):
-// se usa un cliente sin tipos. Todo el módulo es solo admin (y RLS lo exige igual).
-async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
+// Todo el módulo pide el permiso `finanzas` (Presidente y Tesorería) ANTES de tocar la base: getTenantDb no mira
+// el rol (antes también lo frenaba la RLS con can_finance()). Las tablas van por getTenantDb con la ONG de la sesión
+// verificada. Las RPC finance_transfer y finance_register_member_payment siguen con el cliente de sesión: validan
+// can_finance() y created_by = auth.uid(), y tenant_service no tiene usuario (SESSION_RPC_EXCEPTIONS en
+// src/lib/platform/allowlist.ts).
+async function db() {
   const me = await requirePermission("finanzas");
-  return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
+  return { supabase: getTenantDb(me.tenantId), userId: me.id };
 }
 
 type Result = { ok: boolean; error?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type Account = { id: string; name: string; kind: string; balance: number };
+/** `balance` es null si los saldos no se pudieron calcular: la pantalla muestra "no disponible", nunca un $0 inventado. */
+export type Account = { id: string; name: string; kind: string; balance: number | null };
 export type Category = { id: string; name: string; kind: "ingreso" | "egreso"; system: boolean; active: boolean };
 export type Movement = {
   id: string;
@@ -55,12 +59,15 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   if (f.from && isIsoDate(f.from)) q = q.gte("occurred_on", f.from);
   if (f.to && isIsoDate(f.to)) q = q.lte("occurred_on", f.to);
 
-  const [bal, cats, mov] = await Promise.all([
-    supabase.from("finance_account_balances").select("id,name,kind,balance").order("name"),
+  // Saldos exactos calculados en SQL (finance_account_balances()): ya no se traen todos los movimientos anidados de cada caja.
+  // Va por el cliente de sesión (RLS de la ONG): tenant_service no expone rpc (SESSION_RPC_EXCEPTIONS).
+  const [accs, bal, cats, mov] = await Promise.all([
+    supabase.from("finance_accounts").select("id,name,kind").order("name"),
+    (async () => (await createServerClient()).rpc("finance_account_balances"))(),
     supabase.from("finance_categories").select("id,name,kind,system,active").order("name"),
     q,
   ]);
-  if (bal.error || cats.error || mov.error) console.error("[finanzas] getCaja falló");
+  if (accs.error || bal.error || cats.error || mov.error) console.error("[finanzas] getCaja falló");
 
   type Row = {
     id: string; kind: "ingreso" | "egreso"; amount: number | string; occurred_on: string; description: string | null;
@@ -70,9 +77,10 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   };
   const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
   const rows = (mov.data ?? []) as Row[];
+  const balances = new Map(((bal.data ?? []) as { account_id: string; balance: number | string }[]).map((r) => [r.account_id, Math.round(Number(r.balance) * 100) / 100]));
 
   return {
-    accounts: ((bal.data ?? []) as { id: string; name: string; kind: string; balance: number | string }[]).map((a) => ({ ...a, balance: Number(a.balance) })),
+    accounts: ((accs.data ?? []) as { id: string; name: string; kind: string }[]).map((a) => ({ id: a.id, name: a.name, kind: a.kind, balance: bal.error ? null : (balances.get(a.id) ?? 0) })),
     categories: (cats.data ?? []) as Category[],
     movements: rows.slice(0, LIMIT).map((r) => {
       const m = one(r.member);
@@ -134,13 +142,13 @@ export async function createMovement(input: MovementInput): Promise<Result> {
 export type TransferInput = { from: string; to: string; amount: string; occurred_on: string; description?: string };
 
 export async function createTransfer(input: TransferInput): Promise<Result> {
-  const { supabase } = await db();
+  await db();
   const amount = parseAmount(input.amount);
   if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
   if (!UUID.test(input.from) || !UUID.test(input.to)) return { ok: false, error: "Elegí las dos cajas." };
   if (!isIsoDate(input.occurred_on)) return { ok: false, error: "Elegí una fecha." };
 
-  const { error } = await supabase.rpc("finance_transfer", {
+  const { error } = await (await createServerClient()).rpc("finance_transfer", {
     p_from: input.from,
     p_to: input.to,
     p_amount: amount,
@@ -202,7 +210,7 @@ export async function listCuotas(period?: string): Promise<{ period: string; row
 export type PaymentInput = { member_id: string; period: string; account_id: string; amount: string; paid_on: string; note?: string };
 
 export async function registerPayment(input: PaymentInput): Promise<Result> {
-  const { supabase } = await db();
+  await db();
   const amount = parseAmount(input.amount);
   if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
   if (!UUID.test(input.member_id)) return { ok: false, error: "Socio inválido." };
@@ -210,7 +218,7 @@ export async function registerPayment(input: PaymentInput): Promise<Result> {
   if (!isPeriod(input.period)) return { ok: false, error: "El período no es válido." };
   if (!isIsoDate(input.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
 
-  const { error } = await supabase.rpc("finance_register_member_payment", {
+  const { error } = await (await createServerClient()).rpc("finance_register_member_payment", {
     p_member_id: input.member_id,
     p_period: input.period,
     p_account: input.account_id,

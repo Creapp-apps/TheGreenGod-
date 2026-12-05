@@ -1,7 +1,8 @@
-import { GRAPH_BASE, IG_USER_ID, META_GRAPH_TOKEN } from "./config";
+import type { MetaCreds } from "@/lib/integrations/meta";
+import { GRAPH_BASE } from "./send";
 import { handleEvent } from "./receive";
 import { fetchIgProfile } from "./ig-profile";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb } from "@/lib/tenant/db";
 
 // Respaldo del webhook de Instagram: si Meta no empuja los mensajes, los traemos
 // consultando la API de conversaciones. Cada mensaje se convierte al mismo payload
@@ -59,34 +60,41 @@ export function toWebhookPayload(selfId: string, m: IgApiMessage) {
 
 type ConversationsResponse = {
   data?: { messages?: { data?: IgApiMessage[] } }[];
-  error?: { message?: string };
+  error?: { message?: string; code?: number };
 };
 
 /** Trae y procesa los mensajes recientes. Devuelve cuántos mensajes procesó. */
-export async function pollInstagram(now = Date.now()): Promise<number> {
-  if (!META_GRAPH_TOKEN || !IG_USER_ID) return 0;
-  const url = new URL(`${GRAPH_BASE}/${IG_USER_ID}/conversations`);
+export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Date.now(), signal?: AbortSignal): Promise<number> {
+  const igUserId = creds.igUserId;
+  if (!creds.graphToken || !igUserId) return 0;
+  const url = new URL(`${GRAPH_BASE}/${igUserId}/conversations`);
   url.searchParams.set("platform", "instagram");
   url.searchParams.set("limit", "15");
   url.searchParams.set("fields", "messages.limit(8){id,created_time,from,message}");
   const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${META_GRAPH_TOKEN}` },
+    headers: { Authorization: `Bearer ${creds.graphToken}` },
+    signal,
   });
   const json = (await res.json().catch(() => ({}))) as ConversationsResponse;
-  if (!res.ok) throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    // status y código de Graph viajan en el error para que el llamador distinga una falla de credencial de una transitoria
+    const code = json.error?.code;
+    throw Object.assign(new Error(json.error?.message ?? `HTTP ${res.status}`), { status: res.status, ...(typeof code === "number" ? { graphCode: code } : {}) });
+  }
 
   const all = (json.data ?? []).flatMap((c) => c.messages?.data ?? []);
-  const fresh = pickInbound(all, IG_USER_ID, now);
+  const fresh = pickInbound(all, igUserId, now);
   for (const m of fresh) {
-    await handleEvent(toWebhookPayload(IG_USER_ID, m));
+    await handleEvent(tenantId, creds, toWebhookPayload(igUserId, m));
   }
-  await backfillIgNames();
+  await backfillIgNames(tenantId, creds);
   return fresh.length;
 }
 
 /** Completa nombre/@usuario de conversaciones viejas (unas pocas por corrida). */
-async function backfillIgNames(limit = 8): Promise<void> {
-  const admin = createAdminClient();
+async function backfillIgNames(tenantId: string, creds: MetaCreds, limit = 8): Promise<void> {
+  // Solo toca las conversaciones de la ONG dueña de las credenciales.
+  const admin = getTenantDb(tenantId);
   const { data } = await admin
     .from("conversations")
     .select("id, external_id")
@@ -95,7 +103,7 @@ async function backfillIgNames(limit = 8): Promise<void> {
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(limit);
   for (const c of data ?? []) {
-    const p = await fetchIgProfile(c.external_id);
+    const p = await fetchIgProfile(creds, c.external_id);
     if (!p) continue;
     await admin
       .from("conversations")

@@ -48,7 +48,8 @@ export type BotOutcome = {
   booked?: { leadId?: string; contactId?: string };
 };
 
-export type BotContext = { channel: Channel };
+/** `siteBase`: https://<host de la ONG>; sin él los mensajes salen sin enlace. */
+export type BotContext = { channel: Channel; siteBase?: string | null };
 
 export const MAX_RETRIES = 2;
 
@@ -248,7 +249,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
       // Tema elegido (solo desde la lista): una sola respuesta, con los tres botones.
       return {
         session: { ...session, state: "consulta_tema", retries: 0 },
-        out: [temaMessage(id.slice(CONSULTA_PREFIX.length))],
+        out: [temaMessage(id.slice(CONSULTA_PREFIX.length), ctx.siteBase ?? null)],
         effects: [],
       };
     }
@@ -274,7 +275,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
     case "guias": {
       const slug = id.slice(GUIDE_PREFIX.length) as Guide["slug"];
       if (!GUIDE_ROWS.some((r) => r.slug === slug)) return resend(session, ctx.channel);
-      return { session: { ...session, retries: 0 }, out: [guideMessage(slug)], effects: [] };
+      return { session: { ...session, retries: 0 }, out: [guideMessage(slug, ctx.siteBase ?? null)], effects: [] };
     }
 
     default:

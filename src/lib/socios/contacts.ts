@@ -1,7 +1,19 @@
+import type { TenantDb } from "@/lib/tenant/db";
 // Módulo plano (sin "use server"): helpers compartidos por las actions de socios.
 import { normalizeDni } from "./rules";
 
 export const CONTACT_KEYS = ["display_name", "phone", "email"] as const;
+const MEMBER_INPUT_KEYS = [
+  "first_name", "last_name", "dni", "birth_date", "address", "province", "phone", "email", "display_name",
+  "fee_amount", "fee_period", "next_due_date", "cultivation_active", "notes",
+] as const;
+
+/** Solo las columnas de MemberInput: un cuerpo con tenant_id/status/contact_id/source_lead_id no llega a la base. */
+export function pickMemberInput<T extends object>(input: T): Partial<T> {
+  const out: Record<string, unknown> = {};
+  for (const k of MEMBER_INPUT_KEYS) if (k in input) out[k] = (input as Record<string, unknown>)[k];
+  return out as Partial<T>;
+}
 const PG_UNIQUE_VIOLATION = "23505";
 
 export type PgError = { code?: string; message?: string; details?: string } | null;
@@ -34,9 +46,7 @@ export function splitInput(input: Record<string, unknown>) {
   return { contact, member };
 }
 
-type Db = {
-  from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
-};
+type Db = Pick<TenantDb, "from">;
 
 /** Reusa un contacto por email/phone o lo crea. */
 export async function resolveContactId(

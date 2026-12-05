@@ -1,15 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth/roles";
+import { getTenantDb } from "@/lib/tenant/db";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
+import type { Database } from "@/types/database.types";
 import { canConvertLead } from "@/lib/socios/rules";
 import {
   memberErrorCode,
+  pickMemberInput,
   resolveContactId,
   splitInput,
 } from "@/lib/socios/contacts";
 import type { MemberInput } from "./actions";
+
+type Tables = Database["public"]["Tables"];
 
 type ConvertResult = {
   ok: boolean;
@@ -22,12 +27,9 @@ export async function convertLeadToMember(
   leadId: string,
   input: MemberInput,
 ): Promise<ConvertResult> {
-  await requirePermission("socios.editar");
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "no_autorizado" };
+  // permiso de rol ANTES de tocar la base (getTenantDb no mira el rol; antes también lo frenaba la RLS)
+  const { tenantId } = await requirePermission("socios.editar");
+  const supabase = getTenantDb(tenantId);
 
   const { data: leadData } = await supabase
     .from("leads")
@@ -94,13 +96,23 @@ export async function convertLeadToMember(
     return { ok: true, memberId: existing.id, alreadyConverted: true };
   }
 
-  const { contact: contactData, member: memberData } = splitInput(input);
+  // solo columnas de MemberInput: tenant_id/status/source_lead_id del cuerpo no llegan a la base
+  const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input));
+
+  // Cupo de socios del plan: ANTES de insertar el socio (un rechazo no toca el lead).
+  try {
+    await assertQuota(tenantId, "members");
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    throw e;
+  }
 
   // 1) member primero: si falla no se toca el lead.
   const { data: member, error: memberError } = await supabase
     .from("members")
+    // memberData sale de pickMemberInput (columnas de MemberInput, con first_name/last_name/dni): el cast es solo de él
     .insert({
-      ...memberData,
+      ...(memberData as Pick<Tables["members"]["Insert"], "first_name" | "last_name" | "dni">),
       contact_id: contactId,
       origin: "lead",
       source_lead_id: leadId,
@@ -114,7 +126,7 @@ export async function convertLeadToMember(
 
   // Sincronizar datos de contacto (best effort: el member ya existe).
   if (Object.keys(contactData).length) {
-    await supabase.from("contacts").update(contactData).eq("id", contactId);
+    await supabase.from("contacts").update(contactData as Tables["contacts"]["Update"]).eq("id", contactId);
   }
 
   // 2) lead después, verificando el error.
@@ -136,14 +148,9 @@ export async function getConvertPrefill(leadId: string): Promise<{
   contact_id: string | null;
   dni: string | null;
 }> {
-  await requirePermission("socios.editar");
+  const { tenantId } = await requirePermission("socios.editar");
   const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null };
-  const supabase = await createServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return empty;
-  const { data } = await supabase
+  const { data } = await getTenantDb(tenantId)
     .from("leads")
     .select("contact_id,notes,contact:contacts(display_name,phone,email)")
     .eq("id", leadId)

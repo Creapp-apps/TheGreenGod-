@@ -1,7 +1,7 @@
 "use server";
 
-import { createServerClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth/roles";
+import { getTenantDb } from "@/lib/tenant/db";
 import {
   conversationToItem,
   leadToItem,
@@ -31,8 +31,9 @@ export type InboxResult = {
 // para no perder alcance respecto de la tabla Leads. Las conversaciones se cargan
 // completas y el cliente las filtra/paginaciona junto con los leads.
 export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
-  await requirePermission("bandeja");
-  const supabase = await createServerClient();
+  // permiso de rol ANTES de leer (getTenantDb no mira el rol; antes también lo frenaba la RLS con can_front_office)
+  const me = await requirePermission("bandeja");
+  const supabase = getTenantDb(me.tenantId);
 
   const q = filters.q?.replace(/[,()%*"\\_]/g, " ").trim();
   const contactEmbed = q
@@ -52,10 +53,7 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
   if (filters.assigned === "none") {
     leadQuery = leadQuery.is("assigned_to", null);
   } else if (filters.assigned === "me") {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    leadQuery = leadQuery.eq("assigned_to", user?.id ?? "");
+    leadQuery = leadQuery.eq("assigned_to", me.id);
   } else if (filters.assigned) {
     leadQuery = leadQuery.eq("assigned_to", filters.assigned);
   }

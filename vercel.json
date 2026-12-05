@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/instagram-sync",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/purga",
+      "schedule": "0 5 * * *"
     }
   ]
 }

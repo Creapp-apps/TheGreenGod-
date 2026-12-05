@@ -1,4 +1,4 @@
-// Contenido de las guías del sitio público. Texto propio de The Green God, redactado a partir
+// Contenido de las guías del sitio público. Texto de plataforma, redactado a partir
 // del instructivo interno de REPROCANN y de información pública sobre Mi Argentina y la Ley 27.350.
 // Las pantallas son representaciones ilustrativas (ver guide-mock.tsx), no capturas de terceros.
 

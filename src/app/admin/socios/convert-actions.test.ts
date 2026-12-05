@@ -1,14 +1,27 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+// Cupos: por defecto hay lugar; los tests de cupo lo hacen lanzar QuotaError.
+const quota = vi.hoisted(() => ({ block: false }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return {
+    ...actual,
+    assertQuota: async (_t: string, kind: "staff" | "members" | "storage") => {
+      if (quota.block) throw new actual.QuotaError(kind);
+    },
+  };
+});
+
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
 const results = vi.hoisted(() => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>));
 
-vi.mock("@/lib/auth/roles", () => ({ requirePermission: async () => ({}) }));
+vi.mock("@/lib/auth/roles", () => ({ requirePermission: async () => ({ id: "u1", tenantId: "00000000-0000-4000-8000-0000000000aa" }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({
-  createServerClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+// la conversión lee y escribe por getTenantDb con la ONG de la sesión (0043)
+vi.mock("@/lib/tenant/db", () => ({
+  getTenantDb: () => ({
     from: (table: string) => {
       const call: Call = { table, op: "select", filters: [] };
       calls.push(call);
@@ -52,6 +65,7 @@ const ops = (table: string, op: string) =>
   calls.filter((c) => c.table === table && c.op === op);
 
 beforeEach(() => {
+  quota.block = false;
   calls.length = 0;
   for (const k of Object.keys(results)) delete results[k];
 });
@@ -61,6 +75,15 @@ describe("convertLeadToMember", () => {
     results["leads.select"] = { data: null };
     const r = await convertLeadToMember("L1", base);
     expect(r).toEqual({ ok: false, error: "lead_inexistente" });
+  });
+
+  test("convertir lead rechazado por cupo no toca el lead ni inserta el socio", async () => {
+    results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null } };
+    results["members.select"] = { data: null };
+    quota.block = true;
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: false, error: "cupo_socios" });
+    expect(ops("members", "insert")).toHaveLength(0);
+    expect(ops("leads", "update")).toHaveLength(0);
   });
 
   test("ya convertido: idempotente, sin insert ni update", async () => {
@@ -91,6 +114,18 @@ describe("convertLeadToMember", () => {
     const upd = ops("leads", "update")[0];
     expect(upd.payload).toEqual({ status: "socio", converted_member_id: "M1" });
     expect(upd.filters).toContainEqual(["eq", "id", "L1"]);
+  });
+
+  test("tenant_id, status y source_lead_id del cuerpo no llegan al insert del socio", async () => {
+    results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null } };
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    const spoof = { ...base, tenant_id: "00000000-0000-4000-8000-0000000000bb", status: "inactivo", source_lead_id: "OTRO" };
+    expect(await convertLeadToMember("L1", spoof as never)).toEqual({ ok: true, memberId: "M1" });
+    const ins = ops("members", "insert")[0].payload as Record<string, unknown>;
+    expect(ins).not.toHaveProperty("tenant_id");
+    expect(ins).not.toHaveProperty("status");
+    expect(ins.source_lead_id).toBe("L1");
   });
 
   test("dni duplicado: error y lead intacto", async () => {

@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
+import { useState } from "react";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { rescheduleAppointment, type AppointmentRow } from "@/app/admin/turnos/actions";
 import type { Slot } from "@/lib/turnos/slots";
 import { daysBetween, type View } from "./calendar-math";
+import { useAgendaControls } from "./agenda-controls";
+import { NewAppointmentDialog } from "./new-appointment-dialog";
 import { BASE_PX_PER_HOUR, TimeGrid } from "./time-grid";
 import { MobileList } from "./mobile-list";
 import { MonthGrid } from "./month-grid";
@@ -30,35 +32,15 @@ export type ShellProps = {
   canManage?: boolean;
 };
 
-const ZOOMS = [80, 100, 120, 150, 200];
-
 export function CalendarShell(props: ShellProps) {
   const { doctor, tz, view, today, range, slots, appointments, names, codes, isAdmin } = props;
   const canManage = props.canManage ?? true;
   const router = useRouter();
   const [booking, setBooking] = useState<Slot | null>(null);
+  const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<AppointmentRow | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(100);
-  const [showInactive, setShowInactive] = useState(true);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [canFullscreen, setCanFullscreen] = useState(false);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- detección de soporte tras montar
-    setCanFullscreen(typeof document !== "undefined" && !!document.fullscreenEnabled);
-    const onChange = () => setFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
-  async function toggleFullscreen() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.getElementById("agenda-root")?.requestFullscreen();
-    } catch {
-      /* el navegador lo bloqueó: no pasa nada */
-    }
-  }
-  const stepZoom = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + dir))]);
+  const { zoom, showInactive } = useAgendaControls();
   const shown = showInactive ? appointments : appointments.filter((a) => a.status !== "cancelado" && a.status !== "ausente");
   const days = daysBetween(range.from, range.to);
 
@@ -79,55 +61,7 @@ export function CalendarShell(props: ShellProps) {
           Este médico está inactivo: no se pueden reservar turnos nuevos.
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-neutral-500">Horarios en hora del club ({tz}).</p>
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-              className="size-4"
-            />
-            Mostrar cancelados y ausentes
-          </label>
-          {view !== "mes" && (
-            <div className="inline-flex items-center overflow-hidden rounded-md border border-neutral-300" role="group" aria-label="Zoom">
-              <button
-                type="button"
-                onClick={() => stepZoom(-1)}
-                disabled={zoom === ZOOMS[0]}
-                aria-label="Alejar"
-                className="px-2 py-1.5 hover:bg-neutral-100 disabled:opacity-40"
-              >
-                <ZoomOut className="size-4" />
-              </button>
-              <span className="min-w-12 text-center text-xs tabular-nums" aria-live="polite">
-                {zoom}%
-              </span>
-              <button
-                type="button"
-                onClick={() => stepZoom(1)}
-                disabled={zoom === ZOOMS[ZOOMS.length - 1]}
-                aria-label="Acercar"
-                className="px-2 py-1.5 hover:bg-neutral-100 disabled:opacity-40"
-              >
-                <ZoomIn className="size-4" />
-              </button>
-            </div>
-          )}
-          {canFullscreen && (
-            <button
-              type="button"
-              onClick={() => void toggleFullscreen()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-2.5 py-1.5 hover:bg-neutral-100"
-            >
-              {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-              {fullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
-            </button>
-          )}
-        </div>
-      </div>
+      <p className="text-xs text-neutral-500">Horarios en hora del club ({tz}).</p>
       {moveError && (
         <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">
           {moveError}
@@ -175,6 +109,26 @@ export function CalendarShell(props: ShellProps) {
           appointments={shown}
           names={names}
           hrefForDay={(d) => turnosHref({ medico: doctor.id, vista: "dia", fecha: d })}
+        />
+      )}
+      {canManage && doctor.active && (
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          aria-label="Agendar un nuevo turno"
+          title="Nuevo turno"
+          className="group fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center rounded-full bg-neutral-900 text-white max-md:bottom-[calc(83px+env(safe-area-inset-bottom)+1rem)] max-md:bg-m-primary shadow-lg shadow-black/25 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:scale-95 motion-reduce:transition-none"
+        >
+          <Plus className="size-6 transition-transform duration-300 group-hover:rotate-90 motion-reduce:transform-none" aria-hidden="true" />
+        </button>
+      )}
+      {creating && (
+        <NewAppointmentDialog
+          doctorId={doctor.id}
+          doctorName={doctor.full_name}
+          tz={tz}
+          initialDate={today}
+          onClose={() => setCreating(false)}
         />
       )}
       {booking && (

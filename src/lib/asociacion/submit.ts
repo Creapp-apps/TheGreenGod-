@@ -5,9 +5,10 @@ import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { buildDeclaracionJurada, djPlainText, type DjPatient } from "@/lib/asociacion/declaracion-jurada";
 import { resolveContactId } from "@/lib/socios/contacts";
 import type { AsociacionDatosInput } from "@/lib/publico/schemas";
+import type { TenantDb } from "@/lib/tenant/db";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = any;
+/** Cliente de datos de UNA ONG (getTenantDb): solo `from`. */
+type Db = Pick<TenantDb, "from">;
 
 export async function loadOrg(db: Db) {
   const { data } = await db.from("business_settings").select("value").eq("key", ORG_SETTINGS_KEY).maybeSingle();

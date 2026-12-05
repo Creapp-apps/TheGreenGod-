@@ -1,6 +1,6 @@
 "use server";
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { requestTenantDb } from "@/lib/tenant/request-db";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
@@ -15,12 +15,13 @@ import { bookAppointmentCore, listBookableDoctors, listSlotsInRange } from "@/li
 type PublicDoctor = Awaited<ReturnType<typeof listBookableDoctors>>[number];
 
 export async function getPublicDoctors(): Promise<PublicDoctor[]> {
-  return listBookableDoctors(createAdminClient());
+  return listBookableDoctors(await requestTenantDb());
 }
 
 /** Doctores + zona horaria para el toast de reserva (cliente). */
 export async function getPublicBookingSetup(): Promise<{ doctors: PublicDoctor[]; tz: string }> {
-  const [doctors, tz] = await Promise.all([getPublicDoctors(), getClubTz()]);
+  const db = await requestTenantDb();
+  const [doctors, tz] = await Promise.all([listBookableDoctors(db), getClubTz(db)]);
   return { doctors, tz };
 }
 
@@ -31,7 +32,8 @@ export async function getPublicAvailability(
   range: { from: string; to: string },
 ): Promise<Slot[]> {
   if (!DATE_RE.test(range?.from ?? "") || !DATE_RE.test(range?.to ?? "")) return [];
-  return listSlotsInRange(createAdminClient(), doctorId, range, await getClubTz());
+  const db = await requestTenantDb();
+  return listSlotsInRange(db, doctorId, range, await getClubTz(db));
 }
 
 export async function submitLead(input: unknown): Promise<{ ok: boolean; error?: string }> {
@@ -46,7 +48,7 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
     return { ok: false, error: "demasiados_intentos" };
   }
 
-  const db = createAdminClient();
+  const db = await requestTenantDb();
   const c = await resolveContactId(db, {
     email: v.email ?? null,
     phone: v.telefono ?? null,
@@ -75,7 +77,7 @@ export async function previewDeclaracion(
 ): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: string }> {
   const parsed = asociacionWebDatosSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
-  const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(createAdminClient()), new Date());
+  const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(await requestTenantDb()), new Date());
   if (!built.ok) {
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
     return { ok: false, error: "documento_no_disponible" };
@@ -98,7 +100,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
     return { ok: false, error: "demasiados_intentos" };
   }
 
-  return createAsociacionLead(createAdminClient(), v, v.firma, new Date());
+  return createAsociacionLead(await requestTenantDb(), v, v.firma, new Date());
 }
 
 export async function publicBookAppointment(input: unknown): Promise<{ ok: boolean; error?: string }> {
@@ -118,7 +120,7 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     return { ok: false, error: "demasiados_intentos" };
   }
 
-  const r = await bookAppointmentCore(createAdminClient(), {
+  const r = await bookAppointmentCore(await requestTenantDb(), {
     doctorId: v.doctorId,
     startsAt: v.startsAt,
     durationMin: v.durationMin,

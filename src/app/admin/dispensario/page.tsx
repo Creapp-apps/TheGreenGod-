@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { FileText, Package } from "lucide-react";
-import { getClubTz } from "@/lib/time/zone";
+import { getClubTz, monthStartUtc } from "@/lib/time/zone";
 import { formatQuantity, formatTicketNumber, formatTotals, sumByUnit } from "@/lib/dispensario/dispensation";
 import { NewDispensationDialog } from "@/components/admin/dispensario/new-dispensation-dialog";
 import { VoidButton } from "@/components/admin/dispensario/void-button";
-import { listDispensations, listStrainOptions, monthStartUtc, searchMembers } from "./actions";
+import { listDispensations, listStrainOptions, searchMembers } from "./actions";
 
 export const dynamic = "force-dynamic";
 

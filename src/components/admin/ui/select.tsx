@@ -68,6 +68,7 @@ export function Select({
           "hover:border-neutral-400 focus-visible:border-neutral-900 focus-visible:ring-3 focus-visible:ring-neutral-900/10",
           "data-[popup-open]:border-neutral-900 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
           size === "sm" ? "px-2 py-1 text-xs" : "px-3 py-1.5 text-sm",
+          "max-md:min-h-[50px] max-md:rounded-xl max-md:border-pub-line max-md:bg-pub-mist max-md:px-4 max-md:text-base max-md:font-medium",
           className,
         )}
       >
@@ -87,7 +88,7 @@ export function Select({
         >
           <BaseSelect.Popup
             className={cn(
-              "admin-theme max-h-[min(18rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-1 shadow-[0_12px_32px_-12px_rgba(23,68,50,0.35)] outline-none",
+              "admin-theme max-h-[min(18rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-1 shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--color-pub-green-800)_35%,transparent)] outline-none",
               "origin-[var(--transform-origin)] transition-[opacity,transform] duration-150",
               "data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
             )}

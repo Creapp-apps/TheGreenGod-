@@ -23,7 +23,7 @@ const SECTIONS: Section[] = [
       { rule: "bandeja", item: { href: "/admin/leads", label: "Bandeja", icon: "bandeja", badge: "bandeja" } },
       { rule: ["turnos.todos", "turnos.propios"], item: { href: "/admin/turnos", label: "Turnos", icon: "turnos", badge: "turnos" } },
       { rule: "horarios.propios", item: { href: "/admin/mis-horarios", label: "Mis horarios", icon: "medicos" } },
-      { rule: "medicos.ver", item: { href: "/admin/medicos", label: "Médicos", icon: "medicos" } },
+      // Médicos ya no tiene ítem propio: se crean desde Ajustes → Roles de la ONG (rol Médico).
     ],
   },
   {

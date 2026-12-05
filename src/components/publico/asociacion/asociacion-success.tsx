@@ -1,6 +1,7 @@
 "use client";
 
-import Image from "next/image";
+import { useBrandIdentity } from "@/components/brand/brand-identity";
+import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { motion } from "motion/react";
 import { Check } from "lucide-react";
 import { prefersReducedMotion } from "@/lib/publico/motion";
@@ -22,6 +23,7 @@ export function AsociacionSuccess({
   /** Botón de acción opcional (p. ej. volver al chat de WhatsApp). */
   cta?: { label: string; href: string };
 } = {}) {
+  const brand = useBrandIdentity();
   const light = tone === "light";
   const reduced = prefersReducedMotion();
 
@@ -41,13 +43,7 @@ export function AsociacionSuccess({
           animate={reduced ? undefined : { scale: [1, 1.15, 1], opacity: [0.6, 0.95, 0.6] }}
           transition={reduced ? undefined : { duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
         />
-        <Image
-          src="/logo-greengod.png"
-          alt="The Green God"
-          width={1064}
-          height={1091}
-          className="h-36 w-auto"
-        />
+        <BrandGlyph name={brand.name} url={brand.markUrl} className="size-36" />
         <motion.span
           initial={reduced ? false : { scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}

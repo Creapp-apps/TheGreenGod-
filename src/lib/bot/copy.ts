@@ -2,10 +2,11 @@
 // Emojis descriptivos; 🌿 solo como marca. Límites de WhatsApp (string.length): título de botón ≤ 20,
 // fila de lista ≤ 24, descripción ≤ 72, cta ≤ 20, body ≤ 1024, etiqueta de link ≤ 20.
 
+// Los textos con el nombre de la ONG llevan {{ong.name}}: se completan al ENVIAR, por ONG (ver fillOutMessage).
 export const COPY = {
   welcome: {
     body:
-      "🌿 ¡Hola! ¡Te damos la bienvenida a The Green God!\n\n" +
+      "🌿 ¡Hola! ¡Te damos la bienvenida a {{ong.name}}!\n\n" +
       "Somos una organización sin fines de lucro y estamos para acompañarte, con cercanía y " +
       "responsabilidad, en la gestión de tu REPROCANN y en tu asociación a la ONG. 🤝\n\n" +
       "Tu información se trata con confidencialidad y respeto. 🔒\n\n" +
@@ -41,7 +42,7 @@ export const COPY = {
   /** Quiero asociarme, pero el teléfono ya es de un socio o tiene una solicitud abierta. */
   solicitante: {
     socio: (nombre: string | null) =>
-      `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya sos socio/a de The Green God 🤝, así que no hace falta una nueva solicitud.\n\n` +
+      `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya sos socio/a de {{ong.name}} 🤝, así que no hace falta una nueva solicitud.\n\n` +
       "Si necesitás algo, tocá 💬 Consultas y elegí ✍️ Otra consulta: te ayuda una persona del equipo.",
     lead_abierto: (nombre: string | null) =>
       `${nombre ? `¡Hola, ${nombre}! 👋` : "¡Hola! 👋"} Ya tenemos tu solicitud en curso 📝, así que no hace falta cargar otra.\n\n` +
@@ -129,7 +130,7 @@ export const COPY = {
     /** Cierre en el chat cuando se registra la firma (sin plazos prometidos). */
     firmaConfirmada:
       "✅ ¡Recibimos tu declaración jurada firmada!\n\n" +
-      "Tu solicitud de asociación a The Green God ya está en revisión. Nuestro equipo se va a comunicar con vos por este mismo chat. 🤝\n\n" +
+      "Tu solicitud de asociación a {{ong.name}} ya está en revisión. Nuestro equipo se va a comunicar con vos por este mismo chat. 🤝\n\n" +
       "¡Gracias por tu confianza! 🌿",
     nuevoEnlace: "Nuevo enlace",
     /** Mensaje con el link de firma (botón "Revisar y firmar"). */
@@ -141,11 +142,13 @@ export const COPY = {
     reiniciar:
       "🙏 Tus datos vencieron o hay alguno que revisar, así que empecemos de nuevo. Te los pedimos de a uno.\n\n" +
       "Por favor, indicanos tu *nombre completo* 👤",
+    sinEnlace:
+      "No pudimos generar el enlace en este momento. Escribí «persona» y te ayuda alguien del equipo.",
     demasiadosLinks:
       "⏳ Ya generamos varios enlaces en poco tiempo. Esperá un rato y volvé a intentarlo, o escribí «persona» y te ayuda alguien del equipo.",
     /** Usuario existente detectado por DNI al armar el resumen (se deriva al equipo). */
     existente: {
-      socio: "🙌 ¡Qué bueno verte de nuevo! Con ese DNI ya figurás como socio/a de The Green God, así que no hace falta una nueva solicitud.",
+      socio: "🙌 ¡Qué bueno verte de nuevo! Con ese DNI ya figurás como socio/a de {{ong.name}}, así que no hace falta una nueva solicitud.",
       lead_abierto: "🙌 Con ese DNI ya tenemos una solicitud en curso, así que no hace falta cargar otra.",
     },
   },

@@ -1,11 +1,13 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { scopeDoctorId } from "@/lib/auth/scope";
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
-import { getContactNames, getDoctorAgenda, getLinkCodes } from "./actions";
 import { CalendarToolbar } from "@/components/admin/turnos/calendar-toolbar";
-import { CalendarShell } from "@/components/admin/turnos/calendar-shell";
+import { AgendaControlsProvider } from "@/components/admin/turnos/agenda-controls";
+import { AgendaSkeleton } from "@/components/admin/turnos/agenda-skeleton";
+import { AgendaContent } from "@/components/admin/turnos/agenda-content";
 import { isValidDate, parseView, visibleRange } from "@/components/admin/turnos/calendar-math";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +17,9 @@ export default async function TurnosPage({
 }: {
   searchParams: Promise<{ medico?: string; vista?: string; fecha?: string }>;
 }) {
-  const sp = await searchParams;
-  const tz = await getClubTz();
-  const [allDoctors, profile] = await Promise.all([
+  const [sp, tz, allDoctors, profile] = await Promise.all([
+    searchParams,
+    getClubTz(),
     listDoctors(),
     requireAnyPermission("turnos.todos", "turnos.propios"),
   ]);
@@ -59,42 +61,25 @@ export default async function TurnosPage({
   const doctor = requested ?? (sp.medico ? undefined : (doctors.find((d) => d.active) ?? doctors[0]));
   const chips = doctors.map((d) => ({ id: d.id, full_name: d.full_name, active: d.active }));
 
-  let agenda: Awaited<ReturnType<typeof getDoctorAgenda>> | null = null;
-  let agendaFailed = false;
-  if (doctor) {
-    try {
-      agenda = await getDoctorAgenda(doctor.id, range);
-    } catch {
-      agendaFailed = true;
-    }
-  }
-  const contactIds = agenda ? [...new Set(agenda.appointments.map((a) => a.contact_id))] : [];
-  const [names, codes] = await Promise.all([getContactNames(contactIds), getLinkCodes(contactIds)]);
-
   return (
     <div id="agenda-root" className="space-y-4 [&:fullscreen]:overflow-auto [&:fullscreen]:bg-white [&:fullscreen]:p-6">
       <h1 className="text-lg font-semibold">Turnos</h1>
-      <CalendarToolbar doctors={chips} doctorId={doctor?.id ?? ""} view={view} anchor={anchor} today={today} hideChips={scope !== "all"} />
-      {!doctor || agendaFailed || !agenda ? (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          {doctor ? "No pudimos cargar la agenda. Probá de nuevo." : "No encontramos al médico elegido."}
-        </p>
-      ) : (
-        <CalendarShell
-          doctor={{ id: doctor.id, full_name: doctor.full_name, active: doctor.active }}
-          tz={tz}
-          view={view}
-          anchor={anchor}
-          today={today}
-          range={range}
-          slots={agenda.slots}
-          appointments={agenda.appointments}
-          names={names}
-          codes={codes}
-          isAdmin={canProfile(profile, "eliminar")}
-          canManage={canProfile(profile, "turnos.todos")}
-        />
-      )}
+      <AgendaControlsProvider>
+        <CalendarToolbar doctors={chips} doctorId={doctor?.id ?? ""} view={view} anchor={anchor} today={today} hideChips={scope !== "all"} />
+        {/* La clave hace que, al cambiar de período, médico o vista, se muestre el esqueleto al instante mientras llega la agenda. */}
+        <Suspense key={`${doctor?.id ?? "-"}|${view}|${anchor}`} fallback={<AgendaSkeleton view={view} />}>
+          <AgendaContent
+            doctor={doctor ? { id: doctor.id, full_name: doctor.full_name, active: doctor.active } : null}
+            tz={tz}
+            view={view}
+            anchor={anchor}
+            today={today}
+            range={range}
+            isAdmin={canProfile(profile, "eliminar")}
+            canManage={canProfile(profile, "turnos.todos")}
+          />
+        </Suspense>
+      </AgendaControlsProvider>
     </div>
   );
 }

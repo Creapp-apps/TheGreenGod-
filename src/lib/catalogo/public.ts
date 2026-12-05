@@ -1,5 +1,5 @@
 import "server-only";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { requestTenantDb, rethrowTenantDenial } from "@/lib/tenant/request-db";
 import type { Strain } from "./strain";
 
 const COLS =
@@ -8,8 +8,10 @@ const COLS =
 // Genéticas publicadas para el catálogo público. Ante cualquier falla (p. ej. la tabla todavía
 // no existe) devuelve lista vacía y el sitio muestra el estado "próximamente".
 export async function getPublishedStrains(): Promise<Strain[]> {
+  // Sin ONG resuelta lanza: no se degrada a "próximamente" ni se muestran datos de otra ONG.
+  const db = await requestTenantDb();
   try {
-    const { data, error } = await createAdminClient()
+    const { data, error } = await db
       .from("strains")
       .select(COLS)
       .eq("published", true)
@@ -18,6 +20,7 @@ export async function getPublishedStrains(): Promise<Strain[]> {
     if (error) throw error;
     return (data ?? []) as Strain[];
   } catch (e) {
+    rethrowTenantDenial(e);
     console.error("[catalogo] getPublishedStrains falló", e);
     return [];
   }

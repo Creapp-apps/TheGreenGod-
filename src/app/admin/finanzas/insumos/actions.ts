@@ -4,13 +4,16 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { financeErrorMessage, isIsoDate, isUnit, parseAmount, parseQuantity } from "@/lib/finanzas/rules";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 
-// Tablas de finanzas sin tipos generados todavía: cliente sin tipos. Solo admin (y RLS).
-async function db(): Promise<{ supabase: SupabaseClient; userId: string }> {
+// Solo quien tiene el permiso "finanzas". Los datos salen por getTenantDb de la ONG de la sesión verificada;
+// el cliente de la sesión (RLS) queda solo para la RPC `finance_register_purchase` (invoker), que getTenantDb no ofrece.
+async function db(): Promise<{ supabase: TenantDb; tenantId: string; userId: string }> {
   const me = await requirePermission("finanzas");
-  return { supabase: (await createServerClient()) as unknown as SupabaseClient, userId: me.id };
+  return { supabase: getTenantDb(me.tenantId), tenantId: me.tenantId, userId: me.id };
 }
 
 type Result = { ok: boolean; error?: string };
@@ -22,15 +25,23 @@ const RECEIPT_TYPES: Record<string, string> = { "application/pdf": "pdf", "image
 export type SupplyRow = { id: string; name: string; unit: string; stock_min: number; active: boolean; stock: number; low: boolean };
 export type SupplierRow = { id: string; name: string; contact: string | null };
 
+type StockQty = { quantity: string | number }[] | null;
+const sumQty = (rows: StockQty) => (rows ?? []).reduce((acc, m) => acc + Number(m.quantity), 0);
+
+/** Stock = suma de movimientos (lo que calculaba la vista supply_stock, que getTenantDb no expone). */
 export async function listSupplies(): Promise<SupplyRow[]> {
   const { supabase } = await db();
-  const { data, error } = await supabase.from("supply_stock").select("id,name,unit,stock_min,active,stock,low").order("name");
+  const { data, error } = await supabase
+    .from("supplies")
+    .select("id,name,unit,stock_min,active,movs:stock_movements(quantity)")
+    .order("name");
   if (error) console.error("[finanzas] listSupplies falló");
-  return ((data ?? []) as (Omit<SupplyRow, "stock_min" | "stock"> & { stock_min: string | number; stock: string | number })[]).map((r) => ({
-    ...r,
-    stock_min: Number(r.stock_min),
-    stock: Number(r.stock),
-  }));
+  type R = { id: string; name: string; unit: string; stock_min: string | number; active: boolean; movs: StockQty };
+  return ((data ?? []) as unknown as R[]).map((r) => {
+    const stock = sumQty(r.movs);
+    const stock_min = Number(r.stock_min);
+    return { id: r.id, name: r.name, unit: r.unit, active: r.active, stock_min, stock, low: stock < stock_min };
+  });
 }
 
 export async function listSuppliers(): Promise<SupplierRow[]> {
@@ -57,8 +68,9 @@ export async function updateSupplyMin(id: string, stockMin: string): Promise<Res
   if (!UUID.test(id)) return { ok: false, error: "Insumo inválido." };
   const min = stockMin.trim() === "" ? 0 : parseQuantity(stockMin);
   if (min === null) return { ok: false, error: "El stock mínimo no es válido." };
-  const { error } = await supabase.from("supplies").update({ stock_min: min }).eq("id", id);
+  const { data, error } = await supabase.from("supplies").update({ stock_min: min }).eq("id", id).select("id");
   if (error) return { ok: false, error: financeErrorMessage(error) };
+  if (!data?.length) return { ok: false, error: "Insumo inexistente." };
   revalidatePath("/admin/finanzas/insumos");
   return { ok: true };
 }
@@ -66,8 +78,9 @@ export async function updateSupplyMin(id: string, stockMin: string): Promise<Res
 export async function setSupplyActive(id: string, active: boolean): Promise<Result> {
   const { supabase } = await db();
   if (!UUID.test(id)) return { ok: false, error: "Insumo inválido." };
-  const { error } = await supabase.from("supplies").update({ active }).eq("id", id);
+  const { data, error } = await supabase.from("supplies").update({ active }).eq("id", id).select("id");
   if (error) return { ok: false, error: financeErrorMessage(error) };
+  if (!data?.length) return { ok: false, error: "Insumo inexistente." };
   revalidatePath("/admin/finanzas/insumos");
   return { ok: true };
 }
@@ -84,10 +97,15 @@ export async function adjustStock(input: StockInput): Promise<Result> {
   if (input.reason !== "consumo" && input.reason !== "ajuste") return { ok: false, error: "Motivo inválido." };
 
   const signed = input.reason === "consumo" || input.direction === "restar" ? -qty : qty;
-  if (signed < 0) {
-    const { data } = await supabase.from("supply_stock").select("stock").eq("id", input.supply_id).maybeSingle();
-    if (!data) return { ok: false, error: "Insumo inexistente." };
-    if (Number(data.stock) + signed < 0) return { ok: false, error: "No hay stock suficiente para descontar esa cantidad." };
+  // El insumo tiene que ser de la ONG de la sesión (también para sumar), antes de escribir.
+  const { data: supply } = await supabase
+    .from("supplies")
+    .select("id,movs:stock_movements(quantity)")
+    .eq("id", input.supply_id)
+    .maybeSingle();
+  if (!supply) return { ok: false, error: "Insumo inexistente." };
+  if (signed < 0 && sumQty((supply as unknown as { movs: StockQty }).movs) + signed < 0) {
+    return { ok: false, error: "No hay stock suficiente para descontar esa cantidad." };
   }
   if (input.reason === "ajuste" && !input.note?.trim()) return { ok: false, error: "Contá el motivo del ajuste." };
 
@@ -161,14 +179,19 @@ export async function listPurchases(): Promise<PurchaseRow[]> {
 
 /** URL firmada (5 min) del comprobante. Solo admin; el bucket es privado. */
 export async function getReceiptUrl(purchaseId: string): Promise<{ ok: boolean; url?: string; error?: string }> {
-  const { supabase } = await db();
+  // requirePermission (dentro de db()) va ANTES de tocar Storage.
+  const { supabase, tenantId } = await db();
   if (!UUID.test(purchaseId)) return { ok: false, error: "Compra inválida." };
   const { data } = await supabase.from("purchases").select("receipt_path").eq("id", purchaseId).maybeSingle();
-  const path = (data as { receipt_path: string | null } | null)?.receipt_path;
+  if (!data) return { ok: false, error: "Compra no encontrada." };
+  const path = (data as { receipt_path: string | null }).receipt_path;
   if (!path) return { ok: false, error: "Esta compra no tiene comprobante." };
-  const { data: signed, error } = await createAdminClient().storage.from(RECEIPT_BUCKET).createSignedUrl(path, 300);
-  if (error || !signed) return { ok: false, error: "No se pudo abrir el comprobante." };
-  return { ok: true, url: signed.signedUrl };
+  try {
+    // getTenantStorage rechaza (lanza) una ruta fuera de la carpeta de la ONG.
+    return { ok: true, url: await getTenantStorage(tenantId).signedUrl(RECEIPT_BUCKET, path, 300) };
+  } catch {
+    return { ok: false, error: "No se pudo abrir el comprobante." };
+  }
 }
 
 /**
@@ -176,7 +199,7 @@ export async function getReceiptUrl(purchaseId: string): Promise<{ ok: boolean; 
  * receipt? (PDF/JPG/PNG/WebP, hasta 8 MB). Si falla el guardado, se borra el comprobante subido.
  */
 export async function createPurchase(form: FormData): Promise<Result> {
-  const { supabase } = await db();
+  const { supabase, tenantId } = await db();
   const supplier = String(form.get("supplier_id") ?? "");
   const account = String(form.get("account_id") ?? "");
   const date = String(form.get("purchased_on") ?? "");
@@ -198,21 +221,39 @@ export async function createPurchase(form: FormData): Promise<Result> {
     items.push({ supply_id: it.supply_id, quantity, unit_price });
   }
 
+  // Proveedor, caja e insumos elegidos por el cliente: tienen que ser de la ONG de la sesión (antes de subir nada).
+  if (supplier && !(await supabase.from("suppliers").select("id").eq("id", supplier).maybeSingle()).data) {
+    return { ok: false, error: "Proveedor inválido." };
+  }
+  if (!(await supabase.from("finance_accounts").select("id").eq("id", account).maybeSingle()).data) {
+    return { ok: false, error: "Elegí de qué caja salió la plata." };
+  }
+  const supplyIds = [...new Set(items.map((i) => i.supply_id))];
+  const { data: ownSupplies } = await supabase.from("supplies").select("id").in("id", supplyIds);
+  if ((ownSupplies ?? []).length !== supplyIds.length) return { ok: false, error: "Revisá los insumos: alguno no existe." };
+
   let receiptPath: string | null = null;
   const file = form.get("receipt");
   if (file instanceof File && file.size > 0) {
     const ext = RECEIPT_TYPES[file.type];
     if (!ext) return { ok: false, error: "El comprobante debe ser PDF, JPG, PNG o WebP." };
     if (file.size > MAX_RECEIPT_BYTES) return { ok: false, error: "El comprobante pesa más de 8 MB." };
-    receiptPath = `${date.slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
-    const up = await createAdminClient().storage.from(RECEIPT_BUCKET).upload(receiptPath, file, { contentType: file.type, upsert: false });
-    if (up.error) {
+    // Carpeta de la ONG de la sesión (migración 0031); receipt_path guarda la ruta completa que devuelve upload.
+    try {
+      receiptPath = await getTenantStorage(tenantId).upload(RECEIPT_BUCKET, `${date.slice(0, 7)}/${crypto.randomUUID()}.${ext}`, file, {
+        contentType: file.type,
+        upsert: false,
+      });
+    } catch (e) {
+      if (e instanceof QuotaError) return { ok: false, error: QUOTA_MESSAGES[e.code] };
       console.error("[finanzas] subida de comprobante falló");
       return { ok: false, error: "No se pudo subir el comprobante." };
     }
   }
 
-  const { error } = await supabase.rpc("finance_register_purchase", {
+  // RPC de negocio (invoker): getTenantDb no ofrece .rpc, así que corre con la sesión del usuario (RLS), como antes.
+  const session = (await createServerClient()) as unknown as SupabaseClient;
+  const { error } = await session.rpc("finance_register_purchase", {
     p_supplier: supplier || null,
     p_account: account,
     p_purchased_on: date,
@@ -222,7 +263,13 @@ export async function createPurchase(form: FormData): Promise<Result> {
   });
   if (error) {
     console.error("[finanzas] createPurchase falló", error.code);
-    if (receiptPath) await createAdminClient().storage.from(RECEIPT_BUCKET).remove([receiptPath]);
+    if (receiptPath) {
+      try {
+        await getTenantStorage(tenantId).remove(RECEIPT_BUCKET, [receiptPath]);
+      } catch {
+        console.error("[finanzas] no se pudo borrar el comprobante huérfano");
+      }
+    }
     return { ok: false, error: financeErrorMessage(error) };
   }
   revalidatePath("/admin/finanzas", "layout");

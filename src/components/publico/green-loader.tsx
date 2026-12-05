@@ -1,11 +1,13 @@
 "use client";
 
-import Image from "next/image";
+import { useBrandIdentity } from "@/components/brand/brand-identity";
+import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { motion, useReducedMotion } from "motion/react";
 
 /** Loader de marca: logo sobre disco oscuro con arco lima orbitando y pulso de luz. */
 export function GreenLoader({ label = "Buscando horarios" }: { label?: string }) {
   const reduce = useReducedMotion();
+  const brand = useBrandIdentity();
   return (
     <div role="status" aria-live="polite" className="flex flex-col items-center gap-4 py-8">
       <div className="relative size-24">
@@ -26,7 +28,7 @@ export function GreenLoader({ label = "Buscando horarios" }: { label?: string })
             animate={reduce ? undefined : { scale: [1, 1.07, 1] }}
             transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
           >
-            <Image src="/logo-greengod.png" alt="" width={1064} height={1091} className="h-12 w-auto" />
+            <BrandGlyph name={brand.name} url={brand.markUrl} className="size-12" />
           </motion.span>
         </span>
       </div>

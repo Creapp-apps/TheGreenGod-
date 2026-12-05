@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { inviteEmail, resetEmail, tenantStatusEmail } from "./templates";
+
+const input = { orgName: "Cannabis <Club> & Co", link: "https://x.test/a?b=1&c=2", expiresHours: 48 };
+
+describe.each([
+  ["inviteEmail", inviteEmail],
+  ["resetEmail", resetEmail],
+])("%s", (_n, fn) => {
+  const m = fn(input);
+  it("incluye nombre de la ONG, link y vencimiento", () => {
+    expect(m.text).toContain(input.orgName);
+    expect(m.text).toContain(input.link);
+    expect(m.text).toContain("48");
+    expect(m.subject).toContain(input.orgName);
+  });
+  it("escapa HTML en orgName y link", () => {
+    expect(m.html).not.toContain("<Club>");
+    expect(m.html).toContain("Cannabis &lt;Club&gt; &amp; Co");
+    expect(m.html).toContain("b=1&amp;c=2");
+  });
+  it("no contiene miong.invalid", () => {
+    expect(m.subject + m.html + m.text).not.toContain("miong.invalid");
+  });
+});
+
+it("1 hora en singular", () => {
+  expect(resetEmail({ ...input, expiresHours: 1 }).text).toContain("vence en 1 hora.");
+});
+
+describe("guard del link", () => {
+  it.each(["javascript:alert(1)", "data:text/html,x", "//evil.test/x", ""])("lanza con link %s", (link) => {
+    expect(() => inviteEmail({ ...input, link })).toThrow(/link/);
+    expect(() => resetEmail({ ...input, link })).toThrow(/link/);
+  });
+  it("acepta http y https", () => {
+    expect(() => inviteEmail({ ...input, link: "http://localhost:3000/x" })).not.toThrow();
+  });
+});
+
+describe("marca por ONG y pie de plataforma", () => {
+  const b = { orgName: "ONG B", link: "https://x.test/a", expiresHours: 2 };
+  it("el mail de B no contiene el nombre de otra ONG y trae el pie", () => {
+    for (const m of [inviteEmail(b), resetEmail(b)]) {
+      const all = m.subject + m.html + m.text;
+      expect(all).toContain("ONG B");
+      expect(all).not.toMatch(/green[\s_-]?god|ONG A/i);
+      expect(m.text).toContain("Gestionado con MiONG");
+      expect(m.html).toContain("Gestionado con MiONG");
+    }
+  });
+  it("platformFooter:false lo saca", () => {
+    const m = inviteEmail({ ...b, platformFooter: false });
+    expect(m.text + m.html).not.toContain("Gestionado con MiONG");
+  });
+  it("nombre con saltos de línea o bidi: asunto saneado en una línea", () => {
+    const m = inviteEmail({ ...b, orgName: "ONG\r\nBcc: x@y.com‮evil" });
+    expect(m.subject).not.toMatch(/[\r\n‮]/);
+    expect(m.text + m.html).not.toMatch(/[‮]/);
+  });
+});
+
+describe("tenantStatusEmail", () => {
+  it.each(["suspended", "cancelled"] as const)("%s: lleva el nombre escapado, es genérico y no trae enlaces ni motivo", (status) => {
+    const m = tenantStatusEmail({ orgName: "Cannabis <Club> & Co", status });
+    expect(m.subject).toContain("Cannabis");
+    expect(m.html).not.toContain("<Club>");
+    expect(m.html).toContain("&lt;Club&gt;");
+    expect(`${m.text}${m.html}`).not.toMatch(/https?:|motivo|\d{4}-\d{2}-\d{2}/i);
+    expect(m.text).toContain("Gestionado con MiONG");
+  });
+});

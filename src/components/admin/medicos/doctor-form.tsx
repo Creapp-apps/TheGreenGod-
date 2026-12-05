@@ -86,7 +86,9 @@ export function DoctorForm({ defaultValues, mode, doctorId, avatarUrl = null, on
         setServerError(
           up.error === "foto_muy_grande"
             ? "La foto es muy pesada."
-            : "Guardamos los datos, pero no pudimos subir la foto. Probá de nuevo desde la edición.",
+            : up.error === "cupo_almacenamiento"
+              ? "Guardamos los datos, pero llegaste al cupo de almacenamiento de tu plan. Pedí una ampliación a MiONG."
+              : "Guardamos los datos, pero no pudimos subir la foto. Probá de nuevo desde la edición.",
         );
         if (mode === "alta") router.push(`/admin/medicos/${id}`);
         return;

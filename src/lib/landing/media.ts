@@ -29,7 +29,7 @@ export type SlotMeta = {
 };
 
 export const SLOT_META: Record<SlotId, SlotMeta> = {
-  hero: { label: "Portada", hint: "Fondo del título principal.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "THE GREEN GOD" },
+  hero: { label: "Portada", hint: "Fondo del título principal.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "TU ONG" },
   intro: { label: "Bloque «Nuestro club»", hint: "Foto grande junto al texto del club.", desktopAspect: 16 / 11, mobileAspect: 4 / 5, sample: "Nuestro club" },
   steps: { label: "Sección «Cómo funciona»", hint: "Fondo de los 4 pasos.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "Cómo funciona" },
   authz: { label: "Sección «Qué permite la autorización»", hint: "Fondo de los alcances del REPROCANN.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "Qué permite" },
@@ -45,8 +45,12 @@ export const SLOT_META: Record<SlotId, SlotMeta> = {
   path4: { label: "Camino 4 · Aprender primero", hint: "Panel de la galería de caminos.", desktopAspect: 11 / 10, mobileAspect: 9 / 16, sample: "Aprender primero" },
 };
 
+/** Fondo neutro (degradé liso): lo usan las ONG nuevas hasta que suben sus propias fotos. */
+export const NEUTRAL_IMAGE = "/landing/neutral.webp";
+
 // Fotos incluidas en el sitio (public/landing). Siempre disponibles en la biblioteca.
 export const BUNDLED_IMAGES: { src: string; label: string }[] = [
+  { src: NEUTRAL_IMAGE, label: "Fondo neutro (degradé)" },
   { src: "/landing/hero.webp", label: "Sala de cultivo (horizontal)" },
   { src: "/landing/dark.webp", label: "Planta en sala oscura (horizontal)" },
   { src: "/landing/bokeh.webp", label: "Cogollo con bokeh (horizontal)" },
@@ -84,8 +88,11 @@ export const LIMITS = {
 
 export const BUCKET = "landing-media";
 
-/** La URL es una foto incluida (/landing/…) o una subida a nuestro bucket público. */
-export function isAllowedSrc(src: string, supabaseUrl?: string | null): boolean {
+/**
+ * La URL es una foto incluida (/landing/…) o una subida a nuestro bucket público, dentro de la carpeta
+ * de la ONG (`landing-media/<tenantId>/…`, migración 0031).
+ */
+export function isAllowedSrc(src: string, supabaseUrl: string | null | undefined, tenantId: string): boolean {
   if (/^\/landing\/[\w.-]+\.(webp|jpe?g|png)$/i.test(src)) return true;
   if (!supabaseUrl) return false;
   try {
@@ -94,7 +101,7 @@ export function isAllowedSrc(src: string, supabaseUrl?: string | null): boolean 
     return (
       u.protocol === "https:" &&
       u.hostname === base.hostname &&
-      u.pathname.startsWith(`/storage/v1/object/public/${BUCKET}/`)
+      u.pathname.startsWith(`/storage/v1/object/public/${BUCKET}/${tenantId}/`)
     );
   } catch {
     return false;

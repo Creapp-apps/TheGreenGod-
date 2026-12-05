@@ -9,3 +9,7 @@ dist/
 next-env.d.ts
 .vercel
 .env*
+
+# Supabase local
+supabase/.temp
+supabase/.branches

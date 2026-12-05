@@ -154,7 +154,7 @@ export function SignaturePad({ disabled, onChange, onDrawingChange }: Props) {
           type="button"
           onClick={clear}
           disabled={disabled}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-1 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1f5a43] disabled:opacity-40"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-1 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-green-700 disabled:opacity-40"
         >
           <Eraser className="size-3.5" aria-hidden="true" />
           Borrar firma

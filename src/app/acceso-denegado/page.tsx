@@ -1,13 +1,33 @@
-export default function AccesoDenegadoPage() {
+import type { Metadata } from "next";
+import { BrandStyle } from "@/components/brand/brand-style";
+import { getBranding } from "@/lib/brand/branding";
+import { authPageMetadata } from "@/lib/brand/metadata";
+import { signOut } from "@/app/login/actions";
+import { Button, MobileScreen, PageHeader } from "@/components/mobile";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return authPageMetadata(await getBranding(), "Acceso denegado");
+}
+
+export default async function AccesoDenegadoPage() {
   return (
-    <main className="flex min-h-dvh items-center justify-center px-5">
-      <div className="w-full max-w-sm rounded-2xl border p-8 text-center">
-        <h1 className="text-2xl font-semibold">Acceso denegado</h1>
-        <p className="mt-2 text-sm opacity-70">
-          No tenés permiso para ver esta sección. Si creés que se trata de un
-          error, contactá a un administrador.
+    <MobileScreen className="bg-pub-mist md:bg-pub-mist">
+      <BrandStyle />
+      <PageHeader title="Acceso denegado" />
+      <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 pb-16 text-center">
+        <p className="max-w-xs text-base leading-snug text-m-body">
+          No tenés permiso para ver esta sección. Si recién se actualizó el sistema, volvé a iniciar sesión. Si sigue
+          pasando, contactá a un administrador.
         </p>
-      </div>
-    </main>
+        {/* Una sesión abierta antes de una actualización puede no traer la ONG: cerrar sesión y volver a entrar lo arregla. */}
+        <form action={signOut} className="w-full max-w-xs">
+          <Button type="submit" variant="secondary">
+            Cerrar sesión
+          </Button>
+        </form>
+      </main>
+    </MobileScreen>
   );
 }

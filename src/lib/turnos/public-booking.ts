@@ -1,12 +1,13 @@
 // Núcleo de reserva compartido por la web (server actions) y el bot de WhatsApp.
 // SIN "use server": los server actions son endpoints públicos y esto no debe serlo.
-import type { createAdminClient } from "@/lib/supabase/admin";
+import type { TenantDb } from "@/lib/tenant/db";
 import { resolveTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
 import type { Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
 
-type Db = ReturnType<typeof createAdminClient>;
+// Cliente de datos de UNA ONG (getTenantDb): toda consulta e insert queda acotada a su tenant_id.
+type Db = Pick<TenantDb, "from">;
 
 const PG_EXCLUSION_VIOLATION = "23P01";
 const DAY_MS = 86_400_000;

@@ -1,35 +1,43 @@
-import {
-  GRAPH_BASE,
-  META_GRAPH_TOKEN,
-  WHATSAPP_PHONE_NUMBER_ID,
-  IG_USER_ID,
-} from "./config";
+import type { MetaCreds } from "@/lib/integrations/meta";
 import type { Channel } from "./types";
 import { renderPlainText, type OutMessage } from "../bot/out-message";
 import { buildWhatsAppPayload } from "./whatsapp-payload";
 
-export type SendResult = { ok: boolean; messageId?: string; error?: string };
+export const GRAPH_VERSION = "v21.0";
+export const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+
+export type SendResult = { ok: boolean; messageId?: string; error?: string; status?: number; graphCode?: number };
 
 async function graph(
+  creds: MetaCreds,
   path: string,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<SendResult> {
-  if (!META_GRAPH_TOKEN) return { ok: false, error: "Falta META_GRAPH_TOKEN" };
+  if (!creds.graphToken) return { ok: false, error: "Falta el token de Meta" };
   const res = await fetch(`${GRAPH_BASE}/${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${META_GRAPH_TOKEN}`,
+      Authorization: `Bearer ${creds.graphToken}`,
     },
     body: JSON.stringify(body),
+    signal,
   });
   const json = (await res.json().catch(() => ({}))) as {
     messages?: { id: string }[];
     message_id?: string;
-    error?: { message?: string };
+    error?: { message?: string; code?: number };
   };
   if (!res.ok) {
-    return { ok: false, error: json.error?.message ?? `HTTP ${res.status}` };
+    const code = json.error?.code;
+    // Solo status y código numérico de Graph: el cuerpo no se guarda.
+    return {
+      ok: false,
+      error: json.error?.message ?? `HTTP ${res.status}`,
+      status: res.status,
+      ...(typeof code === "number" ? { graphCode: code } : {}),
+    };
   }
   const messageId = json.messages?.[0]?.id ?? json.message_id;
   return { ok: true, messageId };
@@ -47,63 +55,69 @@ export function normalizeWaRecipient(waId: string): string {
 // OJO WhatsApp: fuera de la ventana de 24h, Meta rechaza el texto libre
 // (hay que usar una plantilla aprobada). Eso se maneja en la capa de UI.
 export async function sendText(
+  creds: MetaCreds,
   channel: Channel,
   recipientExternalId: string,
   text: string,
+  signal?: AbortSignal,
 ): Promise<SendResult> {
   if (channel === "whatsapp") {
-    if (!WHATSAPP_PHONE_NUMBER_ID) {
-      return { ok: false, error: "Falta WHATSAPP_PHONE_NUMBER_ID" };
+    if (!creds.phoneNumberId) {
+      return { ok: false, error: "Falta el número de WhatsApp de la integración" };
     }
-    return graph(`${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    return graph(creds, `${creds.phoneNumberId}/messages`, {
       messaging_product: "whatsapp",
       to: normalizeWaRecipient(recipientExternalId),
       type: "text",
       text: { body: text },
-    });
+    }, signal);
   }
 
   if (channel === "instagram") {
-    if (!IG_USER_ID) return { ok: false, error: "Falta IG_USER_ID" };
-    return graph(`${IG_USER_ID}/messages`, {
+    if (!creds.igUserId) return { ok: false, error: "Falta la cuenta de Instagram de la integración" };
+    return graph(creds, `${creds.igUserId}/messages`, {
       recipient: { id: recipientExternalId },
       message: { text },
-    });
+    }, signal);
   }
 
   // messenger (Página FB)
-  return graph(`me/messages`, {
+  return graph(creds, `me/messages`, {
     recipient: { id: recipientExternalId },
     messaging_type: "RESPONSE",
     message: { text },
-  });
+  }, signal);
 }
 
 // Envía un mensaje estructurado. WhatsApp: interactivo, con reintento a texto
 // plano si Graph lo rechaza. Otros canales: texto plano.
 export async function sendMessage(
+  creds: MetaCreds,
   channel: Channel,
   recipientExternalId: string,
   m: OutMessage,
+  signal?: AbortSignal,
 ): Promise<SendResult> {
   if (channel !== "whatsapp") {
-    return sendText(channel, recipientExternalId, renderPlainText(m));
+    return sendText(creds, channel, recipientExternalId, renderPlainText(m), signal);
   }
-  if (!WHATSAPP_PHONE_NUMBER_ID) {
-    return { ok: false, error: "Falta WHATSAPP_PHONE_NUMBER_ID" };
+  if (!creds.phoneNumberId) {
+    return { ok: false, error: "Falta el número de WhatsApp de la integración" };
   }
-  const path = `${WHATSAPP_PHONE_NUMBER_ID}/messages`;
+  const path = `${creds.phoneNumberId}/messages`;
   const to = normalizeWaRecipient(recipientExternalId);
   try {
     try {
-      const res = await graph(path, buildWhatsAppPayload(to, m));
+      const res = await graph(creds, path, buildWhatsAppPayload(to, m), signal);
       if (res.ok) return res;
     } catch {
       // payload interactivo inválido: caemos a texto plano
     }
     return await graph(
+      creds,
       path,
       buildWhatsAppPayload(to, { body: renderPlainText(m) }),
+      signal,
     );
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

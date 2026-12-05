@@ -2,11 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createServerClient } from "@/lib/supabase/server";
 import { slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
+import { getTenantDb } from "@/lib/tenant/db";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError } from "@/lib/usage/quotas";
 
 const BUCKET = "strain-images";
+// Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).
+const imageRel = (id: string) => `${id.toLowerCase()}.webp`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 const MAX_IMAGE_BYTES = 1_500_000;
 const COLS =
   "id,slug,name,type,description,lineage,thc_pct,cbd_pct,terpenes,effects,uses,flavors,image_url,published,sort_order";
@@ -19,8 +24,8 @@ function refresh() {
 }
 
 export async function listStrains(): Promise<Strain[]> {
-  await requirePermission("catalogo");
-  const { data, error } = await (await createServerClient())
+  const { tenantId } = await requirePermission("catalogo");
+  const { data, error } = await getTenantDb(tenantId)
     .from("strains")
     .select(COLS)
     .order("sort_order")
@@ -30,14 +35,15 @@ export async function listStrains(): Promise<Strain[]> {
 }
 
 export async function getStrain(id: string): Promise<Strain | null> {
-  await requirePermission("catalogo");
-  const { data } = await (await createServerClient()).from("strains").select(COLS).eq("id", id).maybeSingle();
+  const { tenantId } = await requirePermission("catalogo");
+  if (!UUID.test(id)) return null;
+  const { data } = await getTenantDb(tenantId).from("strains").select(COLS).eq("id", id).maybeSingle();
   return (data as Strain | null) ?? null;
 }
 
 /** Crea (id null) o actualiza una genética. El slug se genera del nombre y no cambia al editar. */
 export async function saveStrain(id: string | null, input: StrainInput): Promise<Result & { id?: string }> {
-  await requirePermission("catalogo");
+  const { tenantId } = await requirePermission("catalogo");
   const parsed = strainSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -47,13 +53,14 @@ export async function saveStrain(id: string | null, input: StrainInput): Promise
     }
     return { ok: false, error: "datos_invalidos", fieldErrors };
   }
-  const db = await createServerClient();
+  const db = getTenantDb(tenantId);
   const v = parsed.data;
 
   if (id) {
+    if (!UUID.test(id)) return NOT_FOUND;
     const { data, error } = await db.from("strains").update(v).eq("id", id).select("id");
     if (error) return { ok: false, error: "error_guardar" };
-    if (!data?.length) return { ok: false, error: "no_encontrada" };
+    if (!data?.length) return NOT_FOUND;
     refresh();
     return { ok: true, id };
   }
@@ -72,22 +79,33 @@ export async function saveStrain(id: string | null, input: StrainInput): Promise
 }
 
 export async function setStrainPublished(id: string, published: boolean): Promise<Result> {
-  await requirePermission("catalogo");
-  const { data, error } = await (await createServerClient()).from("strains").update({ published }).eq("id", id).select("id");
-  if (error || !data?.length) return { ok: false, error: "error_guardar" };
+  const { tenantId } = await requirePermission("catalogo");
+  if (!UUID.test(id)) return NOT_FOUND;
+  const { data, error } = await getTenantDb(tenantId).from("strains").update({ published }).eq("id", id).select("id");
+  if (error) return { ok: false, error: "error_guardar" };
+  if (!data?.length) return NOT_FOUND;
   refresh();
   return { ok: true };
 }
 
-/** Solo admin. Sin policy de DELETE para authenticated: va por service_role. */
+/** Solo admin. Sin policy de DELETE para authenticated: va por getTenantDb (ONG de la sesión). */
 export async function deleteStrain(id: string): Promise<Result> {
-  await requirePermission("eliminar");
-  const admin = createAdminClient();
-  await admin.storage.from(BUCKET).remove([`${id}.webp`]);
-  const { data, error } = await admin.from("strains").delete().eq("id", id).select("id");
+  const { tenantId } = await requirePermission("eliminar");
+  if (!UUID.test(id)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  // La genética tiene que ser de la ONG de la sesión ANTES de tocar su foto.
+  const { data: row } = await db.from("strains").select("id").eq("id", id).maybeSingle();
+  if (!row) return NOT_FOUND;
+  const { data, error } = await db.from("strains").delete().eq("id", id).select("id");
   if (error || !data?.length) {
     console.error("[catalogo] deleteStrain falló", { id, error });
     return { ok: false, error: "error_borrar" };
+  }
+  try {
+    const storage = getTenantStorage(tenantId);
+    await storage.remove(BUCKET, [`${tenantId}/${imageRel(id)}`]);
+  } catch (e) {
+    console.error("[catalogo] deleteStrain: no se pudo borrar la foto", e);
   }
   refresh();
   return { ok: true };
@@ -95,30 +113,45 @@ export async function deleteStrain(id: string): Promise<Result> {
 
 /** Sube la foto (WebP ya redimensionada en el navegador) y guarda su URL pública. */
 export async function uploadStrainImage(id: string, formData: FormData): Promise<Result & { url?: string }> {
-  await requirePermission("catalogo");
+  // El rol de la app se valida ANTES de tocar Storage: la política de storage del rol tenant_service no mira el rol.
+  const { tenantId } = await requirePermission("catalogo");
   const file = formData.get("image");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "imagen_invalida" };
+  // Bucket público: solo WebP (nunca svg/html), con extensión y contentType fijos.
+  if (file.type !== "image/webp") return { ok: false, error: "imagen_invalida" };
   if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: "imagen_muy_grande" };
-  const admin = createAdminClient();
-  const { data: row } = await admin.from("strains").select("id").eq("id", id).maybeSingle();
-  if (!row) return { ok: false, error: "no_encontrada" };
-  const path = `${id}.webp`;
-  const { error: upError } = await admin.storage
-    .from(BUCKET)
-    .upload(path, file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
-  if (upError) return { ok: false, error: "error_imagen" };
-  const url = `${admin.storage.from(BUCKET).getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
-  const { error } = await admin.from("strains").update({ image_url: url }).eq("id", id);
+  if (!UUID.test(id)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  const { data: row } = await db.from("strains").select("id").eq("id", id).maybeSingle();
+  if (!row) return NOT_FOUND;
+  let url: string;
+  try {
+    const storage = getTenantStorage(tenantId);
+    const path = await storage.upload(BUCKET, imageRel(id), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
+    url = `${storage.publicUrl(BUCKET, path)}?v=${Date.now()}`;
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    console.error("[catalogo] uploadStrainImage falló", e);
+    return { ok: false, error: "error_imagen" };
+  }
+  const { error } = await db.from("strains").update({ image_url: url }).eq("id", id);
   if (error) return { ok: false, error: "error_imagen" };
   refresh();
   return { ok: true, url };
 }
 
 export async function removeStrainImage(id: string): Promise<Result> {
-  await requirePermission("catalogo");
-  const admin = createAdminClient();
-  await admin.storage.from(BUCKET).remove([`${id}.webp`]);
-  const { error } = await admin.from("strains").update({ image_url: null }).eq("id", id);
+  const { tenantId } = await requirePermission("catalogo");
+  if (!UUID.test(id)) return NOT_FOUND;
+  const db = getTenantDb(tenantId);
+  const { data: row } = await db.from("strains").select("id").eq("id", id).maybeSingle();
+  if (!row) return NOT_FOUND;
+  try {
+    await getTenantStorage(tenantId).remove(BUCKET, [`${tenantId}/${imageRel(id)}`]);
+  } catch (e) {
+    console.error("[catalogo] removeStrainImage: no se pudo borrar el archivo", e);
+  }
+  const { error } = await db.from("strains").update({ image_url: null }).eq("id", id);
   if (error) return { ok: false, error: "error_imagen" };
   refresh();
   return { ok: true };

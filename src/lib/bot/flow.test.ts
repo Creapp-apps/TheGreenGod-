@@ -1,19 +1,20 @@
 import { describe, expect, test } from "vitest";
 import { GUIAS } from "@/lib/publico/guias";
-import { SITE_URL } from "@/lib/meta/config";
 import type { OutMessage } from "./out-message";
 import { GUIDE_ROWS, guideMessage, nodeMessage, STATIC_STATES } from "./flow";
 import { advance, freshSession, welcomeOutcome, type BotSession } from "./state-machine";
 import { BOT_STATE_IDS, type BotStateId } from "./flow.types";
 
+const SITE_URL = "https://ong-b.example";
+
 const CHANNELS = ["whatsapp", "instagram", "messenger"] as const;
 
 /** Todos los mensajes que puede emitir la parte estática del bot en el canal. */
 function allMessages(channel: (typeof CHANNELS)[number]): OutMessage[] {
-  const ctx = { channel };
+  const ctx = { channel, siteBase: SITE_URL };
   const msgs: OutMessage[] = [...welcomeOutcome(channel).out];
   for (const st of BOT_STATE_IDS) msgs.push(nodeMessage(st, channel)); // incluye a_corregir (lista por canal)
-  for (const g of GUIAS) msgs.push(guideMessage(g.slug));
+  for (const g of GUIAS) msgs.push(guideMessage(g.slug, SITE_URL));
   const base: BotSession = { ...freshSession() };
   const events = [
     { kind: "intent", intent: "humano" },
@@ -81,7 +82,7 @@ describe("flow", () => {
 
   test("guideMessage: título + short + link a la guía", () => {
     for (const g of GUIAS) {
-      const m = guideMessage(g.slug);
+      const m = guideMessage(g.slug, SITE_URL);
       expect(m.body).toContain(g.title);
       expect(m.body).toContain(g.short);
       expect(m.link).toEqual({ label: "Leer guía", url: `${SITE_URL}/guias/${g.slug}` });

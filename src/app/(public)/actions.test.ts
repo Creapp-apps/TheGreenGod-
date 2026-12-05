@@ -56,9 +56,18 @@ function makeClient() {
 }
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => makeClient() }));
+// La ONG sale del Host firmado (getOngTenant) y los datos por getTenantDb: ya no hay cliente admin. Si una action
+// tocara la base sin pasar por getTenantDb, el test falla (no hay otro cliente que mockear).
+vi.mock("@/lib/tenant/current", async () => (await import("@/lib/tenant/testing/request-ctx")).currentMock);
+vi.mock("@/lib/tenant/db", async (orig) => (await import("@/lib/tenant/testing/request-ctx")).dbMock(await orig()));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-forwarded-for": "1.2.3.4, 5.6.7.8" }),
+  // Además de la IP: headers y cookies que un cliente hostil mandaría para apuntar a la ONG B.
+  headers: async () =>
+    new Headers({
+      "x-forwarded-for": "1.2.3.4, 5.6.7.8",
+      "x-tenant-id": "22222222-2222-4222-8222-222222222222",
+      "x-forwarded-host": "ong-b.localhost",
+    }),
 }));
 vi.mock("@/lib/time/zone", async (orig) => ({
   ...(await orig<typeof import("@/lib/time/zone")>()),
@@ -75,6 +84,8 @@ vi.mock("@/lib/turnos/slots", async (orig) => {
   };
 });
 
+import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
+import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
 import * as actions from "./actions";
 import {
   getPublicAvailability,
@@ -114,6 +125,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-29T15:00:00Z"));
   calls.length = 0;
+  resetReqCtx({ ...makeClient(), tenantId: TENANT_A, mode: "filter" } as never);
   state.genArgs = [];
   state.apptInsertError = null;
   state.insertErrorTables = [];
@@ -477,5 +489,61 @@ describe("submitAsociacion (delegado a createAsociacionLead)", () => {
     expect(l.channel_source).toBe("asociacion");
     expect(l.dj_firma).toBe(asoc().firma);
     expect(l.dj_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+// --- ONG del Host (MiONG Fase 3, Task 12) -------------------------------------------------------------------
+
+const DOCTOR = "7b0f6c7e-5a52-4a52-9a3c-1f1d3c1f2a11";
+const asocDatos: Record<string, unknown> = asoc();
+delete asocDatos.firma;
+/** Cada action pública con entrada válida: todas tienen que hacer al menos una consulta. */
+const PUBLIC_ACTIONS: [string, () => Promise<unknown>][] = [
+  ["getPublicDoctors", () => getPublicDoctors()],
+  ["getPublicBookingSetup", () => actions.getPublicBookingSetup()],
+  ["getPublicAvailability", () => getPublicAvailability(DOCTOR, { from: "2026-11-30", to: "2026-12-02" })],
+  ["previewDeclaracion", () => previewDeclaracion(asocDatos)],
+  ["submitLead", () => submitLead(lead())],
+  ["submitAsociacion", () => submitAsociacion(asoc())],
+  ["publicBookAppointment", () => publicBookAppointment(booking())],
+];
+
+describe("ONG del Host", () => {
+  test.each(PUBLIC_ACTIONS)("%s: todas las consultas e inserts llevan la ONG del Host (A)", async (_n, run) => {
+    const { db, requests } = instrumentedTenantDb(TENANT_A);
+    resetReqCtx(db);
+    await run();
+    expect(reqCtx.dbIds.length).toBeGreaterThan(0);
+    expect(new Set(reqCtx.dbIds)).toEqual(new Set([TENANT_A]));
+    assertAllScoped(requests, TENANT_A);
+  });
+
+  test.each(PUBLIC_ACTIONS)("%s: sin ONG firmada (getOngTenant lanza) → lanza y no toca la base", async (_n, run) => {
+    const { db, requests } = instrumentedTenantDb(TENANT_A);
+    resetReqCtx(db);
+    reqCtx.noTenant = true;
+    await expect(run()).rejects.toMatchObject({ name: "TenantResolutionError" });
+    expect(requests).toHaveLength(0);
+  });
+
+  test("tenant_id/tenantId/slug/x-tenant-id en el cuerpo → ignorados: el lead queda en A, nada va a B", async () => {
+    const { db, requests } = instrumentedTenantDb(TENANT_A);
+    resetReqCtx(db);
+    const spoof = { tenant_id: TENANT_B, tenantId: TENANT_B, tenant: TENANT_B, slug: "ong-b", "x-tenant-id": TENANT_B };
+    await submitLead(lead(spoof)); // el fetch simulado responde [] y la action corta en el alta del contacto
+    expect(new Set(reqCtx.dbIds)).toEqual(new Set([TENANT_A]));
+    assertAllScoped(requests, TENANT_A);
+    const posts = requests.filter((q) => q.method === "POST");
+    expect(posts.length).toBeGreaterThan(0);
+    expect(JSON.stringify(posts)).not.toContain(TENANT_B);
+    expect(JSON.stringify(requests.map((q) => q.url))).not.toContain(TENANT_B);
+  });
+
+  test("un host de B usa B (la ONG viene del Host, no de un valor fijo)", async () => {
+    const { db, requests } = instrumentedTenantDb(TENANT_B);
+    resetReqCtx(db, TENANT_B);
+    await submitLead(lead());
+    assertAllScoped(requests, TENANT_B);
+    expect(() => assertAllScoped(requests, TENANT_A)).toThrow();
   });
 });

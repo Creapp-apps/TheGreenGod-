@@ -1,46 +1,28 @@
 export const runtime = "nodejs"; // usa node:crypto
 
-import { NextResponse } from "next/server";
-import { META_VERIFY_TOKEN } from "@/lib/meta/config";
-import { verifySignature } from "@/lib/meta/verify";
-import { handleEvent } from "@/lib/meta/receive";
+import { getIntegrationSecrets, isSecretUnreadableError } from "@/lib/integrations/service";
+import { listActiveTenantIds } from "@/lib/platform/tenants";
+import { LEGACY_INTEGRATION_TENANT_ID } from "@/lib/tenant/constants";
+import { handleMetaGet, handleMetaPost, toResolvedIntegration } from "@/lib/meta/webhook";
 
-// Verificación del webhook (Meta hace un GET al configurarlo).
-export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const mode = url.searchParams.get("hub.mode");
-  const token = url.searchParams.get("hub.verify_token");
-  const challenge = url.searchParams.get("hub.challenge");
-
-  if (mode === "subscribe" && token && token === META_VERIFY_TOKEN) {
-    return new Response(challenge ?? "", { status: 200 });
+// Cuña legada: la URL sin clave que ya está cargada en el panel de Meta de la primera ONG. Resuelve la integración
+// de LEGACY_INTEGRATION_TENANT_ID desde la base (no desde variables de entorno) y delega en el mismo manejador.
+async function resolve() {
+  // Una ONG legada suspendida/cancelada deja de recibir (404 idéntico al de una clave inexistente).
+  if (!(await listActiveTenantIds()).includes(LEGACY_INTEGRATION_TENANT_ID)) return null;
+  try {
+    return toResolvedIntegration(await getIntegrationSecrets(LEGACY_INTEGRATION_TENANT_ID, "meta"));
+  } catch (e) {
+    // credenciales ilegibles: 404 idéntico, sin detalle (un error de la base sí sigue siendo 500 para que Meta reintente)
+    if (isSecretUnreadableError(e)) return null;
+    throw e;
   }
-  return new Response("Forbidden", { status: 403 });
 }
 
-// Recepción de eventos. Verifica firma y persiste. Siempre responde 200 (salvo
-// firma inválida) para que Meta no entre en loop de reintentos.
+export async function GET(request: Request) {
+  return handleMetaGet(request, await resolve());
+}
+
 export async function POST(request: Request) {
-  const raw = await request.text();
-  const signature = request.headers.get("x-hub-signature-256");
-
-  if (!verifySignature(raw, signature)) {
-    return new Response("Invalid signature", { status: 401 });
-  }
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(raw);
-  } catch {
-    return new Response("Bad JSON", { status: 400 });
-  }
-
-  try {
-    await handleEvent(payload);
-  } catch (err) {
-    // No devolvemos error a Meta: logueamos y seguimos.
-    console.error("[meta webhook]", err);
-  }
-
-  return NextResponse.json({ received: true });
+  return handleMetaPost(request, await resolve());
 }

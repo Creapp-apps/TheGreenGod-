@@ -35,9 +35,9 @@ export function LandingMediaManager({
           const meta = SLOT_META[id];
           return (
             <li key={id} className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
-              <div className="relative aspect-[16/9] overflow-hidden bg-[#0f2a1e]">
+              <div className="relative aspect-[16/9] overflow-hidden bg-pub-night">
                 <FocalImage src={cfg.src} cfg={cfg} />
-                <div className="absolute inset-0 bg-[#0f2a1e]" style={{ opacity: cfg.overlay }} />
+                <div className="absolute inset-0 bg-pub-night" style={{ opacity: cfg.overlay }} />
               </div>
               <div className="flex items-start justify-between gap-3 p-3">
                 <div className="min-w-0">

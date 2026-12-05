@@ -1,3 +1,5 @@
+import { sanitizeMetaText } from "@/lib/brand/sanitize";
+import { dimensionsOk, imageDimensions } from "@/lib/brand/assets";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 export type DjPdfInput = {
@@ -8,6 +10,8 @@ export type DjPdfInput = {
   firmadaAt: string | null;
   version: string | null;
   hash: string | null;
+  /** Nombre de la ONG dueña del lead (Branding.displayName): va como autor del PDF. */
+  orgName?: string | null;
 };
 
 const PAGE = { w: 595.28, h: 841.89 };
@@ -37,11 +41,28 @@ function wrap(text: string, font: PDFFont, size: number, maxW: number): string[]
   return lines;
 }
 
+/** La firma guardada no es un PNG utilizable (cabecera rota o dimensiones fuera de tope). */
+export class FirmaInvalidaError extends Error {
+  constructor() {
+    super("La firma guardada no es una imagen válida o es demasiado grande; no se puede armar el PDF.");
+    this.name = "FirmaInvalidaError";
+  }
+}
+
+/** Decodifica la firma (data URL PNG) y verifica la cabecera y las dimensiones ANTES de que pdf-lib la decodifique. */
+function firmaBytes(firma: string): Uint8Array {
+  const bytes = new Uint8Array(Buffer.from(firma.replace(/^data:image\/png;base64,/, ""), "base64"));
+  const dims = imageDimensions(bytes, "image/png");
+  if (!dims || !dimensionsOk(dims)) throw new FirmaInvalidaError();
+  return bytes;
+}
+
 /** Arma el PDF de la declaración jurada firmada, a partir de lo que quedó guardado como evidencia. */
 export async function buildDeclaracionPdf(input: DjPdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle("Declaración jurada del paciente");
-  pdf.setProducer("The Green God");
+  pdf.setProducer("MiONG");
+  pdf.setAuthor(sanitizeMetaText(input.orgName, 80) || "MiONG");
   const font = await pdf.embedFont(StandardFonts.TimesRoman);
   const bold = await pdf.embedFont(StandardFonts.TimesRomanBold);
   const small = await pdf.embedFont(StandardFonts.Helvetica);
@@ -92,8 +113,7 @@ export async function buildDeclaracionPdf(input: DjPdfInput): Promise<Uint8Array
   page.drawText("Firma del paciente:", { x: M.x, y, size: BODY, font: bold });
   y -= 6;
 
-  const base64 = input.firma.replace(/^data:image\/png;base64,/, "");
-  const img = await pdf.embedPng(Buffer.from(base64, "base64"));
+  const img = await pdf.embedPng(firmaBytes(input.firma));
   const boxW = 230;
   const scale = Math.min(boxW / img.width, 80 / img.height);
   const w = img.width * scale;

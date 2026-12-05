@@ -12,7 +12,7 @@ const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 // Menú lateral colapsable: expandido (con textos y secciones plegables) o compacto, solo íconos,
 // para ganar espacio de pantalla. Se recuerda en este navegador. Atajo: Cmd/Ctrl + B.
 // En móvil no se colapsa: sigue siendo la barra superior de siempre.
-export function AdminSidebar({ email, groups, signOut }: { email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
+export function AdminSidebar({ brandName, markUrl, email, groups, signOut }: { brandName: string; markUrl: string | null; email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
   const [mode, setMode] = usePersistentString("tgg-sidebar", "open");
   const rail = mode === "rail";
   const toggle = () => setMode(rail ? "open" : "rail");
@@ -35,16 +35,16 @@ export function AdminSidebar({ email, groups, signOut }: { email: string | null;
       style={d(0)}
       data-rail={rail ? "true" : undefined}
       className={cn(
-        "tgg-slide-x flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-pub-line-dark bg-pub-night p-4 text-pub-on-night",
+        "tgg-slide-x hidden flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-pub-line-dark bg-pub-night p-4 text-pub-on-night md:flex",
         "md:sticky md:top-3 md:m-3 md:max-h-[calc(100dvh-1.5rem)] md:flex-col md:flex-nowrap md:items-stretch md:justify-start md:self-start md:overflow-y-auto md:overflow-x-hidden md:rounded-2xl md:border md:shadow-lg md:shadow-black/20",
         "md:transition-[width,padding] md:duration-300 md:ease-[cubic-bezier(.22,1,.36,1)]",
         rail ? "md:w-[4.5rem] md:px-2" : "md:w-60",
       )}
     >
       <div style={d(0.2)} className={cn("tgg-rise flex items-center gap-3", rail ? "md:flex-col md:gap-3" : "")}>
-        <ProfileAvatar className={cn("size-10", rail ? "md:size-10" : "")} />
+        <ProfileAvatar name={brandName} markUrl={markUrl} className={cn("size-10", rail ? "md:size-10" : "")} />
         <div className={cn("min-w-0 flex-1", rail && "md:hidden")}>
-          <p className="truncate text-sm font-semibold">The Green God</p>
+          <p className="truncate text-sm font-semibold">{brandName}</p>
           <p className="truncate text-xs text-pub-on-night-dim">{email}</p>
         </div>
         <button
@@ -59,7 +59,7 @@ export function AdminSidebar({ email, groups, signOut }: { email: string | null;
         </button>
       </div>
 
-      <SidebarNav groups={groups} rail={rail} />
+      <SidebarNav groups={groups} rail={rail} brandName={brandName} />
 
       <form action={signOut} style={d(0.7)} className="tgg-rise md:mt-3 md:border-t md:border-pub-line-dark md:pt-2">
         <button

@@ -1,5 +1,7 @@
 import { Bricolage_Grotesque, Oswald, Public_Sans } from "next/font/google";
 import { CopyEditor } from "@/components/admin/ajustes/copy-editor";
+import { getBranding } from "@/lib/brand/branding";
+import { metaName } from "@/lib/brand/metadata";
 import { mergeCopy } from "@/lib/site-copy/copy";
 import { getCopyOverrides } from "./actions";
 
@@ -12,6 +14,7 @@ const sans = Public_Sans({ subsets: ["latin"], variable: "--font-public-sans", d
 
 export default async function TextosPage() {
   const merged = mergeCopy(await getCopyOverrides());
+  const brandName = metaName(await getBranding());
   return (
     <div className={`${display.variable} ${condensed.variable} ${sans.variable} space-y-4`}>
       <div>
@@ -21,7 +24,7 @@ export default async function TextosPage() {
           cambies se queda como está. Lo que va entre *asteriscos* se muestra en verde.
         </p>
       </div>
-      <CopyEditor initialValues={merged.v} initialFaq={merged.faq} />
+      <CopyEditor initialValues={merged.v} initialFaq={merged.faq} brandName={brandName} />
     </div>
   );
 }

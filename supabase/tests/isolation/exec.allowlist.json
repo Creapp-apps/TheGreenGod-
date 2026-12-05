@@ -1,0 +1,32 @@
+{
+  "authenticated": [
+    "advance_case(uuid,text,date,date,jsonb,boolean,text)",
+    "can_clinical()",
+    "can_finance()",
+    "can_front_office()",
+    "create_case(jsonb,jsonb)",
+    "current_app_role()",
+    "current_tenant_id()",
+    "finance_account_balances()",
+    "finance_movements_immutable()",
+    "finance_register_member_payment(uuid,text,uuid,numeric,date,text)",
+    "finance_register_purchase(uuid,uuid,date,text,jsonb,text)",
+    "finance_transfer(uuid,uuid,numeric,date,text)",
+    "guard_last_presidente()",
+    "guard_medico_appointment_update()",
+    "guard_medico_case_update()",
+    "is_admin()",
+    "is_my_patient(uuid)",
+    "is_staff()",
+    "lead_drawer(uuid)",
+    "my_doctor_id()",
+    "requeue_reminders(uuid,jsonb)",
+    "tenant_is_active(uuid)",
+    "touch_updated_at()"
+  ],
+  "tenant_service": [
+    "current_tenant_id()",
+    "finance_account_balances()",
+    "tenant_is_active(uuid)"
+  ]
+}

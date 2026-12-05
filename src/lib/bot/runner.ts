@@ -1,16 +1,18 @@
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
-import { SITE_URL } from "@/lib/meta/config";
+import { getOngTextVars } from "@/lib/brand/ong-text";
+import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { recordOutbound } from "@/lib/meta/inbox";
-import { sendMessage } from "@/lib/meta/send";
+import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
 import { resolveContactId } from "@/lib/socios/contacts";
 import {
   bookAppointmentCore, listAvailableDays, listBookableDoctors, listSlotsForDay, loadClubTz,
 } from "@/lib/turnos/public-booking";
 import type { LeadStatus } from "@/lib/crm/types";
+import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
 import { nodeMessage, nodeOptions } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
@@ -19,7 +21,7 @@ import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, 
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyReply, detectGlobalIntent, normalize } from "./nlu";
 import { redactInboundText } from "./redaccion";
-import { renderPlainText, type OutMessage } from "./out-message";
+import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
   freshSession,
@@ -31,18 +33,21 @@ import {
   type BotSession,
 } from "./state-machine";
 
-type Db = ReturnType<typeof createAdminClient>;
+// Cliente de datos de UNA ONG: el bot nunca recibe un cliente sin tenant (ver runBot).
+type Db = TenantDb;
 
 export type RunnerDeps = {
   db: Db;
   turno: TurnoDeps;
   now: () => Date;
+  /** Base https://<host de la ONG> para los enlaces; null = sin enlaces. Sin inyectar se resuelve por tenantId. */
+  siteBase: string | null;
 };
 
 const WINDOW_MS = 24 * 3600_000;
 const NLU_TIMEOUT_MS = 8_000;
 const CONSENT_TEXT_VERSION = "v1";
-const SIGNING_PATH = `${SITE_URL}/asociarme/firmar/`;
+const signingPath = (base: string) => `${base}/asociarme/firmar/`;
 
 /** Una sesión a medias sin tocar por más de esto se reinicia al volver a escribir. */
 const SESSION_TTL_MS = 4 * 3600_000;
@@ -82,7 +87,7 @@ const CONV_COLS =
 
 const isTurnoState = (s: BotStateId) => s.startsWith("t_");
 
-/** TurnoDeps reales sobre el cliente admin y la TZ del club. */
+/** TurnoDeps reales sobre el cliente de la ONG y su TZ. */
 export function buildTurnoDeps(db: Db, tz: string): TurnoDeps {
   return {
     listDoctors: () => listBookableDoctors(db),
@@ -145,11 +150,11 @@ function isExpired(s: BotSession, now: Date): boolean {
 }
 
 /** NLU acotado: si tarda o falla, cuenta como "no entendido". */
-async function classifyBounded(text: string, options: BotOption[]): Promise<BotEvent> {
+async function classifyBounded(text: string, options: BotOption[], tenantId: string): Promise<BotEvent> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      classifyReply({ text, options }),
+      getOngTextVars(tenantId).then((ong) => classifyReply({ text, options, tenantId, ongName: ong.name })),
       new Promise<BotEvent>((resolve) => {
         timer = setTimeout(() => resolve(NO_ENTENDIDO), NLU_TIMEOUT_MS);
       }),
@@ -164,20 +169,25 @@ async function classifyBounded(text: string, options: BotOption[]): Promise<BotE
 const toOptions = (m: OutMessage): BotOption[] => (m.buttons ?? m.list?.rows ?? []).map((o) => ({ id: o.id, label: o.title }));
 
 /** El link de firma nunca se guarda en la bandeja: el token es de un solo uso y solo del paciente. */
-function inboxText(m: OutMessage): string {
-  if (m.link?.url.startsWith(SIGNING_PATH)) return renderPlainText({ ...m, link: { ...m.link, url: `${SIGNING_PATH}…` } });
+function inboxText(m: OutMessage, siteBase: string | null): string {
+  if (siteBase && m.link?.url.startsWith(signingPath(siteBase))) return renderPlainText({ ...m, link: { ...m.link, url: `${signingPath(siteBase)}…` } });
   return renderPlainText(m);
 }
 
 export async function runBot(
+  tenantId: string,
   conversationId: string,
   inboundText: string | null,
   optionId?: string | null,
   deps: Partial<RunnerDeps> = {},
   inboundMessageId: string | null = null,
 ): Promise<void> {
-  const db = deps.db ?? createAdminClient();
+  // La ONG sale de la conversación resuelta por el webhook, nunca de texto del usuario. Un cliente inyectado
+  // tiene que ser de ESA ONG: si no, se rechaza (el bot no corre con un cliente sin tenant o de otra ONG).
+  if (deps.db && deps.db.tenantId !== tenantId) throw new Error("runBot: el cliente de datos no es de la ONG indicada");
+  const db = deps.db ?? getTenantDb(tenantId);
   const now = deps.now ?? (() => new Date());
+  const siteBase = deps.siteBase !== undefined ? deps.siteBase : await getTenantSiteBase(tenantId);
   let turnoDeps = deps.turno;
   const getTurno = async () => (turnoDeps ??= buildTurnoDeps(db, await loadClubTz(db)));
 
@@ -219,10 +229,10 @@ export async function runBot(
   let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
-    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel)) : null;
+    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel), tenantId) : null;
     outcome =
       first?.kind === "intent" && first.intent === "humano"
-        ? advance(prev, first, { channel: conv.channel })
+        ? advance(prev, first, { channel: conv.channel, siteBase })
         : welcomeOutcome(conv.channel);
   } else if (isExpired(stored, now())) {
     // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
@@ -230,7 +240,7 @@ export async function runBot(
     // Un pedido de persona escala igual (como en la sesión nueva).
     const g = text ? detectGlobalIntent(text) : null;
     if (g?.kind === "intent" && g.intent === "humano") {
-      outcome = advance(freshSession(), g, { channel: conv.channel });
+      outcome = advance(freshSession(), g, { channel: conv.channel, siteBase });
     } else {
       // El diagnóstico no se persiste aunque la sesión haya vencido (misma regla que el camino normal).
       healthText = stored.state === "a_diagnostico" && !!text && !optionId && !g;
@@ -261,7 +271,7 @@ export async function runBot(
         const extra = toOptions(nodeMessage("consultas", conv.channel)).filter((o) => !options.some((b) => b.id === o.id));
         options = [...options, ...extra];
       }
-      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options));
+      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId));
     } else {
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
@@ -275,7 +285,7 @@ export async function runBot(
 
     outcome = isTurnoState(prev.state)
       ? await advanceTurno(prev, event, await getTurno(), tctx)
-      : advance(prev, event, { channel: conv.channel });
+      : advance(prev, event, { channel: conv.channel, siteBase });
 
     // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
     if (outcome.session.state === "t_medico" && outcome.out.length === 0) {
@@ -347,14 +357,16 @@ export async function runBot(
         await restartAsoc();
         continue;
       }
-      const r = await createSigningToken(db, conv.id, now());
-      if (r.ok) {
-        out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${SIGNING_PATH}${r.token}` } });
+      // Sin base de la ONG no se crea el token ni se manda un enlace (falla cerrado).
+      const r = siteBase ? await createSigningToken(db, conv.id, now()) : null;
+      if (siteBase && r?.ok) {
+        out.push({ body: COPY.asoc.linkFirma, link: { label: COPY.asoc.linkLabel, url: `${signingPath(siteBase)}${r.token}` } });
       } else {
+        if (!siteBase) console.error("[bot] sin base pública de la ONG: no se manda el enlace de firma");
         // Sin link: desde el resumen se vuelve al resumen (Confirmar de nuevo); desde a_firma queda en
         // a_firma (botón «Nuevo enlace»).
         session = { ...session, state: prev.state === "a_firma" ? "a_firma" : "a_resumen", retries: 0 };
-        out.push({ body: COPY.asoc.demasiadosLinks });
+        out.push({ body: siteBase ? COPY.asoc.demasiadosLinks : COPY.asoc.sinEnlace });
       }
     }
   }
@@ -379,11 +391,16 @@ export async function runBot(
     }
   }
 
+  // Nombre y datos de ESTA ONG en los textos ({{ong.*}}): se completa al final, una sola vez, con lo que sale al paciente.
+  const ong = await getOngTextVars(tenantId);
+  for (let i = 0; i < out.length; i++) out[i] = fillOutMessage(out[i], ong);
+
   // ------------------------------------------------------------------ envío (antes de persistir)
   // Si Meta rechaza un mensaje, el paciente no lo vio y el estado no debe avanzar (si no, los
   // reintentos acumulados lo derivan a humano sin haber visto nada).
   const sent: { m: OutMessage; messageId: string | null }[] = [];
   let failed = false;
+  let limitReached = false;
   const outsideWindow =
     conv.channel === "whatsapp" &&
     now().getTime() - (conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0) > WINDOW_MS; // texto libre no permitido
@@ -392,10 +409,11 @@ export async function runBot(
   } else {
     for (const m of out) {
       try {
-        const res = await sendMessage(conv.channel, conv.external_id, m);
+        const res = await sendMessageForTenant(tenantId, conv.channel, conv.external_id, m);
         if (!res.ok) {
           console.error("[bot] sendMessage falló", res.error);
           failed = true;
+          if (res.error === "limit_reached") limitReached = true;
         } else {
           sent.push({ m, messageId: res.messageId ?? null });
         }
@@ -409,9 +427,17 @@ export async function runBot(
 
   const recordSent = async () => {
     for (const { m, messageId } of sent) {
-      await recordOutbound({ conversationId: conv.id, text: inboxText(m), messageExternalId: messageId });
+      await recordOutbound(tenantId, { conversationId: conv.id, text: inboxText(m, siteBase), messageExternalId: messageId });
     }
   };
+
+  // Tope mensual de mensajes: se deriva a una persona (sin reintentos ni bucle) y no se avanza el estado.
+  if (limitReached) {
+    await recordSent();
+    const { error: lerr } = await db.from("conversations").update({ handled_by: "human", bot_active: false }).eq("id", conv.id);
+    if (lerr) throw new Error(`runBot: conversations update: ${lerr.message}`);
+    return;
+  }
 
   // Envío fallido: no se avanza el estado. Salvo la derivación a humano, que se guarda igual para que
   // el equipo vea el lead en la bandeja, y una reserva ya hecha (`committed`), que pasa a `fin`.
@@ -427,7 +453,7 @@ export async function runBot(
   const needsLead = Object.keys(leadUpdate).length > 0;
   let { contact_id: contactId, lead_id: leadId } = conv;
   const nowIso = now().toISOString();
-  const convPatch: Record<string, unknown> = {
+  const convPatch: TablesUpdate<"conversations"> = {
     bot_state: JSON.stringify(toStored(session, nowIso)),
     bot_active: !handoff,
     // Espera de respuesta (para el aviso de inactividad); toda persistencia limpia el aviso enviado.
@@ -493,21 +519,21 @@ export async function runBot(
   await recordSent();
 }
 
-/** Resuelve la conversación por canal+external_id y corre el bot. */
+/** Resuelve la conversación (de la ONG indicada) por canal+external_id y corre el bot. */
 export async function maybeRunBot(
+  tenantId: string,
   channel: Channel,
   externalId: string,
   inboundText: string | null,
   optionId?: string | null,
   inboundMessageId?: string | null,
 ): Promise<void> {
-  const admin = createAdminClient();
-  const { data } = await admin
+  const { data } = await getTenantDb(tenantId)
     .from("conversations")
     .select("id")
     .eq("channel", channel)
     .eq("external_id", externalId)
     .maybeSingle();
   if (!data) return;
-  await runBot((data as { id: string }).id, inboundText, optionId, {}, inboundMessageId ?? null);
+  await runBot(tenantId, (data as { id: string }).id, inboundText, optionId, {}, inboundMessageId ?? null);
 }
