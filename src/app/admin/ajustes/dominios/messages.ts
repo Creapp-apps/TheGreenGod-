@@ -4,6 +4,7 @@ const ERRORS: Record<string, string> = {
   proveedor: "No pudimos hablar con el servicio de dominios. Probá de nuevo en unos minutos.",
   configuracion: "El servicio de dominios no está configurado. Avisá al soporte de MiONG.",
   pendiente: "Todavía no vemos el registro TXT en tu DNS. Puede tardar un rato en llegar: probá de nuevo más tarde.",
+  espera: "Ya verificamos hace un momento. Esperá un minuto y probá de nuevo.",
   no_encontrado: "No encontramos ese dominio.",
   no_verificado: "Primero tiene que estar verificado.",
   es_primario: "Es tu dominio principal. Elegí otro como principal antes de quitarlo.",

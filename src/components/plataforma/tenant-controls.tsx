@@ -111,18 +111,24 @@ function ExportForm({ tenant }: { tenant: TenantDetail }) {
   return (
     <form action={action} className="grid gap-2">
       <input type="hidden" name="tenantId" value={tenant.id} />
-      <p className="text-sm text-pub-muted">Genera un ZIP con las tablas y los archivos de la ONG (sin secretos). El enlace dura 24 horas.</p>
+      <p className="text-sm text-pub-muted">Genera ZIPs de hasta 100 MB con las tablas y los archivos de la ONG (sin secretos). Los enlaces duran 24 horas.</p>
       <Button type="submit" disabled={pending}>
         {pending ? "Exportando..." : "Exportar datos"}
       </Button>
       <Notice result={state} />
-      {state?.ok && state.url ? (
-        <p className="break-all rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-          Se muestra una sola vez:{" "}
-          <a href={state.url} className="font-semibold underline" rel="noreferrer">
-            descargar exportación
-          </a>
-        </p>
+      {state?.ok && state.urls?.length ? (
+        <div className="break-all rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          Se muestra una sola vez:
+          <ul className="mt-1 grid gap-1">
+            {state.urls.map((u, i) => (
+              <li key={u}>
+                <a href={u} className="font-semibold underline" rel="noreferrer">
+                  {state.urls!.length === 1 ? "descargar exportación" : `descargar parte ${i + 1} de ${state.urls!.length}`}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </form>
   );

@@ -40,11 +40,27 @@ vi.mock("@/lib/platform/db", () => ({
 let tenantRow: Record<string, unknown> = { id: A, status: "suspended", purge_after: null, purged_at: null };
 let bigSize = 10;
 let uploaded: Uint8Array | null = null;
+const uploads: { name: string; size: number; isBlob: boolean; entries: string[] }[] = [];
+const events: string[] = [];
+let fileCount = 1;
+let fileSize = 10;
+let dlFill = 0;
 vi.mock("./storage-admin", () => ({
   TENANT_BUCKETS: ["landing-media", "org-documents"],
-  listObjects: async (bucket: string) => (bucket === "org-documents" ? [{ path: `${A}/dir/a.pdf`, size: bigSize }] : []),
-  downloadObject: async () => new Uint8Array([1, 2, 3]),
-  uploadExport: async (_t: string, name: string, body: Uint8Array) => ((uploaded = body), `${A}/${name}`),
+  listObjects: async (bucket: string) =>
+    bucket === "org-documents" ? Array.from({ length: fileCount }, (_, i) => ({ path: `${A}/dir/a${i}.pdf`, size: fileCount === 1 ? bigSize : fileSize })) : [],
+  downloadObject: async (_b: string, _t: string, path: string) => {
+    events.push(`dl:${path.split("/").pop()}`);
+    return fileCount === 1 ? new Uint8Array([1, 2, 3]) : new Uint8Array(fileSize).fill(++dlFill % 250);
+  },
+  uploadExport: async (_t: string, name: string, body: Uint8Array | Blob) => {
+    events.push(`up:${name}`);
+    uploaded = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : body;
+    const entries: string[] = [];
+    unzipSync(uploaded, { filter: (f) => (entries.push(f.name), false) }); // solo nombres, sin descomprimir
+    uploads.push({ name, size: uploaded.length, isBlob: body instanceof Blob, entries });
+    return `${A}/${name}`;
+  },
   signExport: async (_t: string, p: string, ttl: number) => `https://signed/${p}?ttl=${ttl}`,
 }));
 const recordAudit = vi.fn(async (..._a: unknown[]) => {});
@@ -54,6 +70,11 @@ import { exportTenant, toCsv } from "./export";
 
 beforeEach(() => {
   uploaded = null;
+  uploads.length = 0;
+  events.length = 0;
+  fileCount = 1;
+  fileSize = 10;
+  dlFill = 0;
   tenantRow = { id: A, status: "suspended", purge_after: null, purged_at: null };
   bigSize = 10;
   filter.length = 0;
@@ -63,13 +84,13 @@ beforeEach(() => {
 describe("exportTenant", () => {
   test("no incluye secretos ni hashes en ningún CSV, y sí los datos y los archivos", async () => {
     const out = await exportTenant(owner, A, () => new Date("2026-12-05T10:00:00Z"));
-    expect(out.url).toBe(`https://signed/${A}/2026-12-05T10-00-00Z.zip?ttl=86400`);
+    expect(out.parts).toEqual([{ path: `${A}/2026-12-05T10-00-00Z-parte-01.zip`, bytes: uploads[0].size, signedUrl: `https://signed/${A}/2026-12-05T10-00-00Z-parte-01.zip?ttl=86400` }]);
     expect(out.expiresAt).toBe("2026-12-06T10:00:00.000Z");
     expect(out.files).toBe(1);
     const entries = unzipSync(uploaded as Uint8Array);
     const csvs = Object.entries(entries).filter(([n]) => n.endsWith(".csv"));
     expect(csvs.length).toBe(out.tables);
-    expect(Object.keys(entries)).toEqual(expect.arrayContaining(["tablas/tenants.csv", "tablas/tenant_users.csv", "tablas/leads.csv", "archivos/org-documents/dir/a.pdf"]));
+    expect(Object.keys(entries)).toEqual(expect.arrayContaining(["tablas/tenants.csv", "tablas/tenant_users.csv", "tablas/leads.csv", "archivos/org-documents/dir/a0.pdf"]));
     for (const [name, bytes] of csvs) {
       const text = strFromU8(bytes);
       for (const banned of ["secrets_encrypted", "token_hash", "deadbeef", "abc123hash", "dj_hash", "ip_hash", "webhook_key", "password"]) {
@@ -79,7 +100,7 @@ describe("exportTenant", () => {
     const leads = strFromU8(entries["tablas/leads.csv"]);
     expect(leads).toContain('"Ana ""la"" García, 1\ny 2"'); // escapado correcto
     expect(leads).toContain('"{""a"":1}"');
-    expect(recordAudit).toHaveBeenCalledWith({ actor: owner, tenantId: A, action: "tenant.export", meta: { tables: out.tables, files: 1 } });
+    expect(recordAudit).toHaveBeenCalledWith({ actor: owner, tenantId: A, action: "tenant.export", meta: { part: 1, bytes: uploads[0].size, tables: out.tables, files: 1 } });
     // lee solo la ONG pedida
     expect(filter.every((f) => f.val === A)).toBe(true);
   });
@@ -94,10 +115,51 @@ describe("exportTenant", () => {
 });
 
 describe("límites", () => {
-  test("rechaza con un mensaje es-AR si los archivos superan el tope, sin bajar ni subir nada", async () => {
-    bigSize = 201 * 1024 * 1024;
-    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large", message: expect.stringContaining("200 MB") });
+  test("rechaza con un mensaje es-AR si los archivos superan el tope total (5 GB por defecto, configurable), sin bajar ni subir nada", async () => {
+    bigSize = 5 * 1024 * 1024 * 1024 + 1;
+    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large", message: expect.stringContaining("5 GB") });
+    bigSize = 150 * 1024 * 1024;
+    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large" }); // un solo archivo no entra en una parte de 100 MB
+    bigSize = 3 * 1024 * 1024;
+    await expect(exportTenant(owner, A, undefined, { maxTotalBytes: 1024 * 1024 })).rejects.toMatchObject({ code: "export_too_large" });
     expect(uploaded).toBeNull();
+    expect(events).toEqual([]);
+  });
+
+  test("exportación de 250 MB simulados genera 3 partes y ninguna supera 100 MB; ningún CSV queda partido", async () => {
+    fileCount = 25;
+    fileSize = 10 * 1024 * 1024;
+    const out = await exportTenant(owner, A, () => new Date("2026-12-05T10:00:00Z"));
+    expect(out.parts).toHaveLength(3);
+    expect(out.files).toBe(25);
+    for (const p of out.parts) expect(p.bytes).toBeLessThanOrEqual(100 * 1024 * 1024);
+    expect(uploads.map((u) => u.name)).toEqual(["2026-12-05T10-00-00Z-parte-01.zip", "2026-12-05T10-00-00Z-parte-02.zip", "2026-12-05T10-00-00Z-parte-03.zip"]);
+    expect(uploads[0].entries.filter((n) => n.endsWith(".csv")).length).toBe(out.tables); // todos los CSV, enteros, en la primera parte
+    expect(uploads[2].entries.some((n) => n.endsWith(".csv"))).toBe(false);
+    // un audit por parte
+    expect(recordAudit).toHaveBeenCalledTimes(3);
+  });
+
+  test("las tablas no se parten: cada CSV aparece en una sola parte", async () => {
+    fileCount = 4;
+    fileSize = 1024 * 1024;
+    const out = await exportTenant(owner, A, undefined, { partBytes: 3 * 1024 * 1024 + 1024 * 1024 }); // ~3 MB útiles por parte
+    expect(out.parts.length).toBeGreaterThan(1);
+    const csvs = uploads.flatMap((u) => u.entries.filter((n) => n.endsWith(".csv")));
+    expect(csvs).toHaveLength(out.tables);
+    expect(new Set(csvs).size).toBe(csvs.length); // ninguno repetido ni partido
+    expect(uploads.flatMap((u) => u.entries.filter((n) => n.startsWith("archivos/")))).toHaveLength(4);
+  });
+
+  test("la memoria no crece con el tamaño: cada parte se sube (como Blob de trozos) antes de bajar los archivos siguientes", async () => {
+    fileCount = 25;
+    fileSize = 10 * 1024 * 1024;
+    await exportTenant(owner, A);
+    expect(uploads.every((u) => u.isBlob)).toBe(true);
+    const firstUp = events.findIndex((e) => e.startsWith("up:"));
+    const lastDl = events.map((e) => e.startsWith("dl:")).lastIndexOf(true);
+    expect(firstUp).toBeGreaterThan(-1);
+    expect(firstUp).toBeLessThan(lastDl); // se sube la parte 1 antes de terminar de bajar
   });
 
   test("rechaza una ONG purgada o con la purga habilitada; acepta una cancelada que todavía está en retención", async () => {

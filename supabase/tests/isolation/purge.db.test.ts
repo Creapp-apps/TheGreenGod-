@@ -107,9 +107,12 @@ describe("purga de ONG (base y Storage reales)", () => {
     const expectedFiles = await objectsIn(A, BUCKETS);
     expect(expectedFiles).toBeGreaterThanOrEqual(BUCKETS.length * 2);
     expect(out.files).toBe(expectedFiles);
-    const res = await fetch(out.url);
-    expect(res.status).toBe(200);
-    const entries = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    const entries: Record<string, Uint8Array> = {};
+    for (const part of out.parts) {
+      const res = await fetch(part.signedUrl);
+      expect(res.status).toBe(200);
+      Object.assign(entries, unzipSync(new Uint8Array(await res.arrayBuffer())));
+    }
     for (const [name, bytes] of Object.entries(entries)) {
       if (!name.endsWith(".csv")) continue;
       const text = strFromU8(bytes);
@@ -117,7 +120,7 @@ describe("purga de ONG (base y Storage reales)", () => {
     }
     expect(Object.keys(entries).filter((n) => n.startsWith("archivos/"))).toHaveLength(expectedFiles);
     const audit = await db.query("select actor_role, meta from public.platform_audit_log where tenant_id = $1 and action = 'tenant.export'", [A]);
-    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows).toHaveLength(out.parts.length); // una entrada por parte
     // el ZIP quedó en platform-exports: se borra con la purga
     expect(await objectsIn(A, ["platform-exports"])).toBeGreaterThan(2);
   }, T);

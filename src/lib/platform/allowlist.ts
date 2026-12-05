@@ -52,7 +52,7 @@ export const SESSION_RPC_EXCEPTIONS: Readonly<Record<string, { rpcs: readonly st
     reason: "chequean el rol con current_app_role() (auth.uid()) y advance_case marca app.advance_case para el trigger del médico; tenant_service no tiene usuario",
   },
   "src/app/admin/finanzas/actions.ts": {
-    rpcs: ["finance_transfer", "finance_register_member_payment"],
-    reason: "chequean can_finance() y escriben created_by = auth.uid() en los movimientos; tenant_service no tiene usuario",
+    rpcs: ["finance_transfer", "finance_register_member_payment", "finance_account_balances"],
+    reason: "chequean can_finance() y escriben created_by = auth.uid() en los movimientos; tenant_service no tiene usuario. finance_account_balances() (0050) suma saldos en SQL con la RLS de la sesión y getTenantDb no expone rpc",
   },
 };

@@ -11,7 +11,7 @@ import { actionError, capOf, INVALID_TENANT, MIN_REASON, parseTenantId, text } f
 // Acciones del detalle de una ONG. Cada una: capacidad primero (sin ella, 404 antes de leer nada del input), después el
 // UUID, después se vuelve a leer la ONG del servidor (el slug o el nombre que mande el cliente no cuentan), actúa y audita.
 
-export type ActionResult = { ok: true; message?: string; url?: string; expiresAt?: string } | { ok: false; error: string };
+export type ActionResult = { ok: true; message?: string; urls?: string[]; expiresAt?: string } | { ok: false; error: string };
 
 const TARGETS = ["active", "suspended", "cancelled"] as const;
 type Target = (typeof TARGETS)[number];
@@ -95,7 +95,12 @@ export async function exportTenantAction(_prev: ActionResult | undefined, formDa
   if (!(await getTenantDetail(id))) return { ok: false, error: "No se encontró la ONG." };
   try {
     const r = await exportTenant(admin, id);
-    return { ok: true, message: `Exportación lista: ${r.tables} tablas y ${r.files} archivos.`, url: r.url, expiresAt: r.expiresAt };
+    return {
+      ok: true,
+      message: `Exportación lista: ${r.tables} tablas y ${r.files} archivos en ${r.parts.length} ${r.parts.length === 1 ? "parte" : "partes"}.`,
+      urls: r.parts.map((p) => p.signedUrl),
+      expiresAt: r.expiresAt,
+    };
   } catch (e) {
     return { ok: false, error: actionError(e) };
   }

@@ -81,8 +81,8 @@ export async function downloadObject(bucket: PlatformBucket, tenantId: string, p
   return new Uint8Array(await data.arrayBuffer());
 }
 
-/** Sube a `platform-exports/<tenantId>/<name>` (solo ese bucket). Devuelve la ruta completa. */
-export async function uploadExport(tenantId: string, name: string, body: Uint8Array): Promise<string> {
+/** Sube a `platform-exports/<tenantId>/<name>` (solo ese bucket). Acepta un Blob (parte de ZIP armada por trozos). Devuelve la ruta completa. */
+export async function uploadExport(tenantId: string, name: string, body: Uint8Array | Blob): Promise<string> {
   assertScope(EXPORTS_BUCKET, tenantId);
   const full = `${tenantId}/${name}`;
   assertStoragePath(tenantId, full);

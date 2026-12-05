@@ -218,7 +218,23 @@ function txtMatches(values: string[], storedHash: string | null): boolean {
   return ok;
 }
 
-export type CheckResult = { status: DomainStatus | "error" } | { error: "no_encontrado" };
+export type CheckResult = { status: DomainStatus | "error" } | { error: "no_encontrado" | "espera" };
+
+/** "Verificar ahora": 1 por minuto por dominio (mapa de proceso acotado; la clave lleva el id de la ONG). */
+export const CHECK_THROTTLE_MS = 60_000;
+const MAX_THROTTLE_KEYS = 5000;
+const lastCheck = new Map<string, number>();
+/** Solo para tests. */
+export const resetCheckThrottle = () => lastCheck.clear();
+function throttled(tenantId: string, domainId: string, nowMs: number): boolean {
+  const key = `${tenantId}:${domainId}`;
+  const prev = lastCheck.get(key);
+  if (prev !== undefined && nowMs - prev < CHECK_THROTTLE_MS) return true;
+  if (lastCheck.size >= MAX_THROTTLE_KEYS) for (const [k, t] of lastCheck) if (nowMs - t >= CHECK_THROTTLE_MS) lastCheck.delete(k);
+  if (lastCheck.size >= MAX_THROTTLE_KEYS) lastCheck.clear();
+  lastCheck.set(key, nowMs);
+  return false;
+}
 
 /**
  * Verifica un dominio. `verified_at` se fija SOLO si el TXT propio coincide Y el proveedor lo da por verificado
@@ -228,19 +244,25 @@ export async function checkDomain(tenantId: string, domainId: string, deps: Doma
   const db = clientOf(deps);
   const row = await ownedRow(db, tenantId, domainId);
   if (!row) return { error: "no_encontrado" };
-  const now = (deps.now?.() ?? new Date()).toISOString();
+  const nowDate = deps.now?.() ?? new Date();
+  if (throttled(tenantId, domainId, nowDate.getTime())) return { error: "espera" };
+  const now = nowDate.toISOString();
   const wasVerified = row.verified_at !== null;
 
   let status: DomainStatus;
   try {
     let owns = wasVerified;
+    let storedHash: string | null = null;
     if (!owns) {
       const { data: h } = await db.from("tenant_domains").select("verify_token_hash").eq("id", row.id).eq("tenant_id", tenantId).maybeSingle();
-      owns = txtMatches(await deps.dns.txt(VERIFY_TXT_NAME(row.hostname)), (h as { verify_token_hash: string | null } | null)?.verify_token_hash ?? null);
+      storedHash = (h as { verify_token_hash: string | null } | null)?.verify_token_hash ?? null;
+      owns = txtMatches(await deps.dns.txt(VERIFY_TXT_NAME(row.hostname)), storedHash);
     }
     if (!owns) status = "pending";
     else if (!(await deps.provider.verify(row.hostname)).verified) status = wasVerified ? "misconfigured" : "pending";
     else status = (await deps.provider.config(row.hostname)).misconfigured ? "misconfigured" : "verified";
+    // Primera verificación: el TXT se vuelve a leer después de consultar al proveedor, así un TXT retirado a mitad de camino no cuenta.
+    if (!wasVerified && status !== "pending" && !txtMatches(await deps.dns.txt(VERIFY_TXT_NAME(row.hostname)), storedHash)) status = "pending";
   } catch {
     return { status: "error" }; // DNS o proveedor caído: no se cambia nada
   }

@@ -7,7 +7,7 @@ import { hashToken } from "@/lib/identity/tokens";
 import { FakeDnsVerifier } from "./dns";
 import { memDb } from "./testing/mem-db";
 import { FakeDomainProvider } from "./fake";
-import { addCustomDomain, checkDomain, defaultDomainDeps, listDomains, removeDomain, setPrimaryDomain, VERIFY_TXT_NAME, type DomainDeps } from "./service";
+import { addCustomDomain, checkDomain, defaultDomainDeps, listDomains, removeDomain, resetCheckThrottle, setPrimaryDomain, VERIFY_TXT_NAME, type DomainDeps } from "./service";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -26,6 +26,7 @@ beforeEach(() => {
   dns = new FakeDnsVerifier();
   deps = { provider, dns, db: mem.db, now: () => new Date("2026-12-04T12:00:00Z") };
   hostCache.clear();
+  resetCheckThrottle();
 });
 afterEach(() => {
   process.env = { ...env0 };
@@ -162,6 +163,14 @@ describe("addCustomDomain", () => {
     expect(mem.rows[0].updated_at).toBe(t0);
   });
 
+  test("pending vencido que otra ONG reclama: se limpia y el reclamo anda", async () => {
+    await addCustomDomain(A, "ong.org", deps);
+    mem.rows[0].updated_at = new Date("2026-11-01T00:00:00Z").toISOString();
+    expect((await addCustomDomain(B, "ong.org", deps)).ok).toBe(true);
+    expect(mem.rows).toHaveLength(1);
+    expect(mem.rows[0].tenant_id).toBe(B);
+  });
+
   test("falla del proveedor → proveedor y no queda la fila", async () => {
     provider.failNext = "add";
     expect(await addCustomDomain(A, "ong.org", deps)).toEqual({ ok: false, error: "proveedor" });
@@ -242,9 +251,33 @@ describe("checkDomain", () => {
     provider.setVerified("ong.org", true);
     provider.setMisconfigured("ong.org", false);
     await checkDomain(A, r.domainId, deps);
+    resetCheckThrottle();
     dns.set("_miong-verify.ong.org", []);
     provider.setMisconfigured("ong.org", true);
     expect(await checkDomain(A, r.domainId, deps)).toEqual({ status: "misconfigured" });
+  });
+
+  test("verificar dos veces en un minuto rechaza la segunda; pasado el minuto vuelve a andar; es por dominio", async () => {
+    const r = await addWithTxt(A, "ong.org");
+    const r2 = await addWithTxt(A, "otra.org");
+    expect(await checkDomain(A, r.domainId, deps)).toEqual({ status: "pending" });
+    expect(await checkDomain(A, r.domainId, deps)).toEqual({ error: "espera" });
+    expect(await checkDomain(A, r2.domainId, deps)).toEqual({ status: "pending" });
+    const later = { ...deps, now: () => new Date("2026-12-04T12:01:01Z") };
+    expect(await checkDomain(A, r.domainId, later)).toEqual({ status: "pending" });
+  });
+
+  test("primera verificación: si el TXT desaparece tras consultar al proveedor, sigue pending (re-chequeo de TXT)", async () => {
+    const r = await addWithTxt(A, "ong.org");
+    provider.setVerified("ong.org", true);
+    provider.setMisconfigured("ong.org", false);
+    const orig = provider.verify.bind(provider);
+    provider.verify = async (h: string) => {
+      dns.set("_miong-verify.ong.org", []); // el TXT se retira a mitad de camino
+      return orig(h);
+    };
+    expect(await checkDomain(A, r.domainId, deps)).toEqual({ status: "pending" });
+    expect(mem.rows[0]).toMatchObject({ status: "pending", verified_at: null });
   });
 
   test("DNS o proveedor caído → error y no cambia nada", async () => {

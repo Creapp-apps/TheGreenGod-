@@ -24,13 +24,6 @@ async function db() {
   return { supabase: getTenantDb(me.tenantId), userId: me.id };
 }
 
-/** Saldo por caja: saldo inicial + ingresos − egresos (lo mismo que la vista finance_account_balances, que tenant_service no lee). */
-function balanceOf(opening: number | string | null, movements: { kind: string; amount: number | string }[] | null): number {
-  let cents = Math.round(Number(opening ?? 0) * 100);
-  for (const m of movements ?? []) cents += (m.kind === "ingreso" ? 1 : -1) * Math.round(Number(m.amount) * 100);
-  return cents / 100;
-}
-
 type Result = { ok: boolean; error?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -65,12 +58,15 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   if (f.from && isIsoDate(f.from)) q = q.gte("occurred_on", f.from);
   if (f.to && isIsoDate(f.to)) q = q.lte("occurred_on", f.to);
 
-  const [bal, cats, mov] = await Promise.all([
-    supabase.from("finance_accounts").select("id,name,kind,opening_balance,finance_movements(kind,amount)").order("name"),
+  // Saldos exactos calculados en SQL (finance_account_balances()): ya no se traen todos los movimientos anidados de cada caja.
+  // Va por el cliente de sesión (RLS de la ONG): tenant_service no expone rpc (SESSION_RPC_EXCEPTIONS).
+  const [accs, bal, cats, mov] = await Promise.all([
+    supabase.from("finance_accounts").select("id,name,kind").order("name"),
+    (async () => (await createServerClient()).rpc("finance_account_balances"))(),
     supabase.from("finance_categories").select("id,name,kind,system,active").order("name"),
     q,
   ]);
-  if (bal.error || cats.error || mov.error) console.error("[finanzas] getCaja falló");
+  if (accs.error || bal.error || cats.error || mov.error) console.error("[finanzas] getCaja falló");
 
   type Row = {
     id: string; kind: "ingreso" | "egreso"; amount: number | string; occurred_on: string; description: string | null;
@@ -80,11 +76,10 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   };
   const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
   const rows = (mov.data ?? []) as Row[];
+  const balances = new Map(((bal.data ?? []) as { account_id: string; balance: number | string }[]).map((r) => [r.account_id, Math.round(Number(r.balance) * 100) / 100]));
 
   return {
-    accounts: ((bal.data ?? []) as unknown as { id: string; name: string; kind: string; opening_balance: number | string | null; finance_movements: { kind: string; amount: number | string }[] | null }[]).map(
-      (a) => ({ id: a.id, name: a.name, kind: a.kind, balance: balanceOf(a.opening_balance, a.finance_movements) }),
-    ),
+    accounts: ((accs.data ?? []) as { id: string; name: string; kind: string }[]).map((a) => ({ id: a.id, name: a.name, kind: a.kind, balance: balances.get(a.id) ?? 0 })),
     categories: (cats.data ?? []) as Category[],
     movements: rows.slice(0, LIMIT).map((r) => {
       const m = one(r.member);

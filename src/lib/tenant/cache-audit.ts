@@ -54,6 +54,10 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "clave_con_tenant_id",
     why: "tenant_is_active por ONG (clave = tenantId), 10 s, solo guarda 'activa'.",
   },
+  "src/lib/domains/service.ts::lastCheck": {
+    class: "clave_con_tenant_id",
+    why: "Throttle de 'Verificar ahora' (1 por minuto): clave = tenantId:domainId, solo guarda una marca de tiempo; acotado a 5000 entradas.",
+  },
   "src/lib/domains/service.ts::devProvider": {
     class: "clave_por_host",
     why: "Proveedor de dominios falso (en memoria) SOLO para desarrollo y tests: la clave es el hostname (único global, de una sola ONG). defaultDomainDeps nunca lo asigna en producción, donde usa Vercel sin estado de módulo.",

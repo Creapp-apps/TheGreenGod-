@@ -36,7 +36,7 @@ vi.mock("@/lib/platform/admin", () => ({
 vi.mock("@/lib/platform/alerts", () => ({ raiseAlert: vi.fn(async () => {}) }));
 const recordAudit = vi.fn(async (..._a: unknown[]) => {});
 vi.mock("@/lib/platform/audit", () => ({ recordAudit: (...a: unknown[]) => recordAudit(...a) }));
-const exportTenant = vi.fn(async (..._a: unknown[]) => ({ url: "https://x/y.zip", expiresAt: "2030-01-01T00:00:00Z", tables: 3, files: 2 }));
+const exportTenant = vi.fn(async (..._a: unknown[]) => ({ parts: [{ path: "p/1.zip", bytes: 10, signedUrl: "https://x/y.zip" }], expiresAt: "2030-01-01T00:00:00Z", tables: 3, files: 2 }));
 vi.mock("@/lib/platform/export", () => ({ exportTenant: (...a: unknown[]) => exportTenant(...a) }));
 
 import { assignPlanAction, changeStatusAction, exportTenantAction, resyncBansAction, setLimitsAction } from "./actions";
@@ -125,7 +125,7 @@ describe("acciones del detalle de ONG", () => {
     expect(await setLimitsAction(undefined, form({ tenantId: T, messagesMonth: "abc", nluMonth: "" }))).toMatchObject({ ok: false });
     expect(await setLimitsAction(undefined, form({ tenantId: T, messagesMonth: "100", nluMonth: "", hardBlock: "on" }))).toMatchObject({ ok: true });
     expect(setTenantLimitsOverride).toHaveBeenCalledWith(expect.anything(), T, { messagesMonth: 100, nluMonth: null, staffMax: null, membersMax: null, storageMb: null, hardBlock: true });
-    expect(await exportTenantAction(undefined, form({ tenantId: T }))).toMatchObject({ ok: true, url: "https://x/y.zip" });
+    expect(await exportTenantAction(undefined, form({ tenantId: T }))).toMatchObject({ ok: true, urls: ["https://x/y.zip"] });
     expect(await resyncBansAction(undefined, form({ tenantId: T }))).toMatchObject({ ok: true });
     expect(recordAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "tenant.bans.resync", tenantId: T }));
   });
