@@ -29,10 +29,13 @@ export const GRANTS_0040_PATH = path.join(ROOT, "supabase/tests/isolation/tenant
 /** Copia del JSON con el que se generó 0043 (Fase 4, Task 1): 0043 quedó fija y rollback-0045 vuelve a esto. */
 export const GRANTS_0043_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0043.json");
 export const MIGRATION_0043 = "0043_tenant_service_modules.sql";
+/** Copia del JSON con el que se generó 0045 (Fase 4): 0045 quedó fija y rollback-0052 vuelve a esto. */
+export const GRANTS_0045_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0045.json");
+export const MIGRATION_0045 = "0045_tenant_service_branding.sql";
 export const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
 export const MIGRATION_PATH = path.join(MIGRATIONS_DIR, "0040_tenant_service_trim.sql");
 /** Última migración generada desde el JSON actual: la que valida --check. */
-export const LATEST_GENERATED = "0045_tenant_service_branding.sql";
+export const LATEST_GENERATED = "0052_tenant_service_clinical.sql";
 const MIGRATION_FILE = /^(\d{4})_[a-z0-9_]+\.sql$/;
 
 const COND = "tenant_id = (select public.current_tenant_id())";

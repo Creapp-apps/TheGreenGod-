@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { deleteConversation, getDeleteChatInfo } from "@/app/admin/conversation-actions";
 import { DELETE_CHAT_LINES, deleteChatWarning } from "@/lib/inbox/delete-chat-copy";
+import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 
 // Mismo patrón que DeleteLeadDialog / DeleteAppointmentDialog: alertdialog exclusivo,
 // Escape en captura (no cierra lo de atrás) y sin cierre mientras se borra.
@@ -43,37 +44,19 @@ export function DeleteConversationDialog({
     cancelRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      if (!pending) onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, pending]);
-
-  function confirm() {
+  function confirm(close: (after?: unknown) => void) {
     setError(null);
     start(async () => {
       const res = await deleteConversation(conversationId);
-      if (res.ok) onDeleted();
+      if (res.ok) close(onDeleted);
       else setError(res.error ?? "No se pudo eliminar el chat.");
     });
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4"
-      onClick={(e) => e.target === e.currentTarget && !pending && onClose()}
-    >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="del-conv-title"
-        aria-describedby="del-conv-desc"
-        className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl"
-      >
+    <AnimatedModal onClose={onClose} label={`Eliminar el chat con ${name}`} role="alertdialog" busy={pending}>
+      {(close) => (
+      <div className="space-y-4 p-5">
         <div className="flex items-start gap-3">
           <TriangleAlert className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden="true" />
           <div>
@@ -110,7 +93,7 @@ export function DeleteConversationDialog({
           <button
             ref={cancelRef}
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={pending}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50"
           >
@@ -118,7 +101,7 @@ export function DeleteConversationDialog({
           </button>
           <button
             type="button"
-            onClick={confirm}
+            onClick={() => confirm(close)}
             disabled={pending}
             className="flex items-center gap-2 rounded-md bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60"
           >
@@ -127,6 +110,7 @@ export function DeleteConversationDialog({
           </button>
         </div>
       </div>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

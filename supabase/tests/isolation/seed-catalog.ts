@@ -112,6 +112,10 @@ export const SEED_ORDER: SeedEntry[] = [
   },
   { table: "public_submissions", build: (c) => ({ id: c.ids.public_submissions, kind: "contacto" }) },
   { table: "business_settings", build: (c) => ({ key: `seed_${c.tenantId}`, value: { seed: true } }) },
+  { table: "clinical_admissions", build: (c) => ({ id: c.ids.clinical_admissions, member_id: c.ids.members, diagnosis: `Dx ${sfx(c)}` }) },
+  { table: "clinical_templates", build: (c) => ({ id: c.ids.clinical_templates, kind: "evolucion", name: `Plantilla ${sfx(c)}` }) },
+  { table: "clinical_evolutions", build: (c) => ({ id: c.ids.clinical_evolutions, member_id: c.ids.members, title: `Evolución ${sfx(c)}` }) },
+  { table: "clinical_documents", build: (c) => ({ id: c.ids.clinical_documents, member_id: c.ids.members, kind: "receta", title: `Receta ${sfx(c)}`, body: "Texto" }) },
   // 1:1 con la ONG (pk tenant_id). Paleta distinta por ONG para que una mezcla se note.
   {
     table: "tenant_branding",

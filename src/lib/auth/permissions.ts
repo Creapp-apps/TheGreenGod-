@@ -14,6 +14,8 @@ export type Permission =
   | "horarios.propios"
   | "expedientes.todos"
   | "expedientes.propios"
+  | "clinica.leer"
+  | "clinica.escribir"
   | "dispensario"
   | "catalogo"
   | "finanzas"
@@ -43,6 +45,9 @@ export const PERMISSIONS: Record<Permission, readonly Role[]> = {
   "horarios.propios": [M],
   "expedientes.todos": [P, A],
   "expedientes.propios": [M],
+  // Datos de salud: el médico lee y escribe solo lo de sus pacientes; la presidencia solo lee.
+  "clinica.leer": [P, M],
+  "clinica.escribir": [M],
   dispensario: [P, A],
   catalogo: [P, A],
   finanzas: [P, T],
@@ -70,7 +75,7 @@ export const ROLE_HOME: Record<Role, string> = {
   presidente: "/admin",
   administracion: "/admin",
   tesoreria: "/admin/finanzas",
-  medico: "/admin/turnos",
+  medico: "/admin/panel-medico",
   paciente: "/acceso-denegado",
 };
 

@@ -7,6 +7,7 @@ import {
   getDoctorDeleteImpact,
   type DoctorDeleteImpact,
 } from "@/app/admin/medicos/actions";
+import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 
 const ERRORS: Record<string, string> = {
   confirmacion_invalida: "El nombre no coincide.",
@@ -42,37 +43,22 @@ export function DeleteDoctorDialog({
     };
   }, [doctorId]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !pending) onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, pending]);
-
   const matches = typed === doctorName;
   const totalAppts = impact ? impact.futureAppointments + impact.pastAppointments : 0;
 
-  function confirm() {
+  function confirm(close: (after?: unknown) => void) {
     setError(null);
     start(async () => {
       const res = await deleteDoctor(doctorId, typed);
-      if (res.ok) onDeleted();
+      if (res.ok) close(onDeleted);
       else setError(ERRORS[res.error ?? ""] ?? "No pudimos eliminar. Probá de nuevo.");
     });
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      onClick={(e) => e.target === e.currentTarget && !pending && onClose()}
-    >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="del-title"
-        className="mt-16 w-full max-w-md space-y-4 rounded-lg bg-white p-5 shadow-xl"
-      >
+    <AnimatedModal onClose={onClose} label={`Eliminar a ${doctorName}`} role="alertdialog" busy={pending}>
+      {(close) => (
+      <div className="space-y-4 p-5">
         <div className="flex items-start gap-3">
           <TriangleAlert className="mt-0.5 size-5 shrink-0 text-red-600" />
           <div>
@@ -140,7 +126,7 @@ export function DeleteDoctorDialog({
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={pending}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50"
           >
@@ -148,7 +134,7 @@ export function DeleteDoctorDialog({
           </button>
           <button
             type="button"
-            onClick={confirm}
+            onClick={() => confirm(close)}
             disabled={!impact || !matches || pending}
             className="flex items-center gap-2 rounded-md bg-red-700 px-3 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-40"
           >
@@ -157,6 +143,7 @@ export function DeleteDoctorDialog({
           </button>
         </div>
       </div>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

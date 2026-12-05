@@ -46,14 +46,19 @@ export default async function ExpedientesPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-lg font-semibold">Expedientes REPROCANN</h1>
+        <div>
+          <Link href="/admin/socios" className="text-sm text-neutral-500 hover:underline">
+            ← Socios
+          </Link>
+          <h1 className="text-lg font-semibold">Trámites REPROCANN</h1>
+        </div>
         {canCreate && (
         <Link
             href="/admin/expedientes/nuevo"
             className="flex items-center gap-2 rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800"
           >
             <Plus className="size-4" />
-            Nuevo expediente
+            Nuevo trámite
           </Link>
         )}
       </div>

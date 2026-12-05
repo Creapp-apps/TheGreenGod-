@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, MotionConfig } from "motion/react";
+import { SlideOverPanel } from "@/components/admin/ui/animated-modal";
 import { Copy, Eye, EyeOff, KeyRound, Loader2, Mail, Pencil, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import {
   createUser,
@@ -17,6 +19,7 @@ import { HoldToConfirmButton } from "@/components/admin/ui/hold-to-confirm-butto
 import { generatePassword, PASSWORD_MIN } from "@/lib/auth/password-rules";
 import { Select } from "@/components/admin/ui/select";
 import { ROLES, ROLE_LABEL, type Role } from "@/lib/auth/permissions";
+import { cn } from "@/lib/utils";
 import { roleErrorMessage } from "./role-messages";
 
 const roleOptions = (withPaciente: boolean) =>
@@ -42,6 +45,13 @@ function Row({
   const [pending, start] = useTransition();
   const [role, setRole] = useState<Role>(user.role);
   const dirty = role !== user.role;
+  // Estado optimista: el switch responde al instante y vuelve atrás si falla.
+  const [active, setActive] = useState(user.active);
+  const [seenActive, setSeenActive] = useState(user.active);
+  if (seenActive !== user.active) {
+    setSeenActive(user.active);
+    setActive(user.active);
+  }
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
     start(async () => {
@@ -52,7 +62,7 @@ function Row({
     });
 
   return (
-    <tr className={user.active ? "" : "bg-neutral-50 text-neutral-500"}>
+    <tr className={cn("transition-colors duration-300", active ? "" : "bg-neutral-50 text-neutral-500")}>
       <td className="px-3 py-2">
         <p className="font-medium">
           {user.full_name || "Sin nombre"} {isMe && <span className="text-xs font-normal text-neutral-500">(vos)</span>}
@@ -104,11 +114,43 @@ function Row({
           </button>
           <button
             type="button"
+            role="switch"
+            aria-checked={active}
+            aria-label={`${active ? "Desactivar" : "Reactivar"} a ${user.full_name ?? user.email ?? "usuario"}`}
             disabled={isMe || pending}
-            onClick={() => run(() => setUserActive(user.id, !user.active))}
-            className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs hover:bg-neutral-100 disabled:opacity-40"
+            onClick={() => {
+              const next = !active;
+              setActive(next);
+              onError(null);
+              start(async () => {
+                const res = await setUserActive(user.id, next);
+                if (!res.ok) {
+                  setActive(!next);
+                  onError(roleErrorMessage(res.error));
+                } else router.refresh();
+              });
+            }}
+            className="group inline-flex items-center gap-2 rounded-full text-xs outline-none focus-visible:ring-3 focus-visible:ring-neutral-900/15 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {user.active ? "Desactivar" : "Reactivar"}
+            <span
+              aria-hidden="true"
+              className={cn(
+                "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-300",
+                active ? "bg-emerald-600" : "bg-neutral-300",
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute left-0.5 top-0.5 grid size-4 place-items-center rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  active && "translate-x-4",
+                )}
+              >
+                {pending && <Loader2 className="size-3 animate-spin text-neutral-500" />}
+              </span>
+            </span>
+            <span className={cn("w-[5.5rem] text-left transition-colors duration-300", active ? "font-medium text-emerald-700" : "text-neutral-500")}>
+              {pending ? (active ? "Activando…" : "Desactivando…") : active ? "Activo" : "Inactivo"}
+            </span>
           </button>
           <button
             type="button"
@@ -174,22 +216,28 @@ export function RolesTable({ users, currentUserId }: { users: OrgUser[]; current
           </tbody>
         </table>
       </div>
-      {creating && <CreateUserDialog onClose={() => setCreating(false)} />}
-      {editing && <EditUserDialog user={editing} onClose={() => setEditing(null)} />}
-      {deleting && <DeleteUserDialog user={deleting} onClose={() => setDeleting(null)} />}
+      <MotionConfig reducedMotion="user">
+        <AnimatePresence>{creating && <CreateUserDialog key="create" onClose={() => setCreating(false)} />}</AnimatePresence>
+        <AnimatePresence>{editing && <EditUserDialog key={`edit-${editing.id}`} user={editing} onClose={() => setEditing(null)} />}</AnimatePresence>
+        <AnimatePresence>{deleting && <DeleteUserDialog key={`del-${deleting.id}`} user={deleting} onClose={() => setDeleting(null)} />}</AnimatePresence>
+      </MotionConfig>
     </div>
   );
 }
 
 const inputCls = "w-full rounded-md border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900";
 
+/** Panel lateral (criterio global). Se monta dentro de AnimatePresence para animar también la salida. */
 function Modal({ title, titleId, onClose, busy, children }: { title: string; titleId: string; onClose: () => void; busy?: boolean; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, busy]);
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
-    >
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="mt-16 w-full max-w-md space-y-4 rounded-lg bg-white p-5 shadow-xl">
+    <SlideOverPanel labelledBy={titleId} busy={busy} onBackdrop={onClose}>
+      <div className="space-y-4 p-5">
         <div className="flex items-start justify-between">
           <h2 id={titleId} className="text-base font-semibold">
             {title}
@@ -200,7 +248,7 @@ function Modal({ title, titleId, onClose, busy, children }: { title: string; tit
         </div>
         {children}
       </div>
-    </div>
+    </SlideOverPanel>
   );
 }
 

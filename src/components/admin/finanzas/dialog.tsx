@@ -1,33 +1,15 @@
 "use client";
 
-import { MotionConfig, motion } from "motion/react";
+import { MotionConfig } from "motion/react";
 import { X } from "lucide-react";
+import { SlideOverPanel } from "@/components/admin/ui/animated-modal";
 
-// Entra deslizándose y con fade; sale igual. Los diálogos se montan dentro de <AnimatePresence>
-// para que la salida también se anime. Con "reducir movimiento" queda solo el fade.
+// Panel lateral (criterio global). Los diálogos se montan dentro de <AnimatePresence> para que la salida también se anime.
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <motion.div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2, ease: "easeOut" }}
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-      >
-        <motion.div
-          className="my-auto w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
-          initial={{ opacity: 0, y: 28, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 16, scale: 0.98 }}
-          transition={{ type: "spring", stiffness: 420, damping: 36, mass: 0.9 }}
-        >
+      <SlideOverPanel label={title} onBackdrop={onClose}>
+        <div className="p-6">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-lg font-semibold">{title}</h2>
             <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1 transition-colors hover:bg-neutral-100">
@@ -35,8 +17,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
             </button>
           </div>
           {children}
-        </motion.div>
-      </motion.div>
+        </div>
+      </SlideOverPanel>
     </MotionConfig>
   );
 }

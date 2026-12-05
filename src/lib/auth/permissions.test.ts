@@ -15,6 +15,8 @@ describe("matriz de permisos", () => {
     "horarios.propios": [M],
     "expedientes.todos": [P, A],
     "expedientes.propios": [M],
+    "clinica.leer": [P, M],
+    "clinica.escribir": [M],
     dispensario: [P, A],
     catalogo: [P, A],
     finanzas: [P, T],
@@ -72,7 +74,7 @@ describe("etiquetas y destinos", () => {
       expect(ROLE_LABEL[r]).toBeTruthy();
       expect(ROLE_HOME[r]).toMatch(/^\//);
     }
-    expect(ROLE_HOME.medico).toBe("/admin/turnos");
+    expect(ROLE_HOME.medico).toBe("/admin/panel-medico");
     expect(ROLE_HOME.tesoreria).toBe("/admin/finanzas");
   });
 });

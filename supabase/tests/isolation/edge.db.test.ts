@@ -20,7 +20,7 @@ const B = TENANTS.B.id;
 const C = TENANTS.C.id;
 const idOf = (k: TenantKey, t: string) => seeded.rowIds[k][t];
 /** Tablas sin política para authenticated (solo las usa el servidor): el presidente no las lee. */
-const SERVER_ONLY_TABLES = ["asociacion_borradores", "public_submissions"];
+const SERVER_ONLY_TABLES = ["asociacion_borradores", "clinical_admissions", "clinical_documents", "clinical_evolutions", "clinical_templates", "public_submissions"];
 const tenantsIn = (r: RestResult) => [...new Set(r.rows.map((x) => (x as { tenant_id?: string }).tenant_id))];
 
 function report(fails: string[]) {

@@ -153,7 +153,7 @@ export function LeadDrawer({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/40"
+        className="tgg-backdrop-in fixed inset-0 z-40 bg-black/40"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -163,7 +163,7 @@ export function LeadDrawer({
         aria-modal="true"
         aria-label="Detalle del lead"
         tabIndex={-1}
-        className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl outline-none"
+        className="tgg-panel-in fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl outline-none"
       >
         <div className="flex items-center justify-between border-b border-neutral-200 p-4">
           <h2 className="text-lg font-semibold">

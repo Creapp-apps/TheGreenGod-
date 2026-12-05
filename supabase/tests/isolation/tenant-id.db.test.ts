@@ -25,8 +25,8 @@ afterAll(async () => {
 });
 
 describe("tenant_id en el catálogo", () => {
-  test("son 31 tablas (29 de la Fase 1 + tenant_users de 0035 + tenant_branding de 0044)", () => {
-    expect(tables).toHaveLength(31);
+  test("son 35 tablas (29 de la Fase 1 + tenant_users de 0035 + tenant_branding de 0044 + 4 clínicas de 0051)", () => {
+    expect(tables).toHaveLength(35);
   });
 
   test("(a) toda tabla tiene tenant_id uuid not null con default y FK a tenants", async () => {

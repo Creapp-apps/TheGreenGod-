@@ -1,7 +1,11 @@
 import Link from "next/link";
 import type { MemberRow } from "@/app/admin/socios/actions";
 import { cn } from "@/lib/utils";
+import { NavVeil } from "@/components/admin/ui/nav-veil";
+import { Mail, Phone } from "lucide-react";
 import { MemberActions } from "@/components/admin/socios/member-actions";
+import { CaseStatusBadge } from "@/components/admin/expedientes/cases-table";
+import type { CaseStatus } from "@/lib/expedientes/types";
 
 export function StatusBadge({ status }: { status: "activo" | "inactivo" }) {
   const active = status === "activo";
@@ -37,66 +41,90 @@ export function formatFee(amount: number | null, period: "mensual" | "anual" | n
   return period ? `${money} / ${period === "mensual" ? "mes" : "año"}` : money;
 }
 
+export function initialsOf(first: string, last: string) {
+  return `${first.trim().charAt(0)}${last.trim().charAt(0)}`.toUpperCase() || "?";
+}
+
+type CaseInfo = { status: CaseStatus; expires_at: string | null };
+
+/** Lista de socios en filas tipo tarjeta: avatar, nombre, DNI, contacto, estado y acciones. */
 export function MembersTable({
   members,
+  cases = {},
   canEdit = true,
   canDelete = true,
 }: {
   members: MemberRow[];
+  cases?: Record<string, CaseInfo>;
   canEdit?: boolean;
   canDelete?: boolean;
 }) {
   const showActions = canEdit || canDelete;
   if (members.length === 0) {
     return (
-      <p className="rounded-md border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
+      <p className="rounded-2xl border border-dashed border-neutral-300 p-10 text-center text-sm text-neutral-500">
         No hay socios para mostrar.
       </p>
     );
   }
   return (
-    <div className="overflow-x-auto rounded-md border border-neutral-200">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-neutral-50 text-xs text-neutral-500">
-          <tr>
-            <th className="px-3 py-2 font-medium">Nombre</th>
-            <th className="px-3 py-2 font-medium">DNI</th>
-            <th className="px-3 py-2 font-medium">Estado</th>
-            <th className="px-3 py-2 font-medium">Cuota</th>
-            <th className="px-3 py-2 font-medium">Próxima cuota</th>
-            <th className="px-3 py-2 font-medium">Cultivo activo</th>
-            {showActions && <th className="px-3 py-2 font-medium">Acciones</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-neutral-100">
-          {members.map((m) => (
-            <tr key={m.id} className="hover:bg-neutral-50">
-              <td className="px-3 py-2">
-                <Link href={`/admin/socios/${m.id}`} className="font-medium hover:underline">
+    <ul className="space-y-3">
+      {members.map((m) => {
+        const c = cases[m.contact_id];
+        return (
+          <li
+            key={m.id}
+            className={cn(
+              "group relative flex items-center gap-4 rounded-2xl border border-neutral-200/70 bg-white px-4 py-3.5 shadow-sm transition-all duration-200",
+              "hover:-translate-y-px hover:shadow-md",
+              m.status !== "activo" && "bg-neutral-50/80",
+            )}
+          >
+            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-neutral-100 text-sm font-semibold text-neutral-700">
+              {initialsOf(m.first_name, m.last_name)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/admin/socios/${m.id}`}
+                  className="truncate font-semibold after:absolute after:inset-0 after:rounded-2xl"
+                >
                   {m.last_name}, {m.first_name}
+                  <NavVeil />
                 </Link>
-              </td>
-              <td className="px-3 py-2">{m.dni}</td>
-              <td className="px-3 py-2">
-                <StatusBadge status={m.status} />
-              </td>
-              <td className="px-3 py-2">{formatFee(m.fee_amount, m.fee_period)}</td>
-              <td className="px-3 py-2">{formatDate(m.next_due_date)}</td>
-              <td className="px-3 py-2">{m.cultivation_active ? "Sí" : "No"}</td>
-              {showActions && (
-                <td className="px-3 py-2">
-                  <MemberActions
-                    memberId={m.id}
-                    name={`${m.first_name} ${m.last_name}`}
-                    showEdit={canEdit}
-                    canDelete={canDelete}
-                  />
-                </td>
+                {m.status !== "activo" && <StatusBadge status={m.status} />}
+              </div>
+              <p className="text-sm text-neutral-500">DNI {m.dni}</p>
+            </div>
+            <div className="hidden min-w-0 items-center gap-4 text-sm text-neutral-600 md:flex">
+              {m.phone && (
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Phone className="size-3.5 text-neutral-400" aria-hidden="true" /> {m.phone}
+                </span>
               )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+              {m.email && (
+                <span className="hidden min-w-0 items-center gap-1.5 truncate xl:inline-flex">
+                  <Mail className="size-3.5 shrink-0 text-neutral-400" aria-hidden="true" /> {m.email}
+                </span>
+              )}
+            </div>
+            <div className="hidden w-32 shrink-0 justify-end sm:flex">
+              {c ? (
+                <span title={c.expires_at ? `Vence ${formatDate(c.expires_at)}` : undefined}>
+                  <CaseStatusBadge status={c.status} />
+                </span>
+              ) : (
+                <span className="text-xs text-neutral-400">Sin trámite</span>
+              )}
+            </div>
+            {showActions && (
+              <div className="relative z-10">
+                <MemberActions memberId={m.id} name={`${m.first_name} ${m.last_name}`} showEdit={canEdit} canDelete={canDelete} compact />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

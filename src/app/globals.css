@@ -637,3 +637,27 @@ html[data-splash="out"] .tgg-splash {
     border: 2px solid var(--thumb-color, #166534);
   }
 }
+
+/* Navegación a una ficha: velo suave que aparece apenas se hace clic (con un pequeño retraso para no
+   parpadear en navegaciones instantáneas) y evita el doble clic mientras carga. */
+@keyframes tgg-veil-in { from { opacity: 0; } to { opacity: 1; } }
+.tgg-veil {
+  animation: tgg-veil-in 0.28s ease-out 0.12s backwards;
+  background: rgb(10 20 15 / 0.14);
+}
+/* Contenido de una pestaña de la ficha: entra deslizando desde la derecha ("pasar de solapa"). */
+@keyframes tgg-tab-in {
+  from { opacity: 0; transform: translate3d(26px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tgg-tab-in { animation: tgg-tab-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .tgg-veil, .tgg-tab-in { animation: none; }
+}
+
+/* Paneles laterales montados sin presencia animada (drawer de leads): entrada igual a SlideOverPanel. */
+@keyframes tgg-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tgg-panel-in { from { transform: translate3d(100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+.tgg-backdrop-in { animation: tgg-backdrop-in 0.25s ease-out backwards; }
+.tgg-panel-in { animation: tgg-panel-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@media (prefers-reduced-motion: reduce) { .tgg-backdrop-in, .tgg-panel-in { animation: none; } }

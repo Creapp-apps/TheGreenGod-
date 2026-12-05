@@ -338,3 +338,38 @@ export async function listPendingEvents(filter?: {
   const { data } = await query;
   return (data ?? []) as unknown as PendingEventRow[];
 }
+
+/** Trámite REPROCANN de una persona (el vigente; si no hay, el más reciente). Respeta el alcance del médico. */
+export async function getCaseForContact(contactId: string): Promise<CaseDetail | null> {
+  const { scope, db } = await casesScope();
+  if (scope === null || !/^[0-9a-f-]{36}$/i.test(contactId)) return null;
+  const { data } = await db
+    .from("reprocann_cases")
+    .select("id,status")
+    .eq("contact_id", contactId)
+    .order("created_at", { ascending: false });
+  const rows = (data ?? []) as { id: string; status: string }[];
+  const pick = rows.find((r) => r.status !== "vencido" && r.status !== "rechazado") ?? rows[0];
+  return pick ? getCase(pick.id) : null;
+}
+
+/** Estado REPROCANN vigente por contacto (para las filas de Socios). Respeta el alcance del médico. */
+export async function getCaseStatusByContact(contactIds: string[]): Promise<Record<string, { status: CaseStatus; expires_at: string | null }>> {
+  const { scope, db } = await casesScope();
+  if (scope === null || contactIds.length === 0) return {};
+  let q = db
+    .from("reprocann_cases")
+    .select("contact_id,status,expires_at,created_at")
+    .in("contact_id", contactIds)
+    .order("created_at", { ascending: true });
+  if (scope !== "all") q = q.eq("doctor_id", scope);
+  const { data } = await q;
+  const out: Record<string, { status: CaseStatus; expires_at: string | null }> = {};
+  for (const r of (data ?? []) as { contact_id: string; status: CaseStatus; expires_at: string | null }[]) {
+    const prev = out[r.contact_id];
+    // El vigente gana sobre uno terminal; entre iguales, el más reciente (orden ascendente).
+    const terminal = r.status === "vencido" || r.status === "rechazado";
+    if (!prev || !terminal || prev.status === "vencido" || prev.status === "rechazado") out[r.contact_id] = { status: r.status, expires_at: r.expires_at };
+  }
+  return out;
+}

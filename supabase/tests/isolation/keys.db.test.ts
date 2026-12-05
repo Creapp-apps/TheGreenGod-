@@ -164,13 +164,13 @@ describe("(b) FK compuestas", () => {
   });
 
   // sin las tablas de plataforma: password_resets (0035) ata su token a tenant_users(tenant_id, auth_user_id)
-  test("son 47 FK compuestas (tenant_id, col) -> (tenant_id, id); profiles.id -> auth.users intacta", async () => {
+  test("son 53 FK compuestas (tenant_id, col) -> (tenant_id, id); profiles.id -> auth.users intacta", async () => {
     const { rows } = await db.query<{ def: string }>(`
       select pg_get_constraintdef(k.oid) as def from pg_constraint k
       join pg_class c on c.oid = k.conrelid join pg_namespace n on n.oid = c.relnamespace
       where k.contype = 'f' and n.nspname = 'public' and array_length(k.conkey, 1) = 2 and c.relname <> all($1::text[])`,
       [PLATFORM_TABLES]);
-    expect(rows).toHaveLength(47);
+    expect(rows).toHaveLength(53);
     for (const r of rows) expect(r.def).toMatch(/^FOREIGN KEY \(tenant_id, \w+\) REFERENCES \w+\(tenant_id, id\)/);
     const p = await db.query("select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'profiles_id_fkey'");
     expect(p.rows[0].def).toBe("FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE");

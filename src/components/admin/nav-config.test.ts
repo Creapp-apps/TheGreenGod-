@@ -4,7 +4,7 @@ import { navHrefs, visibleCounts } from "./nav-config";
 describe("navHrefs", () => {
   test("presidente ve todo", () => {
     const h = navHrefs("presidente");
-    for (const href of ["/admin", "/admin/leads", "/admin/turnos", "/admin/socios", "/admin/expedientes", "/admin/dispensario", "/admin/catalogo", "/admin/finanzas", "/admin/ajustes"]) {
+    for (const href of ["/admin", "/admin/leads", "/admin/turnos", "/admin/socios", "/admin/catalogo", "/admin/finanzas", "/admin/ajustes"]) {
       expect(h).toContain(href);
     }
   });
@@ -23,9 +23,9 @@ describe("navHrefs", () => {
       expect(h).not.toContain(no);
     }
   });
-  test("médico: Turnos, Mis horarios, Socios y Expedientes", () => {
+  test("médico: Turnos, Mis horarios, y Socios", () => {
     const h = navHrefs("medico");
-    expect(h).toEqual(expect.arrayContaining(["/admin/turnos", "/admin/mis-horarios", "/admin/socios", "/admin/expedientes"]));
+    expect(h).toEqual(expect.arrayContaining(["/admin/turnos", "/admin/mis-horarios", "/admin/socios"]));
     for (const no of ["/admin", "/admin/leads", "/admin/medicos", "/admin/dispensario", "/admin/catalogo", "/admin/ajustes"]) {
       expect(h).not.toContain(no);
     }

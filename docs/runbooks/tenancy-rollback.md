@@ -175,6 +175,410 @@ Cada bloque está copiado del esquema real de la migración anterior (por ejempl
 
 Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046. Desde la Fase 6 empieza por 0048.
 
+### 0053: integración del módulo clínico (Fase 8)
+
+**Antes de correr este bloque:** primero revertí el código del módulo clínico. Corré este bloque **antes** de `rollback-0052` y `rollback-0051`.
+
+Qué se revierte: la purga vuelve a su definición de 0048 (sin las tablas clínicas), se quitan los índices `*_tenant_id_idx` y los privilegios de `authenticated`. No se pierden datos.
+
+```sql rollback-0053
+-- Reversa 0053: purge_tenant_rows vuelve a 0048; sin los índices ni los privilegios de authenticated de las tablas clínicas.
+begin;
+create or replace function public.purge_tenant_rows(p_tenant uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  t public.tenants%rowtype;
+  -- hijos antes que padres (FK); platform_audit_log y platform_alerts no están: se conservan a propósito
+  ordered constant text[] := array[
+    'messages', 'asociacion_borradores', 'case_events', 'consents', 'lead_events', 'doctor_availability', 'doctor_time_off',
+    'purchase_items', 'stock_movements', 'member_payments', 'dispensations', 'reprocann_cases', 'appointments',
+    'conversations', 'purchases', 'finance_movements', 'finance_accounts', 'finance_categories', 'supplies', 'suppliers',
+    'strains', 'leads', 'members', 'contacts', 'doctors', 'org_documents', 'public_submissions', 'business_settings',
+    'profiles', 'password_resets', 'tenant_users', 'login_throttle', 'tenant_branding', 'tenant_counters', 'tenant_domains',
+    'tenant_integrations', 'tenant_limits', 'tenant_slug_redirects', 'tenant_usage_daily', 'support_access_grants',
+    'support_access_settings'
+  ];
+  tbl text;
+  n bigint;
+  uids uuid[];
+  result jsonb := '{}'::jsonb;
+begin
+  select * into t from public.tenants where id = p_tenant for update;
+  if not found then
+    raise exception 'tenant_not_found' using errcode = 'P0002';
+  end if;
+  if t.id = '00000000-0000-4000-8000-0000000000ff' or t.slug = '_platform'
+     or t.status <> 'cancelled' or t.purged_at is not null or t.purge_after is null or t.purge_after > now() then
+    raise exception 'not_purgeable' using detail = 'la ONG tiene que estar cancelada, con el plazo vencido y sin purgar';
+  end if;
+
+  -- usuarios de Auth de la ONG (se anotan antes de borrar tenant_users y profiles)
+  select coalesce(array_agg(distinct u), '{}') into uids from (
+    select auth_user_id as u from public.tenant_users where tenant_id = p_tenant
+    union
+    select id from public.profiles where tenant_id = p_tenant
+  ) x;
+
+  -- un administrador de plataforma que también figura en la ONG no se borra nunca: se aborta (no se saltea en silencio)
+  if exists (select 1 from public.platform_admins pa where pa.auth_user_id = any(uids)) then
+    raise exception 'purge_admin_user' using detail = 'un administrador de plataforma figura como usuario de la ONG';
+  end if;
+
+  perform set_config('app.tenant_purge', 'on', true);
+  foreach tbl in array ordered loop
+    execute format('delete from public.%I where tenant_id = $1', tbl) using p_tenant;
+    get diagnostics n = row_count;
+    result := result || jsonb_build_object(tbl, n);
+  end loop;
+  perform set_config('app.tenant_purge', 'off', true);
+
+  -- filas escritas por otra sesión mientras corría la purga (por ejemplo un mensaje entrante): se vuelven a contar y,
+  -- si queda alguna, se aborta SIN marcar purged_at (revierte lo borrado) para poder reintentar
+  foreach tbl in array ordered loop
+    execute format('select count(*) from public.%I where tenant_id = $1', tbl) into n using p_tenant;
+    if n > 0 then
+      raise exception 'purge_incomplete' using detail = format('quedaron %s filas en %s: se reintenta', n, tbl);
+    end if;
+  end loop;
+
+  -- Auth: borrar el usuario no pasa por la guarda del último Presidente porque su perfil ya no existe; así la baja de Auth
+  -- queda en la misma transacción (si falla, no se marca purged_at y se reintenta). Los datos propios de Auth
+  -- (sesiones, identidades, factores) caen por sus claves foráneas.
+  delete from auth.users where id = any(uids);
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('auth_users', n);
+
+  update public.tenants set purged_at = now(), updated_at = now() where id = p_tenant;
+  return result;
+end;
+$$;
+
+revoke execute on function public.purge_tenant_rows(uuid) from public, anon, authenticated, tenant_service;
+grant execute on function public.purge_tenant_rows(uuid) to service_role;
+revoke all on public.clinical_admissions, public.clinical_templates, public.clinical_evolutions, public.clinical_documents from authenticated;
+drop index if exists public.clinical_admissions_tenant_id_idx;
+drop index if exists public.clinical_templates_tenant_id_idx;
+drop index if exists public.clinical_evolutions_tenant_id_idx;
+drop index if exists public.clinical_documents_tenant_id_idx;
+delete from supabase_migrations.schema_migrations where version = '0053';
+commit;
+```
+
+### 0052: `tenant_service` para el módulo clínico (Fase 8)
+
+**Antes de correr este bloque:** primero revertí el código (el módulo clínico del médico). Recién después corré este bloque y después `rollback-0051`.
+
+**Si lo hacés al revés**, las pantallas clínicas fallan con "permission denied". No hay fuga de datos.
+
+Qué **no** se revierte: nada. Solo cambian permisos y políticas de `tenant_service`. El bloque lo genera `scripts/gen-tenant-service-trim.ts` (`renderTenantServiceRollback`) desde `supabase/tests/isolation/tenant-service-grants.0045.json` (`usage-scan.test.ts` lo compara).
+
+```sql rollback-0052
+-- Reversa 0052: tenant_service vuelve a los permisos de 0045 (regeneración completa, idempotente).
+begin;
+-- ---------- 1. sin políticas ni privilegios de tenant_service en public ----------
+do $$
+declare
+  r record;
+begin
+  for r in
+    select tablename, policyname from pg_policies
+    where schemaname = 'public'
+      and policyname in ('tenant_service_all', 'tenant_service_select', 'tenant_service_insert', 'tenant_service_update', 'tenant_service_delete')
+  loop
+    execute format('drop policy %I on public.%I', r.policyname, r.tablename);
+  end loop;
+  for r in
+    select c.relname from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+  loop
+    execute format('revoke all on public.%I from tenant_service', r.relname);
+  end loop;
+end
+$$;
+
+-- ---------- 2. por tabla: solo los comandos que usa el código ----------
+
+-- appointments: select, insert, update, delete
+grant select, insert, update, delete on public.appointments to tenant_service;
+create policy tenant_service_select on public.appointments as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.appointments as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.appointments as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.appointments as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- asociacion_borradores: select, insert, update, delete
+grant select, insert, update, delete on public.asociacion_borradores to tenant_service;
+create policy tenant_service_select on public.asociacion_borradores as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.asociacion_borradores as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.asociacion_borradores as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.asociacion_borradores as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- business_settings: select, insert, update
+grant select, insert, update on public.business_settings to tenant_service;
+create policy tenant_service_select on public.business_settings as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.business_settings as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.business_settings as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- case_events: select, insert
+grant select, insert on public.case_events to tenant_service;
+create policy tenant_service_select on public.case_events as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.case_events as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- consents: select, insert
+grant select, insert on public.consents to tenant_service;
+create policy tenant_service_select on public.consents as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.consents as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- contacts: select, insert, update
+grant select, insert, update on public.contacts to tenant_service;
+create policy tenant_service_select on public.contacts as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.contacts as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.contacts as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- conversations: select, insert, update, delete
+grant select, insert, update, delete on public.conversations to tenant_service;
+create policy tenant_service_select on public.conversations as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.conversations as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.conversations as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.conversations as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- dispensations: select, insert, update
+grant select, insert, update on public.dispensations to tenant_service;
+create policy tenant_service_select on public.dispensations as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.dispensations as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.dispensations as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- doctor_availability: select, insert, delete
+grant select, insert, delete on public.doctor_availability to tenant_service;
+create policy tenant_service_select on public.doctor_availability as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.doctor_availability as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.doctor_availability as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- doctor_time_off: select, insert, delete
+grant select, insert, delete on public.doctor_time_off to tenant_service;
+create policy tenant_service_select on public.doctor_time_off as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.doctor_time_off as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.doctor_time_off as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- doctors: select, insert, update, delete
+grant select, insert, update, delete on public.doctors to tenant_service;
+create policy tenant_service_select on public.doctors as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.doctors as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.doctors as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.doctors as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- finance_accounts: select
+grant select on public.finance_accounts to tenant_service;
+create policy tenant_service_select on public.finance_accounts as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- finance_categories: select
+grant select on public.finance_categories to tenant_service;
+create policy tenant_service_select on public.finance_categories as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- finance_movements: select, insert
+grant select, insert on public.finance_movements to tenant_service;
+create policy tenant_service_select on public.finance_movements as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.finance_movements as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- lead_events: select, insert
+grant select, insert on public.lead_events to tenant_service;
+create policy tenant_service_select on public.lead_events as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.lead_events as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- leads: select, insert, update, delete
+grant select, insert, update, delete on public.leads to tenant_service;
+create policy tenant_service_select on public.leads as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.leads as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.leads as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.leads as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- member_payments: select
+grant select on public.member_payments to tenant_service;
+create policy tenant_service_select on public.member_payments as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- members: select, insert, update, delete
+grant select, insert, update, delete on public.members to tenant_service;
+create policy tenant_service_select on public.members as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.members as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.members as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.members as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- messages: select, insert, update
+grant select, insert, update on public.messages to tenant_service;
+create policy tenant_service_select on public.messages as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.messages as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.messages as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- profiles: select, update
+grant select, update on public.profiles to tenant_service;
+create policy tenant_service_select on public.profiles as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.profiles as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- public_submissions: select, insert
+grant select, insert on public.public_submissions to tenant_service;
+create policy tenant_service_select on public.public_submissions as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.public_submissions as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- purchase_items: select
+grant select on public.purchase_items to tenant_service;
+create policy tenant_service_select on public.purchase_items as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- purchases: select
+grant select on public.purchases to tenant_service;
+create policy tenant_service_select on public.purchases as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- reprocann_cases: select, insert, update
+grant select, insert, update on public.reprocann_cases to tenant_service;
+create policy tenant_service_select on public.reprocann_cases as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.reprocann_cases as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.reprocann_cases as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- stock_movements: select, insert
+grant select, insert on public.stock_movements to tenant_service;
+create policy tenant_service_select on public.stock_movements as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.stock_movements as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- strains: select, insert, update, delete
+grant select, insert, update, delete on public.strains to tenant_service;
+create policy tenant_service_select on public.strains as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.strains as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.strains as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.strains as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+
+-- suppliers: select, insert
+grant select, insert on public.suppliers to tenant_service;
+create policy tenant_service_select on public.suppliers as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.suppliers as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- supplies: select, insert, update
+grant select, insert, update on public.supplies to tenant_service;
+create policy tenant_service_select on public.supplies as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.supplies as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.supplies as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+-- tenant_branding: select, insert, update
+grant select, insert, update on public.tenant_branding to tenant_service;
+create policy tenant_service_select on public.tenant_branding as permissive for select to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_insert on public.tenant_branding as permissive for insert to tenant_service
+  with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_update on public.tenant_branding as permissive for update to tenant_service
+  using (tenant_id = (select public.current_tenant_id()))
+  with check (tenant_id = (select public.current_tenant_id()));
+
+delete from supabase_migrations.schema_migrations where version = '0052';
+commit;
+```
+
+### 0051: módulo clínico del médico (Fase 8)
+
+**Antes de correr este bloque:** primero revertí el código y corré `rollback-0052`. Publicá el código **anterior** al commit del módulo clínico.
+
+Qué **se pierde**: todas las historias clínicas, evoluciones, plantillas y documentos emitidos, y la ruta de firma de cada médico. **Hacé un respaldo antes** (`scripts/backup-local.sh` o `pg_dump` de `clinical_*` y `doctors.signature_path`). Los archivos de `org-documents/<ONG>/clinical/` y `signatures/` no se borran solos.
+
+```sql rollback-0051
+-- Reversa 0051: sin el módulo clínico.
+begin;
+drop table if exists public.clinical_documents;
+drop table if exists public.clinical_evolutions;
+drop table if exists public.clinical_templates;
+drop table if exists public.clinical_admissions;
+alter table public.doctors drop constraint if exists doctors_signature_path_tenant;
+alter table public.doctors drop column if exists signature_path;
+delete from supabase_migrations.schema_migrations where version = '0051';
+commit;
+```
+
 ### 0050: saldos de finanzas por SQL (Fase 7)
 
 **Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 7 que llama a `finance_account_balances()` (saldos por caja). Recién después corré el bloque.

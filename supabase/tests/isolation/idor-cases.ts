@@ -2166,5 +2166,102 @@ export const ROLE_DENIAL_CASES: readonly RoleDenialCase[] = [
   } },
 ];
 
+// ── Módulo clínico (0051) y fichas por contacto ──
+// El Presidente de A no escribe clínica (solo el médico) y lee la de sus socios: con ids de B/C toda action tiene que
+// negar (denegación, null o { ok: false }) y no filtrar nada; las listas solo traen filas de A.
+const CLI = "src/app/admin/clinica/actions.ts";
+const cli = () => import("@/app/admin/clinica/actions");
+const deniedLike = (label: string) => (o: Outcome) => {
+  if (isDenied(o)) return;
+  const v = o.kind === "value" ? o.value : undefined;
+  if (v === null || (v && typeof v === "object" && (v as { ok?: unknown }).ok === false)) return;
+  fail(`${label}: se esperaba una denegación con un id ajeno`, o);
+};
+const foreignMembers = foreignOf("members");
+const foreignEvolutions = foreignOf("clinical_evolutions");
+const foreignTemplates = foreignOf("clinical_templates");
+const PNG_1PX = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const clinInput = { title: "x", evolved_on: "2030-01-01", eva_score: 3, adverse_effects: "", notes: "", template_id: null, template_data: {}, follow_up_months: null, ai_summary: null };
+// si la action fue denegada (el Presidente no escribe clínica) no hay valor: nada que filtrar
+const noClinicalLeak = (h: Harness, label: string, got: unknown): void => {
+  if (got !== undefined) noForeign(label, got, foreignRowIds(h, "members", "contacts", "clinical_evolutions", "clinical_documents", "clinical_templates", "clinical_admissions"));
+};
+
+Object.assign(IDOR_CASES, {
+  [`${CLI}#getClinicalFile`]: { kind: "by-id", run: async (_h, id) => (await cli()).getClinicalFile(id), foreignIds: foreignMembers, expectDenied: deniedLike("getClinicalFile") },
+  [`${CLI}#getDocumentVars`]: { kind: "by-id", run: async (_h, id) => (await cli()).getDocumentVars(id), foreignIds: foreignMembers, expectDenied: deniedLike("getDocumentVars") },
+  [`${CLI}#saveAdmission`]: { kind: "by-id", run: async (_h, id) => (await cli()).saveAdmission(id, { diagnosis: "x", medications: "", baseline_qol: "", baseline_pain_avg: "", baseline_pain_worst: "", notes: "" } as never), foreignIds: foreignMembers, expectDenied: deniedLike("saveAdmission") },
+  [`${CLI}#createEvolution`]: { kind: "by-id", run: async (_h, id) => (await cli()).createEvolution(id, clinInput as never), foreignIds: foreignMembers, expectDenied: deniedLike("createEvolution") },
+  [`${CLI}#createDocument`]: { kind: "by-id", run: async (_h, id) => (await cli()).createDocument(id, { kind: "receta", title: "x", body: "y" } as never), foreignIds: foreignMembers, expectDenied: deniedLike("createDocument") },
+  [`${CLI}#updateEvolution`]: { kind: "by-id", run: async (_h, id) => (await cli()).updateEvolution(id, clinInput as never), foreignIds: foreignEvolutions, expectDenied: deniedLike("updateEvolution") },
+  [`${CLI}#addAttachment`]: {
+    kind: "by-id",
+    run: async (_h, id) => {
+      const fd = new FormData();
+      fd.set("file", new File([new Uint8Array([37, 80, 68, 70])], "a.pdf", { type: "application/pdf" }));
+      return (await cli()).addAttachment(id, fd);
+    },
+    foreignIds: foreignEvolutions,
+    expectDenied: deniedLike("addAttachment"),
+  },
+  [`${CLI}#getAttachmentUrl`]: { kind: "by-id", run: async (_h, id) => (await cli()).getAttachmentUrl(id, "x/clinical/y/z.pdf"), foreignIds: foreignEvolutions, expectDenied: deniedLike("getAttachmentUrl") },
+  [`${CLI}#removeAttachment`]: { kind: "by-id", run: async (_h, id) => (await cli()).removeAttachment(id, "x/clinical/y/z.pdf"), foreignIds: foreignEvolutions, expectDenied: deniedLike("removeAttachment") },
+  [`${CLI}#saveTemplate`]: { kind: "by-id", run: async (_h, id) => (await cli()).saveTemplate(id, { kind: "evolucion", name: "Pisada", description: "", fields: [], body: "" } as never), foreignIds: foreignTemplates, expectDenied: deniedLike("saveTemplate") },
+  [`${CLI}#setTemplateActive`]: { kind: "by-id", run: async (_h, id) => (await cli()).setTemplateActive(id, false), foreignIds: foreignTemplates, expectDenied: deniedLike("setTemplateActive") },
+  [`${CLI}#listTemplates`]: {
+    kind: "no-id",
+    run: run("clt", async () => (await cli()).listTemplates()),
+    assertScopedToA: async (h) => noClinicalLeak(h, "listTemplates", last.clt),
+  },
+  [`${CLI}#getPanelData`]: {
+    kind: "no-id",
+    run: run("cpd", async () => (await cli()).getPanelData()),
+    assertScopedToA: async (h) => noClinicalLeak(h, "getPanelData", last.cpd),
+  },
+  [`${CLI}#getSignatureState`]: {
+    kind: "no-id",
+    run: run("css", async () => (await cli()).getSignatureState()),
+    assertScopedToA: async (h) => noClinicalLeak(h, "getSignatureState", last.css),
+  },
+  [`${CLI}#saveSignature`]: {
+    kind: "no-id",
+    run: run("csv", async () => (await cli()).saveSignature(PNG_1PX)),
+    assertScopedToA: async (h) => noClinicalLeak(h, "saveSignature", last.csv),
+  },
+  "src/app/admin/clinica/audio/route.ts#POST": {
+    kind: "no-id",
+    run: run("cau", async (h) => {
+      const { POST } = await import("@/app/admin/clinica/audio/route");
+      const res = unwrap(await h.callRoute(POST as never, { path: "/admin/clinica/audio", method: "POST" })) as Response;
+      return { status: res.status };
+    }),
+    // sin archivo ni claves de IA: nunca 200, y no toca datos de ninguna ONG
+    assertScopedToA: async () => {
+      const r = last.cau as { status: number };
+      if (r.status === 200) fail("audio: sin archivo no puede dar 200", r);
+    },
+  },
+  "src/app/admin/clinica/documentos/[id]/pdf/route.ts#GET": {
+    kind: "by-id",
+    run: async (h, id) => {
+      const { GET } = await import("@/app/admin/clinica/documentos/[id]/pdf/route");
+      return unwrap(await h.callRoute(GET as never, { path: `/admin/clinica/documentos/${id}/pdf`, params: { id } }));
+    },
+    foreignIds: foreignOf("clinical_documents"),
+    expectDenied: (o) => {
+      if (!isDenied(o)) fail("pdf clínico: un documento ajeno debe dar 404", o);
+    },
+  },
+  "src/app/admin/expedientes/actions.ts#getCaseForContact": { kind: "by-id", run: async (_h, id) => (await exps()).getCaseForContact(id), foreignIds: foreignOf("contacts"), expectDenied: expectNull },
+  "src/app/admin/expedientes/actions.ts#getCaseStatusByContact": {
+    kind: "no-id",
+    run: run("gcs", async (h) => (await exps()).getCaseStatusByContact([h.seeded.rowIds.B.contacts, h.seeded.rowIds.C.contacts, h.seeded.rowIds.A.contacts])),
+    assertScopedToA: async (h) => {
+      const got = last.gcs as Record<string, unknown>;
+      if (h.seeded.rowIds.B.contacts in got || h.seeded.rowIds.C.contacts in got) fail("getCaseStatusByContact: devolvió el estado de contactos de otra ONG", got);
+    },
+  },
+} satisfies Record<string, IdorCase>);
+
 /** Entrypoints sin caso todavía: ninguno. La Task 24 cerró el inventario; un entrypoint nuevo exige su caso. */
 export const IDOR_PENDING: Record<string, number> = {};

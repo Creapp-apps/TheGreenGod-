@@ -248,6 +248,11 @@ const ACCESS: Record<string, Access> = {
   asociacion_borradores: { select: null, insert: null, update: null, delete: null },
   business_settings: { select: "staff", insert: null, update: null, delete: null },
   case_events: { select: "expedientes.todos", insert: "expedientes.todos", update: "expedientes.todos", delete: null },
+  // 0051: historia clínica; solo la lee el servidor (tenant_service), sin permisos de authenticated.
+  clinical_admissions: { select: null, insert: null, update: null, delete: null },
+  clinical_documents: { select: null, insert: null, update: null, delete: null },
+  clinical_evolutions: { select: null, insert: null, update: null, delete: null },
+  clinical_templates: { select: null, insert: null, update: null, delete: null },
   consents: { select: "bandeja", insert: "bandeja", update: null, delete: null },
   contacts: { select: "socios.todos", insert: "socios.editar", update: "socios.editar", delete: null },
   conversations: { select: "bandeja", insert: null, update: "bandeja", delete: null },

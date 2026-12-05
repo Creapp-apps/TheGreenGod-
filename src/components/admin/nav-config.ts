@@ -20,9 +20,12 @@ const SECTIONS: Section[] = [
   {
     label: "Atención",
     entries: [
+      { rule: "clinica.escribir", item: { href: "/admin/panel-medico", label: "Mi panel", icon: "panorama" } },
       { rule: "bandeja", item: { href: "/admin/leads", label: "Bandeja", icon: "bandeja", badge: "bandeja" } },
       { rule: ["turnos.todos", "turnos.propios"], item: { href: "/admin/turnos", label: "Turnos", icon: "turnos", badge: "turnos" } },
       { rule: "horarios.propios", item: { href: "/admin/mis-horarios", label: "Mis horarios", icon: "medicos" } },
+      { rule: "clinica.escribir", item: { href: "/admin/plantillas", label: "Plantillas", icon: "plantillas" } },
+      { rule: "clinica.escribir", item: { href: "/admin/mi-firma", label: "Mi firma", icon: "firma" } },
       // Médicos ya no tiene ítem propio: se crean desde Ajustes → Roles de la ONG (rol Médico).
     ],
   },
@@ -30,11 +33,6 @@ const SECTIONS: Section[] = [
     label: "Club",
     entries: [
       { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/socios", label: "Socios", icon: "socios" } },
-      {
-        rule: ["expedientes.todos", "expedientes.propios"],
-        item: { href: "/admin/expedientes", label: "Expedientes", icon: "expedientes", badge: "expedientes" },
-      },
-      { rule: "dispensario", item: { href: "/admin/dispensario", label: "Dispensario", icon: "dispensario" } },
       { rule: "catalogo", item: { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo" } },
     ],
   },

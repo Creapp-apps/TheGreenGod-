@@ -1,28 +1,92 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+
+/** Movimiento único de todos los paneles del sistema (entrada y salida). */
+export const SLIDE_OVER_TRANSITION = { type: "tween", duration: 0.34, ease: [0.22, 1, 0.36, 1] } as const;
 
 /**
- * Modal que entra deslizándose desde abajo hasta el centro (con fade del fondo) y sale igual.
- * `children` recibe `requestClose`: usalo para cerrar con animación; `onClose` se llama al terminar la salida.
+ * Panel lateral: fondo que se oscurece + panel que entra deslizándose desde la derecha.
+ * Se monta dentro de <AnimatePresence> (lo hace AnimatedModal, o el padre si maneja la presencia).
+ */
+export function SlideOverPanel({
+  label,
+  labelledBy,
+  role = "dialog",
+  maxWidth = "max-w-md",
+  busy = false,
+  onBackdrop,
+  children,
+}: {
+  label?: string;
+  labelledBy?: string;
+  role?: "dialog" | "alertdialog";
+  maxWidth?: string;
+  busy?: boolean;
+  onBackdrop: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="fixed inset-0 z-[80]">
+      <motion.div
+        aria-hidden="true"
+        className="absolute inset-0 bg-black/40"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.25 }}
+        onClick={() => !busy && onBackdrop()}
+      />
+      <motion.div
+        role={role}
+        aria-modal="true"
+        aria-label={label}
+        aria-labelledby={labelledBy}
+        className={`absolute right-0 top-0 h-full w-full ${maxWidth} overflow-y-auto bg-white shadow-2xl`}
+        initial={{ x: "100%" }}
+        animate={{ x: 0 }}
+        exit={{ x: "100%" }}
+        transition={SLIDE_OVER_TRANSITION}
+      >
+        {children}
+      </motion.div>
+    </div>
+  );
+}
+
+/**
+ * Diálogo del panel: siempre un slide-in lateral (criterio global). `children` recibe `requestClose`:
+ * usalo para cerrar con animación; `onClose` se llama al terminar la salida.
  */
 export function AnimatedModal({
   onClose,
   label,
-  maxWidth = "max-w-lg",
+  role = "dialog",
+  maxWidth = "max-w-md",
   busy = false,
   children,
 }: {
   onClose: () => void;
   label: string;
+  role?: "dialog" | "alertdialog";
   maxWidth?: string;
   busy?: boolean;
-  children: (requestClose: () => void) => ReactNode;
+  children: (requestClose: (after?: unknown) => void) => ReactNode;
 }) {
-  const reduce = useReducedMotion();
   const [open, setOpen] = useState(true);
-  const requestClose = useCallback(() => setOpen(false), []);
+  // `after` (opcional) corre cuando la salida terminó: sirve para borrar/refrescar sin cortar la animación.
+  const [after, setAfter] = useState<(() => void) | null>(null);
+  const requestClose = useCallback((cb?: unknown) => {
+    // Como onClick recibe el evento: solo cuenta si es una función.
+    if (typeof cb === "function") setAfter(() => cb as () => void);
+    setOpen(false);
+  }, []);
+
+  const handleExit = useCallback(() => {
+    onClose();
+    after?.();
+  }, [onClose, after]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -33,33 +97,15 @@ export function AnimatedModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [busy]);
 
-  const y = reduce ? 0 : 36;
   return (
-    <AnimatePresence onExitComplete={onClose}>
-      {open && (
-        <motion.div
-          key="backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={label}
-          className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/45 p-4 sm:items-center"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
-          onClick={(e) => e.target === e.currentTarget && !busy && setOpen(false)}
-        >
-          <motion.div
-            className={`w-full ${maxWidth} rounded-xl bg-white shadow-2xl`}
-            initial={{ opacity: 0, y, scale: reduce ? 1 : 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: reduce ? 0 : 20, scale: reduce ? 1 : 0.98 }}
-            transition={{ type: "spring", stiffness: 380, damping: 34, mass: 0.9 }}
-          >
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence onExitComplete={handleExit}>
+        {open && (
+          <SlideOverPanel key="panel" label={label} role={role} maxWidth={maxWidth} busy={busy} onBackdrop={requestClose}>
             {children(requestClose)}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </SlideOverPanel>
+        )}
+      </AnimatePresence>
+    </MotionConfig>
   );
 }

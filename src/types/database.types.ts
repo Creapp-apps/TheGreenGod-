@@ -145,6 +145,122 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"clinical_admissions": {
+                  Row: {
+                    "baseline_pain_avg": number | null,"baseline_pain_worst": number | null,"baseline_qol": number | null,"created_at": string,"created_by": string | null,"diagnosis": string | null,"id": string,"medications": string | null,"member_id": string,"notes": string | null,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "baseline_pain_avg"?: number | null,"baseline_pain_worst"?: number | null,"baseline_qol"?: number | null,"created_at"?: string,"created_by"?: string | null,"diagnosis"?: string | null,"id"?: string,"medications"?: string | null,"member_id": string,"notes"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "baseline_pain_avg"?: number | null,"baseline_pain_worst"?: number | null,"baseline_qol"?: number | null,"created_at"?: string,"created_by"?: string | null,"diagnosis"?: string | null,"id"?: string,"medications"?: string | null,"member_id"?: string,"notes"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "clinical_admissions_member_fk"
+      columns: ["tenant_id", "member_id"]
+isOneToOne: true
+      referencedRelation: "members"
+      referencedColumns: ["tenant_id", "id"]
+    },{
+      foreignKeyName: "clinical_admissions_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"clinical_documents": {
+                  Row: {
+                    "body": string,"created_at": string,"created_by": string | null,"doctor_id": string | null,"id": string,"issued_on": string,"kind": string,"member_id": string,"tenant_id": string,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"id"?: string,"issued_on"?: string,"kind": string,"member_id": string,"tenant_id"?: string,"title": string
+                  }
+                  Update: {
+                    "body"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"id"?: string,"issued_on"?: string,"kind"?: string,"member_id"?: string,"tenant_id"?: string,"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "clinical_documents_doctor_fk"
+      columns: ["tenant_id", "doctor_id"]
+isOneToOne: false
+      referencedRelation: "doctors"
+      referencedColumns: ["tenant_id", "id"]
+    },{
+      foreignKeyName: "clinical_documents_member_fk"
+      columns: ["tenant_id", "member_id"]
+isOneToOne: false
+      referencedRelation: "members"
+      referencedColumns: ["tenant_id", "id"]
+    },{
+      foreignKeyName: "clinical_documents_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"clinical_evolutions": {
+                  Row: {
+                    "adverse_effects": string | null,"ai_summary": Json | null,"attachments": Json,"created_at": string,"created_by": string | null,"doctor_id": string | null,"edit_history": Json,"eva_score": number | null,"evolved_on": string,"id": string,"improvement_percent": number | null,"member_id": string,"next_follow_up_on": string | null,"notes": string | null,"template_data": Json,"template_id": string | null,"tenant_id": string,"title": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adverse_effects"?: string | null,"ai_summary"?: Json | null,"attachments"?: Json,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"edit_history"?: Json,"eva_score"?: number | null,"evolved_on"?: string,"id"?: string,"improvement_percent"?: number | null,"member_id": string,"next_follow_up_on"?: string | null,"notes"?: string | null,"template_data"?: Json,"template_id"?: string | null,"tenant_id"?: string,"title": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "adverse_effects"?: string | null,"ai_summary"?: Json | null,"attachments"?: Json,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"edit_history"?: Json,"eva_score"?: number | null,"evolved_on"?: string,"id"?: string,"improvement_percent"?: number | null,"member_id"?: string,"next_follow_up_on"?: string | null,"notes"?: string | null,"template_data"?: Json,"template_id"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "clinical_evolutions_doctor_fk"
+      columns: ["tenant_id", "doctor_id"]
+isOneToOne: false
+      referencedRelation: "doctors"
+      referencedColumns: ["tenant_id", "id"]
+    },{
+      foreignKeyName: "clinical_evolutions_member_fk"
+      columns: ["tenant_id", "member_id"]
+isOneToOne: false
+      referencedRelation: "members"
+      referencedColumns: ["tenant_id", "id"]
+    },{
+      foreignKeyName: "clinical_evolutions_template_fk"
+      columns: ["tenant_id", "template_id"]
+isOneToOne: false
+      referencedRelation: "clinical_templates"
+      referencedColumns: ["tenant_id", "id"]
+    },{
+      foreignKeyName: "clinical_evolutions_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"clinical_templates": {
+                  Row: {
+                    "active": boolean,"body": string | null,"created_at": string,"created_by": string | null,"description": string | null,"fields": Json,"id": string,"kind": string,"name": string,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"body"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"fields"?: Json,"id"?: string,"kind": string,"name": string,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "active"?: boolean,"body"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"fields"?: Json,"id"?: string,"kind"?: string,"name"?: string,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "clinical_templates_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"consents": {
                   Row: {
                     "accepted_at": string,"contact_id": string | null,"id": string,"kind": string,"tenant_id": string,"text_version": string | null
@@ -321,14 +437,14 @@ isOneToOne: false
                   ]
                 },"doctors": {
                   Row: {
-                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"tenant_id": string,"updated_at": string
+                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"signature_path": string | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

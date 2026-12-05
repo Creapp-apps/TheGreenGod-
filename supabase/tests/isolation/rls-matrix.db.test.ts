@@ -17,7 +17,7 @@ const B = TENANTS.B.id;
 const C = TENANTS.C.id;
 
 /** Tablas sin política permisiva para `authenticated`: solo las usa el servidor (service_role). El presidente no las ve. */
-const SERVER_ONLY_TABLES = ["asociacion_borradores", "public_submissions"];
+const SERVER_ONLY_TABLES = ["asociacion_borradores", "clinical_admissions", "clinical_documents", "clinical_evolutions", "clinical_templates", "public_submissions"];
 
 let db: Client;
 let seeded: Seeded;

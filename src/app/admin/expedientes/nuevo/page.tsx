@@ -28,9 +28,9 @@ export default async function NuevoExpedientePage() {
   return (
     <div className="max-w-2xl space-y-4">
       <Link href="/admin/expedientes" className="text-sm text-neutral-500 hover:underline">
-        ← Expedientes
+        ← Trámites REPROCANN
       </Link>
-      <h1 className="text-lg font-semibold">Nuevo expediente</h1>
+      <h1 className="text-lg font-semibold">Nuevo trámite REPROCANN</h1>
       <CaseForm
         doctors={doctors.map((d) => ({ id: d.id, label: d.full_name }))}
         members={members.map((m) => ({ id: m.id, label: `${m.last_name}, ${m.first_name}` }))}

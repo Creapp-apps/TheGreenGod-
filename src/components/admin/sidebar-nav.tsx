@@ -17,6 +17,8 @@ import {
   Receipt,
   ShoppingCart,
   Wallet,
+  ClipboardList,
+  PenLine,
   type LucideIcon,
 } from "lucide-react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
@@ -37,6 +39,8 @@ const ICONS: Record<string, LucideIcon> = {
   cuotas: Receipt,
   insumos: Boxes,
   compras: ShoppingCart,
+  plantillas: ClipboardList,
+  firma: PenLine,
 };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" };
