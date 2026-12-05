@@ -91,6 +91,15 @@ export async function uploadExport(tenantId: string, name: string, body: Uint8Ar
   return full;
 }
 
+/** Borra exportaciones concretas de `platform-exports/<tenantId>/` (limpieza de una exportación fallida). */
+export async function removeExportObjects(tenantId: string, paths: string[]): Promise<void> {
+  assertScope(EXPORTS_BUCKET, tenantId);
+  for (const p of paths) assertStoragePath(tenantId, p);
+  if (paths.length === 0) return;
+  const { error } = await createPlatformClient().storage.from(EXPORTS_BUCKET).remove(paths);
+  if (error) throw new Error("storage-admin: remove falló");
+}
+
 /** URL firmada de una exportación. */
 export async function signExport(tenantId: string, path: string, ttlSec: number): Promise<string> {
   assertScope(EXPORTS_BUCKET, tenantId);

@@ -23,7 +23,7 @@
 2. Confidencialidad: el personal de MiONG con acceso está obligado a guardar secreto.
 3. Medidas de seguridad (punto 5).
 4. No contratar subencargados fuera de los listados en el punto 4 sin aviso previo a la ONG `[plazo de aviso: a definir]` y posibilidad de oponerse.
-5. Asistir a la ONG para atender los derechos de acceso, rectificación y supresión de las personas, con las herramientas del sistema (por ejemplo, la exportación de datos).
+5. Asistir a la ONG para atender los derechos de acceso, rectificación y supresión de las personas, con las herramientas del sistema (por ejemplo, la exportación de datos: hoy hasta 1 GB de archivos por exportación, en partes de hasta 100 MB; para volúmenes mayores, exportación a medida por el equipo técnico).
 6. Facilitar la información necesaria para demostrar el cumplimiento y permitir auditorías razonables `[alcance y frecuencia: a definir]`.
 7. Acceso de soporte: solo con **habilitación expresa de la ONG**, de solo lectura, por un máximo de 60 minutos por concesión, con motivo, auditado y visible para la ONG. El diagnóstico **no muestra registros de negocio** (socios, pacientes, finanzas).
 

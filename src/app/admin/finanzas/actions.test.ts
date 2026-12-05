@@ -9,6 +9,7 @@ vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async () => ({ id:
 type Sel = { table: string; cols: string; limit?: number };
 const selects: Sel[] = [];
 let movements: Record<string, unknown>[] = [];
+let rpcFails = false;
 const rpcCalls: string[] = [];
 
 vi.mock("@/lib/tenant/db", () => ({
@@ -48,6 +49,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
     rpc: async (fn: string) => {
       rpcCalls.push(fn);
+      if (rpcFails) return { data: null, error: { code: "XX000" } };
       return { data: [{ account_id: "c1", balance: "1234.5" }, { account_id: "c2", balance: -10 }], error: null };
     },
   }),
@@ -59,6 +61,7 @@ beforeEach(() => {
   selects.length = 0;
   rpcCalls.length = 0;
   movements = [];
+  rpcFails = false;
 });
 
 describe("getCaja", () => {
@@ -81,5 +84,12 @@ describe("getCaja", () => {
     expect(r.truncated).toBe(true);
     expect(selects.find((s) => s.table === "finance_movements")!.limit).toBe(201); // nunca trae los 5000
     expect(r.accounts.map((a) => a.balance)).toEqual([1234.5, -10]); // vienen de SQL, no de la lista truncada
+  });
+
+  test("si falla la RPC de saldos no se muestra $0: balance null (no disponible)", async () => {
+    rpcFails = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await getCaja();
+    expect(r.accounts.map((a) => a.balance)).toEqual([null, null]);
   });
 });

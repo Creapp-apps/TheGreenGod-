@@ -111,7 +111,7 @@ function ExportForm({ tenant }: { tenant: TenantDetail }) {
   return (
     <form action={action} className="grid gap-2">
       <input type="hidden" name="tenantId" value={tenant.id} />
-      <p className="text-sm text-pub-muted">Genera ZIPs de hasta 100 MB con las tablas y los archivos de la ONG (sin secretos). Los enlaces duran 24 horas.</p>
+      <p className="text-sm text-pub-muted">Genera ZIPs de hasta 100 MB con las tablas y los archivos de la ONG (sin secretos), hasta 1 GB en total. Los enlaces duran 24 horas.</p>
       <Button type="submit" disabled={pending}>
         {pending ? "Exportando..." : "Exportar datos"}
       </Button>

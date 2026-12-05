@@ -27,7 +27,8 @@ async function db() {
 type Result = { ok: boolean; error?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type Account = { id: string; name: string; kind: string; balance: number };
+/** `balance` es null si los saldos no se pudieron calcular: la pantalla muestra "no disponible", nunca un $0 inventado. */
+export type Account = { id: string; name: string; kind: string; balance: number | null };
 export type Category = { id: string; name: string; kind: "ingreso" | "egreso"; system: boolean; active: boolean };
 export type Movement = {
   id: string;
@@ -79,7 +80,7 @@ export async function getCaja(f: CajaFilters = {}): Promise<{ accounts: Account[
   const balances = new Map(((bal.data ?? []) as { account_id: string; balance: number | string }[]).map((r) => [r.account_id, Math.round(Number(r.balance) * 100) / 100]));
 
   return {
-    accounts: ((accs.data ?? []) as { id: string; name: string; kind: string }[]).map((a) => ({ id: a.id, name: a.name, kind: a.kind, balance: balances.get(a.id) ?? 0 })),
+    accounts: ((accs.data ?? []) as { id: string; name: string; kind: string }[]).map((a) => ({ id: a.id, name: a.name, kind: a.kind, balance: bal.error ? null : (balances.get(a.id) ?? 0) })),
     categories: (cats.data ?? []) as Category[],
     movements: rows.slice(0, LIMIT).map((r) => {
       const m = one(r.member);

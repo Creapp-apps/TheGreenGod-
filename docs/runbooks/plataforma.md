@@ -42,7 +42,7 @@ Desde **ONG → detalle → Controles**; siempre con motivo (mínimo 20 caracter
 
 ## Exportar los datos de una ONG
 
-**ONG → detalle → Exportar** (solo `owner`). Genera un ZIP con un CSV por tabla de la ONG y los archivos de sus cinco buckets en `platform-exports/<id>/<fecha>.zip` y devuelve una URL firmada de 24 h; queda auditado. Las columnas con `hash`, `secret`, `password`, `token`, `webhook_key`, `encrypted` o `api_key` en el nombre no se exportan. Límites: ~200 MB en total (`export_too_large`: partirla a mano o pedir la F7) y no se exporta una ONG ya purgada o con la purga habilitada. Entregar el archivo a la ONG por un canal seguro **antes** de que venza la retención.
+**ONG → detalle → Exportar** (solo `owner`). Genera uno o más ZIP de hasta 100 MB (un CSV por tabla de la ONG, nunca partido, y los archivos de sus cinco buckets repartidos) en `platform-exports/<id>/<fecha>-parte-NN.zip` y devuelve una URL firmada de 24 h por parte; queda auditado (una entrada por parte). Si falla a mitad de camino, se borran las partes ya subidas y se audita `tenant.export.failed`. Las columnas con `hash`, `secret`, `password`, `token`, `webhook_key`, `encrypted` o `api_key` en el nombre no se exportan. Límites: 1 GB de archivos en total (`export_too_large`: pedir una exportación a medida; la función corta a los 300 s), ningún archivo de más de ~99 MB (no se puede partir) y el CSV de una tabla se arma entero en memoria y no se exporta una ONG ya purgada o con la purga habilitada. Entregar el archivo a la ONG por un canal seguro **antes** de que venza la retención.
 
 ## Línea de tiempo de la purga
 
@@ -98,7 +98,7 @@ Sin infraestructura compartida (sin Redis). Cada instancia de Vercel tiene su ca
 
 ## Qué no cubre esta guía todavía
 
-Cobro (P1), cupos de staff, socios y almacenamiento, lectura de registros de negocio por soporte y exportación de ONG grandes (>200 MB): F7.
+Cobro (P1), cupos de staff, socios y almacenamiento, lectura de registros de negocio por soporte y exportación de ONG de más de 1 GB: a medida.
 
 ## Runbooks de la Fase 7
 

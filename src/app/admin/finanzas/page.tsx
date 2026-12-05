@@ -13,7 +13,8 @@ const fmtDate = (iso: string) => iso.split("-").reverse().join("/");
 export default async function CajaPage({ searchParams }: { searchParams: Promise<CajaFilters> }) {
   const f = await searchParams;
   const { accounts, categories, movements, truncated } = await getCaja(f);
-  const total = accounts.reduce((s, a) => s + a.balance, 0);
+  const balancesOk = accounts.every((a) => a.balance !== null);
+  const total = accounts.reduce((s, a) => s + (a.balance ?? 0), 0);
 
   const qs = (patch: Partial<CajaFilters>) => {
     const p = new URLSearchParams();
@@ -28,12 +29,12 @@ export default async function CajaPage({ searchParams }: { searchParams: Promise
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-neutral-200 bg-white p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Total</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums">{formatMoney(total)}</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{balancesOk ? formatMoney(total) : "No disponible"}</p>
         </div>
         {accounts.map((a) => (
           <Link key={a.id} href={qs({ account: f.account === a.id ? undefined : a.id })} className={cn("rounded-lg border bg-white p-4 hover:border-neutral-400", f.account === a.id ? "border-neutral-900" : "border-neutral-200")}>
             <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">{a.name}</p>
-            <p className={cn("mt-1 text-2xl font-semibold tabular-nums", a.balance < 0 && "text-red-600")}>{formatMoney(a.balance)}</p>
+            <p className={cn("mt-1 text-2xl font-semibold tabular-nums", a.balance !== null && a.balance < 0 && "text-red-600")}>{a.balance === null ? "No disponible" : formatMoney(a.balance)}</p>
           </Link>
         ))}
       </div>

@@ -60,16 +60,23 @@ describe("handleMetaPost", () => {
   test("integración nula -> 404", async () => {
     expect((await handleMetaPost(post(body("1111"), "sha256=00"), null)).status).toBe(404);
   });
-  test("webhook con cuerpo de 2 MB responde 413 sin firmar (ni parsear, ni alertar)", async () => {
-    const raw = "x".repeat(2 * 1024 * 1024);
+  test("webhook con cuerpo de 5 MB responde 413 sin firmar (ni parsear, ni alertar)", async () => {
+    const raw = "x".repeat(5 * 1024 * 1024);
     const r = await handleMetaPost(post(raw, sign(raw, A.creds.appSecret)), A);
     expect(r.status).toBe(413);
     expect(handleEvent).not.toHaveBeenCalled();
     expect(raiseTenantAlert).not.toHaveBeenCalled();
     // aunque la firma sea inválida: el tope va primero
     expect((await handleMetaPost(post(raw, "sha256=00"), A)).status).toBe(413);
-    // cerca del tope (900 KB) sigue el camino normal: firma inválida -> 401
-    expect((await handleMetaPost(post("y".repeat(900_000), "sha256=00"), A)).status).toBe(401);
+    // un lote legítimo de 3 MB pasa el tope: firma inválida -> 401 (no 413)
+    expect((await handleMetaPost(post("y".repeat(3 * 1024 * 1024), "sha256=00"), A)).status).toBe(401);
+  });
+  test("cuerpo de 3 MB con firma válida se procesa (200)", async () => {
+    const pad = "z".repeat(3 * 1024 * 1024);
+    const raw = JSON.stringify({ object: "whatsapp_business_account", entry: [entry("1111", pad)] });
+    const r = await handleMetaPost(post(raw, sign(raw, A.creds.appSecret)), A);
+    expect(r.status).toBe(200);
+    expect(handleEvent).toHaveBeenCalledTimes(1);
   });
   test("firma de A sobre la URL de B -> 401", async () => {
     const raw = body("2222");

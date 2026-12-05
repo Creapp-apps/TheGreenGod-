@@ -1,5 +1,8 @@
-/** Tope de cuerpo de los webhooks públicos (Meta manda JSON chico; un cuerpo mayor es un abuso o un error). */
-export const WEBHOOK_BODY_MAX_BYTES = 1_000_000;
+/**
+ * Tope de cuerpo de los webhooks públicos. WhatsApp Cloud puede mandar lotes de hasta ~3 MB: con un tope menor Meta recibiría
+ * 413, reintentaría y terminaría descartando mensajes reales. 4 MB deja margen y sigue siendo barato (se corta antes del HMAC).
+ */
+export const WEBHOOK_BODY_MAX_BYTES = 4_000_000;
 
 export type CappedBody = { ok: true; text: string } | { ok: false };
 

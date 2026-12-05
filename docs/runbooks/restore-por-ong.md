@@ -31,14 +31,15 @@ El error `schema "public" already exists` es esperado y benigno. Anotar la caden
 
 El orden sale de `purge_tenant_rows` (`supabase/migrations/0048_platform_core.sql`): la purga borra hijos antes que padres; para insertar se usa el **orden inverso**. La lista vigente es el arreglo `ordered` de esa función; leerla ahí antes de cada restauración, porque cambia cuando se suman tablas.
 
-1. Por cada tabla de la lista, de la última a la primera (padres primero), exportar las filas de la ONG de la temporal:
+1. Por cada tabla de la lista, de la última a la primera (padres primero), exportar las filas de la ONG de la temporal (**`tenants` filtra por `id`, no por `tenant_id`**: `where id = '<TENANT_ID>'`):
    ```bash
    psql "$TEMP_URL" -c "\copy (select * from public.<tabla> where tenant_id = '<TENANT_ID>') to '<tabla>.csv' csv header"
    ```
 2. Si se recupera solo lo que falta (la ONG sigue viva), cargar a una tabla de paso e insertar con `on conflict do nothing`; si hay que reemplazar, borrar antes en orden de dependencias (hijos primero) **solo** las filas de esa `tenant_id` y dentro de una transacción (`begin; ... commit;`).
-3. Restaurar **sin** estas tablas, que dependen de usuarios de Auth (siguiente sección): `profiles`, `tenant_users`, `password_resets`, `login_throttle`.
-4. No restaurar `tenant_integrations` salvo que sea necesario: los secretos están cifrados con `INTEGRATIONS_KEK_<n>` y atados a la ONG; si se restauran filas de un respaldo anterior a una rotación de KEK, la versión vieja de la clave tiene que seguir cargada (`rotacion-claves.md`). Lo más simple es que la Presidencia vuelva a cargar las credenciales en Ajustes → Integraciones.
-5. Los triggers de inmutabilidad (finanzas, `guard_last_presidente`) pueden frenar inserciones; solo la purga los saltea (`app.tenant_purge`). Si frenan, no desactivarlos: restaurar en el orden correcto y consultar antes de forzar nada.
+3. **Aviso (usuarios recreados):** si los usuarios de Auth se recrean, tendrán ids nuevos y las columnas con clave foránea a `profiles` (`created_by`, etc.) harán fallar el insert porque los ids viejos ya no existen: dejar esas columnas en null o mapear los ids viejos a los nuevos antes de cargar.
+4. Restaurar **sin** estas tablas, que dependen de usuarios de Auth (siguiente sección): `profiles`, `tenant_users`, `password_resets`, `login_throttle`.
+5. No restaurar `tenant_integrations` salvo que sea necesario: los secretos están cifrados con `INTEGRATIONS_KEK_<n>` y atados a la ONG; si se restauran filas de un respaldo anterior a una rotación de KEK, la versión vieja de la clave tiene que seguir cargada (`rotacion-claves.md`). Lo más simple es que la Presidencia vuelva a cargar las credenciales en Ajustes → Integraciones.
+6. Los triggers de inmutabilidad (finanzas, `guard_last_presidente`) pueden frenar inserciones; solo la purga los saltea (`app.tenant_purge`). Si frenan, no desactivarlos: restaurar en el orden correcto y consultar antes de forzar nada.
 
 ## Paso 3: Storage por prefijo
 

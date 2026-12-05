@@ -6,19 +6,23 @@ import { TENANT_TABLES } from "@/lib/tenant/db";
 import { recordAudit } from "./audit";
 import { can } from "./capability-table";
 import type { Actor } from "./admin";
-import { downloadObject, listObjects, signExport, TENANT_BUCKETS, uploadExport } from "./storage-admin";
+import { downloadObject, listObjects, removeExportObjects, signExport, TENANT_BUCKETS, uploadExport } from "./storage-admin";
 
 // Exportación de los datos de una ONG (portabilidad antes de la baja): ZIPs de hasta 100 MB con un CSV por tabla de ONG
 // (más `tenants` y `tenant_users`; nunca partido entre ZIPs) y los archivos de los 5 buckets repartidos entre las partes.
 // Se escribe en streaming (fflate `Zip`): solo vive en memoria la parte en curso, que se sube y se descarta antes de armar la siguiente. NUNCA incluye secretos ni hashes (`secrets_encrypted`, `token_hash`,
 // `*_hash`, `webhook_key`, contraseñas) ni datos de Auth: las columnas sensibles se descartan por nombre en TODAS las tablas.
-// Cada parte se sube a `platform-exports/<tenantId>/<fecha>-parte-NN.zip` (bucket privado) y se entrega por URL firmada de 24 h.
+// Si algo falla, se borran las partes ya subidas. Cada parte se sube a `platform-exports/<tenantId>/<fecha>-parte-NN.zip` (bucket privado) y se entrega por URL firmada de 24 h.
 
 export const EXPORT_URL_TTL_SEC = 24 * 3600;
 /** Tamaño máximo de cada ZIP. */
 export const EXPORT_PART_BYTES = 100 * 1024 * 1024;
-/** Tope total (archivos de Storage) de una exportación; configurable por llamada con `opts.maxTotalBytes`. */
-export const EXPORT_MAX_TOTAL_BYTES = 5 * 1024 * 1024 * 1024;
+/**
+ * Tope total (archivos de Storage) de una exportación; configurable por llamada con `opts.maxTotalBytes`.
+ * 1 GB entra en `maxDuration = 300` (página del detalle de la ONG) suponiendo ~10 MB/s sostenidos entre bajar, comprimir y
+ * subir (1 GB ≈ 100 s, con margen 3x para tablas y firmas). Subir este tope exige subir también `maxDuration` (Fluid: hasta 800 s).
+ */
+export const EXPORT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
 const MB = 1024 * 1024;
 /** Margen para el directorio central y el cierre del ZIP. */
 const PART_RESERVE = 1 * MB;
@@ -26,7 +30,7 @@ const CHUNK = 1 * MB;
 
 /** Error con mensaje listo para mostrar (es-AR). */
 export class ExportError extends Error {
-  constructor(readonly code: "export_too_large" | "tenant_purged", message: string) {
+  constructor(readonly code: "export_too_large" | "tenant_purged" | "export_part_overflow", message: string) {
     super(message);
     this.name = "ExportError";
   }
@@ -70,6 +74,8 @@ export function toCsv(rows: Row[]): string {
   return "﻿" + lines.join("\r\n") + "\r\n";
 }
 
+// Limitación conocida: el CSV de UNA tabla se arma entero en memoria antes de entrar al ZIP (hace falta saber su tamaño para
+// decidir en qué parte cae sin partirlo). Solo se retiene una tabla a la vez; con los topes de una ONG piloto alcanza.
 async function readTable(table: string, tenantId: string): Promise<Row[]> {
   const db = createPlatformClient();
   const out: Row[] = [];
@@ -162,6 +168,7 @@ export async function exportTenant(
 
   const at = now();
   const base = stamp(at);
+  const uploadedPaths: string[] = [];
   const parts: ExportPart[] = [];
   let part = new PartWriter();
   const tablesNames = [...TENANT_TABLES, ...Object.keys(EXTRA_TABLES)];
@@ -172,9 +179,12 @@ export async function exportTenant(
   const flush = async () => {
     if (part.entries === 0) return;
     const blob = part.finish();
-    if (blob.size > partLimit) throw new Error("export_part_overflow");
+    if (blob.size > partLimit) {
+      throw new ExportError("export_part_overflow", "Una de las partes de la exportación superó los 100 MB (una tabla muy grande). Pedí una exportación a medida al equipo técnico.");
+    }
     const name = `${base}-parte-${String(parts.length + 1).padStart(2, "0")}.zip`;
     const path = await uploadExport(tenantId, name, blob);
+    uploadedPaths.push(path);
     const signedUrl = await signExport(tenantId, path, EXPORT_URL_TTL_SEC);
     parts.push({ path, bytes: blob.size, signedUrl });
     await recordAudit({ actor, tenantId, action: "tenant.export", meta: { part: parts.length, bytes: blob.size, tables: part.tables, files: part.files } });
@@ -187,15 +197,23 @@ export async function exportTenant(
     else part.files++;
   };
 
-  for (const table of tablesNames) {
-    await place(`tablas/${table}.csv`, strToU8(toCsv(await readTable(table, tenantId))), true);
-    tablesDone++;
+  try {
+    for (const table of tablesNames) {
+      await place(`tablas/${table}.csv`, strToU8(toCsv(await readTable(table, tenantId))), true);
+      tablesDone++;
+    }
+    for (const { bucket, path: full } of listed) {
+      const bytes = await downloadObject(bucket, tenantId, full);
+      await place(`archivos/${bucket}/${full.slice(tenantId.length + 1)}`, bytes, false); // ya vienen comprimidos (imágenes, PDF)
+      filesDone++;
+    }
+    await flush();
+  } catch (e) {
+    // Falló después de subir partes (o durante): se borran las ya subidas (a mejor esfuerzo) para no dejar enlaces ni archivos huérfanos, y se audita.
+    let cleaned = true;
+    if (uploadedPaths.length > 0) cleaned = await removeExportObjects(tenantId, uploadedPaths).then(() => true, () => false);
+    await recordAudit({ actor, tenantId, action: "tenant.export.failed", meta: { parts_uploaded: uploadedPaths.length, cleaned, reason: e instanceof ExportError ? e.code : "error" } }).catch(() => {});
+    throw e;
   }
-  for (const { bucket, path: full } of listed) {
-    const bytes = await downloadObject(bucket, tenantId, full);
-    await place(`archivos/${bucket}/${full.slice(tenantId.length + 1)}`, bytes, false); // ya vienen comprimidos (imágenes, PDF)
-    filesDone++;
-  }
-  await flush();
   return { parts, expiresAt: new Date(at.getTime() + EXPORT_URL_TTL_SEC * 1000).toISOString(), tables: tablesDone, files: filesDone };
 }

@@ -45,12 +45,16 @@ const events: string[] = [];
 let fileCount = 1;
 let fileSize = 10;
 let dlFill = 0;
+let failDownloadAt = 0; // n-ésima descarga que falla (0 = ninguna)
+let dlCount = 0;
+const removed: string[][] = [];
 vi.mock("./storage-admin", () => ({
   TENANT_BUCKETS: ["landing-media", "org-documents"],
   listObjects: async (bucket: string) =>
     bucket === "org-documents" ? Array.from({ length: fileCount }, (_, i) => ({ path: `${A}/dir/a${i}.pdf`, size: fileCount === 1 ? bigSize : fileSize })) : [],
   downloadObject: async (_b: string, _t: string, path: string) => {
     events.push(`dl:${path.split("/").pop()}`);
+    if (failDownloadAt && ++dlCount === failDownloadAt) throw new Error("storage-admin: download falló");
     return fileCount === 1 ? new Uint8Array([1, 2, 3]) : new Uint8Array(fileSize).fill(++dlFill % 250);
   },
   uploadExport: async (_t: string, name: string, body: Uint8Array | Blob) => {
@@ -61,6 +65,7 @@ vi.mock("./storage-admin", () => ({
     uploads.push({ name, size: uploaded.length, isBlob: body instanceof Blob, entries });
     return `${A}/${name}`;
   },
+  removeExportObjects: async (_t: string, paths: string[]) => void removed.push(paths),
   signExport: async (_t: string, p: string, ttl: number) => `https://signed/${p}?ttl=${ttl}`,
 }));
 const recordAudit = vi.fn(async (..._a: unknown[]) => {});
@@ -75,6 +80,9 @@ beforeEach(() => {
   fileCount = 1;
   fileSize = 10;
   dlFill = 0;
+  failDownloadAt = 0;
+  dlCount = 0;
+  removed.length = 0;
   tenantRow = { id: A, status: "suspended", purge_after: null, purged_at: null };
   bigSize = 10;
   filter.length = 0;
@@ -115,9 +123,9 @@ describe("exportTenant", () => {
 });
 
 describe("límites", () => {
-  test("rechaza con un mensaje es-AR si los archivos superan el tope total (5 GB por defecto, configurable), sin bajar ni subir nada", async () => {
-    bigSize = 5 * 1024 * 1024 * 1024 + 1;
-    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large", message: expect.stringContaining("5 GB") });
+  test("rechaza con un mensaje es-AR si los archivos superan el tope total (1 GB por defecto, configurable), sin bajar ni subir nada", async () => {
+    bigSize = 1024 * 1024 * 1024 + 1;
+    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large", message: expect.stringContaining("1 GB") });
     bigSize = 150 * 1024 * 1024;
     await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large" }); // un solo archivo no entra en una parte de 100 MB
     bigSize = 3 * 1024 * 1024;
@@ -149,6 +157,25 @@ describe("límites", () => {
     expect(csvs).toHaveLength(out.tables);
     expect(new Set(csvs).size).toBe(csvs.length); // ninguno repetido ni partido
     expect(uploads.flatMap((u) => u.entries.filter((n) => n.startsWith("archivos/")))).toHaveLength(4);
+  });
+
+  test("si falla después de subir la primera parte: se borran las partes subidas y se audita la falla", async () => {
+    fileCount = 25;
+    fileSize = 10 * 1024 * 1024;
+    failDownloadAt = 15; // la parte 1 (9 archivos) ya subió; falla en la parte 2
+    await expect(exportTenant(owner, A, () => new Date("2026-12-05T10:00:00Z"))).rejects.toThrow("download");
+    expect(uploads).toHaveLength(1);
+    expect(removed).toEqual([[`${A}/2026-12-05T10-00-00Z-parte-01.zip`]]);
+    const failed = recordAudit.mock.calls.map((c) => c[0] as { action: string; meta: Record<string, unknown> }).find((c) => c.action === "tenant.export.failed");
+    expect(failed?.meta).toMatchObject({ parts_uploaded: 1, cleaned: true });
+  });
+
+  test("falla sin partes subidas: no hay nada que borrar, igual se audita", async () => {
+    fileCount = 3;
+    failDownloadAt = 1;
+    await expect(exportTenant(owner, A)).rejects.toThrow();
+    expect(removed).toEqual([]);
+    expect(recordAudit.mock.calls.some((c) => (c[0] as { action: string }).action === "tenant.export.failed")).toBe(true);
   });
 
   test("la memoria no crece con el tamaño: cada parte se sube (como Blob de trozos) antes de bajar los archivos siguientes", async () => {
