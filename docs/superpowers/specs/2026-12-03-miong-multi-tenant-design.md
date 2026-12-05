@@ -632,3 +632,28 @@ Lista de temas a revisar con un abogado especializado (Argentina). Está redacta
 **Fase 1 terminada (2026-12-03):** migraciones 0026–0033, suite de aislamiento verde, reversa y respaldos ensayados; informe en `docs/superpowers/spikes/FASE-1-INFORME.md`. Pendiente de revisión del responsable.
 
 Cerradas: P1–P10; P3 y P7 confirmadas el 2026-12-03. Abiertas para el responsable: elegir el proveedor de cobro (P1) al diseñar el abono; definir un asesor legal y los entregables de §22.
+
+## 24. Decisiones y estado tras la Fase 4
+
+**Fase 4 terminada (2026-12-04, en local):** migraciones 0043–0045, marca, tema y documentos por ONG; informe de salida en `docs/superpowers/spikes/FASE-4-INFORME.md`. Lo que sigue describe en qué se apartó la implementación del diseño de §9 y qué queda; el resto de la spec no cambia.
+
+**Qué cambió respecto del diseño**
+
+- **Dónde vive la marca:** en la tabla `tenant_branding` (migración 0044), relación 1:1 con la ONG (`tenant_id` como clave), no en columnas de `tenants`. Guarda `display_name` (≤ 80), `tagline` (≤ 160), 11 colores (CHECK de formato hexadecimal) y 4 rutas de imagen (CHECK: dentro de `<tenant_id>/brand/`). Escribe solo el Presidente de la ONG (permiso `marca`); `tenant_service` la lee y escribe por la migración 0045. Sin fila, la ONG usa `BASE_PALETTE` y `tenants.name`; **la creación automática de la fila al dar de alta una ONG es de la F6**.
+- **Logos: PNG, WebP o JPEG, nunca SVG** (riesgo de XSS en un bucket público), hasta 512 KB, con tope de 4096 px de lado y 4 megapíxeles (un PNG con una cabecera de 30000×30000 cabe en 512 KB y agota la memoria al incrustarlo en un PDF). El tipo se decide por la firma de bytes, no por el nombre ni el tipo declarado. El WebP se muestra en la web y los correos pero **no se incrusta en los PDF** (limitación de `pdf-lib`): el PDF sale sin logo. Esto aplica a las ONG; el SVG vectorial de MiONG (P8) sigue pendiente y mientras tanto se usan PNG provisorios.
+- **Contraste:** `fixPalette` corrige automáticamente la paleta (oscurece `primary` contra blanco fijo) y `derivePalette` completa los 11 colores desde 1–2 colores base; el editor de Ajustes → Marca avisa en vivo.
+- **Placeholder del nombre:** `{{ong.name}}` (y los datos de contacto de la ONG) en bot, chat, guías, portada y legales; un placeholder desconocido queda visible sin lanzar, y `{{` dentro de un valor se neutraliza. El test de cero literales (`no-literals`) vigila `src/`.
+- **Todo el servidor por `getTenantDb`:** la migración 0043 sumó los permisos para dispensario, finanzas, expedientes, bandeja y convert, que dejan de usar el cliente de sesión. Quedan solo las RPC con `auth.uid()` en una lista de excepción verificada por AST. Cierra el diferido de la F3.
+- **Plan B por defecto, sin cambios:** `TENANT_DB_MODE=filter` en producción hasta verificar HS256 con `tenant_service` en el hospedado; el plan A se prueba en local (`pnpm e2e:f3` corre los dos).
+- **Dominios y enlaces:** el filtro de dominios sigue como en la F3 (`lookup` solo resuelve `verified`). Los enlaces del bot salen de `getTenantSiteBase` por ONG y fallan cerrado: la variable `SITE_URL` solo vale para TGG heredada y para dev/test.
+- **Límite de cuerpo:** `serverActions.bodySizeLimit` pasó a 12 MB global (riesgo aceptado: lo alcanza solo un Presidente autenticado; el logo se corta a 512 KB dentro de la action).
+- **TGG:** sube su logo a mano desde Ajustes → Marca tras el deploy (sin script de carga); hasta entonces se ve con el isotipo neutro.
+- **Marca de MiONG:** la plataforma usa su propio CSS fijo (`MIONG_BRAND`), no `tenant_branding`.
+- **Fuera de esta fase:** `lang` fijo `es-AR`, `manifest` web (no existe), tipografías fijas de la plataforma.
+
+**Qué sigue**
+
+- **Fase 5** (integraciones, bot y crons por ONG; §10): credenciales de Meta por ONG cifradas, webhook por `webhookKey`, guard del envío legado en `sendReply`, `confirmacion` y el cron de inactividad, crons en fan-out, medición por ONG.
+- **Fase 6:** alta de ONG con fila de `tenant_branding` y contenido por defecto sin datos de TGG; `getCaja` con suma en SQL; minors de dominios.
+- **Fase 7:** endurecimiento, decodificar logos con `sharp`, filtrar caracteres de control en nombre y lema, `allowed_mime_types`/`file_size_limit` por bucket, piloto con una segunda ONG real.
+- Externos: revisión legal de la plantilla de textos (P6), SVG de MiONG (P8).

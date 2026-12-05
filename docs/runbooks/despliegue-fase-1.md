@@ -226,3 +226,32 @@ curl -sS -m 10 -o /dev/null -w '%{http_code} %{time_total}\n' -H "Host: inventad
 ### Lo que NO es de este despliegue
 
 Dispensario, finanzas (salvo insumos), expedientes, bandeja y la conversión de leads siguen con el cliente de sesión y RLS (no usan la clave de servicio): migrarlos a `getTenantDb` exige una migración 0043 con GRANT nuevos para `tenant_service`. El envío por Meta usa credenciales globales de TGG hasta la Fase 5. Ver `FASE-3-INFORME.md`.
+
+## Fase 4 (marca por ONG y módulos a `getTenantDb`: 0043, 0044 y 0045)
+
+La Fase 4 trae tres migraciones: **0043** (nuevos permisos de `tenant_service` para dispensario, finanzas, expedientes, bandeja y conversión de leads, que pasan de cliente de sesión a `getTenantDb`), **0044** (tabla `tenant_branding`, con la fila de TGG sembrada con su paleta histórica) y **0045** (permisos de `tenant_service` sobre `tenant_branding`). El estado ya aplicado en el hospedado está en `estado-hospedado.md` (sección "Fase 4"). Detalle de la fase: `docs/superpowers/spikes/FASE-4-INFORME.md`.
+
+### Orden y ventana
+
+1. **0043, 0044 y 0045 van juntas y en la misma ventana que el código de la Fase 4**, en ese orden (`supabase db push`). No las separes:
+   - Código F4 con la base sin 0043: en plan A (`jwt`) dispensario, finanzas, expedientes, bandeja y convert fallan con "permission denied"; en plan B (`filter`, el modo por defecto) los permisos no aplican porque usa la clave de servicio, pero el código y la base quedan desalineados: no lo dejes así.
+   - Código F4 con la base sin 0044/0045: el sitio sigue funcionando con la marca base (paleta neutra y `tenants.name`; hay un `console.error` en los logs) y **Ajustes → Marca no puede guardar**.
+   - Las tres migraciones solo **suman** (una tabla y permisos), así que el código de la Fase 3 sigue andando con ellas aplicadas; por eso se pueden aplicar antes del deploy si hace falta, pero la marca de TGG no se ve hasta el código nuevo.
+2. Correr `scripts/verify-tenant-migration.sql` → `RESULTADO: PASS (0 FAIL)`.
+3. Variables de entorno: la Fase 4 no agrega ninguna. Sigue valiendo la lista de la Fase 3 (`TENANT_HEADER_SECRET`, `MIONG_ROOT_DOMAIN`, `PLATFORM_HOST`, `TENANT_DB_MODE`, etc.). `SITE_URL` ya no llega a los enlaces del bot de ninguna ONG salvo TGG legado.
+4. **Después del deploy, subir los logos de TGG** (isotipo y logo con nombre, **PNG o JPEG**, hasta 512 KB y 4096 px de lado; hay copias en `docs/brand/tgg/`) desde **Ajustes → Marca**, entrando como Presidente. Hasta entonces TGG se ve con el isotipo neutro y los comprobantes salen sin logo. No se escribió un script de carga (decisión registrada). Los WebP se aceptan, pero no se incrustan en los PDF.
+5. Prueba rápida: la portada de TGG con su nombre y colores; Ajustes → Marca (cambiar un color y ver el aviso de contraste, volver atrás); un comprobante de dispensa con el nombre; `/login` con el nombre de la ONG; `scripts/verify-cache-headers.sh` contra un build local con el mismo código.
+
+### Reversa y advertencia
+
+**Revertir primero el código, después la base.** Cada bloque de `tenancy-rollback.md` lo dice, pero acá va la regla corta:
+
+1. Publicar el código **anterior a la Fase 4** (commit anterior a `ac52211`; el código de la Fase 3 sirve). **No** uses el Instant Rollback de Vercel a un commit anterior a la Fase 3 (la 0041 sigue aplicada).
+2. Recién después, `rollback-0045`, `rollback-0044` y `rollback-0043` (en ese orden; 0045 y 0043 se pueden correr solas, 0044 borra la tabla y los logos subidos quedan en Storage).
+3. Si se hace al revés: con 0043 o 0045 revertidas y el código F4 arriba, en plan A (`jwt`) los cinco módulos y la lectura de la marca dan "permission denied" (la marca cae a la base, los módulos fallan); en plan B funcionan por la clave de servicio, pero queda desalineado; con 0044 revertida y el código F4 arriba, falla la lectura y el guardado de la marca. No hay fuga de datos en ningún caso.
+
+Ensayo: `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local` recorre de 0045 a 0026 (esquema idéntico a 0025).
+
+### Lo que NO es de este despliegue
+
+El envío por Meta sigue con las credenciales globales de TGG, y el webhook y los crons siguen atados a TGG, hasta la Fase 5. La fila de `tenant_branding` de una ONG nueva no se crea sola hasta la Fase 6 (sin fila se muestra la marca base).

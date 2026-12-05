@@ -1,6 +1,6 @@
 # Estado del proyecto Supabase hospedado (The Green God)
 
-Proyecto `sscpwtclnugkgymfalwb` (etiqueta "production", sin datos importantes: el usuario autorizó trabajar directamente sobre él el 2026-12-04, "estamos en fase de desarrollo"). Este documento registra qué se aplicó, cómo se verificó y qué falta. Se escribió el 2026-12-04, al cierre de la Fase 3.
+Proyecto `sscpwtclnugkgymfalwb` (etiqueta "production", sin datos importantes: el usuario autorizó trabajar directamente sobre él el 2026-12-04, "estamos en fase de desarrollo"). Este documento registra qué se aplicó, cómo se verificó y qué falta. Se escribió el 2026-12-04, al cierre de la Fase 3; la sección "Fase 4" se agregó al cierre de la Fase 4.
 
 ## Qué se aplicó
 
@@ -47,3 +47,21 @@ El código desplegado en Vercel **sigue siendo el viejo**: la app en producción
 
 - `.env.local` apunta a este proyecto: un `pnpm dev` sin overrides escribe en él. Los tests y los scripts de ensayo se niegan a correr contra una URL no local.
 - No crear ninguna ONG nueva en este proyecto hasta la Fase 7.
+
+## Fase 4 (migraciones 0043, 0044 y 0045)
+
+**Estado hospedado F4: pendiente de anotar por el controlador.** Esta sección la completa quien aplica las migraciones al proyecto `sscpwtclnugkgymfalwb` (con respaldo previo, como en la Fase 3): fecha, resultado de `supabase db push`, y el resultado de `scripts/verify-tenant-migration.sql` (`RESULTADO: PASS`). Hasta que se anote acá, el estado del hospedado es **0001–0042**.
+
+| Migración | Qué hace | Estado en hospedado |
+|---|---|---|
+| 0043 | Permisos de `tenant_service` para dispensario, finanzas, expedientes, bandeja y convert | pendiente de anotar |
+| 0044 | Tabla `tenant_branding` (con la fila de TGG sembrada) | pendiente de anotar |
+| 0045 | Permisos de `tenant_service` sobre `tenant_branding` | pendiente de anotar |
+
+**Orden respecto del código:** las tres van juntas, en ese orden, y en la misma ventana que el código de la Fase 4 (`despliegue-fase-1.md`, "Fase 4"). Aplicadas antes del deploy, no rompen el código de la Fase 3 (solo suman). **Pero el código que corre hoy en Vercel sigue siendo el viejo (anterior a la Fase 3)** y ya choca con 0035 y 0041: las migraciones de la Fase 4 no agravan eso, y tampoco lo arreglan.
+
+**Después del deploy:** TGG tiene que **subir su logo PNG o JPEG** (hay copias en `docs/brand/tgg/`) desde **Ajustes → Marca**, entrando como Presidente. Hasta entonces se ve con el isotipo neutro y los PDF salen sin logo.
+
+**Reversa:** primero el código, después `rollback-0045`, `rollback-0044` y `rollback-0043` (`tenancy-rollback.md`).
+
+Los gates de deploy de la Fase 3 (verificar HS256 con `tenant_service`, config de Auth, superadmin real, variables de Producción, Preview/staging con DNS) siguen pendientes y están más arriba.
