@@ -77,6 +77,6 @@ export function brandMetadata(brand: Branding, fallbackDescription?: string): Me
       ...(description ? { description } : {}),
       ...(og ? { images: [{ url: og }] } : {}),
     },
-    ...(og ? { twitter: { card: "summary_large_image", title: name, images: [og] } } : {}),
+    twitter: { card: "summary_large_image", title: name, ...(og ? { images: [og] } : {}) },
   };
 }
