@@ -68,7 +68,10 @@ describe("soporte (base real)", () => {
     const before = await reads(A);
     await expect(sup.getSupportDiagnostics(owner, A, grantId)).resolves.toBeTruthy();
     await expect(sup.getSupportDiagnostics(owner, A, grantId)).resolves.toBeTruthy();
-    expect(await reads(A)).toBe(before + 2);
+    // una fila de auditoría por acceso y minuto: dos lecturas seguidas dejan una (o dos si cruzan el cambio de minuto)
+    const after = await reads(A);
+    expect(after).toBeGreaterThanOrEqual(before + 1);
+    expect(after).toBeLessThanOrEqual(before + 2);
 
     await expect(sup.getSupportDiagnostics(owner, B, grantId)).rejects.toMatchObject({ code: "grant_invalid" });
     await expect(sup.getSupportDiagnostics(support, A, grantId)).rejects.toMatchObject({ code: "grant_invalid" });

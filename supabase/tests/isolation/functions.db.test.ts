@@ -569,6 +569,6 @@ describe("catálogo de funciones", () => {
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prokind = 'f'`);
     expect(rows.filter((r) => r.anon).map((r) => r.sig)).toEqual([]);
-    expect(rows.filter((r) => r.ts).map((r) => r.sig).sort()).toEqual(["current_tenant_id()", "tenant_is_active(uuid)"]);
+    expect(rows.filter((r) => r.ts).map((r) => r.sig).sort()).toEqual(["current_tenant_id()", "finance_account_balances()", "tenant_is_active(uuid)"]);
   });
 });

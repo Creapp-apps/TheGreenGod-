@@ -213,7 +213,9 @@ const CASES: ActionCase[] = [
     run: () => m.ong.exportTenantAction(undefined, fd({ tenantId: A })),
     expectOk: (o) => {
       expect(okValue(o)).toBe(true);
-      expect((o as { value: { url?: string } }).value.url).toMatch(/^https?:\/\//);
+      const urls = (o as { value: { urls?: string[] } }).value.urls ?? [];
+      expect(urls.length).toBeGreaterThan(0);
+      for (const u of urls) expect(u).toMatch(/^https?:\/\//);
     },
     verify: async () => {},
     audit: { action: "tenant.export", tenant: () => A },
