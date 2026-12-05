@@ -55,8 +55,8 @@ function decryptRow(r: DbRow): SecretPayload {
   return decryptSecrets(r.tenant_id, r.provider as IntegrationProvider, fromPgBytea(r.secrets_encrypted), r.key_version);
 }
 
-function toResult(r: DbRow): { row: IntegrationRow; secrets: SecretPayload } {
-  const secrets = decryptRow(r);
+function toResult(r: DbRow, preSecrets?: SecretPayload): { row: IntegrationRow; secrets: SecretPayload } {
+  const secrets = preSecrets ?? decryptRow(r);
   const hints: Record<string, string> = {};
   for (const [k, v] of Object.entries(secrets)) hints[k] = last4(v);
   return {
@@ -90,7 +90,14 @@ async function readRow(tenantId: string, provider: IntegrationProvider): Promise
 
 export async function getIntegration(tenantId: string, provider: IntegrationProvider): Promise<IntegrationRow | null> {
   const r = await readRow(tenantId, provider);
-  return r ? toResult(r).row : null;
+  if (!r) return null;
+  try {
+    return toResult(r).row;
+  } catch {
+    // un ciphertext ilegible no rompe la pantalla de ajustes: se muestra como error, sin pistas de secretos
+    const row = toResult(r, {}).row;
+    return { ...row, status: "error", hasSecrets: true, secretHints: {} };
+  }
 }
 
 export async function getIntegrationSecrets(
@@ -99,10 +106,10 @@ export async function getIntegrationSecrets(
 ): Promise<{ row: IntegrationRow; secrets: SecretPayload } | null> {
   const key = cacheKey(tenantId, provider);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value ? structuredClone(hit.value) : null;
   const r = await readRow(tenantId, provider);
   const value = r ? toResult(r) : null;
-  cache.set(key, { at: Date.now(), value });
+  cache.set(key, { at: Date.now(), value: value ? structuredClone(value) : null });
   return value;
 }
 
@@ -124,10 +131,19 @@ export async function saveIntegration(
   input: { publicIdentifiers: Record<string, string>; secrets: Partial<SecretPayload> },
 ): Promise<IntegrationRow> {
   const existing = await readRow(tenantId, provider);
-  const merged: SecretPayload = existing ? decryptRow(existing) : {};
-  for (const [k, v] of Object.entries(input.secrets)) if (typeof v === "string" && v !== "") merged[k] = v;
-
   const required = REQUIRED_SECRETS[provider];
+  const provided = Object.entries(input.secrets).filter(([, v]) => typeof v === "string" && v !== "");
+  let merged: SecretPayload = {};
+  try {
+    merged = existing ? decryptRow(existing) : {};
+  } catch {
+    // credenciales guardadas ilegibles: solo se pueden reemplazar si llegan completas
+    const complete = provided.length > 0 && required.every((k) => provided.some(([pk]) => pk === k));
+    if (!complete) throw new Error("No se pueden leer las credenciales guardadas. Cargá todas las credenciales de nuevo para reemplazarlas.");
+    merged = {};
+  }
+  for (const [k, v] of provided) merged[k] = v as string;
+
   const keys = Object.keys(merged);
   const complete = required.every((k) => merged[k]) && (required.length > 0 || keys.length > 0);
   const enc = keys.length > 0 ? encryptSecrets(tenantId, provider, merged) : null;
@@ -152,13 +168,13 @@ export async function saveIntegration(
   return toResult(data).row;
 }
 
-async function patch(tenantId: string, provider: IntegrationProvider, values: Database["public"]["Tables"]["tenant_integrations"]["Update"]) {
+async function patch(tenantId: string, provider: IntegrationProvider, values: Database["public"]["Tables"]["tenant_integrations"]["Update"], invalidate = true) {
   const { error } = await createPlatformClient()
     .from("tenant_integrations")
     .update(values)
     .eq("tenant_id", tenantId)
     .eq("provider", provider);
-  invalidateIntegrationCache(tenantId);
+  if (invalidate) invalidateIntegrationCache(tenantId);
   if (error) throw new Error(`integrations_update_failed: ${error.message}`);
 }
 
@@ -173,13 +189,13 @@ export async function rotateWebhookKey(tenantId: string, provider: IntegrationPr
 }
 
 export const markIntegrationOk = (tenantId: string, provider: IntegrationProvider) =>
-  patch(tenantId, provider, { last_ok_at: new Date().toISOString() });
+  patch(tenantId, provider, { last_ok_at: new Date().toISOString() }, false);
 
 export const markIntegrationError = (tenantId: string, provider: IntegrationProvider) =>
-  patch(tenantId, provider, { last_error_at: new Date().toISOString() });
+  patch(tenantId, provider, { last_error_at: new Date().toISOString() }, false);
 
 export const markPolled = (tenantId: string, provider: IntegrationProvider) =>
-  patch(tenantId, provider, { last_polled_at: new Date().toISOString() });
+  patch(tenantId, provider, { last_polled_at: new Date().toISOString() }, false);
 
 /** ONG activas con Meta conectada, las nunca consultadas primero. Para los crons por ONG. */
 export async function listActiveMetaTenants(

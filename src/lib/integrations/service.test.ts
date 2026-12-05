@@ -47,7 +47,7 @@ function table(name: keyof typeof store) {
 }
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: (n: keyof typeof store) => table(n) }) }));
 
-import { disconnectIntegration, findByWebhookKey, getIntegration, getIntegrationSecrets, invalidateIntegrationCache, saveIntegration } from "./service";
+import { markIntegrationOk, disconnectIntegration, findByWebhookKey, getIntegration, getIntegrationSecrets, invalidateIntegrationCache, saveIntegration } from "./service";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const FULL = { appSecret: "app-secret-1234", verifyToken: "verify-5678", graphToken: "graph-token-ABCD" };
@@ -111,5 +111,35 @@ describe("servicio de integraciones", () => {
   test("findByWebhookKey devuelve null si la integración no está conectada", async () => {
     const saved = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { appSecret: "x" } });
     expect(await findByWebhookKey(saved.webhookKey)).toBeNull();
+  });
+
+  const corrupt = () => { store.tenant_integrations[0].secrets_encrypted = "\\x" + "ab".repeat(40); };
+
+  test("getIntegration con ciphertext ilegible devuelve status error sin lanzar; getIntegrationSecrets sí lanza", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    corrupt();
+    invalidateIntegrationCache();
+    expect(await getIntegration(A, "meta")).toMatchObject({ status: "error", hasSecrets: true, secretHints: {} });
+    await expect(getIntegrationSecrets(A, "meta")).rejects.toThrow();
+  });
+
+  test("saveIntegration con ciphertext ilegible: completa reemplaza, incompleta da error es-AR", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    corrupt();
+    await expect(saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { graphToken: "x" } })).rejects.toThrow(/Cargá todas/);
+    const row = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    expect(row.status).toBe("connected");
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets).toEqual(FULL);
+  });
+
+  test("markIntegrationOk no invalida el caché; el caché devuelve copias", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    const first = await getIntegrationSecrets(A, "meta");
+    first!.secrets.graphToken = "mutado";
+    store.tenant_integrations[0].status = "disconnected";
+    await markIntegrationOk(A, "meta");
+    const second = await getIntegrationSecrets(A, "meta");
+    expect(second?.secrets.graphToken).toBe(FULL.graphToken);
+    expect(second?.row.status).toBe("connected"); // sigue del caché
   });
 });
