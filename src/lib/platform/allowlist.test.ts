@@ -53,8 +53,8 @@ describe("lista blanca de service_role (§6.3.3)", () => {
   }, 120_000);
 
   test("SUPABASE_SERVICE_ROLE_KEY solo aparece en platform/db.ts; SUPABASE_JWT_SECRET solo en tenant/db.ts y tenant/storage.ts", () => {
-    // El script de CLI no puede importar "server-only": lee la clave por su cuenta (inventario fila 4).
-    const keyOk = new Set(["src/lib/platform/db.ts", "scripts/create-platform-admin.ts"]);
+    // Los scripts de CLI no importan "server-only" por su cuenta: leen la clave por su cuenta (inventario fila 4; F5: cutover y rotación).
+    const keyOk = new Set(["src/lib/platform/db.ts", "scripts/create-platform-admin.ts", "scripts/migrate-tgg-integration.ts", "scripts/rotate-integrations-kek.ts"]);
     const jwtOk = new Set(["src/lib/tenant/db.ts", "src/lib/tenant/storage.ts"]);
     expect(usage.filter((u) => u.kind === "service-key" && !keyOk.has(u.file))).toEqual([]);
     expect(usage.filter((u) => u.kind === "jwt-secret" && !jwtOk.has(u.file))).toEqual([]);

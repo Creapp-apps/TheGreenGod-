@@ -46,3 +46,8 @@ Comando: `pnpm e2e:f3` (en primer plano; levanta y mata el servidor solo, tambi�
 - `routing.e2e.ts` (7): `/logo-thegreengod.png` con Host de A/B → 404.
 - Nota: `{{ong.name}}` dentro del NOMBRE de marca se muestra literal (dato inerte, escapado); no se expande.
 - Revisión visual manual (capturas, 1280 y 375 px): ver hallazgos en `.superpowers/sdd/2026-12-04-miong-fase-4-marca-tema-documentos/task-11-report.md`. `/ui-mobile` solo existe en dev (404 en `next start`).
+
+## Fase 5: integraciones por ONG
+- No hay E2E de navegador nuevo: Ajustes → Integraciones, el webhook por clave, el bot y los crons por ONG se cubren con pruebas unitarias y con `pnpm test:db` (`app-idor.db.test.ts`, `integrations*.db.test.ts`).
+- Los scripts de cutover y rotación (`scripts/migrate-tgg-integration.ts`, `scripts/rotate-integrations-kek.ts`) se prueban por sus funciones puras (`src/lib/integrations/cutover.test.ts`). Para ensayarlos contra Supabase local: `pnpm exec tsx --conditions=react-server scripts/<script>.ts` (simulacro) y `--yes` para escribir en local.
+- Pendiente de staging: registrar la URL del webhook en una app de Meta de prueba y mandar un mensaje real (necesita DNS real y credenciales de Meta).

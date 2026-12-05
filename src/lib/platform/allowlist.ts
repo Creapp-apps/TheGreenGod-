@@ -20,6 +20,8 @@ export const PLATFORM_DB_ALLOWLIST: readonly { file: string; reason: string }[] 
   { file: "src/lib/identity/throttle.ts", reason: "login_throttle_hit/locked_until y limpieza de login_throttle (tabla y RPC solo de service_role)" },
   { file: "src/lib/identity/reset.ts", reason: "password_resets, tenant_users, platform_admins y GoTrue Admin; profiles va por getTenantDb" },
   { file: "src/lib/identity/users.ts", reason: "GoTrue Admin (alta, baja, ban, contraseña), tenant_users y password_resets; profiles va por getTenantDb" },
+  { file: "scripts/migrate-tgg-integration.ts", reason: "script de CLI del cutover de la F5: pasa las credenciales de Meta de TGG a tenant_integrations (cifradas) con saveIntegration; simulacro por defecto, --yes solo local, --yes-hosted exige --i-have-a-backup; nunca imprime un secreto completo" },
+  { file: "scripts/rotate-integrations-kek.ts", reason: "script de CLI: re-cifra tenant_integrations con la KEK actual (cliente de servicio propio); simulacro por defecto, --yes solo local, --yes-hosted exige --i-have-a-backup; solo imprime conteos" },
   { file: "scripts/create-platform-admin.ts", reason: "script de CLI: no puede importar server-only, lee la clave por su cuenta" },
 ];
 

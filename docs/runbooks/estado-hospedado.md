@@ -65,3 +65,14 @@ El código desplegado en Vercel **sigue siendo el viejo**: la app en producción
 **Reversa:** primero el código, después `rollback-0045`, `rollback-0044` y `rollback-0043` (`tenancy-rollback.md`).
 
 Los gates de deploy de la Fase 3 (verificar HS256 con `tenant_service`, config de Auth, superadmin real, variables de Producción, Preview/staging con DNS) siguen pendientes y están más arriba.
+
+## Fase 5 (integraciones por ONG, medición y límites: 0046 y 0047)
+
+**Estado hospedado F5: 0046 y 0047 PENDIENTES (no aplicadas).** El hospedado sigue en 0045. Antes del `db push`: respaldo y verificar que `pgcrypto` esté en el esquema `extensions` (la 0046 usa `extensions.gen_random_bytes`). Pasos y cutover de TGG en `integraciones-meta.md`.
+
+| Migración | Qué hace | Estado en hospedado |
+|---|---|---|
+| 0046 | Tabla `tenant_integrations` (credenciales de Meta cifradas por ONG, clave de webhook) | pendiente |
+| 0047 | `tenant_usage_daily`, `tenant_limits` y `usage_bump` (medición y límites por ONG) | pendiente |
+
+Las dos solo suman. Variables nuevas en Vercel antes del deploy: `INTEGRATIONS_KEK_1` e `INTEGRATIONS_KEK_CURRENT`. Las variables de Meta salen recién al final del cutover.

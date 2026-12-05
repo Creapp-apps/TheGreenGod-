@@ -256,3 +256,16 @@ Ensayo: `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local` recorre de
 ### Lo que NO es de este despliegue
 
 El envío por Meta sigue con las credenciales globales de TGG, y el webhook y los crons siguen atados a TGG, hasta la Fase 5. La fila de `tenant_branding` de una ONG nueva no se crea sola hasta la Fase 6 (sin fila se muestra la marca base).
+
+## Fase 5 (integraciones de Meta por ONG, bot y crons por ONG: 0046 y 0047)
+
+La Fase 5 trae **0046** (`tenant_integrations`, credenciales cifradas por ONG) y **0047** (uso y límites por ONG). **No están aplicadas en el hospedado** (`estado-hospedado.md`, sección "Fase 5"). El procedimiento completo está en `integraciones-meta.md`; el resumen:
+
+1. Cargar `INTEGRATIONS_KEK_1` e `INTEGRATIONS_KEK_CURRENT=1` en Vercel y guardarlas aparte (perderlas es perder las credenciales).
+2. Respaldo (`backup-restore.md`) y verificar `pgcrypto` en el esquema `extensions` antes del `supabase db push` (0046 usa `extensions.gen_random_bytes`).
+3. Aplicar 0046 y 0047 y correr `scripts/verify-tenant-migration.sql`.
+4. **Antes de desplegar**, correr `scripts/migrate-tgg-integration.ts` (simulacro, después `--yes-hosted --i-have-a-backup`): la cuña del webhook viejo del código nuevo lee la fila de la base, no las variables; sin la fila, el bot de TGG deja de recibir.
+5. Desplegar, probar por la cuña, registrar la URL nueva en Meta con la cuña viva, observar y recién después retirar la cuña y las variables de Meta.
+6. `WHATSAPP_CHAT_NUMBER` deja de existir: el número del chat público se carga por ONG en Ajustes → Integraciones (sin número no se muestra el botón de volver a WhatsApp tras firmar).
+
+Reversa: el código primero, después `rollback-0047` y `rollback-0046` (`tenancy-rollback.md`).

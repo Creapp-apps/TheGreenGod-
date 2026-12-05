@@ -58,6 +58,10 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "clave_con_tenant_id",
     why: "Secretos descifrados de integraciones por (tenantId, proveedor), 15 s; se invalida al guardar, desconectar o rotar la clave.",
   },
+  "src/lib/platform/tenants.ts::siteBaseCache": {
+    class: "clave_con_tenant_id",
+    why: "Base pública (https://host) por ONG (clave = tenantId), 30 s; no guarda errores de base ni se usa con clientes inyectados.",
+  },
   "src/components/publico/landing/smooth-scroll.tsx::lenisRef": {
     class: "sin_datos_de_ong",
     why: "Componente de cliente: referencia a la instancia de Lenis (scroll). No guarda datos.",
