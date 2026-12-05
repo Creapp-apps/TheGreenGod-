@@ -78,3 +78,13 @@ Los gates de deploy de la Fase 3 (verificar HS256 con `tenant_service`, config d
 Las dos solo suman. Variables nuevas en Vercel antes del deploy: `INTEGRATIONS_KEK_1` e `INTEGRATIONS_KEK_CURRENT`. Las variables de Meta salen recién al final del cutover.
 
 El ensayo de reversa 0047→0026 se corrió en local el 2026-12-05 (esquema idéntico a 0025). Lo que **no** se hizo todavía: aplicar 0046 y 0047 al hospedado, verificar `pgcrypto` en `extensions` allá, cargar `INTEGRATIONS_KEK_*` en Vercel y migrar la integración de TGG (`integraciones-meta.md`).
+
+## Fase 6 (plataforma: 0048)
+
+**Estado hospedado F6: 0048 PENDIENTE (no aplicada).** El hospedado sigue en 0045 (0046 y 0047 también pendientes). Aplicar en orden 0046, 0047, 0048, con respaldo antes y `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (incluye el chequeo 10d).
+
+| Migración | Qué hace | Estado en hospedado |
+|---|---|---|
+| 0048 | `plans`, `platform_audit_log`, `platform_alerts`, soporte, columnas de estado y retención de `tenants`, `set_tenant_status`, `purge_tenant_rows`, bucket privado `platform-exports` | pendiente |
+
+Antes de depender del cron de purga: **confirmar que `postgres` puede borrar `auth.users` desde `purge_tenant_rows`** (probado solo en local), con una ONG de prueba cancelada y vencida. Variables nuevas en Production: `VERCEL_API_TOKEN` y `VERCEL_PROJECT_ID` (dominios propios al purgar), `CRON_SECRET`. Reversa: `rollback-0048` (borra el audit log; ver `tenancy-rollback.md`). Operación: `plataforma.md`.

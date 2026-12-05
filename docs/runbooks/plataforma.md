@@ -1,0 +1,89 @@
+# Operación de la plataforma MiONG (Fase 6)
+
+Guía para el superadmin. Panel: `https://<PLATFORM_HOST>/plataforma` (host privado; exige contraseña y TOTP en aal2). Nada de esto se hace desde dentro de una ONG: no hay sesión de superadmin en una ONG, y un host o una sesión de ONG en la plataforma se deniegan.
+
+## Roles
+
+| Rol | Puede |
+|---|---|
+| `owner` | Todo: alta, estado, planes, límites, exportar, resincronizar bloqueos, resolver alertas, pedir y revocar soporte |
+| `support` | Leer ONG, soporte, auditoría y alertas; pedir y usar accesos de soporte |
+| `readonly` | Leer ONG, auditoría y alertas |
+
+Un rol sin la capacidad recibe 404 (sin huella). Altas de superadmin: `pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted]` y, en la misma sesión, abrir el enlace, elegir contraseña y registrar el TOTP.
+
+## Variables de entorno necesarias
+
+| Variable | Para qué |
+|---|---|
+| `PLATFORM_HOST`, `MIONG_ROOT_DOMAIN`, `TENANT_HEADER_SECRET` | Ruteo del panel y de las ONG (sin la tercera todo da 503) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Servicios de plataforma, Auth y Storage |
+| `CRON_SECRET` | Autoriza `/api/cron/purga` y los demás crons |
+| `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID` (y `VERCEL_TEAM_ID` si aplica) | Quitar dominios propios al purgar. Sin ellas, la purga de una ONG con dominios falla cerrada y reintenta |
+| `RESEND_API_KEY`, `MAIL_FROM` | Invitación del Presidente y avisos de suspensión. Sin ellas el alta muestra el enlace una sola vez |
+| `INTEGRATIONS_KEK_*` | Ver `integraciones-meta.md` |
+
+## Alta de una ONG
+
+1. Panel → **ONG → Nueva**: slug, nombre, email del primer Presidente y plan.
+2. El alta es idempotente y reanudable: crea la ONG en `provisioning`, la fila de `tenant_branding` y los textos y la portada neutros (sin datos de The Green God), el usuario de Auth del Presidente con su invitación, y pasa a `active`.
+3. Si hay correo configurado, el Presidente recibe la invitación; si no, el panel muestra el enlace **una sola vez**: copiarlo y mandarlo por un canal seguro.
+4. Si el alta se corta (error, proceso caído), **repetir el alta con el mismo slug y email**: reanuda por donde quedó. No crear la ONG a mano en la base. Un usuario de Auth creado y nunca reclamado queda hasta el reintento.
+5. Verificar: `https://<slug>.<MIONG_ROOT_DOMAIN>` responde y el Presidente entra a `/admin`.
+
+## Suspender, reactivar y cancelar
+
+Desde **ONG → detalle → Controles**; siempre con motivo (mínimo 20 caracteres, sin datos personales: el campo no se revisa contra PII).
+
+- **Suspender:** corta todo al instante en la base (`tenant_is_active`); el sitio responde 503 con la marca de la ONG; las sesiones se bloquean (ban de Auth); se avisa a la ONG por mail sin el motivo. El 503 de la interfaz puede tardar 10 a 30 s en otras instancias de Vercel.
+- **Reactivar:** quita el bloqueo salvo a quienes tienen `disabled_at`. Una ONG cancelada **vencida** o ya purgada no se puede reactivar (`invalid_transition`).
+- **Cancelar:** igual que suspender, y fija `purge_after` (retención de 90 días por defecto). Durante la retención la ONG puede reactivarse. **Exportar antes** (abajo).
+- Si aparece la alerta crítica `auth.ban_sync` (algunos usuarios no se pudieron bloquear o desbloquear): **ONG → detalle → Resincronizar bloqueos** (idempotente), hasta que la alerta se resuelva.
+
+## Exportar los datos de una ONG
+
+**ONG → detalle → Exportar** (solo `owner`). Genera un ZIP con un CSV por tabla de la ONG y los archivos de sus cinco buckets en `platform-exports/<id>/<fecha>.zip` y devuelve una URL firmada de 24 h; queda auditado. Las columnas con `hash`, `secret`, `password`, `token`, `webhook_key`, `encrypted` o `api_key` en el nombre no se exportan. Límites: ~200 MB en total (`export_too_large`: partirla a mano o pedir la F7) y no se exporta una ONG ya purgada o con la purga habilitada. Entregar el archivo a la ONG por un canal seguro **antes** de que venza la retención.
+
+## Línea de tiempo de la purga
+
+1. Día 0: cancelación, `purge_after = ahora + 90 días`.
+2. Hasta `purge_after`: reactivable, exportable.
+3. Cada día a las 05:00 UTC corre `/api/cron/purga` sobre las ONG `cancelled` con `purge_after` vencido y sin `purged_at`. Por ONG: quita los dominios propios en Vercel, borra integraciones, vacía los prefijos de Storage (6 buckets) y ejecuta `purge_tenant_rows` (filas de las 41 tablas, usuarios de Auth, `purged_at`) en una sola transacción.
+4. Después: la ONG queda cancelada con `purged_at` fijado, el slug reservado, y la auditoría y la constancia (conteos) sobreviven. Repetir la purga devuelve `not_purgeable`.
+5. Qué **no** se borra: `platform_audit_log`, `platform_alerts` y `auth.audit_log_entries` (GoTrue conserva los emails de ese registro).
+6. Una purga **se aborta entera** si algún usuario de la ONG es administrador de plataforma (`purge_admin_user`): sacarlo de la ONG antes.
+
+### Si la purga falla
+
+1. Llega la alerta crítica `purge.failed` (una por ONG y por día), o `purge.audit_failed` si la purga se hizo y falló solo la constancia en la auditoría.
+2. El estado seguro: una purga que falla no borra nada de las filas ni fija `purged_at` (`purge_incomplete` revierte); el cron **reintenta** al día siguiente. Storage puede haberse vaciado parcialmente (no es reversible, y no hace falta: la ONG ya está cancelada).
+3. Causas habituales: `VERCEL_API_TOKEN` o `VERCEL_PROJECT_ID` faltantes o vencidos con dominios propios; `purge_admin_user`; un objeto de Storage con nombre fuera de lo permitido (la purga falla en vez de adivinar); una escritura tardía en la ONG (`purge_incomplete`); en el hospedado, que `postgres` no pueda borrar `auth.users` desde la función (**confirmar con una ONG de prueba antes de depender del cron**).
+4. Ver los logs de `/api/cron/purga` en Vercel (solo conteos y el código del error, nunca datos). Corregir la causa y esperar al cron, o invocarlo a mano: `curl -H "Authorization: Bearer $CRON_SECRET" https://<PLATFORM_HOST>/api/cron/purga`.
+5. `purge.audit_failed`: la purga **no se deshace**; dejar constancia a mano (nota en la alerta) y resolverla.
+
+## Soporte de solo lectura
+
+- Lo habilita la ONG: **Ajustes → Soporte** (solo Presidente). Sin habilitación no se puede pedir acceso. Deshabilitar revoca los accesos vigentes y la ONG ve cada acceso, con su motivo y vencimiento.
+- El superadmin (`owner` o `support`) pide el acceso en **ONG → detalle → Soporte**: motivo de al menos 10 caracteres y hasta 60 minutos. Vencido o revocado, deja de servir.
+- Es un **diagnóstico**, no una sesión dentro de la ONG: estado, integraciones conectadas o no, consumo y conteos. **No muestra registros de negocio** (socios, pacientes, finanzas). Cada render audita una lectura (refrescar es otra).
+
+## Planes, límites y consumo
+
+**Planes** (`owner`): crear y editar planes y asignarlos a una ONG; **ONG → detalle → Límites** permite un override por ONG. La barra de consumo del detalle lee `tenant_usage_daily` (mensajes y NLU). Los topes de mensajes y NLU ya se aplican (aviso al 80 %, bloqueo duro con `hard_block`); los de staff, socios y almacenamiento **no** se aplican todavía (F7).
+
+## Alertas
+
+**Alertas** (cualquier rol lee; `owner` resuelve). Persistentes y deduplicadas por tipo, ONG y día. Tipos: `purge.failed`, `purge.audit_failed`, `auth.ban_sync`, `usage.limit` (soft/hard) y las del tráfico: webhook con firma inválida o de otra cuenta, integración ilegible, sesión cruzada. Resolver una alerta no la reabre el mismo día en esa instancia. Una alerta crítica requiere acción el mismo día.
+
+## Auditoría
+
+**Auditoría** (cualquier rol lee): solo agregar, con actor, rol, acción, ONG y metadatos sin IP. Nadie puede editarla ni borrarla, ni siquiera el `service_role`.
+
+## Aplicar la migración 0048 y volver atrás
+
+- Orden: 0046, 0047, 0048 con respaldo previo (`backup-restore.md`), luego `scripts/verify-tenant-migration.sql` (`RESULTADO: PASS`) y el código nuevo en la misma ventana. Estado y pasos en `estado-hospedado.md` y `despliegue-fase-1.md`.
+- Reversa: primero el código, después `rollback-0048` (`tenancy-rollback.md`). **Borra `platform_audit_log` y las alertas**: exportarlos antes si importan. El ensayo local completo es `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local`.
+
+## Qué no cubre esta guía todavía
+
+Cobro (P1), cupos de staff, socios y almacenamiento, lectura de registros de negocio por soporte y exportación de ONG grandes (>200 MB): F7.

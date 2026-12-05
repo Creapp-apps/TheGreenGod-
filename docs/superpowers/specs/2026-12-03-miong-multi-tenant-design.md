@@ -680,3 +680,24 @@ Cerradas: P1–P10; P3 y P7 confirmadas el 2026-12-03. Abiertas para el responsa
 - **Fase 7:** endurecimiento (ver los diferidos del informe de la F5) y piloto con una segunda ONG real.
 - Pendiente de la fase: la review final de rama con opus (una sola ola de fixes).
 
+
+## 26. Decisiones y estado tras la Fase 6
+
+**Fase 6 terminada (2026-12-05, en local):** migración 0048, panel de plataforma, alta, suspensión, cancelación, exportación y purga de ONG, soporte de solo lectura y alertas persistentes; informe de salida en `docs/superpowers/spikes/FASE-6-INFORME.md` y guía operativa en `docs/runbooks/plataforma.md`. La 0048 (y también la 0046 y la 0047 de la F5) **no está aplicada** en el hospedado. Lo que sigue describe en qué se apartó la implementación del diseño de §11 y qué queda; el resto de la spec no cambia.
+
+**Qué cambió respecto del diseño**
+
+- **Núcleo de plataforma (0048):** `plans`, `platform_audit_log` (solo agregar, por trigger de fila y de sentencia, sin FK para sobrevivir a la purga; el `service_role` solo tiene `select` e `insert`), `platform_alerts` (sin FK), tablas de soporte, columnas nuevas de `tenants` (plan, razón de estado, `purge_after`, `purged_at`, `last_inactivity_run_at`), bucket privado `platform-exports`, y las funciones `set_tenant_status` (máquina de estados con `invalid_transition`) y `purge_tenant_rows` (devuelve los conteos de las 41 tablas con `tenant_id`).
+- **Roles de plataforma (§7.4, §11.1):** `owner`, `support` y `readonly` con una tabla de capacidades única (`capability-table.ts`); cada servicio la verifica (`assertCan`) además de las acciones, y un rol sin capacidad recibe 404. Sigue sin haber sesión de superadmin dentro de una ONG.
+- **Alta (§11.1):** idempotente y reanudable; las "compensaciones" son **reanudar**, no deshacer, para no dejar usuarios de Auth huérfanos. Crea la ONG, `tenant_branding` y textos y portada neutros (imagen `neutral.webp`, sin datos de TGG) y el primer Presidente con invitación.
+- **Suspensión (§11.3):** la ONG suspendida o cancelada responde 503 `no-store` con una página genérica con la marca de la ONG (bajo `/acceso-denegado/servicio-no-disponible`, nunca 500); las sesiones se cortan con un ban de Auth (876000 h) a todos los usuarios de la ONG, y `tenant_is_active` corta los tokens vivos; reactivar quita el ban salvo a los deshabilitados. La invalidación de cachés es por proceso (TTL de 10 a 30 s en las otras instancias).
+- **Cancelación, exportación y purga (§11.3):** retención de 90 días por defecto; exportación previa a `platform-exports` (ZIP, URL de 24 h, tope ~200 MB, sin columnas con hashes ni secretos); purga diaria por cron (`0 5 * * *`) que quita dominios propios, integraciones, Storage de 6 buckets y llama a `purge_tenant_rows`, que borra también los usuarios de Auth **dentro de la misma transacción** (desviación del diseño: GoTrue antes de la purga choca con `guard_last_presidente`). Verificable: conteos, B y TGG con los mismos conteos y hashes, auditoría que sobrevive, repetir devuelve `not_purgeable`. Se aborta si algún usuario es administrador de plataforma.
+- **Soporte (§11):** habilitación por la ONG (solo Presidente), acceso del superadmin con motivo y hasta 60 minutos, **diagnóstico sin registros de negocio** que se audita antes de devolverse.
+- **Alertas (§11.4):** persistentes y deduplicadas (tipo, ONG, día); en webhook, uso (soft y hard), integración ilegible, sesión cruzada, ban de Auth y purga.
+- **Pendiente de §11.2:** los planes y los topes de mensajes y NLU se aplican, pero **los cupos de staff, socios y almacenamiento quedan para la F7**; el cobro (P1) sigue abierto.
+
+**Qué sigue**
+
+- **Antes de producción (del usuario):** aplicar 0046, 0047 y 0048 con respaldo, **confirmar en el hospedado que `postgres` puede borrar `auth.users` desde `purge_tenant_rows`**, cargar `VERCEL_API_TOKEN`/`VERCEL_PROJECT_ID`, crear el superadmin real.
+- **Fase 7:** endurecimiento y piloto con una segunda ONG real. Gates previos al piloto: verificar por Graph la propiedad de los ids públicos de Meta, cupos de staff, socios y almacenamiento, lectura de soporte de registros de negocio (si se ofrece) y cobro P1. Diferidos técnicos en el informe de la F6.
+- Pendiente de la fase: la review final de rama con opus (una sola ola de fixes).
