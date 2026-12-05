@@ -67,6 +67,7 @@ describe("proxy: ONG suspendida o cancelada", () => {
       expect(res.status).toBe(503);
       expect(rewrittenPath(res)).toBe("/acceso-denegado/servicio-no-disponible");
       expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(res.headers.get("vary") ?? "").toMatch(/host/i);
       // la página recibe solo la ONG firmada de ese Host
       expect(readSignedTenant(forwardedHeaders(res), SECRET)).toEqual(t);
     }

@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ notFound: () => notFound() }));
 const getTenant = vi.fn();
 vi.mock("@/lib/tenant/current", () => ({ getTenant: () => getTenant() }));
 const getInactiveTenantBrand = vi.fn();
-vi.mock("@/lib/platform/inactive-brand", () => ({ getInactiveTenantBrand: (id: string) => getInactiveTenantBrand(id) }));
+vi.mock("@/lib/platform/inactive-brand", () => ({ getInactiveTenantBrand: (id: string, name?: string) => getInactiveTenantBrand(id, name) }));
 
 import Page from "./page";
 
@@ -45,8 +45,17 @@ describe("página de servicio no disponible", () => {
       expect(html.toLowerCase()).not.toContain(other.palette.primaryDark);
       expect(html).toContain("Servicio no disponible");
       expect(html).not.toMatch(/motivo|suspendid|cancelad|pago|deuda|vence|\d{4}-\d{2}-\d{2}|frase interna/i);
-      expect(getInactiveTenantBrand).toHaveBeenLastCalledWith(id);
+      expect(getInactiveTenantBrand).toHaveBeenLastCalledWith(id, id);
     }
+  });
+
+  it("la lectura de la marca falla → renderiza igual con el nombre firmado y sin logo (nunca 500)", async () => {
+    getTenant.mockResolvedValue({ id: "a", slug: "a", name: "ONG Alfa", host: "a.test" });
+    getInactiveTenantBrand.mockRejectedValue(new Error("inactive_brand_read_failed"));
+    const html = renderToStaticMarkup(await Page());
+    expect(html).toContain("ONG Alfa");
+    expect(html).toContain("Servicio no disponible");
+    expect(html).not.toContain("<img");
   });
 
   it("ONG activa o en alta (sin marca inactiva) y host de plataforma → 404", async () => {

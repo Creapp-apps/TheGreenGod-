@@ -11,11 +11,15 @@ import { createPlatformClient } from "./db";
  * marca); nada de negocio. Devuelve null si la ONG no está suspendida/cancelada (la página responde 404 entonces).
  * Un error de lectura de la marca no tira la página: marca base con el nombre de la ONG.
  */
-export async function getInactiveTenantBrand(tenantId: string): Promise<Branding | null> {
+export async function getInactiveTenantBrand(tenantId: string, fallbackName?: string): Promise<Branding | null> {
   if (tenantId === PLATFORM_TENANT_ID) return null;
   const db = createPlatformClient();
   const t = await db.from("tenants").select("name, status").eq("id", tenantId).maybeSingle();
-  if (t.error || !t.data) throw new Error("inactive_brand_read_failed");
+  if (t.error || !t.data) {
+    // Nunca 500: el proxy ya verificó que la ONG está inactiva (firma). Marca base con el nombre firmado y sin logo.
+    console.error("[plataforma] no se pudo leer la ONG inactiva", { code: t.error?.code });
+    return brandingFromRow(null, { id: tenantId, name: fallbackName ?? "" }, () => null);
+  }
   if (t.data.status !== "suspended" && t.data.status !== "cancelled") return null;
 
   const b = await db
@@ -28,7 +32,7 @@ export async function getInactiveTenantBrand(tenantId: string): Promise<Branding
   if (b.error) console.error("[plataforma] no se pudo leer la marca de una ONG inactiva", { code: b.error.code });
   const publicUrl = (path: string) => {
     // solo rutas de ESTA ONG (el bucket de marca guarda `<tenantId>/...`)
-    if (!path.startsWith(`${tenantId}/`) || path.includes("..")) throw new Error("ruta ajena");
+    if (!path.startsWith(`${tenantId}/`) || path.includes("..")) return null;
     return db.storage.from(BRAND_ASSET_BUCKET).getPublicUrl(path).data.publicUrl;
   };
   return brandingFromRow((b.data as BrandingRow | null) ?? null, { id: tenantId, name: t.data.name }, publicUrl);

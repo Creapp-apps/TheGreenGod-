@@ -7,8 +7,8 @@ import type { HostConfig } from "@/lib/tenant/host";
 import { resolveHost } from "@/lib/tenant/lookup";
 import type { Database } from "@/types/database.types";
 import { getDb } from "./db";
-import { cleanupTenants, seedTenants, TENANTS } from "./fixtures";
-import { localEnv } from "./rest";
+import { asUser, cleanupTenants, seedTenants, TENANTS, type Seeded } from "./fixtures";
+import { localEnv, serviceRest } from "./rest";
 
 vi.mock("server-only", () => ({})); // lookup.ts e inactive-brand.ts son server-only; acá corren en Node
 
@@ -16,6 +16,7 @@ vi.mock("server-only", () => ({})); // lookup.ts e inactive-brand.ts son server-
 const T = 240_000;
 const cfg: HostConfig = { rootDomain: "miong.com.ar", platformHost: "app.miong.com.ar", devTenantSlug: null, production: true };
 let db: Client;
+let seeded: Seeded;
 const tmp: string[] = [];
 
 const client = () => {
@@ -34,7 +35,7 @@ async function tmpTenant(status: string): Promise<{ id: string; slug: string }> 
 }
 
 beforeAll(async () => {
-  await seedTenants();
+  seeded = await seedTenants();
   db = await getDb();
 }, T);
 
@@ -108,4 +109,28 @@ describe("marca de la ONG inactiva (getInactiveTenantBrand)", () => {
     expect(await getInactiveTenantBrand(TENANTS.A.id)).toBeNull();
     vi.unstubAllEnvs();
   });
+});
+
+describe("sesión de usuario de una ONG suspendida (RLS por PostgREST)", () => {
+  test("el Presidente de C (suspendida), con su JWT vigente, no lee NADA de las tablas de la ONG; B y A siguen leyendo lo suyo", async () => {
+    const tables = Object.keys(seeded.rowIds.C).filter((t) => t !== "tenants");
+    expect(tables.length).toBeGreaterThan(5);
+    const svc = serviceRest();
+    let withData = 0;
+    for (const table of tables) {
+      // control: la ONG C sí tiene filas (service_role); la sesión suspendida no ve ninguna
+      const real = await svc.select(table, `select=*&tenant_id=eq.${TENANTS.C.id}`);
+      if (real.rows.length > 0) withData++;
+      for (const role of ["presidente", "paciente"] as const) {
+        const r = await asUser(seeded, "C", role).select(table, "select=*");
+        expect(r.rows, `${table} (${role})`).toEqual([]);
+      }
+    }
+    expect(withData).toBeGreaterThan(5);
+    // la activa no se ve afectada
+    expect((await asUser(seeded, "A", "presidente").select("members", "select=id")).rows.length).toBeGreaterThan(0);
+    // y no puede escribir: el insert en una tabla de negocio es rechazado
+    const w = await asUser(seeded, "C", "presidente").insertMinimal("members", { tenant_id: TENANTS.C.id, full_name: "x" });
+    expect(w.status).toBeGreaterThanOrEqual(400);
+  }, T);
 });

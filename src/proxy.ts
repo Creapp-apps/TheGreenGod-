@@ -31,7 +31,7 @@ function cleanHeaders(request: NextRequest): Headers {
 }
 
 /**
- * 404 uniforme: host desconocido, ONG suspendida, dominio sin verificar o ruta de otro tipo de host.
+ * 404 uniforme: host desconocido, ONG en alta, dominio sin verificar o ruta de otro tipo de host.
  * Siempre la misma respuesta, para no revelar si una ONG existe. GET/HEAD muestran la página 404 de Next;
  * el resto (p. ej. un Server Action) recibe un 404 directo: reescrito, Next intentaría ejecutar la acción
  * y respondería 400 (verificado con `next start`).
@@ -68,6 +68,7 @@ function inactive(request: NextRequest, tenant: ResolvedTenant, secret: string):
   writeTenantHeaders(headers, tenant, secret);
   const res = NextResponse.rewrite(new URL(INACTIVE_PATH, request.url), { status: 503, request: { headers } });
   res.headers.set("Cache-Control", "private, no-store");
+  res.headers.append("Vary", "Host");
   return res;
 }
 

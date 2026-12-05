@@ -69,7 +69,7 @@ const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !
  * Cada color nulo o inválido cae al de BASE_PALETTE; sin nombre propio, el de la ONG.
  * `publicUrl` convierte una ruta guardada en URL pública; si lanza (ruta ajena o rota), ese logo queda en null.
  */
-export function brandingFromRow(row: BrandingRow | null, tenant: { id: string; name: string }, publicUrl: (path: string) => string): Branding {
+export function brandingFromRow(row: BrandingRow | null, tenant: { id: string; name: string }, publicUrl: (path: string) => string | null): Branding {
   const palette = { ...BASE_PALETTE };
   for (const k of PALETTE_KEYS) {
     const v = row?.[COLOR_COLUMNS[k]];
@@ -79,7 +79,7 @@ export function brandingFromRow(row: BrandingRow | null, tenant: { id: string; n
     const path = text(row?.[LOGO_COLUMNS[kind]]);
     if (!path) return null;
     try {
-      return publicUrl(path);
+      return publicUrl(path) ?? null;
     } catch {
       return null;
     }

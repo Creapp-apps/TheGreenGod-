@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { brandIdentity } from "@/lib/brand/identity";
+import { brandingFromRow } from "@/lib/brand/branding";
 import { brandStyleCss } from "@/lib/brand/css";
 import { BASE_PALETTE } from "@/lib/brand/defaults";
 import { getInactiveTenantBrand } from "@/lib/platform/inactive-brand";
@@ -17,7 +18,13 @@ export const metadata: Metadata = { title: "Servicio no disponible", robots: { i
 export default async function ServicioNoDisponiblePage() {
   const tenant = await getTenant();
   if (tenant.id === PLATFORM_TENANT_ID) notFound();
-  const brand = await getInactiveTenantBrand(tenant.id);
+  let brand: Awaited<ReturnType<typeof getInactiveTenantBrand>>;
+  try {
+    brand = await getInactiveTenantBrand(tenant.id, tenant.name);
+  } catch {
+    // Nunca 500: marca base con el nombre firmado por el proxy y sin logo.
+    brand = brandingFromRow(null, { id: tenant.id, name: tenant.name }, () => null);
+  }
   if (!brand) notFound(); // la ONG está activa (o en alta): la página no existe para ella
   const { name, markUrl, wordmarkUrl } = brandIdentity(brand);
   const logo = wordmarkUrl ?? markUrl;
