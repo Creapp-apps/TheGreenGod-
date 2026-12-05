@@ -90,7 +90,7 @@ Required checks en GitHub, plan y backups de Supabase, dominio `miong.com.ar` y 
 
 ## Fases siguientes (spec §13)
 
-- **F5** integraciones, bot y crons por ONG: cerrada en local con su review final hecha; falta el cutover real. **F6** plataforma (panel, alta, suspensión, cancelación, exportación y purga, soporte, alertas): cerrada en local; falta la review final de rama con opus. **F7** endurecimiento (diferidos de las Fases 1 a 6, ver los informes) y piloto con una segunda ONG real: siguiente, después de la review final y el OK del usuario.
+- **F5** integraciones, bot y crons por ONG: cerrada en local con su review final hecha; falta el cutover real. **F6** plataforma (panel, alta, suspensión, cancelación, exportación y purga, soporte, alertas): cerrada en local con su review final de rama hecha (opus, 0 Critical; ola de fixes aplicada). **F7** endurecimiento (diferidos de las Fases 1 a 6, ver los informes) y piloto con una segunda ONG real: siguiente, después de la review final y el OK del usuario.
 
 ## Decisiones vigentes del usuario (resumen)
 

@@ -68,23 +68,23 @@ Los gates de deploy de la Fase 3 (verificar HS256 con `tenant_service`, config d
 
 ## Fase 5 (integraciones por ONG, medición y límites: 0046 y 0047)
 
-**Estado hospedado F5: 0046 y 0047 PENDIENTES (no aplicadas).** El hospedado sigue en 0045. Antes del `db push`: respaldo y verificar que `pgcrypto` esté en el esquema `extensions` (la 0046 usa `extensions.gen_random_bytes`). Pasos y cutover de TGG en `integraciones-meta.md`.
+**Estado hospedado F5: 0046 y 0047 aplicadas el 2026-12-05** (junto con la 0048, con respaldo previo de esquema y datos fuera del repo, `pgcrypto` verificado en `extensions` y `supabase db push --linked`). Antes del `db push`: respaldo y verificar que `pgcrypto` esté en el esquema `extensions` (la 0046 usa `extensions.gen_random_bytes`). Pasos y cutover de TGG en `integraciones-meta.md`.
 
 | Migración | Qué hace | Estado en hospedado |
 |---|---|---|
-| 0046 | Tabla `tenant_integrations` (credenciales de Meta cifradas por ONG, clave de webhook) | pendiente |
-| 0047 | `tenant_usage_daily`, `tenant_limits` y `usage_bump` (medición y límites por ONG) | pendiente |
+| 0046 | Tabla `tenant_integrations` (credenciales de Meta cifradas por ONG, clave de webhook) | aplicada 2026-12-05 |
+| 0047 | `tenant_usage_daily`, `tenant_limits` y `usage_bump` (medición y límites por ONG) | aplicada 2026-12-05 |
 
 Las dos solo suman. Variables nuevas en Vercel antes del deploy: `INTEGRATIONS_KEK_1` e `INTEGRATIONS_KEK_CURRENT`. Las variables de Meta salen recién al final del cutover.
 
-El ensayo de reversa 0047→0026 se corrió en local el 2026-12-05 (esquema idéntico a 0025). Lo que **no** se hizo todavía: aplicar 0046 y 0047 al hospedado, verificar `pgcrypto` en `extensions` allá, cargar `INTEGRATIONS_KEK_*` en Vercel y migrar la integración de TGG (`integraciones-meta.md`).
+El ensayo de reversa 0047→0026 se corrió en local el 2026-12-05 (esquema idéntico a 0025). Lo que **no** se hizo todavía: cargar `INTEGRATIONS_KEK_*` en Vercel y migrar la integración de TGG (`integraciones-meta.md`).
 
 ## Fase 6 (plataforma: 0048)
 
-**Estado hospedado F6: 0048 PENDIENTE (no aplicada).** El hospedado sigue en 0045 (0046 y 0047 también pendientes). Aplicar en orden 0046, 0047, 0048, con respaldo antes y `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (incluye el chequeo 10d).
+**Estado hospedado F6: 0048 aplicada el 2026-12-05** (0046, 0047 y 0048 en una sola ventana; `migration list` remota alineada hasta 0048 y objetos nuevos verificados en un dump). **Falta** correr `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (incluye el chequeo 10d) contra el hospedado.
 
 | Migración | Qué hace | Estado en hospedado |
 |---|---|---|
-| 0048 | `plans`, `platform_audit_log`, `platform_alerts`, soporte, columnas de estado y retención de `tenants`, `set_tenant_status`, `purge_tenant_rows`, bucket privado `platform-exports` | pendiente |
+| 0048 | `plans`, `platform_audit_log`, `platform_alerts`, soporte, columnas de estado y retención de `tenants`, `set_tenant_status`, `purge_tenant_rows`, bucket privado `platform-exports` | aplicada 2026-12-05 |
 
 Antes de depender del cron de purga: **confirmar que `postgres` puede borrar `auth.users` desde `purge_tenant_rows`** (probado solo en local), con una ONG de prueba cancelada y vencida. Variables nuevas en Production: `VERCEL_API_TOKEN` y `VERCEL_PROJECT_ID` (dominios propios al purgar), `CRON_SECRET`. Reversa: `rollback-0048` (borra el audit log; ver `tenancy-rollback.md`). Operación: `plataforma.md`.
