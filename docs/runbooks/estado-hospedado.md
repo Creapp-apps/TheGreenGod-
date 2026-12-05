@@ -91,12 +91,12 @@ Antes de depender del cron de purga: **confirmar que `postgres` puede borrar `au
 
 ## Fase 7 (cupos, alertas atómicas y saldos: 0049 y 0050)
 
-**Estado hospedado F7: 0049 y 0050 PENDIENTES de aplicar.** Solo suman (el código viejo sigue andando con ellas aplicadas). Antes del `db push`: respaldo de esquema y datos. Después: correr `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (incluye 10e).
+**Estado hospedado F7: 0049 y 0050 aplicadas el 2026-12-05** (con respaldo previo de esquema y datos fuera del repo; `migration list` remota alineada hasta 0050 y funciones nuevas verificadas en un dump). Falta correr `scripts/verify-tenant-migration.sql` contra el hospedado. Solo suman (el código viejo sigue andando con ellas aplicadas). Antes del `db push`: respaldo de esquema y datos. Después: correr `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (incluye 10e).
 
 | Migración | Qué agrega | Estado |
 |---|---|---|
-| 0049 | `staff_max`, `members_max`, `storage_mb` en `plans` y `tenant_limits`; `quota_usage` y `raise_platform_alert` (solo service_role) | pendiente |
-| 0050 | `finance_account_balances()` (security invoker; saldos por caja en SQL) | pendiente |
+| 0049 | `staff_max`, `members_max`, `storage_mb` en `plans` y `tenant_limits`; `quota_usage` y `raise_platform_alert` (solo service_role) | aplicada 2026-12-05 |
+| 0050 | `finance_account_balances()` (security invoker; saldos por caja en SQL) | aplicada 2026-12-05 |
 
 Reversa: `rollback-0050` y `rollback-0049` (`tenancy-rollback.md`). Ensayo de reversa 0050→0026 corrido en local el 2026-12-05 (PASS).
 
