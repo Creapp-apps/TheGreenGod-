@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { raiseTenantAlert } from "@/lib/platform/alerts";
 import { createPlatformClient } from "@/lib/platform/db";
 import {
   decryptSecrets,
@@ -148,6 +149,7 @@ export async function findByWebhookKey(webhookKey: string): Promise<{ row: Integ
     // credenciales ilegibles (ciphertext de otra ONG, clave ausente): igual que una clave inexistente, nunca un 500 con detalle
     if (isSecretUnreadableError(e)) {
       console.error(JSON.stringify({ event: "webhook_integration_unreadable", tenant_id: data.tenant_id }));
+      await raiseTenantAlert({ kind: "integration_unreadable", severity: "critical", tenantId: data.tenant_id });
       return null;
     }
     throw e;
@@ -232,9 +234,26 @@ export const markIntegrationError = (tenantId: string, provider: IntegrationProv
 export const markPolled = (tenantId: string, provider: IntegrationProvider) =>
   patch(tenantId, provider, { last_polled_at: new Date().toISOString() }, false);
 
+/** Marca la corrida del cron de inactividad para estas ONG (las que se procesaron, bien o mal), para rotar. No lanza. */
+export async function markInactivityRun(tenantIds: string[]): Promise<void> {
+  if (tenantIds.length === 0) return;
+  try {
+    const { error } = await createPlatformClient()
+      .from("tenant_integrations")
+      .update({ last_inactivity_run_at: new Date().toISOString() })
+      .eq("provider", "meta")
+      .in("tenant_id", tenantIds);
+    if (error) console.error("[integraciones] no se pudo marcar la corrida de inactividad", { code: error.code });
+  } catch {
+    console.error("[integraciones] no se pudo marcar la corrida de inactividad");
+  }
+}
+
 /** ONG activas con Meta conectada, las nunca consultadas primero. Para los crons por ONG. */
 export async function listActiveMetaTenants(
-  opts: { requireIg?: boolean; limit?: number } = {},
+  // `rotateBy`: columna que ordena (las nunca procesadas primero). instagram-sync rota por last_polled_at; el cron de
+  // inactividad, por la suya (last_inactivity_run_at), para que los dos no se pisen.
+  opts: { requireIg?: boolean; limit?: number; rotateBy?: "last_polled_at" | "last_inactivity_run_at" } = {},
 ): Promise<Array<{ tenantId: string; publicIdentifiers: Record<string, string> }>> {
   let q = createPlatformClient()
     .from("tenant_integrations")
@@ -243,7 +262,7 @@ export async function listActiveMetaTenants(
     .eq("status", "connected")
     .eq("tenants.status", "active");
   if (opts.requireIg) q = q.not("public_identifiers->>ig_user_id", "is", null);
-  q = q.order("last_polled_at", { ascending: true, nullsFirst: true });
+  q = q.order(opts.rotateBy ?? "last_polled_at", { ascending: true, nullsFirst: true });
   if (opts.limit) q = q.limit(opts.limit);
   const { data, error } = await q;
   if (error) throw new Error(`integrations_list_failed: ${error.message}`);

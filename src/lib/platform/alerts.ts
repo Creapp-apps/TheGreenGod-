@@ -91,3 +91,52 @@ export async function resolveAlert(id: number, actor: { id: string; role: Platfo
   if (!data || data.length === 0) return; // ya resuelta o inexistente: idempotente
   await recordAudit({ actor, tenantId: data[0].tenant_id ?? undefined, action: "alert.resolve", meta: { alert_id: id } });
 }
+
+// ─── Alertas desde el camino principal (webhooks, uso, sesión): nunca lo rompen ─────────────────────────────────────
+
+/** Día de hoy en Buenos Aires (yyyy-mm-dd): el huso con el que se cuenta el uso y se deduplica. */
+export const alertDay = (now: Date = new Date()): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(now);
+
+/** Claves ya levantadas en este proceso hoy: evita una consulta a la base por cada evento (p. ej. cada mensaje sobre el 80 %). */
+const RAISED_MAX = 500;
+let raised = new Set<string>();
+let raisedDay = "";
+/** Solo para tests. */
+export const resetRaisedAlerts = () => {
+  raised = new Set();
+  raisedDay = "";
+};
+
+export type TenantAlertInput = {
+  kind: string;
+  severity: AlertSeverity;
+  tenantId: string;
+  /** Distingue alertas del mismo tipo y ONG el mismo día (p. ej. la métrica). Sin PII. */
+  scope?: string;
+  meta?: SafeMeta;
+};
+
+/**
+ * Levanta una alerta de una ONG con dedupe por tipo + ONG + día (`<kind>:<tenant>:<yyyy-mm-dd>[:<scope>]`) y NUNCA lanza:
+ * si falla (base caída, meta rechazado) solo registra el error, sin secretos ni datos del evento. Quien llama sigue su camino.
+ * Un mismo proceso no vuelve a consultar la base por una clave que ya levantó hoy (el contador exacto vive en la base).
+ */
+export async function raiseTenantAlert(a: TenantAlertInput): Promise<void> {
+  try {
+    const day = alertDay();
+    const key = `${a.kind}:${a.tenantId}:${day}${a.scope ? `:${a.scope}` : ""}`;
+    if (raisedDay !== day) {
+      raised = new Set();
+      raisedDay = day;
+    }
+    if (raised.has(key)) return;
+    await raiseAlert({ kind: a.kind, severity: a.severity, tenantId: a.tenantId, dedupeKey: key, meta: a.meta });
+    if (raised.size >= RAISED_MAX) raised.clear();
+    raised.add(key);
+  } catch (e) {
+    // Solo un código fijo (los de raiseAlert empiezan con `alert_`): el mensaje de otros errores puede traer cadenas de conexión o claves.
+    const code = e instanceof Error && /^alert_[a-z_]+$/.test(e.message) ? e.message : "error";
+    console.error("[alertas] no se pudo levantar una alerta", { kind: a.kind, code });
+  }
+}

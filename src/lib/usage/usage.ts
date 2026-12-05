@@ -1,4 +1,5 @@
 import "server-only";
+import { raiseTenantAlert } from "@/lib/platform/alerts";
 import { createPlatformClient } from "@/lib/platform/db";
 
 // Medición y límites por ONG (tenant_usage_daily / tenant_limits, tablas de plataforma). El tenantId lo pasa el
@@ -25,9 +26,13 @@ async function callUsage(tenantId: string, metric: UsageMetric, n: number, peek:
     const monthTotal = Number(r.month_total);
     const limit = r.month_limit == null ? null : Number(r.month_limit);
     if (limit === null) return { level: "ok", monthTotal, limit };
-    if ((peek ? monthTotal >= limit : monthTotal > limit) && r.hard_block) return { level: "hard", monthTotal, limit };
+    if ((peek ? monthTotal >= limit : monthTotal > limit) && r.hard_block) {
+      await raiseTenantAlert({ kind: "usage_hard_limit", severity: "critical", tenantId, scope: metric, meta: { metric, month_total: monthTotal, month_limit: limit } });
+      return { level: "hard", monthTotal, limit };
+    }
     if (monthTotal >= limit * SOFT_RATIO) {
-      console.warn(JSON.stringify({ event: "usage_soft_limit", tenant_id: tenantId, metric }));
+      // Una alerta por ONG, métrica y día (no un log por cada mensaje). raiseTenantAlert nunca lanza.
+      await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId, scope: metric, meta: { metric, month_total: monthTotal, month_limit: limit } });
       return { level: "soft", monthTotal, limit };
     }
     return { level: "ok", monthTotal, limit };

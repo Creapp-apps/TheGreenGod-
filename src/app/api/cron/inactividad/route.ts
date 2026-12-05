@@ -8,7 +8,7 @@ import { renderPlainText, type OutMessage } from "@/lib/bot/out-message";
 import { freshSession } from "@/lib/bot/state-machine";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { runFanout } from "@/lib/cron/fanout";
-import { listActiveMetaTenants } from "@/lib/integrations/service";
+import { listActiveMetaTenants, markInactivityRun } from "@/lib/integrations/service";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 import { getTenantDb } from "@/lib/tenant/db";
@@ -180,13 +180,17 @@ export async function GET(request: Request) {
 
   let tenantIds: string[];
   try {
-    tenantIds = (await listActiveMetaTenants({})).map((t) => t.tenantId);
+    // Rotación: las ONG que hace más que no se procesan (o nunca) van primero; las salteadas por presupuesto quedan adelante
+    // en la próxima corrida, así con más ONG que tiempo ninguna se posterga para siempre.
+    tenantIds = (await listActiveMetaTenants({ rotateBy: "last_inactivity_run_at" })).map((t) => t.tenantId);
   } catch {
     console.error("[cron inactividad] no se pudo listar las ONG");
     return NextResponse.json({ error: "list_failed", nudged: 0, closed: 0, failed: 0, skipped: 0 }, { status: 500 });
   }
 
   const { results, skipped } = await runFanout({ tenantIds, budgetMs: 45_000, perTenantMs: 20_000, hardDeadlineMs: 55_000 }, processTenant);
+  // Se marcan las que corrieron (bien, con error o con timeout): una ONG rota no se queda al frente sin dejar pasar a las demás.
+  await markInactivityRun(results.map((r) => r.tenantId));
   let nudged = 0;
   let closed = 0;
   let failed = 0;

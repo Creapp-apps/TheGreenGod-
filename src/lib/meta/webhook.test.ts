@@ -5,6 +5,9 @@ vi.mock("server-only", () => ({}));
 const handleEvent = vi.hoisted(() => vi.fn());
 vi.mock("./receive", () => ({ handleEvent }));
 
+const raiseTenantAlert = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/platform/alerts", () => ({ raiseTenantAlert }));
+
 import { handleMetaGet, handleMetaPost, toResolvedIntegration, type ResolvedIntegration } from "./webhook";
 
 const rnd = () => crypto.randomBytes(12).toString("hex");
@@ -30,6 +33,7 @@ const get = (token: string | null) =>
 
 beforeEach(() => {
   handleEvent.mockReset().mockResolvedValue(undefined);
+  raiseTenantAlert.mockReset().mockResolvedValue(undefined);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
@@ -81,6 +85,16 @@ describe("handleMetaPost", () => {
     expect(JSON.parse(logged[0])).toEqual({ event: "webhook_identifier_mismatch", tenant_id: A.tenantId, object: "whatsapp_business_account" });
     expect(logged[0]).not.toContain("texto-secreto");
     expect(logged[0]).not.toContain("2222");
+    // alerta crítica de ESA ONG, con meta sin PII (ni teléfonos ni texto)
+    expect(raiseTenantAlert).toHaveBeenCalledTimes(1);
+    expect(raiseTenantAlert).toHaveBeenCalledWith({ kind: "webhook_identifier_mismatch", severity: "critical", tenantId: A.tenantId, meta: { object: "whatsapp_business_account" } });
+    expect(JSON.stringify(raiseTenantAlert.mock.calls)).not.toMatch(/2222|texto-secreto/);
+  });
+  test("firma inválida: 401 y alerta warning de la ONG (sin datos del request)", async () => {
+    const raw = body("1111");
+    expect((await handleMetaPost(post(raw, "sha256=" + "0".repeat(64)), A)).status).toBe(401);
+    expect(raiseTenantAlert).toHaveBeenCalledWith({ kind: "webhook_invalid_signature", severity: "warning", tenantId: A.tenantId });
+    expect(handleEvent).not.toHaveBeenCalled();
   });
   test("dos entry (uno de A, otro de B) -> descartado entero", async () => {
     const raw = body("1111", "2222");

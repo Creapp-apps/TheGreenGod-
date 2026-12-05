@@ -292,7 +292,11 @@ export async function createHarness(s: Seeded, as: { tenant: TenantKey; role: Ro
          on t.table_schema = c.table_schema and t.table_name = c.table_name
         where c.table_schema = 'public' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE' order by 1`,
     )
-  ).rows.map((r) => r.table_name);
+  ).rows
+    .map((r) => r.table_name)
+    // platform_alerts es telemetría de plataforma: un request hostil (firma o identificador ajeno, sesión de otra ONG) levanta
+    // a propósito una alerta de la ONG dueña de la clave; no es un dato de negocio que el request haya alterado.
+    .filter((t) => t !== "platform_alerts");
 
   const normalCtx = (): RequestCtx => ({ headers: signedHeaders(resolved(as.tenant), hostOf(as.tenant)), jar: mainJar });
 

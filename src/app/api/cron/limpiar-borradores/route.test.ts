@@ -56,6 +56,20 @@ vi.mock("@/lib/platform/tenants", () => ({
   },
 }));
 
+// Presupuesto simulado: con `onlyFirst` solo se procesan las primeras ONG y el resto queda en `skipped`.
+let onlyFirst: number | null = null;
+vi.mock("@/lib/cron/fanout", async (orig) => {
+  const real = await orig<typeof import("@/lib/cron/fanout")>();
+  return {
+    ...real,
+    runFanout: async (opts: Parameters<typeof real.runFanout>[0], fn: Parameters<typeof real.runFanout>[1]) => {
+      if (onlyFirst === null) return real.runFanout(opts, fn);
+      const out = await real.runFanout({ ...opts, tenantIds: opts.tenantIds.slice(0, onlyFirst) }, fn);
+      return { results: out.results, skipped: [...out.skipped, ...opts.tenantIds.slice(onlyFirst)] };
+    },
+  };
+});
+
 import { GET } from "./route";
 
 const NOW = new Date("2026-12-01T06:00:00Z");
@@ -82,6 +96,7 @@ beforeEach(() => {
   deleteCalls = [];
   tenantDbCalls.length = 0;
   failTenant = null;
+  onlyFirst = null;
   listFails = false;
   activeIds = [A];
   tables = { [A]: seed(), [B]: seed(), [C]: seed() };
@@ -123,14 +138,14 @@ describe("GET /api/cron/limpiar-borradores", () => {
   it("secret válido borra solo usados, vencidos y sin token viejos", async () => {
     const res = await GET(req("Bearer s3cret"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: 3, failed: 0 });
+    expect(await res.json()).toEqual({ deleted: 3, failed: 0, skipped: 0 });
     expect(tables[A].map((r) => r.id).sort()).toEqual(["freshtokenless", "live"]);
   });
 
   it("recorre solo las ONG activas y cada borrado va por getTenantDb de esa ONG", async () => {
     activeIds = [A, C]; // B está suspendida: no figura en la lista
     const res = await GET(req("Bearer s3cret"));
-    expect(await res.json()).toEqual({ deleted: 6, failed: 0 });
+    expect(await res.json()).toEqual({ deleted: 6, failed: 0, skipped: 0 });
     expect([...new Set(tenantDbCalls)].sort()).toEqual([A, C]);
     expect(new Set(deleteCalls)).toEqual(new Set([A, C]));
     expect(tables[B]).toHaveLength(5); // ONG suspendida: intacta
@@ -143,12 +158,20 @@ describe("GET /api/cron/limpiar-borradores", () => {
     failTenant = A;
     const res = await GET(req("Bearer s3cret"));
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ deleted: 6, failed: 1 });
+    expect(await res.json()).toEqual({ deleted: 6, failed: 1, skipped: 0 });
     expect(tables[A]).toHaveLength(5);
     expect(tables[B]).toHaveLength(2);
     expect(tables[C]).toHaveLength(2);
     // el log no trae ids de ONG
     expect(JSON.stringify((console.error as any).mock.calls)).not.toContain(A);
+  });
+
+  it("incluye skipped: las ONG que no entraron en el presupuesto se cuentan (y quedan sin tocar)", async () => {
+    activeIds = [A, B, C];
+    onlyFirst = 2;
+    const res = await GET(req("Bearer s3cret"));
+    expect(await res.json()).toEqual({ deleted: 6, failed: 0, skipped: 1 });
+    expect(tables[C]).toHaveLength(5);
   });
 
   it("si no se puede listar las ONG: 500 sin borrar nada", async () => {
@@ -161,6 +184,6 @@ describe("GET /api/cron/limpiar-borradores", () => {
   it("sin ONG activas: 200 con 0 borrados", async () => {
     activeIds = [];
     const res = await GET(req("Bearer s3cret"));
-    expect(await res.json()).toEqual({ deleted: 0, failed: 0 });
+    expect(await res.json()).toEqual({ deleted: 0, failed: 0, skipped: 0 });
   });
 });

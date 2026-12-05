@@ -38,6 +38,12 @@ describe("listActiveMetaTenants", () => {
     expect(calls.ops).toContainEqual(["not", "public_identifiers->>ig_user_id", "is", null]);
   });
 
+  test("rotateBy cambia la columna de rotación (inactividad rota por la suya, no por la de instagram-sync)", async () => {
+    await listActiveMetaTenants({ rotateBy: "last_inactivity_run_at" });
+    expect(calls.ops).toContainEqual(["order", "last_inactivity_run_at", { ascending: true, nullsFirst: true }]);
+    expect(calls.ops).not.toContainEqual(["order", "last_polled_at", expect.anything()]);
+  });
+
   test("error de base lanza", async () => {
     calls.result = { data: [], error: { message: "x" } };
     await expect(listActiveMetaTenants({})).rejects.toThrow("integrations_list_failed");

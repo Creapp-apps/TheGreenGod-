@@ -62,6 +62,14 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "clave_con_tenant_id",
     why: "Base pública (https://host) por ONG (clave = tenantId), 30 s; no guarda errores de base ni se usa con clientes inyectados.",
   },
+  "src/lib/platform/alerts.ts::raised": {
+    class: "clave_con_tenant_id",
+    why: "Claves de dedupe ya levantadas hoy en este proceso (`tipo:tenantId:día[:alcance]`, tope 500, se vacía al cambiar el día); solo evita consultar la base en cada evento, no guarda datos de la ONG ni cambia lo que se muestra.",
+  },
+  "src/lib/platform/alerts.ts::raisedDay": {
+    class: "sin_datos_de_ong",
+    why: "Día (yyyy-mm-dd) al que corresponde el conjunto `raised`; no guarda datos de ninguna ONG.",
+  },
   "src/lib/integrations/service.ts::generations": {
     class: "clave_con_tenant_id",
     why: "Contador de invalidaciones por ONG (clave = tenantId); no guarda datos, solo evita que una lectura en vuelo repueble el caché con un valor viejo.",

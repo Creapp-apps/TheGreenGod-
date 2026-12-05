@@ -65,5 +65,5 @@ export async function GET(request: Request) {
 
   console.log(`[cron limpiar-borradores] ONG: ${tenantIds.length}, borrados: ${deleted}, con error: ${failed}, salteadas: ${skipped.length}`);
   // 500 si alguna falló (Vercel lo marca), pero después de intentar todas.
-  return NextResponse.json({ deleted, failed }, { status: failed > 0 ? 500 : 200 });
+  return NextResponse.json({ deleted, failed, skipped: skipped.length }, { status: failed > 0 ? 500 : 200 });
 }

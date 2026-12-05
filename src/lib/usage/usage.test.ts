@@ -6,6 +6,9 @@ let rpcResult: { data: unknown; error: { message: string } | null };
 const rpc = vi.fn(async () => rpcResult);
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ rpc }) }));
 
+const raiseTenantAlert = vi.fn(async (..._a: unknown[]) => {});
+vi.mock("@/lib/platform/alerts", () => ({ raiseTenantAlert: (...a: unknown[]) => raiseTenantAlert(...a) }));
+
 import { bumpUsage, peekUsage } from "./usage";
 
 const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -15,6 +18,7 @@ const reply = (month_total: number, month_limit: number | null, hard_block = fal
 
 beforeEach(() => {
   rpc.mockClear();
+  raiseTenantAlert.mockReset().mockResolvedValue(undefined);
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -33,14 +37,32 @@ describe("bumpUsage", () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 
-  test("soft entre 80 % y 100 %, con aviso JSON", async () => {
+  test("soft entre 80 % y 100 %: levanta la alerta del día (sin console.warn por cada bump)", async () => {
     reply(80, 100);
     expect((await bumpUsage(T, "nlu_calls")).level).toBe("soft");
-    expect(JSON.parse((console.warn as unknown as { mock: { calls: string[][] } }).mock.calls[0][0])).toEqual({
-      event: "usage_soft_limit",
-      tenant_id: T,
-      metric: "nlu_calls",
+    expect(raiseTenantAlert).toHaveBeenCalledWith({
+      kind: "usage_soft_limit",
+      severity: "warning",
+      tenantId: T,
+      scope: "nlu_calls",
+      meta: { metric: "nlu_calls", month_total: 80, month_limit: 100 },
     });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  test("hard: alerta crítica del día", async () => {
+    reply(101, 100, true);
+    expect((await bumpUsage(T, "messages_out")).level).toBe("hard");
+    expect(raiseTenantAlert).toHaveBeenCalledWith(expect.objectContaining({ kind: "usage_hard_limit", severity: "critical", tenantId: T, scope: "messages_out" }));
+  });
+
+  test("bajo el 80 % no hay alerta; si la alerta lanzara, el nivel igual se devuelve", async () => {
+    reply(10, 100);
+    await bumpUsage(T, "messages_out");
+    expect(raiseTenantAlert).not.toHaveBeenCalled();
+    reply(90, 100);
+    raiseTenantAlert.mockRejectedValue(new Error("boom"));
+    expect((await bumpUsage(T, "messages_out")).level).toBe("ok"); // la excepción cae al falla-abierto de usage
   });
 
   test("soft sobre el tope con hard_block=false", async () => {

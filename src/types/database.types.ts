@@ -1089,14 +1089,14 @@ isOneToOne: false
                   ]
                 },"tenant_integrations": {
                   Row: {
-                    "created_at": string,"id": string,"key_version": number | null,"last_error_at": string | null,"last_ok_at": string | null,"last_polled_at": string | null,"provider": string,"public_identifiers": NonNullable<Json>,"secrets_encrypted": string | null,"status": string,"tenant_id": string,"updated_at": string,"webhook_key": string
+                    "created_at": string,"id": string,"key_version": number | null,"last_error_at": string | null,"last_inactivity_run_at": string | null,"last_ok_at": string | null,"last_polled_at": string | null,"provider": string,"public_identifiers": NonNullable<Json>,"secrets_encrypted": string | null,"status": string,"tenant_id": string,"updated_at": string,"webhook_key": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"key_version"?: number | null,"last_error_at"?: string | null,"last_ok_at"?: string | null,"last_polled_at"?: string | null,"provider": string,"public_identifiers"?: NonNullable<Json>,"secrets_encrypted"?: string | null,"status"?: string,"tenant_id": string,"updated_at"?: string,"webhook_key"?: string
+                    "created_at"?: string,"id"?: string,"key_version"?: number | null,"last_error_at"?: string | null,"last_inactivity_run_at"?: string | null,"last_ok_at"?: string | null,"last_polled_at"?: string | null,"provider": string,"public_identifiers"?: NonNullable<Json>,"secrets_encrypted"?: string | null,"status"?: string,"tenant_id": string,"updated_at"?: string,"webhook_key"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"key_version"?: number | null,"last_error_at"?: string | null,"last_ok_at"?: string | null,"last_polled_at"?: string | null,"provider"?: string,"public_identifiers"?: NonNullable<Json>,"secrets_encrypted"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string,"webhook_key"?: string
+                    "created_at"?: string,"id"?: string,"key_version"?: number | null,"last_error_at"?: string | null,"last_inactivity_run_at"?: string | null,"last_ok_at"?: string | null,"last_polled_at"?: string | null,"provider"?: string,"public_identifiers"?: NonNullable<Json>,"secrets_encrypted"?: string | null,"status"?: string,"tenant_id"?: string,"updated_at"?: string,"webhook_key"?: string
                   }
                   Relationships: [
                     {

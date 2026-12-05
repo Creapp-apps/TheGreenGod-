@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { raiseTenantAlert } from "@/lib/platform/alerts";
 import { jwtTenantId, sameTenant } from "@/lib/tenant/match";
 import { SESSION_COOKIE_OPTIONS } from "./cookie-options";
 
@@ -93,7 +94,11 @@ export async function updateSession(request: NextRequest, ctx: SessionContext): 
     if (!tenantId) return dropSession();
   }
 
-  if (!sameTenant(tenantId, ctx.tenantId)) return dropSession();
+  if (!sameTenant(tenantId, ctx.tenantId)) {
+    // Sesión de otra ONG en este Host: se corta (como siempre) y queda una alerta del día; si falla, igual se corta.
+    if (!ctx.platform) await raiseTenantAlert({ kind: "cross_tenant_session", severity: "warning", tenantId: ctx.tenantId }).catch(() => {});
+    return dropSession();
+  }
 
   return response;
 }

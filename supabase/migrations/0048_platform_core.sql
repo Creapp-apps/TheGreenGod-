@@ -320,6 +320,12 @@ grant execute on function public.set_tenant_status(uuid, text, text, int) to ser
 revoke execute on function public.purge_tenant_rows(uuid) from public, anon, authenticated, tenant_service;
 grant execute on function public.purge_tenant_rows(uuid) to service_role;
 
+-- ---------------------------------------------------------------- rotación del cron de inactividad
+-- Última corrida del cron de inactividad por integración: con más ONG que presupuesto de tiempo, cada corrida arranca por
+-- las que hace más que no se procesan (nulos primero) y no hay ONG postergada para siempre. Aparte de last_polled_at,
+-- que usa instagram-sync: los dos crons rotan de forma independiente.
+alter table public.tenant_integrations add column if not exists last_inactivity_run_at timestamptz;
+
 -- ---------------------------------------------------------------- bucket privado de exportaciones
 -- Sin políticas en storage.objects para ningún rol de la ONG: solo service_role (que no pasa por RLS) lo usa.
 insert into storage.buckets (id, name, public) values ('platform-exports', 'platform-exports', false)

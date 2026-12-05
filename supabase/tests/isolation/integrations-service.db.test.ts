@@ -131,4 +131,20 @@ describe("servicio de integraciones (base real)", () => {
       await db.query("update public.tenants set status = 'active' where id = $1", [B]);
     }
   });
+
+  test("rotación del cron de inactividad: markInactivityRun mueve las procesadas al final, sin tocar last_polled_at (instagram-sync)", async () => {
+    await svc.saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    await svc.saveIntegration(B, "meta", { publicIdentifiers: {}, secrets: FULL });
+    const mine = (l: { tenantId: string }[]) => l.filter((x) => x.tenantId === A || x.tenantId === B).map((x) => x.tenantId);
+    const order = async () => mine(await svc.listActiveMetaTenants({ rotateBy: "last_inactivity_run_at" }));
+    const first = (await order())[0];
+    await svc.markInactivityRun([first]);
+    expect((await order())[1]).toBe(first);
+    const second = (await order())[0];
+    await svc.markInactivityRun([second]);
+    expect((await order()).at(-1)).toBe(second);
+    const { rows } = await db.query("select count(*)::int as n from public.tenant_integrations where tenant_id = any($1::uuid[]) and last_polled_at is not null", [[A, B]]);
+    expect(rows[0].n).toBe(0);
+    await expect(svc.markInactivityRun([])).resolves.toBeUndefined();
+  });
 });

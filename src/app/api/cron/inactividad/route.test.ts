@@ -66,12 +66,36 @@ const recordOutbound = vi.fn();
 const getTenantDb = vi.fn();
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: (...a: any[]) => getTenantDb(...a) }));
 vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: (...a: any[]) => sendMessage(...a) }));
+// Marcas de la última corrida por ONG (como last_inactivity_run_at): nunca procesadas primero, luego la más vieja.
+const lastRun = new Map<string, number>();
+let runClock = 0;
+let rotateByAsked: string | undefined;
 vi.mock("@/lib/integrations/service", () => ({
-  listActiveMetaTenants: async () => {
+  listActiveMetaTenants: async (opts: { rotateBy?: string } = {}) => {
     if (listFails) throw new Error("boom");
-    return active.map((tenantId) => ({ tenantId, publicIdentifiers: {} }));
+    rotateByAsked = opts.rotateBy;
+    return [...active]
+      .sort((a, b) => (lastRun.get(a) ?? -1) - (lastRun.get(b) ?? -1))
+      .map((tenantId) => ({ tenantId, publicIdentifiers: {} }));
+  },
+  markInactivityRun: async (ids: string[]) => {
+    runClock++;
+    for (const id of ids) lastRun.set(id, runClock);
   },
 }));
+// Presupuesto simulado: con `budgetFor` solo se procesan las primeras ONG y el resto queda en `skipped`.
+let budgetFor: number | null = null;
+vi.mock("@/lib/cron/fanout", async (orig) => {
+  const real = await orig<typeof import("@/lib/cron/fanout")>();
+  return {
+    ...real,
+    runFanout: async (opts: Parameters<typeof real.runFanout>[0], fn: Parameters<typeof real.runFanout>[1]) => {
+      if (budgetFor === null) return real.runFanout(opts, fn);
+      const out = await real.runFanout({ ...opts, tenantIds: opts.tenantIds.slice(0, budgetFor) }, fn);
+      return { results: out.results, skipped: [...out.skipped, ...opts.tenantIds.slice(budgetFor)] };
+    },
+  };
+});
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: (...a: any[]) => recordOutbound(...a) }));
 
 import { GET } from "./route";
@@ -109,6 +133,10 @@ beforeEach(() => {
   getTenantDb.mockReset().mockImplementation((id: string) => makeDb(id));
   for (const k of Object.keys(byTenant)) delete byTenant[k];
   active = [TID_A];
+  lastRun.clear();
+  runClock = 0;
+  budgetFor = null;
+  rotateByAsked = undefined;
   listFails = false;
   beforeRelease = null;
   table = [];
@@ -121,6 +149,27 @@ afterEach(() => {
 });
 
 describe("GET /api/cron/inactividad", () => {
+  it("rota las ONG por su última corrida: dos corridas con 40 ONG y presupuesto para 30 procesan todas", async () => {
+    active = Array.from({ length: 40 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    budgetFor = 30;
+    const seen = new Set<string>();
+    getTenantDb.mockImplementation((id: string) => (seen.add(id), makeDb(id)));
+    await run();
+    expect(rotateByAsked).toBe("last_inactivity_run_at");
+    expect(seen.size).toBe(30);
+    await run();
+    expect(seen.size).toBe(40); // las 10 salteadas van primero en la segunda corrida
+  });
+
+  it("limit_reached no se reintenta cada minuto (sigue el reclamo entre corridas)", async () => {
+    table = [conv()];
+    sendMessage.mockResolvedValue({ ok: false, error: "limit_reached" });
+    await run();
+    await run();
+    await run();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("sin cabecera, secret malo o sin CRON_SECRET -> 401 sin DB ni envíos", async () => {
     table = [conv()];
     expect((await GET(req())).status).toBe(401);

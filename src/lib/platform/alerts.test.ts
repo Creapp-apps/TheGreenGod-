@@ -43,13 +43,14 @@ vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: () =>
 const recordAudit = vi.fn(async () => {});
 vi.mock("./audit", () => ({ recordAudit: (...a: unknown[]) => (recordAudit as (...x: unknown[]) => Promise<void>)(...a) }));
 
-import { listAlerts, raiseAlert, resolveAlert } from "./alerts";
+import { alertDay, listAlerts, raiseAlert, raiseTenantAlert, resetRaisedAlerts, resolveAlert } from "./alerts";
 
 const actor = { id: "11111111-1111-4111-8111-111111111111", role: "owner" as const };
 beforeEach(() => {
   rows = [];
   nextId = 1;
   recordAudit.mockClear();
+  resetRaisedAlerts();
 });
 
 describe("raiseAlert", () => {
@@ -99,5 +100,42 @@ describe("listAlerts", () => {
     await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k2" });
     await resolveAlert(rows[0].id, actor);
     expect((await listAlerts({ open: true })).map((a) => a.dedupeKey)).toEqual(["k2"]);
+  });
+});
+
+describe("raiseTenantAlert (desde el camino principal)", () => {
+  const T1 = "11111111-1111-4111-8111-111111111111";
+  const T2 = "22222222-2222-4222-8222-222222222222";
+
+  test("dedupeKey = tipo:ONG:día[:alcance]; diez eventos el mismo día crean una sola alerta", async () => {
+    for (let i = 0; i < 10; i++) await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId: T1, scope: "messages_out", meta: { metric: "messages_out" } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].dedupe_key).toBe(`usage_soft_limit:${T1}:${alertDay()}:messages_out`);
+    expect(rows[0].tenant_id).toBe(T1);
+  });
+
+  test("otra ONG, otro alcance u otro tipo: alerta distinta", async () => {
+    await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId: T1, scope: "messages_out" });
+    await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId: T2, scope: "messages_out" });
+    await raiseTenantAlert({ kind: "usage_soft_limit", severity: "warning", tenantId: T1, scope: "nlu_calls" });
+    await raiseTenantAlert({ kind: "usage_hard_limit", severity: "critical", tenantId: T1, scope: "messages_out" });
+    expect(rows).toHaveLength(4);
+  });
+
+  test("nunca lanza: meta con datos personales o base caída solo se registran, sin secretos", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(raiseTenantAlert({ kind: "x", severity: "info", tenantId: T1, meta: { contacto: "alguien@example.com" } })).resolves.toBeUndefined();
+    expect(rows).toHaveLength(0);
+    expect(err).toHaveBeenCalled();
+    expect(JSON.stringify(err.mock.calls)).not.toContain("alguien@example.com");
+    err.mockRestore();
+  });
+
+  test("si la alerta falló, el siguiente evento la reintenta (no se da por levantada)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await raiseTenantAlert({ kind: "k", severity: "info", tenantId: T1, meta: { contacto: "alguien@example.com" } });
+    await raiseTenantAlert({ kind: "k", severity: "info", tenantId: T1 });
+    expect(rows).toHaveLength(1);
+    err.mockRestore();
   });
 });

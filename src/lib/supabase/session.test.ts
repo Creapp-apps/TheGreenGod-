@@ -20,6 +20,9 @@ vi.mock("@supabase/ssr", () => ({
   },
 }));
 
+const raiseTenantAlert = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/platform/alerts", () => ({ raiseTenantAlert }));
+
 import * as session from "./session";
 import { updateSession } from "./session";
 
@@ -34,6 +37,7 @@ const isLoginRedirect = (res: Response) => redirectPath(res) === "/login";
 describe("updateSession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    raiseTenantAlert.mockReset().mockResolvedValue(undefined);
     signOut.mockImplementation(async () => {
       cookies.setAll([{ name: "sb-auth", value: "", options: { maxAge: 0 } }]);
       return { error: null };
@@ -103,6 +107,15 @@ describe("updateSession", () => {
     expect(refreshSession).toHaveBeenCalledTimes(1);
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(isLoginRedirect(res)).toBe(true);
+  });
+
+  it("sesión de otra ONG en este Host: alerta cross_tenant_session de la ONG del Host (no la del JWT) y se corta igual", async () => {
+    raiseTenantAlert.mockRejectedValue(new Error("base caída")); // aunque el levantado fallara, la sesión se corta
+    getClaims.mockResolvedValue(claims(OTHER));
+    const res = await updateSession(req("/admin"), ONG);
+    expect(raiseTenantAlert).toHaveBeenCalledWith({ kind: "cross_tenant_session", severity: "warning", tenantId: TGG });
+    expect(isLoginRedirect(res)).toBe(true);
+    expect(signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("tenant_id de otra ONG: cierra sesión local y redirige a /login", async () => {

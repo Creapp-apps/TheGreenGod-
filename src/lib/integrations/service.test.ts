@@ -52,6 +52,9 @@ function table(name: keyof typeof store) {
 }
 vi.mock("@/lib/platform/db", () => ({ createPlatformClient: () => ({ from: (n: keyof typeof store) => table(n) }) }));
 
+const raiseTenantAlert = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/platform/alerts", () => ({ raiseTenantAlert }));
+
 import { markIntegrationOk, disconnectIntegration, findByWebhookKey, getIntegration, getIntegrationSecrets, getPublicChatNumber, invalidateIntegrationCache, saveIntegration } from "./service";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -119,6 +122,14 @@ describe("servicio de integraciones", () => {
   });
 
   const corrupt = () => { store.tenant_integrations[0].secrets_encrypted = "\\x" + "ab".repeat(40); };
+
+  test("findByWebhookKey con credenciales ilegibles: null y alerta crítica integration_unreadable de esa ONG (sin secretos)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const saved = await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    corrupt();
+    expect(await findByWebhookKey(saved.webhookKey)).toBeNull();
+    expect(raiseTenantAlert).toHaveBeenCalledWith({ kind: "integration_unreadable", severity: "critical", tenantId: A });
+  });
 
   test("getIntegration con ciphertext ilegible devuelve status error sin lanzar; getIntegrationSecrets sí lanza", async () => {
     await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });

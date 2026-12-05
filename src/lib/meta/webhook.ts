@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { credsFromIntegration, matchesIdentifiers, type MetaCreds } from "@/lib/integrations/meta";
 import type { IntegrationRow } from "@/lib/integrations/service";
 import type { SecretPayload } from "@/lib/crypto/integration-secrets";
+import { raiseTenantAlert } from "@/lib/platform/alerts";
 import { handleEvent } from "./receive";
 import { verifySignature } from "./verify";
 
@@ -53,6 +54,8 @@ export async function handleMetaPost(request: Request, integration: ResolvedInte
   if (!integration) return notFound();
   const raw = await request.text();
   if (!verifySignature(raw, request.headers.get("x-hub-signature-256"), integration.creds.appSecret)) {
+    // Firma inválida repetida sobre la URL de esta ONG: alerta del día (con contador), sin tocar la respuesta.
+    await raiseTenantAlert({ kind: "webhook_invalid_signature", severity: "warning", tenantId: integration.tenantId });
     return new Response("Invalid signature", { status: 401 });
   }
 
@@ -72,6 +75,12 @@ export async function handleMetaPost(request: Request, integration: ResolvedInte
         object: typeof object === "string" ? object.slice(0, 40) : null,
       }),
     );
+    await raiseTenantAlert({
+      kind: "webhook_identifier_mismatch",
+      severity: "critical",
+      tenantId: integration.tenantId,
+      meta: { object: typeof object === "string" ? object.slice(0, 40) : "desconocido" },
+    });
     return NextResponse.json({ received: true });
   }
 
