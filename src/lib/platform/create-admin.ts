@@ -133,3 +133,10 @@ export function confirmHost(args: readonly string[], supabaseUrl: string): strin
   }
   return host;
 }
+
+/** Argumentos de scripts/create-platform-admin.ts: `<email> <rol> [--yes-hosted] [--target-host <host>]`. Pura (se prueba aparte). */
+export function parseAdminArgs(args: readonly string[]): { email?: string; role?: string; yesHosted: boolean } {
+  const targetIdx = args.indexOf("--target-host");
+  const [email, role] = args.filter((a, i) => !a.startsWith("--") && !(targetIdx >= 0 && i === targetIdx + 1));
+  return { email, role, yesHosted: args.includes("--yes-hosted") };
+}

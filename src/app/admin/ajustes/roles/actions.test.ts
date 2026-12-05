@@ -364,6 +364,15 @@ describe("setUserActive", () => {
     expect(ups.map((o) => (o.payload as { active: boolean }).active)).toEqual([false, true]); // cambió y se revirtió al valor previo
     expect(ops("doctors", "update")).toHaveLength(0); // la ficha no se toca si el bloqueo no salió
   });
+  test("ban aplicado pero disabled_at falla: se reintenta dejar Auth y tenant_users como estaban", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.tenantUsersUpdateError = { code: "XX000" };
+    expect(await setUserActive("a1", false)).toEqual({ ok: false, error: "error" });
+    // 1ª: el intento (ban); 2ª: el deshacer hacia el valor previo (activo => sin ban)
+    expect(h.authUpdates.map((u) => (u.attrs as { ban_duration: string }).ban_duration)).toEqual(["876000h", "none"]);
+    expect(ops("profiles", "update").map((o) => (o.payload as { active: boolean }).active)).toEqual([false, true]);
+    err.mockRestore();
+  });
   test("reactivar con fallo de Auth revierte a inactivo", async () => {
     h.profiles = (h.profiles as Profile[]).map((p) => (p.id === "a1" ? { ...p, active: false } : p));
     h.authUpdateError = { message: "boom" };

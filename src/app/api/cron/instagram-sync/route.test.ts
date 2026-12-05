@@ -88,7 +88,7 @@ describe("GET /api/cron/instagram-sync", () => {
   it("una ONG que lanza no frena a las demás y queda marcada como sondeada", async () => {
     list.mockResolvedValue(tenants(A, B, C));
     pollInstagram.mockImplementation(async (id: string) => {
-      if (id === B) throw new Error("graph caído");
+      if (id === B) throw Object.assign(new Error("token vencido"), { status: 400, graphCode: 190 });
       return 1;
     });
     const res = await run();
@@ -97,6 +97,18 @@ describe("GET /api/cron/instagram-sync", () => {
     expect(markPolled.mock.calls.map((c) => c[0]).sort()).toEqual([A, B, C]);
     expect(markError).toHaveBeenCalledWith(B, "meta");
     expect(markOk).toHaveBeenCalledTimes(2);
+  });
+
+  it("429, 5xx, red o abort no marcan la integración en error", async () => {
+    list.mockResolvedValue(tenants(A, B, C));
+    pollInstagram.mockImplementation(async (id: string) => {
+      if (id === A) throw Object.assign(new Error("rate limit"), { status: 429, graphCode: 4 });
+      if (id === B) throw Object.assign(new Error("boom"), { status: 503 });
+      throw new DOMException("aborted", "AbortError");
+    });
+    const res = await run();
+    expect(await res.json()).toEqual({ polled: 0, failed: 3, skipped: 0 });
+    expect(markError).not.toHaveBeenCalled();
   });
 
   it("ONG sin ig_user_id no se consulta", async () => {

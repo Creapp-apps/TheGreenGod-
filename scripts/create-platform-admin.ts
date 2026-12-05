@@ -17,7 +17,7 @@
 // El enlace es un secreto de un solo uso: no pegarlo en chats ni tickets.
 import { execSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { assertLocalSupabaseUrl, confirmHost, createPlatformAdmin, inviteBaseUrl } from "../src/lib/platform/create-admin";
+import { assertLocalSupabaseUrl, confirmHost, createPlatformAdmin, inviteBaseUrl, parseAdminArgs } from "../src/lib/platform/create-admin";
 
 function localStatus(): Record<string, string> {
   try {
@@ -36,9 +36,7 @@ function localStatus(): Record<string, string> {
 
 async function main() {
   const args = process.argv.slice(2);
-  const yesHosted = args.includes("--yes-hosted");
-  const targetIdx = args.indexOf("--target-host");
-  const [email, role] = args.filter((a, i) => !a.startsWith("--") && i !== targetIdx + 1);
+  const { email, role, yesHosted } = parseAdminArgs(args);
   if (!email || !role) {
     console.error("Uso: pnpm exec tsx scripts/create-platform-admin.ts <email> <owner|support|readonly> [--yes-hosted --target-host <host>]");
     process.exit(2);

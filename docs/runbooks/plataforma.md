@@ -33,7 +33,7 @@ Un rol sin la capacidad recibe 404 (sin huella). Altas de superadmin: `pnpm exec
 
 ## Suspender, reactivar y cancelar
 
-Desde **ONG → detalle → Controles**; siempre con motivo (mínimo 20 caracteres, sin datos personales: el campo no se revisa contra PII).
+Desde **ONG → detalle → Controles**; siempre con motivo (mínimo 20 caracteres, sin datos personales: se rechaza un motivo con email, teléfono, token o DNI, aunque no es una garantía; las fechas y los importes sí se aceptan).
 
 - **Suspender:** corta todo al instante en la base (`tenant_is_active`); el sitio responde 503 con la marca de la ONG; las sesiones se bloquean (ban de Auth); se avisa a la ONG por mail sin el motivo. El 503 de la interfaz puede tardar hasta 30 s en otras instancias de Vercel (ver «Cachés entre instancias»).
 - **Reactivar:** quita el bloqueo salvo a quienes tienen `disabled_at`. Una ONG cancelada **vencida** o ya purgada no se puede reactivar (`invalid_transition`).
@@ -85,7 +85,7 @@ Sin infraestructura compartida (sin Redis). Cada instancia de Vercel tiene su ca
 
 ## Crons
 
-`limpiar-borradores` (diario, 06:00) rota el punto de partida de la lista de ONG cada día (`src/lib/cron/rotation.ts`): las que no entran en el presupuesto de hoy van primero mañana; la respuesta informa cuántas se saltearon. `inactividad` rota por su última corrida y no reintenta cada minuto un envío bloqueado por tope (`limit_reached`) o integración faltante.
+`limpiar-borradores` (diario, 06:00) avanza 10 posiciones por día el punto de partida de la lista de ONG (`src/lib/cron/rotation.ts`): si entran al menos 10 ONG por corrida, todas se procesan dentro de ceil(N/10) días (60 ONG: hasta 6 días); la respuesta informa cuántas se saltearon. `inactividad` rota por su última corrida y no reintenta cada minuto un envío bloqueado por tope (`limit_reached`) o integración faltante.
 
 ## Auditoría
 

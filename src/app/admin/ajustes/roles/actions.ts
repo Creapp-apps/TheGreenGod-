@@ -335,6 +335,13 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
     const prior = target ? target.active : !active;
     const { error: revertError } = await db.from("profiles").update({ active: prior }).eq("id", userId).eq("tenant_id", me.tenantId);
     if (revertError) console.error("[roles] no se pudo revertir el perfil tras un bloqueo fallido", { code: revertError.code });
+    // Auth y tenant_users se escriben por separado: uno pudo salir y el otro no. Se reintenta best-effort llevar AMBOS al valor previo.
+    try {
+      const undo = await setTenantUserAccess(me.tenantId, userId, prior);
+      if (!undo.ok) console.error("[roles] el bloqueo del login quedó a medias y no se pudo deshacer");
+    } catch {
+      console.error("[roles] el bloqueo del login quedó a medias y no se pudo deshacer");
+    }
     revalidatePath("/admin/ajustes/roles");
     return { ok: false, error: "error" };
   }

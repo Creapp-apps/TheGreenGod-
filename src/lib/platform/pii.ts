@@ -32,10 +32,17 @@ export function findPiiInMeta(meta: Record<string, unknown> | undefined): string
 
 // DNI argentino: 7 u 8 dígitos solos o con puntos (12.345.678)
 const DNI = /(?<![\d.])(?:\d{1,2}\.\d{3}\.\d{3}|\d{7,8})(?![\d])/;
+// Teléfono en texto libre: separadores habituales, también "/" y "_"
+const PHONE_TEXT = /\+?\d[\d\s()./_-]{6,}\d/;
+// Lo que NO es un dato personal aunque tenga muchos dígitos: fechas (2026-12-05, 05/12/2026) e importes ($1.500.000)
+const NOT_PII_NUMBERS = /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\$\s*\d[\d.,]*/g;
 
 /** ¿El texto libre (motivo) parece traer un email, teléfono, token o DNI? Nunca devuelve el valor. */
 export function findPiiInText(text: string): boolean {
   if (typeof text !== "string") return false;
-  const s = text.replace(UUID, "");
-  return EMAIL.test(s) || PHONE.test(s) || TOKEN.test(s) || DNI.test(s);
+  // NFKC: dígitos, "@" y letras de ancho completo o con variantes pasan a su forma normal
+  const s = text.normalize("NFKC").replace(UUID, "");
+  if (EMAIL.test(s.replace(/\s*@\s*/g, "@")) || TOKEN.test(s)) return true;
+  const numbers = s.replace(NOT_PII_NUMBERS, " ");
+  return PHONE_TEXT.test(numbers) || DNI.test(numbers);
 }

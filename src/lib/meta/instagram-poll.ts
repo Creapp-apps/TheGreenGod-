@@ -60,7 +60,7 @@ export function toWebhookPayload(selfId: string, m: IgApiMessage) {
 
 type ConversationsResponse = {
   data?: { messages?: { data?: IgApiMessage[] } }[];
-  error?: { message?: string };
+  error?: { message?: string; code?: number };
 };
 
 /** Trae y procesa los mensajes recientes. Devuelve cuántos mensajes procesó. */
@@ -76,7 +76,11 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
     signal,
   });
   const json = (await res.json().catch(() => ({}))) as ConversationsResponse;
-  if (!res.ok) throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+  if (!res.ok) {
+    // status y código de Graph viajan en el error para que el llamador distinga una falla de credencial de una transitoria
+    const code = json.error?.code;
+    throw Object.assign(new Error(json.error?.message ?? `HTTP ${res.status}`), { status: res.status, ...(typeof code === "number" ? { graphCode: code } : {}) });
+  }
 
   const all = (json.data ?? []).flatMap((c) => c.messages?.data ?? []);
   const fresh = pickInbound(all, igUserId, now);

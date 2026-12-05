@@ -6,6 +6,7 @@ import { isCronAuthorized } from "@/lib/cron-auth";
 import { runFanout } from "@/lib/cron/fanout";
 import { getMetaCreds } from "@/lib/integrations/meta";
 import { listActiveMetaTenants, markIntegrationError, markIntegrationOk, markPolled } from "@/lib/integrations/service";
+import { isCredentialFailure } from "@/lib/meta/graph-errors";
 import { pollInstagram } from "@/lib/meta/instagram-poll";
 
 // Respaldo del webhook de Instagram (ver instagram-poll.ts). Sin Host ni sesión: cada corrida toma hasta
@@ -26,7 +27,8 @@ async function syncTenant(tenantId: string, signal: AbortSignal): Promise<Outcom
     try {
       await pollInstagram(tenantId, creds, Date.now(), signal);
     } catch (e) {
-      await markIntegrationError(tenantId, "meta").catch(() => {});
+      // solo una falla de credencial (401/403, 190/10/200) marca la integración; timeout, red, 429 o 5xx no
+      if (isCredentialFailure(e as { status?: number; graphCode?: number })) await markIntegrationError(tenantId, "meta").catch(() => {});
       throw e;
     }
     await markIntegrationOk(tenantId, "meta").catch(() => {});

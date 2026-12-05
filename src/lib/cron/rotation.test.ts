@@ -9,16 +9,19 @@ describe("rotateForDay", () => {
     const r = rotateForDay([...ids(7)].reverse(), 5 * DAY);
     expect([...r].sort()).toEqual(ids(7));
   });
-  test("con 60 ONG y lugar para 30, dos días seguidos cubren las 60", () => {
+  test("con 60 ONG y lugar para 20 por corrida, todas se procesan dentro de ceil(60 / paso) días", () => {
+    const days = Math.ceil(60 / ROTATION_STEP);
     const seen = new Set<string>();
-    for (const day of [100, 101]) for (const id of rotateForDay(ids(60), day * DAY).slice(0, ROTATION_STEP)) seen.add(id);
+    for (let d = 0; d < days; d++) for (const id of rotateForDay(ids(60), (300 + d) * DAY).slice(0, 20)) seen.add(id);
     expect(seen.size).toBe(60);
   });
-  test("con N que no es múltiplo del paso también cubre todas en dos días", () => {
-    for (const n of [31, 45, 59, 75]) {
-      const seen = new Set<string>();
-      for (const day of [200, 201]) for (const id of rotateForDay(ids(n), day * DAY).slice(0, ROTATION_STEP)) seen.add(id);
-      expect(seen.size, `n=${n}`).toBe(Math.min(n, 2 * ROTATION_STEP));
+  test("cualquier N cubre todas en ceil(N / paso) días si entran al menos `paso` por corrida", () => {
+    for (const n of [11, 31, 45, 59, 60, 75, 120]) {
+      for (const cap of [ROTATION_STEP, 20]) {
+        const seen = new Set<string>();
+        for (let d = 0; d < Math.ceil(n / ROTATION_STEP); d++) for (const id of rotateForDay(ids(n), (400 + d) * DAY).slice(0, cap)) seen.add(id);
+        expect(seen.size, `n=${n} cap=${cap}`).toBe(n);
+      }
     }
   });
   test("listas vacías o de una ONG no fallan", () => {

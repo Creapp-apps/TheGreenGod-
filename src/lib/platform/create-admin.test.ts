@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../identity/tokens";
-import { assertLocalSupabaseUrl, createPlatformAdmin, inviteBaseUrl } from "./create-admin";
+import { assertLocalSupabaseUrl, createPlatformAdmin, inviteBaseUrl, parseAdminArgs } from "./create-admin";
 
 const P = "00000000-0000-4000-8000-0000000000ff";
 
@@ -130,5 +130,20 @@ describe("inviteBaseUrl (host de plataforma, nunca SITE_URL)", () => {
     expect(m).not.toBeNull();
     expect(tables.password_resets[0].token_hash).toBe(hashToken(m![1]));
     expect(tables.password_resets[0].tenant_id).toBe(P);
+  });
+});
+
+describe("parseAdminArgs", () => {
+  it("corrida local: email y rol, sin banderas", () => {
+    expect(parseAdminArgs(["ana@x.com", "owner"])).toEqual({ email: "ana@x.com", role: "owner", yesHosted: false });
+  });
+  it("hospedado: --yes-hosted y --target-host con su valor (el host no se toma como email ni rol)", () => {
+    expect(parseAdminArgs(["ana@x.com", "support", "--yes-hosted", "--target-host", "abc.supabase.co"])).toEqual({ email: "ana@x.com", role: "support", yesHosted: true });
+    expect(parseAdminArgs(["--target-host", "abc.supabase.co", "ana@x.com", "readonly", "--yes-hosted"])).toMatchObject({ email: "ana@x.com", role: "readonly" });
+  });
+  it("faltan argumentos", () => {
+    expect(parseAdminArgs([])).toMatchObject({ email: undefined, role: undefined });
+    expect(parseAdminArgs(["ana@x.com"])).toMatchObject({ email: "ana@x.com", role: undefined });
+    expect(parseAdminArgs(["ana@x.com", "--target-host", "abc.supabase.co"])).toMatchObject({ role: undefined });
   });
 });

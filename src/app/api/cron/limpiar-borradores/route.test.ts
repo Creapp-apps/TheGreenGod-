@@ -110,20 +110,18 @@ afterEach(() => {
 });
 
 describe("GET /api/cron/limpiar-borradores: rotación", () => {
-  it("con 60 ONG y presupuesto para 30 procesa las otras 30 al día siguiente", async () => {
+  it("con 60 ONG y presupuesto para 20 procesa a todas en 6 días y cada día entran las siguientes", async () => {
     activeIds = Array.from({ length: 60 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
-    onlyFirst = 30;
-    const dia1 = new Set<string>();
-    await GET(req("Bearer s3cret"));
-    for (const id of tenantDbCalls) dia1.add(id);
-    expect(dia1.size).toBe(30);
-    tenantDbCalls.length = 0;
-    vi.setSystemTime(new Date(NOW.getTime() + 24 * 3600_000));
-    await GET(req("Bearer s3cret"));
-    const dia2 = new Set(tenantDbCalls);
-    expect(dia2.size).toBe(30);
-    for (const id of dia2) expect(dia1.has(id)).toBe(false); // las otras 30
-    expect(new Set([...dia1, ...dia2]).size).toBe(60);
+    onlyFirst = 20;
+    const seen = new Set<string>();
+    for (let d = 0; d < 6; d++) {
+      tenantDbCalls.length = 0;
+      await GET(req("Bearer s3cret"));
+      expect(new Set(tenantDbCalls).size).toBe(20);
+      for (const id of tenantDbCalls) seen.add(id);
+      vi.setSystemTime(new Date(NOW.getTime() + (d + 1) * 24 * 3600_000));
+    }
+    expect(seen.size).toBe(60);
   });
 });
 
@@ -189,7 +187,7 @@ describe("GET /api/cron/limpiar-borradores", () => {
     onlyFirst = 2;
     const res = await GET(req("Bearer s3cret"));
     expect(await res.json()).toEqual({ deleted: 6, failed: 0, skipped: 1 });
-    expect(tables[C]).toHaveLength(5);
+    expect([A, B, C].filter((t) => tables[t].length === 5)).toHaveLength(1); // la que quedó afuera no se tocó (cuál depende del día)
   });
 
   it("si no se puede listar las ONG: 500 sin borrar nada", async () => {
