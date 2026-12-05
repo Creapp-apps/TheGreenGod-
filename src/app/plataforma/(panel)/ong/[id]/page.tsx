@@ -44,6 +44,11 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
         <Link href="/plataforma" className="text-sm text-pub-muted underline">
           Volver a la lista
         </Link>
+        {can(admin.role, "support:read") ? (
+          <Link href={`/plataforma/ong/${id}/soporte`} className="ml-4 text-sm text-pub-muted underline">
+            Soporte
+          </Link>
+        ) : null}
         <h1 className="font-(family-name:--font-pub-serif) text-2xl font-semibold text-pub-ink">{tenant.name}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-pub-muted">
           <StatusBadge status={tenant.status} />

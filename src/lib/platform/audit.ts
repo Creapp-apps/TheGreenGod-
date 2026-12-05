@@ -7,8 +7,8 @@ import { findPiiInMeta, type SafeMeta } from "./pii";
 // emails, teléfonos ni tokens (se rechaza); el motivo se guarda pero NUNCA se escribe en la consola.
 
 export type AuditEntry = {
-  /** `"system"`: lo hizo un proceso automático (cron de purga), sin persona. */
-  actor: { id: string; role: PlatformRole } | "system";
+  /** `"system"`: lo hizo un proceso automático (cron de purga), sin persona. Rol `"ong"`: la persona es de la ONG (p. ej. el Presidente que habilita el soporte). */
+  actor: { id: string; role: PlatformRole | "ong" } | "system";
   tenantId?: string;
   action: string;
   reason?: string;

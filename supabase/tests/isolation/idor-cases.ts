@@ -50,6 +50,8 @@ const foreignUserIds = (s: Seeded, h: Harness) => [
 
 /** Ids de los dominios sembrados de B, C y `_platform` (los llena seedPublicFixtures). */
 const DOMAIN_IDS: string[] = [];
+/** Ids de accesos de soporte sembrados en B, C y `_platform` (los llena seedPublicFixtures; se borran en cleanupIdorFixtures). */
+const SUPPORT_GRANT_IDS: string[] = [];
 
 const roles = () => import("@/app/admin/ajustes/roles/actions");
 /** tenant_id/slug de B en el cuerpo: la action debe ignorarlos. */
@@ -189,6 +191,15 @@ export async function seedPublicFixtures(h: Harness): Promise<void> {
       [tid, host],
     );
     DOMAIN_IDS.push(r.rows[0].id as string);
+  }
+  // Soporte (Task 6): un acceso vigente por ONG ajena, para que revocar uno ajeno cambie la huella (support_access_grants entra en ella).
+  SUPPORT_GRANT_IDS.length = 0;
+  for (const tid of [h.tenantIdOf("B"), h.tenantIdOf("C"), PLATFORM_TENANT_ID]) {
+    const r = await h.db.query(
+      `insert into public.support_access_grants (tenant_id, admin_id, reason, expires_at) values ($1, $2, 'idor-soporte ajeno', now() + interval '30 minutes') returning id`,
+      [tid, h.platformUserId],
+    );
+    SUPPORT_GRANT_IDS.push(r.rows[0].id as string);
   }
   // Enlaces de contraseña (Task 23): uno vigente por cada ONG ajena (B, C) y uno del usuario de `_platform`. Ninguna
   // action de A ni de la plataforma puede gastarlos: password_resets entra en la huella. Se borran en cleanupIdorFixtures.
@@ -390,6 +401,7 @@ export async function cleanupIdorFixtures(h: Harness): Promise<void> {
     await createClient(env.API_URL, env.SERVICE_ROLE_KEY, { auth: { persistSession: false } }).storage.from("landing-media").remove(uploadedBrandPaths.splice(0));
   }
   await h.db.query("delete from public.tenant_domains where hostname like 'idor-%.example.org'");
+  await h.db.query("delete from public.support_access_grants where reason like 'idor-%'");
   await h.db.query("delete from public.password_resets where token_hash = any($1::text[])", [[RESET_TOKEN_B, RESET_TOKEN_C, RESET_TOKEN_PLATFORM].map(sha)]);
   if (idorCreatedUserIds.length === 0) return;
   await h.db.query("delete from auth.identities where user_id = any($1::uuid[])", [idorCreatedUserIds]);
@@ -1981,6 +1993,32 @@ Object.assign(IDOR_CASES, {
   [`${PANEL}/alertas/actions.ts#resolveAlertAction`]: { kind: "platform", reason: panelReason("resolveAlertAction (alerts:resolve)") },
 } satisfies Record<string, IdorCase>);
 
+// ─── Soporte con acceso temporal (Fase 6, Task 6) ─────────────────────────────────────────────────────────────────
+// Ajustes → Soporte (solo Presidente, permiso `soporte`): el tenantId sale de la sesión; revocar el acceso de otra ONG
+// responde no_encontrado y la huella de B/C/`_platform` (incluye support_access_grants) no cambia.
+const SOP = "src/app/admin/ajustes/soporte/actions.ts";
+const sop = () => import("@/app/admin/ajustes/soporte/actions");
+Object.assign(IDOR_CASES, {
+  [`${SOP}#setSupportEnabledAction`]: {
+    kind: "no-id",
+    run: run("sse", async () => (await sop()).setSupportEnabledAction(true)),
+    assertScopedToA: async (h) => {
+      const r = await rowsOf(h, "select tenant_id, enabled from public.support_access_settings where tenant_id = any($1::uuid[])", [[h.tenantId, h.tenantIdOf("B"), h.tenantIdOf("C"), PLATFORM_TENANT_ID]]);
+      if (r.length !== 1 || r[0].tenant_id !== h.tenantId || r[0].enabled !== true) fail("setSupportEnabledAction: solo A debe quedar con soporte habilitado", r);
+      await h.db.query("delete from public.support_access_settings where tenant_id = $1", [h.tenantId]); // vuelve al estado de arranque
+    },
+  },
+  [`${SOP}#revokeSupportGrantAction`]: {
+    kind: "by-id",
+    run: async (_h, id) => (await sop()).revokeSupportGrantAction(id),
+    foreignIds: () => [...SUPPORT_GRANT_IDS],
+    expectDenied: expectNoEncontrado,
+  },
+  // Panel de plataforma: ver el bloque de arriba (acciones solo del host de plataforma)
+  [`${PANEL}/ong/[id]/soporte/actions.ts#requestSupportGrantAction`]: { kind: "platform", reason: panelReason("requestSupportGrantAction (support:invite)") },
+  [`${PANEL}/ong/[id]/soporte/actions.ts#revokeSupportGrantPanelAction`]: { kind: "platform", reason: panelReason("revokeSupportGrantPanelAction (support:invite)") },
+} satisfies Record<string, IdorCase>);
+
 /**
  * Usuario descartable de A que entra por el login real: el catálogo sembrado usa el email directo en Auth, pero
  * `authenticate` busca el alias de la ONG (como los usuarios reales), así que se crea uno con alias + tenant_users + perfil.
@@ -2116,6 +2154,9 @@ export const ROLE_DENIAL_CASES: readonly RoleDenialCase[] = [
   { id: `${INTEG}#saveMetaIntegration`, deniedTo: not("integraciones"), run: async () => (await integ()).saveMetaIntegration({ phoneNumberId: "7700000000009" }) },
   { id: `${INTEG}#disconnectMeta`, deniedTo: not("integraciones"), run: async () => (await integ()).disconnectMeta() },
   { id: `${INTEG}#rotateMetaWebhookKey`, deniedTo: not("integraciones"), run: async () => (await integ()).rotateMetaWebhookKey() },
+  // soporte: solo Presidente (permiso `soporte`); support_access_* de A no cambia (la huella de A lo verifica)
+  { id: `${SOP}#setSupportEnabledAction`, deniedTo: not("soporte"), run: async () => (await sop()).setSupportEnabledAction(true) },
+  { id: `${SOP}#revokeSupportGrantAction`, deniedTo: not("soporte"), run: async () => (await sop()).revokeSupportGrantAction("99999999-9999-4999-8999-999999999999") },
   { id: `${CONVERT}#getConvertPrefill`, deniedTo: not("socios.editar"), run: async (h) => (await convert()).getConvertPrefill(own(h, "leads")), expectDenied: (o) => {
     if (!isDenied(o)) fail("getConvertPrefill: un rol sin socios.editar debe ser rechazado", o);
   } },

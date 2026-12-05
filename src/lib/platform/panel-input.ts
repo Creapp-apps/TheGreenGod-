@@ -35,7 +35,7 @@ const BY_CODE: Record<string, string> = {
 /** Mensaje es-AR para mostrar. Los errores con mensaje listo (alta, exportación) pasan tal cual; el resto no filtra detalles. */
 export function actionError(e: unknown): string {
   if (e instanceof Error) {
-    if (e.name === "ProvisionError" || e.name === "ExportError") return e.message;
+    if (e.name === "ProvisionError" || e.name === "ExportError" || e.name === "SupportError") return e.message;
     if (BY_CODE[e.message]) return BY_CODE[e.message];
     if (e.message.startsWith("set_tenant_status")) return "No se pudo cambiar el estado: la transición no está permitida.";
   }

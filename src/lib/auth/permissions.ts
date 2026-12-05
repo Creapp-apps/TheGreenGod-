@@ -24,7 +24,8 @@ export type Permission =
   | "roles"
   | "dominios"
   | "marca"
-  | "integraciones";
+  | "integraciones"
+  | "soporte";
 
 const P: Role = "presidente";
 const A: Role = "administracion";
@@ -53,6 +54,7 @@ export const PERMISSIONS: Record<Permission, readonly Role[]> = {
   dominios: [P], // dominios propios de la ONG (Ajustes → Dominios)
   marca: [P], // nombre, colores y logos de la ONG (Ajustes → Marca)
   integraciones: [P], // credenciales de Meta de la ONG (Ajustes → Integraciones)
+  soporte: [P], // habilitar o revocar el acceso temporal de soporte de MiONG (Ajustes → Soporte)
 };
 
 export const ROLE_LABEL: Record<Role, string> = {
