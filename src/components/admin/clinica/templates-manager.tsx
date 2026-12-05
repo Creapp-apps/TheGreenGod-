@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, FileText, ListChecks, Loader2, Plus, Trash2, X } from "lucide-react";
 import { saveTemplate, setTemplateActive, type ClinicalTemplate } from "@/app/admin/clinica/actions";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 import { Select } from "@/components/admin/ui/select";
 import { BODY_VARS, FIELD_TYPE_LABEL, FIELD_TYPES, type FieldType, type TemplateField } from "@/lib/clinica/logic";
 import { cn } from "@/lib/utils";
@@ -12,10 +14,11 @@ import { clinicaError, ghostBtn, inputCls, labelCls, primaryBtn } from "./messag
 
 const slug = (s: string) => s.normalize("NFKD").replace(/[^\w ]+/g, "").trim().toLowerCase().replace(/\s+/g, "_").slice(0, 30) || "campo";
 
-type Row = { id: string; label: string; type: FieldType; required: boolean; options: string };
+type Row = { uid: string; id: string; label: string; type: FieldType; required: boolean; options: string; fresh?: boolean };
+const SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
 
 function toRows(fields: TemplateField[]): Row[] {
-  return fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: f.required, options: (f.options ?? []).join(", ") }));
+  return fields.map((f) => ({ uid: crypto.randomUUID(), id: f.id, label: f.label, type: f.type, required: f.required, options: (f.options ?? []).join(", ") }));
 }
 
 function TemplateDialog({ template, onClose }: { template: ClinicalTemplate | null; onClose: () => void }) {
@@ -103,38 +106,62 @@ function TemplateDialog({ template, onClose }: { template: ClinicalTemplate | nu
               <span className="mt-1 block text-xs text-neutral-500">Podés usar: {BODY_VARS.map((v) => `{{${v}}}`).join(", ")}. Se completan al emitir.</span>
             </label>
           ) : (
-            <div className="space-y-2">
-              <span className={labelCls}>Campos</span>
-              {rows.length === 0 && <p className="text-sm italic text-neutral-500">Sin campos todavía.</p>}
-              {rows.map((r, i) => (
-                <div key={i} className="space-y-2 rounded-xl border border-neutral-200 p-3">
-                  <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
-                    <input value={r.label} onChange={(e) => upd(i, { label: e.target.value })} placeholder="Etiqueta del campo" className={inputCls} maxLength={120} />
-                    <Select aria-label="Tipo de campo" size="sm" value={r.type} onChange={(v) => upd(i, { type: v as FieldType })} options={FIELD_TYPES.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] }))} />
-                  </div>
-                  {r.type === "select" && <input value={r.options} onChange={(e) => upd(i, { options: e.target.value })} placeholder="Opciones separadas por coma" className={inputCls} />}
-                  <div className="flex items-center justify-between">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input type="checkbox" checked={r.required} onChange={(e) => upd(i, { required: e.target.checked })} className="size-4 accent-neutral-900" /> Obligatorio
-                    </label>
-                    <div className="flex gap-1">
-                      <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Subir" className="rounded-md p-1.5 hover:bg-neutral-100 disabled:opacity-30">
-                        <ArrowUp className="size-4" />
-                      </button>
-                      <button type="button" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Bajar" className="rounded-md p-1.5 hover:bg-neutral-100 disabled:opacity-30">
-                        <ArrowDown className="size-4" />
-                      </button>
-                      <button type="button" onClick={() => setRows((p) => p.filter((_, j) => j !== i))} aria-label="Quitar campo" className="rounded-md p-1.5 text-red-700 hover:bg-red-50">
-                        <Trash2 className="size-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-              <button type="button" onClick={() => setRows((p) => [...p, { id: "", label: "", type: "text", required: false, options: "" }])} className={ghostBtn}>
-                <Plus className="size-4" aria-hidden="true" /> Agregar campo
-              </button>
-            </div>
+            <MotionConfig reducedMotion="user">
+              <LayoutGroup>
+                <motion.div layout transition={SPRING} className="space-y-2">
+                  <span className={labelCls}>Campos</span>
+                  <AnimatePresence initial={false}>
+                    {rows.length === 0 && (
+                      <motion.p key="vacio" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} className="text-sm italic text-neutral-500">
+                        Sin campos todavía.
+                      </motion.p>
+                    )}
+                    {rows.map((r, i) => (
+                      <motion.div
+                        key={r.uid}
+                        layout
+                        initial={{ opacity: 0, x: 56, height: 0 }}
+                        animate={{ opacity: 1, x: 0, height: "auto" }}
+                        exit={{ opacity: 0, x: 56, height: 0 }}
+                        transition={{ layout: SPRING, default: { duration: 0.32, ease: [0.22, 1, 0.36, 1] } }}
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-2 rounded-xl border border-neutral-200 bg-white p-3">
+                          <div className="grid gap-2 sm:grid-cols-[1fr_10rem]">
+                            <input value={r.label} onChange={(e) => upd(i, { label: e.target.value })} placeholder="Etiqueta del campo" className={inputCls} maxLength={120} autoFocus={r.fresh} />
+                            <Select aria-label="Tipo de campo" size="sm" value={r.type} onChange={(v) => upd(i, { type: v as FieldType })} options={FIELD_TYPES.map((t) => ({ value: t, label: FIELD_TYPE_LABEL[t] }))} />
+                          </div>
+                          {r.type === "select" && <input value={r.options} onChange={(e) => upd(i, { options: e.target.value })} placeholder="Opciones separadas por coma" className={inputCls} />}
+                          <div className="flex items-center justify-between">
+                            <Checkbox label="Obligatorio" checked={r.required} onChange={(e) => upd(i, { required: e.target.checked })} />
+                            <div className="flex gap-1">
+                              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Subir" className="rounded-md p-1.5 transition-colors hover:bg-neutral-100 disabled:opacity-30">
+                                <ArrowUp className="size-4" />
+                              </button>
+                              <button type="button" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Bajar" className="rounded-md p-1.5 transition-colors hover:bg-neutral-100 disabled:opacity-30">
+                                <ArrowDown className="size-4" />
+                              </button>
+                              <button type="button" onClick={() => setRows((p) => p.filter((_, j) => j !== i))} aria-label="Quitar campo" className="rounded-md p-1.5 text-red-700 transition-colors hover:bg-red-50">
+                                <Trash2 className="size-4" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                  <motion.div layout transition={SPRING}>
+                    <button
+                      type="button"
+                      onClick={() => setRows((p) => [...p.map((r) => ({ ...r, fresh: false })), { uid: crypto.randomUUID(), id: "", label: "", type: "text", required: false, options: "", fresh: true }])}
+                      className={ghostBtn}
+                    >
+                      <Plus className="size-4" aria-hidden="true" /> Agregar campo
+                    </button>
+                  </motion.div>
+                </motion.div>
+              </LayoutGroup>
+            </MotionConfig>
           )}
 
           {error && (

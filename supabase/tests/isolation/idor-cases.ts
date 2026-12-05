@@ -2263,5 +2263,36 @@ Object.assign(IDOR_CASES, {
   },
 } satisfies Record<string, IdorCase>);
 
+// ── Configuración del médico (0054): siempre la ficha del usuario de la sesión ──
+const CFG = "src/app/admin/configuracion/actions.ts";
+const cfg = () => import("@/app/admin/configuracion/actions");
+const foreignDocIdsOfDoctors = (s: Seeded) => [s.rowIds.B.doctors, s.rowIds.C.doctors, RANDOM_ID];
+const cfgLeak = (h: Harness, label: string, got: unknown): void => {
+  if (got !== undefined) noForeign(label, got, foreignRowIds(h, "doctors", "members", "contacts"));
+};
+
+Object.assign(IDOR_CASES, {
+  [`${CFG}#getMyProfile`]: { kind: "no-id", run: run("cgp", async () => (await cfg()).getMyProfile()), assertScopedToA: async (h) => cfgLeak(h, "getMyProfile", last.cgp) },
+  [`${CFG}#saveMyProfile`]: {
+    kind: "no-id",
+    run: run("csp", async (h) => (await cfg()).saveMyProfile({ full_name: "Pisado", ...spoofB(h) } as never)),
+    assertScopedToA: async (h) => cfgLeak(h, "saveMyProfile", last.csp),
+  },
+  [`${CFG}#addMyDocument`]: {
+    kind: "no-id",
+    run: run("cad", async (h) => {
+      const fd = new FormData();
+      fd.set("type", "titulo");
+      fd.set("file", new File([new Uint8Array([37, 80, 68, 70])], "a.pdf", { type: "application/pdf" }));
+      fd.set("doctor_id", h.seeded.rowIds.B.doctors);
+      return (await cfg()).addMyDocument(fd);
+    }),
+    assertScopedToA: async (h) => cfgLeak(h, "addMyDocument", last.cad),
+  },
+  [`${CFG}#setMyDocumentExpiry`]: { kind: "by-id", run: async (_h, id) => (await cfg()).setMyDocumentExpiry(id, "2031-01-01"), foreignIds: foreignDocIdsOfDoctors, expectDenied: deniedLike("setMyDocumentExpiry") },
+  [`${CFG}#getMyDocumentUrl`]: { kind: "by-id", run: async (_h, id) => (await cfg()).getMyDocumentUrl(id), foreignIds: foreignDocIdsOfDoctors, expectDenied: deniedLike("getMyDocumentUrl") },
+  [`${CFG}#removeMyDocument`]: { kind: "by-id", run: async (_h, id) => (await cfg()).removeMyDocument(id), foreignIds: foreignDocIdsOfDoctors, expectDenied: deniedLike("removeMyDocument") },
+} satisfies Record<string, IdorCase>);
+
 /** Entrypoints sin caso todavía: ninguno. La Task 24 cerró el inventario; un entrypoint nuevo exige su caso. */
 export const IDOR_PENDING: Record<string, number> = {};

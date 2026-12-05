@@ -175,6 +175,35 @@ Cada bloque está copiado del esquema real de la migración anterior (por ejempl
 
 Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046. Desde la Fase 6 empieza por 0048.
 
+### 0054: ficha profesional del médico (Fase 8)
+
+**Antes de correr este bloque:** primero revertí el código (Configuración del médico). Recién después corré el bloque.
+
+Qué **se pierde**: los datos personales, de matrícula y la lista `documents` de cada médico. **Hacé un respaldo antes** (`select id, dni, cuit, email, phone, birth_date, address, city, province, matricula_jurisdiction, university, degree_title, graduation_year, reprocann_prescriber, bio, documents from public.doctors`). Los archivos de `org-documents/<ONG>/doctor-docs/` no se borran solos.
+
+```sql rollback-0054
+-- Reversa 0054: doctors vuelve a sus columnas de 0051.
+begin;
+alter table public.doctors
+  drop column if exists dni,
+  drop column if exists cuit,
+  drop column if exists email,
+  drop column if exists phone,
+  drop column if exists birth_date,
+  drop column if exists address,
+  drop column if exists city,
+  drop column if exists province,
+  drop column if exists matricula_jurisdiction,
+  drop column if exists university,
+  drop column if exists degree_title,
+  drop column if exists graduation_year,
+  drop column if exists reprocann_prescriber,
+  drop column if exists bio,
+  drop column if exists documents;
+delete from supabase_migrations.schema_migrations where version = '0054';
+commit;
+```
+
 ### 0053: integración del módulo clínico (Fase 8)
 
 **Antes de correr este bloque:** primero revertí el código del módulo clínico. Corré este bloque **antes** de `rollback-0052` y `rollback-0051`.

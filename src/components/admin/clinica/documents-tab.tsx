@@ -114,7 +114,7 @@ export function DocumentsTab({ memberId, file, vars }: { memberId: string; file:
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">Para emitir documentos primero cargá tu firma profesional.</span>
-          <Link href="/admin/mi-firma" className={ghostBtn}>
+          <Link href="/admin/configuracion?tab=firma" className={ghostBtn}>
             Cargar mi firma
           </Link>
         </div>

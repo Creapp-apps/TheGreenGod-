@@ -3,6 +3,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { getNavCounts } from "@/lib/admin/summary";
 import { getAjustesPending } from "@/lib/admin/ajustes-pending";
 import { getVerifiedProfile } from "@/lib/auth/roles";
+import { getProfilePending } from "@/lib/clinica/profile-pending";
 import { visibleCounts } from "@/components/admin/nav-config";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,8 @@ export async function GET() {
   const { bandeja, turnos, expedientes } = await getNavCounts(db);
   // Ajustes suma todos los indicadores de su sub-menú (documentos + marca).
   const ajustes = (await getAjustesPending(db, profile.tenantId, role === "presidente")).total;
-  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes }), {
+  const configuracion = (await getProfilePending(profile)).total;
+  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes, configuracion }), {
     headers: { "Cache-Control": "no-store" },
   });
 }

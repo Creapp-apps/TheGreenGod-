@@ -415,7 +415,7 @@ export async function saveSignature(dataUrl: string): Promise<Result> {
   }
   const { error } = await c.db.from("doctors").update({ signature_path: path }).eq("id", c.profile.doctor_id);
   if (error) return fail("error_guardar");
-  revalidatePath("/admin/mi-firma");
+  revalidatePath("/admin/configuracion");
   return { ok: true };
 }
 

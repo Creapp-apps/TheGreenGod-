@@ -85,11 +85,6 @@ function Row({
             onChange={(v) => setRole(v as Role)}
             options={roleOptions(true)}
           />
-          {user.role === "medico" && user.doctor_id && (
-            <Link href={`/admin/medicos/${user.doctor_id}`} className="text-xs text-neutral-600 underline hover:text-neutral-900">
-              Ficha profesional
-            </Link>
-          )}
           {dirty && (
             <button
               type="button"

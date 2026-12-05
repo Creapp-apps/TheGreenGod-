@@ -25,7 +25,7 @@ const SECTIONS: Section[] = [
       { rule: ["turnos.todos", "turnos.propios"], item: { href: "/admin/turnos", label: "Turnos", icon: "turnos", badge: "turnos" } },
       { rule: "horarios.propios", item: { href: "/admin/mis-horarios", label: "Mis horarios", icon: "medicos" } },
       { rule: "clinica.escribir", item: { href: "/admin/plantillas", label: "Plantillas", icon: "plantillas" } },
-      { rule: "clinica.escribir", item: { href: "/admin/mi-firma", label: "Mi firma", icon: "firma" } },
+      { rule: "clinica.escribir", item: { href: "/admin/configuracion", label: "Configuración", icon: "configuracion", badge: "configuracion" } },
       // Médicos ya no tiene ítem propio: se crean desde Ajustes → Roles de la ONG (rol Médico).
     ],
   },
@@ -61,7 +61,7 @@ export function navFor(role: Role): NavGroup[] {
 
 export const navHrefs = (role: Role): string[] => navFor(role).flatMap((g) => g.items.map((i) => i.href));
 
-type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes: number; configuracion?: number };
 
 /** Contadores del menú que el rol puede ver (los demás van en 0). */
 export function visibleCounts(role: Role, c: Counts): Counts {
@@ -70,5 +70,6 @@ export function visibleCounts(role: Role, c: Counts): Counts {
     turnos: can(role, "turnos.todos") ? c.turnos : 0,
     expedientes: can(role, "expedientes.todos") ? c.expedientes : 0,
     ajustes: can(role, "ajustes") ? c.ajustes : 0,
+    configuracion: can(role, "clinica.escribir") ? (c.configuracion ?? 0) : 0,
   };
 }

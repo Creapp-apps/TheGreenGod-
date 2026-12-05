@@ -45,14 +45,14 @@ describe("Médicos sin ítem propio", () => {
 });
 
 describe("visibleCounts", () => {
-  const all = { bandeja: 3, turnos: 2, expedientes: 4, ajustes: 1 };
-  test("médico no ve contadores de gestión", () => {
-    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 0, expedientes: 0, ajustes: 0 });
+  const all = { bandeja: 3, turnos: 2, expedientes: 4, ajustes: 1, configuracion: 5 };
+  test("médico no ve contadores de gestión, solo los pendientes de su perfil", () => {
+    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 0, expedientes: 0, ajustes: 0, configuracion: 5 });
   });
   test("administración ve bandeja, turnos y expedientes, no documentos", () => {
-    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, ajustes: 0 });
+    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, ajustes: 0, configuracion: 0 });
   });
-  test("presidente ve todo", () => {
-    expect(visibleCounts("presidente", all)).toEqual(all);
+  test("presidente ve todo menos los pendientes de perfil de médico", () => {
+    expect(visibleCounts("presidente", all)).toEqual({ ...all, configuracion: 0 });
   });
 });

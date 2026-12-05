@@ -18,7 +18,6 @@ import {
   ShoppingCart,
   Wallet,
   ClipboardList,
-  PenLine,
   type LucideIcon,
 } from "lucide-react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
@@ -40,12 +39,12 @@ const ICONS: Record<string, LucideIcon> = {
   insumos: Boxes,
   compras: ShoppingCart,
   plantillas: ClipboardList,
-  firma: PenLine,
+  configuracion: Settings,
 };
 
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" | "configuracion" };
 export type NavGroup = { label: string; items: NavItem[] };
-type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number; configuracion?: number };
 
 const POLL_MS = 20_000;
 const BASE_TITLE_RE = /^\(\d+\)\s+/;
@@ -180,7 +179,7 @@ export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGro
                   const active = href === activeHref;
                   const n = badge && counts ? (counts[badge] ?? 0) : 0;
                   const i = idx++;
-                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : `${n} sin atender`;
+                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : `${n} sin atender`;
                   return (
                     <Link
                       key={href}

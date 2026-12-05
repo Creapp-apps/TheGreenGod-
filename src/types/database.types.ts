@@ -437,14 +437,14 @@ isOneToOne: false
                   ]
                 },"doctors": {
                   Row: {
-                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"signature_path": string | null,"tenant_id": string,"updated_at": string
+                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"address": string | null,"bio": string | null,"birth_date": string | null,"city": string | null,"cuit": string | null,"degree_title": string | null,"dni": string | null,"documents": Json,"email": string | null,"graduation_year": number | null,"matricula_jurisdiction": string | null,"phone": string | null,"province": string | null,"reprocann_prescriber": string | null,"university": string | null,"signature_path": string | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"address"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: Json,"email"?: string | null,"graduation_year"?: number | null,"matricula_jurisdiction"?: string | null,"phone"?: string | null,"province"?: string | null,"reprocann_prescriber"?: string | null,"university"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"address"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: Json,"email"?: string | null,"graduation_year"?: number | null,"matricula_jurisdiction"?: string | null,"phone"?: string | null,"province"?: string | null,"reprocann_prescriber"?: string | null,"university"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

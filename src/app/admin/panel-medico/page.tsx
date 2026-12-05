@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, CalendarClock, ClipboardList, Users } from "lucide-react";
 import { requirePermission } from "@/lib/auth/roles";
 import { getPanelData } from "../clinica/actions";
+import { getMyProfile } from "../configuracion/actions";
 import { fmtDay, ghostBtn } from "@/components/admin/clinica/messages";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ function List({ title, empty, items }: { title: string; empty: string; items: { 
 
 export default async function PanelMedicoPage() {
   const profile = await requirePermission("clinica.escribir");
-  const p = await getPanelData();
+  const [p, me] = await Promise.all([getPanelData(), getMyProfile()]);
   return (
     <div className="space-y-6">
       <div>
@@ -55,8 +56,17 @@ export default async function PanelMedicoPage() {
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">Todavía no cargaste tu firma profesional: la necesitás para registrar evoluciones y emitir documentos.</span>
-          <Link href="/admin/mi-firma" className={ghostBtn}>
+          <Link href="/admin/configuracion?tab=firma" className={ghostBtn}>
             Cargar mi firma
+          </Link>
+        </div>
+      )}
+      {me.hasDoctor && me.completion.percent < 100 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          <span className="flex-1">Tu perfil profesional está completo al {me.completion.percent} %. Completá tus datos y documentación para operar como prescriptor.</span>
+          <Link href="/admin/configuracion" className={ghostBtn}>
+            Ir a Configuración
           </Link>
         </div>
       )}
