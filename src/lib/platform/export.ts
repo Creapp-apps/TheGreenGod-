@@ -6,7 +6,7 @@ import { TENANT_TABLES } from "@/lib/tenant/db";
 import { recordAudit } from "./audit";
 import { can } from "./capability-table";
 import type { Actor } from "./admin";
-import { downloadObject, listPrefix, signExport, TENANT_BUCKETS, uploadExport } from "./storage-admin";
+import { downloadObject, listObjects, signExport, TENANT_BUCKETS, uploadExport } from "./storage-admin";
 
 // Exportación de los datos de una ONG (portabilidad antes de la baja): un ZIP con un CSV por tabla de ONG (más `tenants` y
 // `tenant_users`) y los archivos de los 5 buckets. NUNCA incluye secretos ni hashes (`secrets_encrypted`, `token_hash`,
@@ -14,8 +14,21 @@ import { downloadObject, listPrefix, signExport, TENANT_BUCKETS, uploadExport } 
 // Se sube a `platform-exports/<tenantId>/<fecha>.zip` (bucket privado) y se entrega por URL firmada de 24 h.
 
 export const EXPORT_URL_TTL_SEC = 24 * 3600;
+/** Tope de bytes de archivos (todo se arma en memoria dentro de una sola invocación serverless). */
+export const EXPORT_MAX_BYTES = 200 * 1024 * 1024;
+
+/** Error con mensaje listo para mostrar (es-AR). */
+export class ExportError extends Error {
+  constructor(readonly code: "export_too_large" | "tenant_purged", message: string) {
+    super(message);
+    this.name = "ExportError";
+  }
+}
+
+// NOTA para quien llame a exportTenant (acción o ruta del panel, Task 5+): tiene que declarar `export const maxDuration = 60`
+// (la exportación baja y comprime archivos) y mostrar el mensaje de ExportError tal cual.
 const PAGE = 1000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Columnas que jamás salen en una exportación, en ninguna tabla. */
 const SENSITIVE_COLUMN = /(hash|secret|password|passwd|token|webhook_key|encrypted|api_?key)/i;
 /** `tenants` y `tenant_users` por lista explícita (sin alias_email interno de login). */
@@ -68,11 +81,23 @@ export async function exportTenant(
   now: () => Date = () => new Date(),
 ): Promise<{ url: string; expiresAt: string; tables: number; files: number }> {
   if (!can(actor.role, "tenants:write")) throw new Error("forbidden");
+  if (typeof tenantId !== "string" || !UUID.test(tenantId)) throw new Error("tenant_not_found");
+  tenantId = tenantId.toLowerCase();
   if (tenantId === PLATFORM_TENANT_ID) throw new Error("platform_tenant");
-  if (!UUID.test(tenantId)) throw new Error("tenant_not_found");
-  const { data: t, error: te } = await createPlatformClient().from("tenants").select("id").eq("id", tenantId).maybeSingle();
+  const { data: t, error: te } = await createPlatformClient().from("tenants").select("id, status, purge_after, purged_at").eq("id", tenantId).maybeSingle();
   if (te) throw new Error("export_read_failed");
   if (!t) throw new Error("tenant_not_found");
+  // purgada, o con la purga ya habilitada: exportar ahora dejaría un ZIP huérfano en platform-exports
+  if (t.purged_at || (t.status === "cancelled" && t.purge_after && new Date(t.purge_after).getTime() <= Date.now())) {
+    throw new ExportError("tenant_purged", "La ONG ya fue purgada o su plazo de retención venció: no se puede exportar.");
+  }
+  // se listan los 5 buckets y se suman los tamaños ANTES de bajar nada
+  const listed: { bucket: (typeof TENANT_BUCKETS)[number]; path: string; size: number }[] = [];
+  for (const bucket of TENANT_BUCKETS) for (const o of await listObjects(bucket, tenantId)) listed.push({ bucket, ...o });
+  const total = listed.reduce((s, o) => s + o.size, 0);
+  if (total > EXPORT_MAX_BYTES) {
+    throw new ExportError("export_too_large", `Los archivos de la ONG pesan más de ${EXPORT_MAX_BYTES / 1024 / 1024} MB: no se pueden exportar de una sola vez. Pedí una exportación por partes al equipo técnico.`);
+  }
 
   const zip: Zippable = {};
   const names = [...TENANT_TABLES, ...Object.keys(EXTRA_TABLES)];
@@ -80,12 +105,10 @@ export async function exportTenant(
     zip[`tablas/${table}.csv`] = [strToU8(toCsv(await readTable(table, tenantId))), { level: 6 }];
   }
   let files = 0;
-  for (const bucket of TENANT_BUCKETS) {
-    for (const full of await listPrefix(bucket, tenantId)) {
-      const bytes = await downloadObject(bucket, tenantId, full);
-      zip[`archivos/${bucket}/${full.slice(tenantId.length + 1)}`] = [bytes, { level: 0 }]; // ya vienen comprimidos (imágenes, PDF)
-      files++;
-    }
+  for (const { bucket, path: full } of listed) {
+    const bytes = await downloadObject(bucket, tenantId, full);
+    zip[`archivos/${bucket}/${full.slice(tenantId.length + 1)}`] = [bytes, { level: 0 }]; // ya vienen comprimidos (imágenes, PDF)
+    files++;
   }
 
   const at = now();

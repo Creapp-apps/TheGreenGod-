@@ -134,6 +134,17 @@ describe("purgeTenant", () => {
     expect(raiseAlert).toHaveBeenCalledWith(expect.objectContaining({ kind: "purge.audit_failed", severity: "critical", tenantId: A }));
   });
 
+  test("un id en mayúsculas se normaliza antes de tocar nada", async () => {
+    await purgeTenant(A.toUpperCase());
+    expect(removePrefix).toHaveBeenCalledWith("landing-media", A);
+  });
+
+  test("si purge_tenant_rows aborta por un administrador de plataforma lanza purge_admin_user", async () => {
+    rpcResult = { data: null, error: { message: "purge_admin_user" } };
+    await expect(purgeTenant(A)).rejects.toThrow("purge_admin_user");
+    expect(recordAudit).not.toHaveBeenCalled();
+  });
+
   test("sin dominios propios no necesita el proveedor", async () => {
     domains = [];
     await purgeTenant(A);

@@ -25,6 +25,9 @@ vi.mock("@/lib/platform/purge", () => ({
   },
 }));
 
+const raiseAlert = vi.fn(async (..._a: unknown[]) => {});
+vi.mock("@/lib/platform/alerts", () => ({ raiseAlert: (...a: unknown[]) => raiseAlert(...a) }));
+
 import { GET } from "./route";
 
 const req = (auth?: string) => new Request("http://x/api/cron/purga", { headers: auth ? { authorization: auth } : {} });
@@ -35,6 +38,7 @@ beforeEach(() => {
   listFails = false;
   failing = new Set();
   purged.length = 0;
+  raiseAlert.mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -69,6 +73,17 @@ describe("GET /api/cron/purga", () => {
     expect(res.status).toBe(500);
     expect(purged).toEqual([B]);
     expect(await res.json()).toEqual({ purged: 1, failed: 1, skipped: 0 });
+  });
+
+  it("cada purga que falla levanta una alerta crítica por ONG y día, sin datos", async () => {
+    candidates = [A, B];
+    failing = new Set([A]);
+    await GET(req("Bearer s3cret"));
+    expect(raiseAlert).toHaveBeenCalledTimes(1);
+    const arg = raiseAlert.mock.calls[0][0] as { kind: string; severity: string; tenantId: string; dedupeKey: string; meta?: unknown };
+    expect(arg).toMatchObject({ kind: "purge.failed", severity: "critical", tenantId: A });
+    expect(arg.dedupeKey).toMatch(new RegExp(`^purge:${A}:\\d{4}-\\d{2}-\\d{2}$`));
+    expect(arg.meta).toBeUndefined();
   });
 
   it("la respuesta lleva solo conteos: ni ids ni textos de error", async () => {

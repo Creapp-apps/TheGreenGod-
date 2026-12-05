@@ -455,8 +455,10 @@ describe("purge_tenant_rows", () => {
     try {
       await db.query("update public.tenants set status = 'cancelled', purge_after = now() - interval '1 second' where id = $1", [B]);
       await db.query("select set_config('app.tenant_purge', 'on', true)");
+      // con el permiso de tabla otorgado, lo único que frena a service_role es la lista de roles del trigger
+      await db.query("grant delete on public.finance_movements to service_role");
       await db.query("set local role service_role");
-      await expect(del("delete from public.finance_movements where tenant_id = $1", [B])).rejects.toThrow(/no se editan ni se borran|permission denied/);
+      await expect(del("delete from public.finance_movements where tenant_id = $1", [B])).rejects.toThrow(/no se editan ni se borran/);
     } finally {
       await db.query("rollback");
     }
@@ -468,6 +470,37 @@ describe("purge_tenant_rows", () => {
       await expect(del("update public.profiles set active = false where id = $1", [seeded.users["B:presidente"].id])).rejects.toThrow(/ultimo_presidente/);
     } finally {
       await db.query("rollback");
+    }
+  });
+
+  test("llamar purge_tenant_rows directo sobre una ONG ACTIVA (aun con plazo vencido guardado) lanza not_purgeable", async () => {
+    await db.query("begin");
+    try {
+      await db.query("update public.tenants set purge_after = now() - interval '1 day' where id = $1", [B]);
+      await expect(db.query("select public.purge_tenant_rows($1)", [B])).rejects.toThrow(/not_purgeable/);
+    } finally {
+      await db.query("rollback");
+    }
+    expect((await db.query("select count(*)::int n from public.profiles where tenant_id = $1", [B])).rows[0].n).toBeGreaterThan(0);
+  });
+
+  test("I1: si un administrador de plataforma figura como usuario de la ONG, la purga aborta y no borra nada", async () => {
+    const id = await tmpTenant("active");
+    const uid = randomUUID();
+    const email = `adm-${uid.slice(0, 8)}@isolation.invalid`;
+    await db.query("insert into auth.users (id, email, aud, role) values ($1, $2, 'authenticated', 'authenticated')", [uid, email]);
+    try {
+      await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'owner')", [uid]);
+      await db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email) values ($1, $2, $3, $4)", [uid, id, email, `alias-${uid}@isolation.invalid`]);
+      await status("cancelled", id, "baja", 0);
+      await expect(db.query("select public.purge_tenant_rows($1)", [id])).rejects.toThrow(/purge_admin_user/);
+      expect((await row(id)).purged_at).toBeNull();
+      expect((await db.query("select count(*)::int n from public.tenant_users where tenant_id = $1", [id])).rows[0].n).toBe(1);
+      expect((await db.query("select count(*)::int n from auth.users where id = $1", [uid])).rows[0].n).toBe(1);
+      expect((await db.query("select count(*)::int n from public.platform_admins where auth_user_id = $1", [uid])).rows[0].n).toBe(1);
+    } finally {
+      await db.query("delete from public.platform_admins where auth_user_id = $1", [uid]);
+      await db.query("delete from auth.users where id = $1", [uid]); // cascada a tenant_users
     }
   });
 

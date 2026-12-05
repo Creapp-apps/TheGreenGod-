@@ -30,17 +30,19 @@ vi.mock("@/lib/platform/db", () => ({
         eq: (c: string, v: string) => ((st.col = c), (st.val = v), filter.push({ table, col: c, val: v }), b),
         order: () => b,
         range: () => Promise.resolve({ data: table === "leads" || table === "tenant_users" || table === "tenants" ? [SECRET_ROW] : [], error: null }),
-        maybeSingle: () => Promise.resolve({ data: { id: A }, error: null }),
+        maybeSingle: () => Promise.resolve({ data: tenantRow, error: null }),
       };
       return b;
     },
   }),
 }));
 
+let tenantRow: Record<string, unknown> = { id: A, status: "suspended", purge_after: null, purged_at: null };
+let bigSize = 10;
 let uploaded: Uint8Array | null = null;
 vi.mock("./storage-admin", () => ({
   TENANT_BUCKETS: ["landing-media", "org-documents"],
-  listPrefix: async (bucket: string) => (bucket === "org-documents" ? [`${A}/dir/a.pdf`] : []),
+  listObjects: async (bucket: string) => (bucket === "org-documents" ? [{ path: `${A}/dir/a.pdf`, size: bigSize }] : []),
   downloadObject: async () => new Uint8Array([1, 2, 3]),
   uploadExport: async (_t: string, name: string, body: Uint8Array) => ((uploaded = body), `${A}/${name}`),
   signExport: async (_t: string, p: string, ttl: number) => `https://signed/${p}?ttl=${ttl}`,
@@ -52,6 +54,8 @@ import { exportTenant, toCsv } from "./export";
 
 beforeEach(() => {
   uploaded = null;
+  tenantRow = { id: A, status: "suspended", purge_after: null, purged_at: null };
+  bigSize = 10;
   filter.length = 0;
   recordAudit.mockClear();
 });
@@ -86,6 +90,28 @@ describe("exportTenant", () => {
     await expect(exportTenant(owner, PLATFORM)).rejects.toThrow("platform_tenant");
     await expect(exportTenant(owner, "../x")).rejects.toThrow("tenant_not_found");
     expect(uploaded).toBeNull();
+  });
+});
+
+describe("límites", () => {
+  test("rechaza con un mensaje es-AR si los archivos superan el tope, sin bajar ni subir nada", async () => {
+    bigSize = 201 * 1024 * 1024;
+    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "export_too_large", message: expect.stringContaining("200 MB") });
+    expect(uploaded).toBeNull();
+  });
+
+  test("rechaza una ONG purgada o con la purga habilitada; acepta una cancelada que todavía está en retención", async () => {
+    tenantRow = { id: A, status: "cancelled", purge_after: "2020-01-01T00:00:00Z", purged_at: null };
+    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "tenant_purged" });
+    tenantRow = { id: A, status: "cancelled", purge_after: "2020-01-01T00:00:00Z", purged_at: "2020-02-01T00:00:00Z" };
+    await expect(exportTenant(owner, A)).rejects.toMatchObject({ code: "tenant_purged" });
+    expect(uploaded).toBeNull();
+    tenantRow = { id: A, status: "cancelled", purge_after: "2999-01-01T00:00:00Z", purged_at: null };
+    await expect(exportTenant(owner, A)).resolves.toMatchObject({ files: 1 });
+  });
+
+  test("un id en mayúsculas se normaliza", async () => {
+    await expect(exportTenant(owner, A.toUpperCase())).resolves.toMatchObject({ files: 1 });
   });
 });
 

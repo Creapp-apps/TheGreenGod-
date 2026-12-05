@@ -66,9 +66,25 @@ describe("storage-admin", () => {
     // lo que devuelve Storage también se valida: una ruta con `..` o espacios no se borra
     tree = { [A]: [{ name: "..", id: "9" }] };
     await expect(removePrefix("org-documents", A)).rejects.toThrow();
-    tree = { [A]: [{ name: "con espacio.png", id: "9" }] };
-    await expect(removePrefix("org-documents", A)).rejects.toThrow();
+    tree = { [A]: [{ name: "a/b", id: "9" }] }; // un nombre con barra produce un segmento extra: igual queda dentro de la ONG
+    expect(await listPrefix("org-documents", A)).toEqual([`${A}/a/b`]);
+    removed.length = 0;
+    // id en mayúsculas: se rechaza (purge y export normalizan antes de llamar)
+    await expect(removePrefix("org-documents", A.toUpperCase())).rejects.toThrow(/tenant inválido/);
     expect(removed).toEqual([]);
+  });
+
+  test("acepta nombres con espacios y acentos dentro de la ONG (si no, la purga quedaría trabada)", async () => {
+    tree = { [A]: [{ name: "Recibo ñandú (1).pdf", id: "9" }] };
+    expect(await removePrefix("org-documents", A)).toBe(1);
+    expect(removed.flat()).toEqual([`${A}/Recibo ñandú (1).pdf`]);
+  });
+
+  test("pagina: una carpeta con más de 1000 entradas se lista completa", async () => {
+    tree = { [A]: Array.from({ length: 2300 }, (_, i) => ({ name: `f${i}.txt`, id: String(i) })) };
+    expect(await listPrefix("org-documents", A)).toHaveLength(2300);
+    expect(await removePrefix("org-documents", A)).toBe(2300);
+    expect(removed.every((c) => c.length <= 100)).toBe(true);
   });
 
   test("bucket desconocido se rechaza antes de llamar a Storage", async () => {

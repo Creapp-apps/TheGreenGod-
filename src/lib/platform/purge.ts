@@ -66,8 +66,9 @@ async function removeCustomDomains(tenantId: string, deps: PurgeDeps): Promise<n
 }
 
 export async function purgeTenant(tenantId: string, deps: PurgeDeps = {}): Promise<PurgeResult> {
-  if (tenantId === PLATFORM_TENANT_ID) throw new Error("platform_tenant");
   if (typeof tenantId !== "string" || !UUID.test(tenantId)) throw new Error("tenant_not_found");
+  tenantId = tenantId.toLowerCase(); // storage-admin exige minúsculas: mismo criterio en todos los pasos
+  if (tenantId === PLATFORM_TENANT_ID) throw new Error("platform_tenant");
   const db = createPlatformClient();
 
   // 1 verificar (sin tocar nada)
@@ -91,7 +92,9 @@ export async function purgeTenant(tenantId: string, deps: PurgeDeps = {}): Promi
 
   // 5 filas + usuarios de Auth + purged_at
   const { data, error } = await db.rpc("purge_tenant_rows", { p_tenant: tenantId });
-  if (error) throw new Error(error.message.includes("purge_incomplete") ? "purge_incomplete" : "purge_rows_failed");
+  if (error) {
+    throw new Error(error.message.includes("purge_incomplete") ? "purge_incomplete" : error.message.includes("purge_admin_user") ? "purge_admin_user" : "purge_rows_failed");
+  }
   const { auth_users, ...tables } = (data ?? {}) as Record<string, number>;
   const result: PurgeResult = { tables, files, authUsers: auth_users ?? 0, domains };
 

@@ -4,6 +4,7 @@ export const maxDuration = 60;
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { runFanout } from "@/lib/cron/fanout";
+import { raiseAlert } from "@/lib/platform/alerts";
 import { listPurgeableTenantIds, purgeTenant, PURGE_MAX_PER_RUN } from "@/lib/platform/purge";
 
 // Purga diaria de las ONG canceladas con el plazo de retención vencido (spec de la Fase 6). Vercel Cron llama con
@@ -28,6 +29,11 @@ export async function GET(request: Request) {
     { tenantIds: tenantIds.slice(0, PURGE_MAX_PER_RUN), budgetMs: 45_000, perTenantMs: 50_000, hardDeadlineMs: 55_000 },
     (tenantId) => purgeTenant(tenantId),
   );
+  // una purga que falla cada día deja datos personales sin borrar: alerta crítica persistente por ONG y día (sin motivos ni datos)
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+  for (const r of results) {
+    if (!r.ok) await raiseAlert({ kind: "purge.failed", severity: "critical", tenantId: r.tenantId, dedupeKey: `purge:${r.tenantId}:${day}` }).catch(() => {});
+  }
   const purged = results.filter((r) => r.ok).length;
   const failed = results.length - purged;
   console.log(`[cron purga] candidatas: ${tenantIds.length}, purgadas: ${purged}, con error: ${failed}, salteadas: ${skipped.length}`);

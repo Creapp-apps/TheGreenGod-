@@ -281,6 +281,11 @@ begin
     select id from public.profiles where tenant_id = p_tenant
   ) x;
 
+  -- un administrador de plataforma que también figura en la ONG no se borra nunca: se aborta (no se saltea en silencio)
+  if exists (select 1 from public.platform_admins pa where pa.auth_user_id = any(uids)) then
+    raise exception 'purge_admin_user' using detail = 'un administrador de plataforma figura como usuario de la ONG';
+  end if;
+
   perform set_config('app.tenant_purge', 'on', true);
   foreach tbl in array ordered loop
     execute format('delete from public.%I where tenant_id = $1', tbl) using p_tenant;
