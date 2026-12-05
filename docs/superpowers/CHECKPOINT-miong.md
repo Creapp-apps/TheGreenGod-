@@ -36,7 +36,7 @@ Nada de esto es código; lo hacen el controlador o el usuario (la revisión fina
 - [ ] **Fase 5, en este orden (detalle en `docs/runbooks/integraciones-meta.md`):** (1) generar `INTEGRATIONS_KEK_1` (`openssl rand -base64 32`), guardarla en el gestor de secretos del equipo y cargarla en Vercel (Production) junto con `INTEGRATIONS_KEK_CURRENT=1`; perderla es perder las credenciales; (2) respaldo del hospedado y **verificar que `pgcrypto` esté en el esquema `extensions`** (si no, la 0046 falla); (3) `supabase db push` de 0046 y 0047 y `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS`; (4) **antes de desplegar**, `scripts/migrate-tgg-integration.ts` (simulacro, luego `--yes-hosted --i-have-a-backup`) con las credenciales de Meta de TGG: la cuña vieja del código nuevo lee la fila de la base y, sin ella, el bot de TGG deja de recibir; (5) desplegar la rama y comprobar en Ajustes → Integraciones que TGG figura **Conectada**; (6) mensaje de prueba por la cuña vieja; (7) registrar la URL nueva en Meta con la cuña viva, nuevo mensaje de prueba; (8) observar al menos un día hábil (mensajes, consumo, ningún "Con error"); (9) retirar la cuña y borrar de Vercel `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `IG_USER_ID`, `PAGE_ID`, `WHATSAPP_CHAT_NUMBER` e `IG_POLLING`.
 - [ ] Cargar el **número de chat público** de TGG en Ajustes → Integraciones (reemplaza a `WHATSAPP_CHAT_NUMBER`; sin número no se muestra el botón de volver a WhatsApp tras firmar).
 - [ ] Cargar a mano `tenant_limits` para las ONG que deban tener tope (sin fila no hay límite): la UI de límites y los planes son de la F6.
-- **Ninguna segunda ONG real en un entorno compartido hasta la Fase 7** (piloto). En el hospedado: `select count(*) from tenants where id not in (…0001, …00ff)` tiene que dar 0.
+- **Ninguna segunda ONG real en un entorno compartido hasta la Fase 7** (piloto). **Gate previo al piloto (review final de la F5, hallazgo I1):** hoy una ONG con acceso a Ajustes → Integraciones puede guardar el `phone_number_id`, `page_id` o `ig_user_id` de otra antes que su dueña y bloquearla (no hay fuga: el ruteo es por `webhookKey` y firma propia). Antes de abrir una segunda ONG real hay que verificar la propiedad de cada identificador contra Graph (`GET /{id}?fields=id` con el token de la ONG) al guardar, y correr `migrate-tgg-integration` antes de que otra ONG pueda abrir Ajustes. En el hospedado: `select count(*) from tenants where id not in (…0001, …00ff)` tiene que dar 0.
 
 ## Diferidos por fase (triage tras la Fase 5)
 
@@ -87,7 +87,7 @@ Required checks en GitHub, plan y backups de Supabase, dominio `miong.com.ar` y 
 
 ## Fases siguientes (spec §13)
 
-- **F5** integraciones, bot y crons por ONG: cerrada en local (falta la review final de rama y el cutover real). **F6** plataforma (panel, alta de ONG con creación de la fila de `tenant_branding`, suspensión, purga, planes y UI de límites): siguiente. **F7** endurecimiento (diferidos menores de las Fases 1 a 4, ver los informes) y piloto con una segunda ONG real.
+- **F5** integraciones, bot y crons por ONG: cerrada en local con la review final de rama hecha (opus, 1 ola de fixes re-revisada); falta el cutover real. **F6** plataforma (panel, alta de ONG con creación de la fila de `tenant_branding`, suspensión, purga, planes y UI de límites): siguiente. **F7** endurecimiento (diferidos menores de las Fases 1 a 4, ver los informes) y piloto con una segunda ONG real.
 
 ## Decisiones vigentes del usuario (resumen)
 
