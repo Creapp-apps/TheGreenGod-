@@ -157,11 +157,31 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 - `scripts/rollback-tenancy-rehearsal.sh rehearsal --yes-local` ahora empieza por 0045 y 0044 (20 bloques). `verify` da `RESULTADO: PASS (0 FAIL)` al migrar y al reaplicar; la reversa deja el esquema idéntico a 0025 y al reaplicar es idéntico a la primera migración. Los dos respaldos se restauran con 1 error de `pg_restore` cada uno (ya pasaba antes y no cambia conteos ni md5).
 - `rollback-0045` lo genera `scripts/gen-tenant-service-trim.ts` desde `tenant-service-grants.0043.json` (`usage-scan.test.ts` lo compara). `rollback-0044` borra la tabla `tenant_branding`.
 
+## Ensayo de la Fase 5: 0046 (ensayo completo de 0046 a 0026)
+
+- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0046 (21 bloques). `rollback-0046` borra la tabla `tenant_integrations`. Pendiente de correr el ensayo completo (ver informe de la Fase 5).
+
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
-Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043.
+Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046.
+
+### 0046: tabla `tenant_integrations` (Fase 5)
+
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 5 que usa `tenant_integrations` (conexión de Meta por ONG, webhooks y crons por ONG). Recién después corré este bloque.
+
+**Si lo hacés al revés** (código nuevo con 0046 revertida), la pantalla de integraciones, los webhooks de Meta y los crons por ONG fallan porque la tabla no existe. No hay fuga de datos.
+
+Qué **se pierde**: las credenciales cifradas y los identificadores públicos (page_id, phone_number_id, ig_user_id) de cada ONG; hay que volver a conectar las cuentas. Si querés conservarlos, guardá antes `select * from public.tenant_integrations`. Las claves `INTEGRATIONS_KEK_<n>` de las variables de entorno no se tocan.
+
+```sql rollback-0046
+-- Reversa 0046: sin la tabla de integraciones (sus índices, triggers y grants se van con ella).
+begin;
+drop table if exists public.tenant_integrations;
+delete from supabase_migrations.schema_migrations where version = '0046';
+commit;
+```
 
 ### 0045: `tenant_service` para la marca (Fase 4)
 

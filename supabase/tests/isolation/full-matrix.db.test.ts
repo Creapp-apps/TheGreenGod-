@@ -703,6 +703,7 @@ const PLATFORM_ACCESS: Record<string, "sin_acceso" | "tenancy-core"> = {
   login_throttle: "sin_acceso",
   platform_admins: "sin_acceso",
   tenant_slug_redirects: "sin_acceso",
+  tenant_integrations: "sin_acceso",
 };
 
 describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, tenant_service ni anon", () => {
@@ -721,6 +722,7 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
     await db.query("insert into public.login_throttle (tenant_id, login_email, ip, failures) values ($1, 'matrix@ong.test', '10.77.0.1', 2)", [tid("A")]);
     await db.query("insert into public.platform_admins (auth_user_id, role) values ($1, 'readonly')", [victim]);
     await db.query("insert into public.tenant_slug_redirects (old_slug, tenant_id) values ('matrix-viejo', $1)", [tid("A")]);
+    await db.query("insert into public.tenant_integrations (tenant_id, provider) values ($1, 'meta')", [tid("A")]);
     const sinAcceso = Object.keys(PLATFORM_ACCESS).filter((t) => PLATFORM_ACCESS[t] === "sin_acceso");
     const snap = async () => {
       const out: Record<string, string> = {};
@@ -762,6 +764,12 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
           match: "old_slug=eq.matrix-viejo",
           patch: { tenant_id: tid("B") },
         },
+        tenant_integrations: {
+          // el ataque que importa: leer o pisar las credenciales cifradas de otra ONG
+          row: (a) => ({ tenant_id: tid(a.tenant), provider: "whatsapp" }),
+          match: `tenant_id=eq.${tid("A")}`,
+          patch: { status: "connected" },
+        },
       };
       expect(Object.keys(attacks).sort()).toEqual([...sinAcceso].sort());
       for (const t of sinAcceso) {
@@ -784,6 +792,7 @@ describe("(h) tablas de identidad de plataforma: sin acceso para authenticated, 
       await db.query("delete from public.login_throttle where login_email = 'matrix@ong.test'");
       await db.query("delete from public.password_resets where id = $1", [resetId]);
       await db.query("delete from public.tenant_slug_redirects where old_slug = 'matrix-viejo'");
+      await db.query("delete from public.tenant_integrations where tenant_id = $1", [tid("A")]);
     }
   }, T);
 });

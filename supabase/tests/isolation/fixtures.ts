@@ -117,6 +117,9 @@ export async function cleanupTenants(): Promise<void> {
     if (rows[0].t) {
       await db.query("delete from public.tenant_counters where tenant_id = any($1::uuid[])", [TENANT_IDS]);
       await db.query("delete from public.tenant_domains where tenant_id = any($1::uuid[])", [TENANT_IDS]);
+      if ((await db.query("select to_regclass('public.tenant_integrations') as t")).rows[0].t) {
+        await db.query("delete from public.tenant_integrations where tenant_id = any($1::uuid[])", [TENANT_IDS]);
+      }
       if ((await db.query("select to_regclass('public.tenant_slug_redirects') as t")).rows[0].t) {
         await db.query("delete from public.tenant_slug_redirects where tenant_id = any($1::uuid[])", [TENANT_IDS]);
       }

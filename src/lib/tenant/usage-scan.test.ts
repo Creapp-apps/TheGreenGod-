@@ -54,7 +54,13 @@ describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0
     expect(LATEST_GENERATED).toBe("0045_tenant_service_branding.sql");
     expect(readFileSync(path.join(MIGRATIONS_DIR, LATEST_GENERATED), "utf8")).toBe(renderTenantServiceRegen(granted(), LATEST_GENERATED));
     // ninguna migración posterior cambia políticas o privilegios de tenant_service por fuera del generador
-    const later = readdirSync(MIGRATIONS_DIR).filter((f) => f > LATEST_GENERATED && /tenant_service/.test(readFileSync(path.join(MIGRATIONS_DIR, f), "utf8")));
+    // (un `revoke … tenant_service` solo quita acceso, como en las tablas de plataforma, y no cuenta; los comentarios tampoco)
+    const touchesTenantService = (sql: string) =>
+      sql
+        .replace(/--[^\n]*/g, "")
+        .split(";")
+        .some((st) => /\btenant_service\b/.test(st) && !/^\s*revoke\b/i.test(st));
+    const later = readdirSync(MIGRATIONS_DIR).filter((f) => f > LATEST_GENERATED && touchesTenantService(readFileSync(path.join(MIGRATIONS_DIR, f), "utf8")));
     expect(later).toEqual([]);
   });
 
