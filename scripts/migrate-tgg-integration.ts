@@ -9,10 +9,11 @@
 // Sin banderas es un SIMULACRO: imprime qué escribiría (secretos con los últimos 4) y no toca nada.
 //   --yes                          escribe, solo contra Supabase local.
 //   --yes-hosted --i-have-a-backup escribe contra el proyecto hospedado (hacé el respaldo antes).
+//   --force                        necesario si la ONG ya tiene credenciales guardadas (las pisa). Los ids públicos se combinan.
 // La salida nunca incluye un secreto completo. Imprime la URL nueva del webhook para registrar en Meta.
 // No importa `server-only` por su cuenta (como create-platform-admin.ts); los módulos de la app sí, por eso la condición.
 import { execSync } from "node:child_process";
-import { buildTggPlan, describePlan, parseRunMode, redact } from "../src/lib/integrations/cutover";
+import { assessExisting, buildTggPlan, describePlan, mergePublicIdentifiers, parseRunMode, redact } from "../src/lib/integrations/cutover";
 import { LEGACY_INTEGRATION_TENANT_ID } from "../src/lib/tenant/constants";
 
 function localStatus(): Record<string, string> {
@@ -76,8 +77,17 @@ async function main() {
     if (mode.kind !== "dry") throw new Error("lectura");
     say("(No se pudo leer la integración actual; el simulacro sigue.)");
   }
+  const existing = assessExisting(row, { force: args.includes("--force"), applying: mode.kind !== "dry" });
+  existing.warnings.forEach(say);
+  if (existing.abort) {
+    console.error(existing.abort);
+    process.exit(2);
+  }
   if (mode.kind !== "dry") {
-    row = await saveIntegration(LEGACY_INTEGRATION_TENANT_ID, "meta", { publicIdentifiers: plan.publicIdentifiers, secrets: plan.secrets });
+    row = await saveIntegration(LEGACY_INTEGRATION_TENANT_ID, "meta", {
+      publicIdentifiers: mergePublicIdentifiers(row?.publicIdentifiers, plan.publicIdentifiers),
+      secrets: plan.secrets,
+    });
     say(`Listo: integración meta guardada (estado: ${row.status}).`);
   } else say("Simulacro: no se escribió nada. Para aplicar: --yes (local) o --yes-hosted --i-have-a-backup.");
 

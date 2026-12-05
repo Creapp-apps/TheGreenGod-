@@ -38,6 +38,7 @@ export default async function IntegracionesPage() {
       wabaId: ids.waba_id ?? "",
       chatNumber: ids.chat_number ?? "",
     },
+    hasIntegration: row !== null,
     webhookUrl: row && base ? `${base}/api/webhooks/meta/${row.webhookKey}` : null,
     usage: usage.map((u) => ({ label: USAGE_LABEL[u.metric], monthTotal: u.monthTotal, limit: u.limit })),
   };

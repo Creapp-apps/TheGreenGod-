@@ -63,6 +63,27 @@ export function buildTggPlan(env: Env): TggPlan {
   };
 }
 
+/** Ids públicos: lo que ya hay se conserva y lo que trae el entorno pisa solo las claves que trae. */
+export function mergePublicIdentifiers(existing: Record<string, string> | undefined, fromEnv: Record<string, string>): Record<string, string> {
+  return { ...(existing ?? {}), ...fromEnv };
+}
+
+/**
+ * ¿Ya hay una fila de la integración? Avisos es-AR (para simulacro y apply). Con credenciales ya guardadas, aplicar
+ * exige --force (las variables de entorno pueden estar desactualizadas respecto de lo que se cargó en la pantalla).
+ */
+export function assessExisting(
+  row: { status: string; hasSecrets: boolean; publicIdentifiers: Record<string, string> } | null,
+  opts: { force: boolean; applying: boolean },
+): { warnings: string[]; abort: string | null } {
+  if (!row) return { warnings: [], abort: null };
+  const warnings = [`YA EXISTE una integración meta para esta ONG (estado: ${row.status}).`];
+  if (row.hasSecrets) warnings.push("Tiene credenciales guardadas: aplicar las reemplazaría por las del entorno del script (solo con --force).");
+  warnings.push(`Los ids públicos se combinan: se conservan los que ya tiene (${Object.keys(row.publicIdentifiers).join(", ") || "ninguno"}) y se pisan solo los que trae el entorno.`);
+  const abort = opts.applying && row.hasSecrets && !opts.force ? "Me niego a pisar credenciales ya guardadas sin --force. Revisá Ajustes → Integraciones o agregá --force a propósito." : null;
+  return { warnings, abort };
+}
+
 /** Líneas legibles del plan, con secretos enmascarados. */
 export function describePlan(plan: Extract<TggPlan, { ok: true }>): string[] {
   return [

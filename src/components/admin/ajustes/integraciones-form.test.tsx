@@ -13,6 +13,7 @@ const base: IntegrationesInitial = {
   lastErrorAt: null,
   secretHints: { appSecret: "9z8y", verifyToken: "abcd", graphToken: "1234" },
   identifiers: { phoneNumberId: "123456789", igUserId: "", pageId: "", wabaId: "", chatNumber: "5491155551234" },
+  hasIntegration: true,
   webhookUrl: "https://ong-a.miong.test/api/webhooks/meta/clave123",
   usage: [{ label: "Mensajes enviados", monthTotal: 1200, limit: 5000 }],
 };
@@ -34,10 +35,16 @@ describe("IntegracionesForm", () => {
   });
 
   test("sin URL (aún sin credenciales) avisa y no muestra el botón de rotar", () => {
-    const html = render({ ...base, status: "none", secretHints: {}, webhookUrl: null });
+    const html = render({ ...base, status: "none", secretHints: {}, webhookUrl: null, hasIntegration: false });
     expect(html).toContain("Guardá las credenciales para que te mostremos la URL");
     expect(html).not.toContain("Generar URL nueva");
     expect(html).not.toContain("Desconectar");
+  });
+
+  test("fila guardada pero sin URL: no dice que falte guardar", () => {
+    const html = render({ ...base, webhookUrl: null });
+    expect(html).toContain("No pudimos armar la URL ahora");
+    expect(html).not.toContain("Guardá las credenciales para que te mostremos");
   });
 
   test("estado con error y consumo del mes", () => {

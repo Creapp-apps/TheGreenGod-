@@ -87,6 +87,11 @@ describe("Ajustes → Integraciones: acciones", () => {
     expect(h.saved.length).toBe(0);
   });
 
+  test("tipos inválidos (null, número) → mensaje en español, no el de zod", async () => {
+    const r = await saveMetaIntegration({ appSecret: null, phoneNumberId: 123 } as never);
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/^Revisá los datos/) });
+  });
+
   test("ids públicos y número de chat inválidos → error", async () => {
     expect((await saveMetaIntegration({ phoneNumberId: "12ab" })).ok).toBe(false);
     expect((await saveMetaIntegration({ chatNumber: "123" })).ok).toBe(false);

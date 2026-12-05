@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { decryptSecrets, encryptSecrets, fromPgBytea, toPgBytea } from "../crypto/integration-secrets";
-import { buildTggPlan, describePlan, maskSecret, parseRunMode, redact, rotateKek, type RotationRow, type RotationStore } from "./cutover";
+import { assessExisting, buildTggPlan, mergePublicIdentifiers, describePlan, maskSecret, parseRunMode, redact, rotateKek, type RotationRow, type RotationStore } from "./cutover";
 
 const LOCAL = "http://127.0.0.1:54321";
 const HOSTED = "https://abc.supabase.co";
@@ -60,6 +60,25 @@ describe("migrate-tgg-integration: plan", () => {
     for (const s of Object.values(p.secrets)) expect(out).not.toContain(s);
     expect(out).toContain("••••1234");
     expect(maskSecret("abc")).toBe("••••");
+  });
+});
+
+describe("fila existente (migrate)", () => {
+  const row = { status: "connected", hasSecrets: true, publicIdentifiers: { waba_id: "999", phone_number_id: "viejo" } };
+  test("mergea: conserva las claves que no trae el entorno y pisa las que trae", () => {
+    expect(mergePublicIdentifiers(row.publicIdentifiers, { phone_number_id: "nuevo", page_id: "5" })).toEqual({ waba_id: "999", phone_number_id: "nuevo", page_id: "5" });
+    expect(mergePublicIdentifiers(undefined, { a: "1" })).toEqual({ a: "1" });
+  });
+  test("sin fila: sin avisos ni freno", () => {
+    expect(assessExisting(null, { force: false, applying: true })).toEqual({ warnings: [], abort: null });
+  });
+  test("con fila: avisa en simulacro y en apply; apply con credenciales exige --force", () => {
+    const dry = assessExisting(row, { force: false, applying: false });
+    expect(dry.warnings[0]).toMatch(/YA EXISTE/);
+    expect(dry.abort).toBeNull();
+    expect(assessExisting(row, { force: false, applying: true }).abort).toMatch(/--force/);
+    expect(assessExisting(row, { force: true, applying: true }).abort).toBeNull();
+    expect(assessExisting({ ...row, hasSecrets: false }, { force: false, applying: true }).abort).toBeNull();
   });
 });
 

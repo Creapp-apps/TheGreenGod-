@@ -84,7 +84,11 @@ function isDuplicate(e: unknown): boolean {
 export async function saveMetaIntegration(input: SaveMetaInput): Promise<IntegrationActionResult> {
   const { tenantId } = await requirePermission("integraciones");
   const parsed = inputSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? INVALID_INPUT };
+  if (!parsed.success) {
+    // Solo los mensajes propios (es-AR); los de zod por tipo (null, número...) salen en inglés.
+    const own = parsed.error.issues.find((i) => i.code === "custom");
+    return { ok: false, error: own?.message ?? INVALID_INPUT };
+  }
   const d = parsed.data;
 
   try {

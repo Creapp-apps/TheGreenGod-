@@ -16,6 +16,8 @@ export type IntegrationesInitial = {
   secretHints: Partial<Record<"appSecret" | "verifyToken" | "graphToken", string>>;
   identifiers: { phoneNumberId: string; igUserId: string; pageId: string; wabaId: string; chatNumber: string };
   webhookUrl: string | null;
+  /** Hay fila guardada (aunque la URL no se haya podido armar). */
+  hasIntegration: boolean;
   usage: { label: string; monthTotal: number; limit: number | null }[];
 };
 
@@ -118,6 +120,8 @@ export function IntegracionesForm({ initial }: { initial: IntegrationesInitial }
               <span className="text-xs text-neutral-500">Usalo solo si sospechás que la URL se filtró.</span>
             </div>
           </>
+        ) : initial.hasIntegration ? (
+          <p className="text-sm text-neutral-600">No pudimos armar la URL ahora. Probá de nuevo en un momento.</p>
         ) : (
           <p className="text-sm text-neutral-600">Guardá las credenciales para que te mostremos la URL del webhook.</p>
         )}

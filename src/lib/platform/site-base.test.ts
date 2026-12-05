@@ -93,8 +93,9 @@ describe("getTenantSiteBase: ONG activa y caché de proceso", () => {
     await getTenantSiteBase(B, f.client);
     expect(has(f.calls, "tenant_domains", "eq", "tenants.status", "active")).toBe(true);
   });
-  test("ONG suspendida con dominio verificado no devuelve ese dominio", async () => {
-    // la consulta con el filtro de estado no devuelve la fila de una ONG suspendida
+  // SOLO UNITARIO: el fake devuelve null por construcción, no prueba el filtro real. La cobertura contra PostgREST
+  // está en supabase/tests/isolation/site-base.db.test.ts.
+  test("[solo unitario] ONG suspendida con dominio verificado: sin fila de dominio no hay dominio", async () => {
     const f = fake({ tenant_domains: { data: null }, tenants: { data: null } });
     expect(await getTenantSiteBase(B, f.client)).toBeNull();
   });
