@@ -11,6 +11,7 @@ import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { brandCssVars } from "@/lib/brand/css";
 import { compressLogo } from "@/lib/brand/compress-image";
 import { PHASE_PROGRESS, preparingStep, runLogoUpload } from "@/lib/brand/upload-flow";
+import { ColorInput, DEFAULT_SWATCHES } from "@/components/ui/color-input";
 import { FileUploadCard, type UploadedFile } from "@/components/ui/file-upload-card";
 import { nextUploadId } from "@/components/ui/use-upload-items";
 import { derivePalette, fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssue, type PaletteKey } from "@/lib/brand/palette";
@@ -86,6 +87,8 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
   const vars = useMemo(() => (allHex ? (brandCssVars(palette) as CSSProperties) : undefined), [allHex, palette]);
   const nameOk = name.trim().length > 0 && name.trim().length <= BRAND_NAME_MAX;
   const taglineOk = tagline.trim().length <= BRAND_TAGLINE_MAX;
+
+  const swatches = useMemo(() => Array.from(new Set([...COLORS.map(({ key }) => palette[key]).filter(isHex), ...DEFAULT_SWATCHES])).slice(0, 24), [palette]);
 
   const setColor = (key: PaletteKey, value: string) => {
     setServerIssues(null);
@@ -242,7 +245,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
               <label htmlFor={`${uid}-seed`} className="text-xs font-medium text-neutral-600">
                 Tu color de marca
               </label>
-              <input id={`${uid}-seed`} type="color" value={isHex(seed) ? seed : "#000000"} onChange={(e) => setSeed(e.target.value)} className="block h-9 w-14 cursor-pointer rounded border border-neutral-300 bg-white p-0.5" />
+              <ColorInput id={`${uid}-seed`} label="Tu color de marca" value={isHex(seed) ? seed : "#000000"} onChange={setSeed} swatches={swatches} />
             </div>
             <button type="button" className={btn} onClick={() => isHex(seed) && apply(derivePalette(seed))}>
               Generar paleta desde mi color
@@ -258,13 +261,7 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
                     {label}
                   </label>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      aria-label={`${label}: selector de color`}
-                      value={valid ? palette[key] : "#000000"}
-                      onChange={(e) => setColor(key, e.target.value)}
-                      className="h-9 w-12 shrink-0 cursor-pointer rounded border border-neutral-300 bg-white p-0.5"
-                    />
+                    <ColorInput label={label} value={valid ? palette[key] : "#000000"} onChange={(v) => setColor(key, v)} swatches={swatches} />
                     <input
                       id={`${uid}-c-${key}`}
                       className={`${input} font-mono`}

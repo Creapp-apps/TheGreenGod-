@@ -26,6 +26,14 @@ describe("BrandEditor", () => {
     for (const l of ["Isotipo", "Logo con nombre", "Ícono de pestaña", "Imagen para compartir"]) expect(html).toContain(l);
   });
 
+  test("los selectores de color usan el ColorInput propio, no el nativo", () => {
+    const html = render();
+    expect(html).not.toContain('type="color"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain("Color principal: ");
+    expect(html).toContain("Tu color de marca: ");
+  });
+
   test("pares que no cumplen 4,5: se listan con su razón y se ofrece la corrección", () => {
     const html = render({ ...derivePalette("#336699"), night: "#102030", onNight: "#112131" });
     expect(html).toContain("Este color no se lee bien sobre el fondo. Te sugerimos este otro.");

@@ -611,3 +611,29 @@ html[data-splash="out"] .tgg-splash {
     text-align: left;
   }
 }
+
+/* Control de opacidad del ColorInput: la cápsula y el pulgar toman sus colores de variables. */
+@layer components {
+  input[type="range"].color-range {
+    appearance: none;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--track-color, #e5e5e5);
+    cursor: pointer;
+  }
+  input[type="range"].color-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 9999px;
+    background: #fff;
+    border: 2px solid var(--thumb-color, #166534);
+  }
+  input[type="range"].color-range::-moz-range-thumb {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 9999px;
+    background: #fff;
+    border: 2px solid var(--thumb-color, #166534);
+  }
+}
