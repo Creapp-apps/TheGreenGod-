@@ -53,6 +53,24 @@ function unavailable(): NextResponse {
   });
 }
 
+// Bajo /acceso-denegado: ese primer segmento ya es slug reservado (migración 0038); uno nuevo exigiría tocar la lista SQL
+const INACTIVE_PATH = "/acceso-denegado/servicio-no-disponible";
+
+/**
+ * ONG suspendida o cancelada: TODA ruta (pública, /admin, /api) sirve la misma página genérica con 503 y sin caché.
+ * No se resuelve sesión ni se entrega ningún dato: el render solo recibe la ONG firmada para mostrar su nombre y marca.
+ * Los Server Actions y /api reciben un 503 de texto directo: reescritos, Next intentaría ejecutar la acción.
+ */
+function inactive(request: NextRequest, tenant: ResolvedTenant, secret: string): NextResponse {
+  const path = request.nextUrl.pathname;
+  if ((request.method !== "GET" && request.method !== "HEAD") || underPrefix(path, "/api")) return unavailable();
+  const headers = cleanHeaders(request);
+  writeTenantHeaders(headers, tenant, secret);
+  const res = NextResponse.rewrite(new URL(INACTIVE_PATH, request.url), { status: 503, request: { headers } });
+  res.headers.set("Cache-Control", "private, no-store");
+  return res;
+}
+
 /** Panel y cuenta (y todo el host de plataforma): privado. El resto de una ONG: `Vary: Host` sin pisar el que haya. */
 function withCacheHeaders(res: NextResponse, path: string, platform: boolean): NextResponse {
   if (platform || underAny(path, PRIVATE_PREFIXES)) {
@@ -68,7 +86,7 @@ function withCacheHeaders(res: NextResponse, path: string, platform: boolean): N
  * Resuelve la ONG por el `Host` y la pasa firmada al resto del request. Orden:
  * 1. borra siempre los `x-tenant-*` del cliente;
  * 2. /api/cron/* y /api/webhooks/* siguen sin resolver Host;
- * 3. resolveHost: not_found → 404; redirect (slug viejo) → 308 conservando path y query; error de base → 503;
+ * 3. resolveHost: not_found → 404; inactive (suspendida o cancelada) → 503 con la página de servicio no disponible; redirect (slug viejo) → 308 conservando path y query; error de base → 503;
  * 4. host de plataforma: solo /plataforma/* (y `/` → /plataforma); host de ONG: /plataforma/* → 404;
  * 5. firma los headers; 6. updateSession con la ONG resuelta; 7. cabeceras de caché.
  * Los Server Actions son POST a la ruta donde viven: pasan por acá y quedan firmados (igual se verifica en cada uno).
@@ -101,6 +119,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   if (resolution.kind === "not_found") return notFound(request);
+  if (resolution.kind === "inactive") {
+    // Recursos internos de Next (estáticos, HMR): pasan sin datos de la ONG; todo lo demás, la página genérica.
+    if (isFrameworkPath(path)) return NextResponse.next({ request: { headers: cleanHeaders(request) } });
+    return inactive(request, resolution.tenant, secret);
+  }
   if (resolution.kind === "redirect") {
     const target = `${resolution.location}${path}${request.nextUrl.search}`;
     // 308 es cacheable por defecto: sin esto un navegador o CDN fijaría la redirección aunque el slug cambie otra vez.

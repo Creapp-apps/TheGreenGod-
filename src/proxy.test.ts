@@ -18,6 +18,8 @@ import { config, proxy } from "./proxy";
 const SECRET = "s".repeat(32);
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
+const S = { id: "00000000-0000-4000-8000-0000000000c3", slug: "ong-s", name: "ONG Suspendida", host: "ong-s.miong.com.ar" };
+const X = { id: "00000000-0000-4000-8000-0000000000d4", slug: "ong-x", name: "ONG Cancelada", host: "ong-x.miong.com.ar" };
 const A = { id: TENANT_A, slug: "ong-a", name: "ONG Á", host: "ong-a.miong.com.ar" };
 
 /** Request real; el Host sale de la URL salvo que se pase otro. */
@@ -48,6 +50,8 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   resolveHost.mockImplementation(async (host: string | null) => {
     if (host === "ong-a.miong.com.ar") return { kind: "tenant", tenant: A };
+    if (host === "ong-s.miong.com.ar") return { kind: "inactive", tenant: S };
+    if (host === "ong-x.miong.com.ar") return { kind: "inactive", tenant: X };
     if (host === "app.miong.com.ar") return { kind: "platform", host: "app.miong.com.ar" };
     if (host === "ong-a-vieja.miong.com.ar") return { kind: "redirect", location: "https://ong-a-nueva.miong.com.ar" };
     return { kind: "not_found" };
@@ -55,6 +59,61 @@ beforeEach(() => {
   updateSession.mockImplementation(async () => NextResponse.next());
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("proxy: ONG suspendida o cancelada", () => {
+  test.each([["https://ong-s.miong.com.ar", S], ["https://ong-x.miong.com.ar", X]] as const)("%s → 503 con la página genérica, sin sesión ni caché", async (base, t) => {
+    for (const p of ["/", "/turnos", "/admin", "/admin/pacientes", "/login", "/acceso-denegado/servicio-no-disponible"]) {
+      const res = await proxy(req(`${base}${p}`));
+      expect(res.status).toBe(503);
+      expect(rewrittenPath(res)).toBe("/acceso-denegado/servicio-no-disponible");
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      // la página recibe solo la ONG firmada de ese Host
+      expect(readSignedTenant(forwardedHeaders(res), SECRET)).toEqual(t);
+    }
+    expect(updateSession).not.toHaveBeenCalled();
+  });
+
+  test("A/B/A/B: la ONG firmada es siempre la del Host, nunca la de otra", async () => {
+    for (const [url, t] of [["https://ong-s.miong.com.ar/", S], ["https://ong-x.miong.com.ar/", X], ["https://ong-s.miong.com.ar/", S], ["https://ong-x.miong.com.ar/", X]] as const) {
+      expect(readSignedTenant(forwardedHeaders(await proxy(req(url))), SECRET)).toEqual(t);
+    }
+  });
+
+  test("x-tenant-* del cliente no se cuela", async () => {
+    const res = await proxy(req("https://ong-s.miong.com.ar/", { "x-tenant-id": TENANT_A, "x-tenant-sig": "falsa" }));
+    expect(forwardedRequestHeader(res, "x-tenant-id")).toBe(S.id);
+  });
+
+  test("/api y los Server Actions (POST) → 503 directo de texto, sin datos ni reescritura", async () => {
+    for (const r of [req("https://ong-s.miong.com.ar/api/pacientes"), req("https://ong-s.miong.com.ar/admin", { "next-action": "x" }, { method: "POST" })]) {
+      const res = await proxy(r);
+      expect(res.status).toBe(503);
+      expect(rewrittenPath(res)).toBeNull();
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.text()).not.toMatch(/ONG/);
+    }
+  });
+
+  test("/api/webhooks y /api/cron siguen igual (no resuelven Host)", async () => {
+    for (const p of ["/api/webhooks/meta", "/api/cron/inactividad"]) {
+      const res = await proxy(req(`https://ong-s.miong.com.ar${p}`));
+      expect(res.status).toBe(200);
+      expect(resolveHost).not.toHaveBeenCalled();
+    }
+  });
+
+  test("los recursos internos de Next pasan sin la firma de la ONG", async () => {
+    const res = await proxy(req("https://ong-s.miong.com.ar/_next/webpack-hmr"));
+    expect(res.status).toBe(200);
+    expect(forwardedRequestHeader(res, "x-tenant-id")).toBeNull();
+  });
+
+  test("provisioning y host inexistente: mismo 404, misma forma", async () => {
+    const a = await proxy(req("https://ong-p.miong.com.ar/turnos"));
+    const b = await proxy(req("https://nadie.miong.com.ar/turnos"));
+    expect([a.status, rewrittenPath(a), a.headers.get("cache-control")]).toEqual([b.status, rewrittenPath(b), b.headers.get("cache-control")]);
+  });
+});
 
 describe("proxy: resolución por Host", () => {
   test("host desconocido → 404 aunque X-Forwarded-Host/Forwarded/X-Original-Host digan una ONG real", async () => {
@@ -89,7 +148,7 @@ describe("proxy: resolución por Host", () => {
     expect(res.status).toBe(404);
   });
 
-  test("ONG suspendida (not_found) → el mismo 404 que un host desconocido", async () => {
+  test("ONG en provisioning (not_found) → el mismo 404 que un host desconocido", async () => {
     const a = await proxy(req("https://ong-c.miong.com.ar/turnos"));
     const b = await proxy(req("https://nadie.miong.com.ar/turnos"));
     expect([a.status, b.status]).toEqual([404, 404]);

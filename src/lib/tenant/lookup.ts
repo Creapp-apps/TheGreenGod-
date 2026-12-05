@@ -9,6 +9,13 @@ import { hostCache, type HostCache, type HostResolution } from "./host-cache";
 export type { HostResolution, ResolvedTenant } from "./host-cache";
 
 type TenantRow = { id: string; slug: string; name: string; status: string };
+// Estados que se sirven por Host: `active` (el sitio) y `suspended`/`cancelled` (la página de servicio no disponible).
+// `provisioning` y cualquier otro quedan como host desconocido: 404 uniforme.
+const SERVED_STATUSES = ["active", "suspended", "cancelled"];
+const toResolution = (t: TenantRow, host: string): HostResolution => {
+  const tenant = { id: t.id, slug: t.slug, name: t.name, host };
+  return t.status === "active" ? { kind: "tenant", tenant } : { kind: "inactive", tenant };
+};
 // Supabase tipa los joins como objeto o arreglo según la relación: se normaliza.
 const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
@@ -46,12 +53,13 @@ async function byCustomDomain(client: SupabaseClient<Database>, hostname: string
     .not("verified_at", "is", null)
     // misconfigured conserva verified_at (regla de 0038) pero NO resuelve: solo un dominio 'verified' sirve a una ONG
     .eq("status", "verified")
-    .eq("tenants.status", "active")
+    // activa, suspendida o cancelada: las dos últimas muestran la página de servicio no disponible (503); `provisioning` y el resto, 404
+    .in("tenants.status", SERVED_STATUSES)
     .maybeSingle();
   if (error) throw new Error(`resolveHost: ${error.message}`);
   const t = one((data as { tenants?: TenantRow | TenantRow[] } | null)?.tenants);
-  if (!t || t.status !== "active" || t.id === PLATFORM_TENANT_ID) return { kind: "not_found" };
-  return { kind: "tenant", tenant: { id: t.id, slug: t.slug, name: t.name, host } };
+  if (!t || !SERVED_STATUSES.includes(t.status) || t.id === PLATFORM_TENANT_ID) return { kind: "not_found" };
+  return toResolution(t, host);
 }
 
 /** Devuelve también la ONG de una redirección, para que la caché la pueda invalidar por ONG. */
@@ -65,11 +73,11 @@ async function bySlug(
     .from("tenants")
     .select("id, slug, name, status")
     .eq("slug", slug)
-    .eq("status", "active")
+    .in("status", SERVED_STATUSES)
     .neq("id", PLATFORM_TENANT_ID)
     .maybeSingle();
   if (error) throw new Error(`resolveHost: ${error.message}`);
-  if (data) return { result: { kind: "tenant", tenant: { id: data.id, slug: data.slug, name: data.name, host } } };
+  if (data && SERVED_STATUSES.includes(data.status)) return { result: toResolution(data, host) };
 
   // Slug viejo: redirige al slug actual de esa ONG, solo si sigue activa.
   const red = await client

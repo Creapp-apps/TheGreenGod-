@@ -47,6 +47,17 @@ describe("hostCache", () => {
     expect(cache.get("b.test")).toBeDefined();
   });
 
+  test("una ONG inactiva queda ligada a su id y invalidateTenant también vacía los not_found (reactivación o alta al instante)", () => {
+    const { cache } = make();
+    cache.set("a.test", { kind: "inactive", tenant: { id: "a", slug: "a", name: "A", host: "a.test" } });
+    cache.set("recien-activa.test", { kind: "not_found" });
+    cache.set("b.test", tenant("b", "b.test"));
+    cache.invalidateTenant("a");
+    expect(cache.get("a.test")).toBeUndefined();
+    expect(cache.get("recien-activa.test")).toBeUndefined();
+    expect(cache.get("b.test")).toBeDefined();
+  });
+
   test("invalidateHost y clear", () => {
     const { cache } = make();
     cache.set("a.test", tenant("a", "a.test"));

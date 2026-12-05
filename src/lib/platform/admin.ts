@@ -1,6 +1,8 @@
 import "server-only";
 import { createPlatformClient } from "@/lib/platform/db";
 import type { PlatformRole } from "@/lib/platform/auth";
+import { getMailer } from "@/lib/mail/mailer";
+import { tenantStatusEmail } from "@/lib/mail/templates";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getUsageSummary, type UsageMetric } from "@/lib/usage/usage";
 import { raiseAlert } from "./alerts";
@@ -184,6 +186,33 @@ export async function resyncTenantBans(actor: Actor, tenantId: string): Promise<
 }
 
 /**
+ * Avisa por correo al Presidente de la ONG que se suspendió o canceló. NUNCA lanza ni cambia el resultado del cambio de
+ * estado: cualquier falla (sin Presidente, sin correo, el envío) solo se registra, sin direcciones ni motivo.
+ * El texto es genérico: el motivo interno no sale de la plataforma.
+ */
+async function notifyPresident(tenantId: string, status: "suspended" | "cancelled"): Promise<void> {
+  try {
+    const db = createPlatformClient();
+    const [t, p] = await Promise.all([
+      db.from("tenants").select("name").eq("id", tenantId).maybeSingle(),
+      db.from("profiles").select("id").eq("tenant_id", tenantId).eq("role", "presidente").eq("active", true),
+    ]);
+    const name = (t.data as { name?: string } | null)?.name;
+    const ids = ((p.data as { id: string }[] | null) ?? []).map((r) => r.id);
+    if (!name || ids.length === 0) return;
+    const u = await db.from("tenant_users").select("login_email").eq("tenant_id", tenantId).in("auth_user_id", ids);
+    const mail = tenantStatusEmail({ orgName: name, status });
+    for (const row of (u.data as { login_email: string | null }[] | null) ?? []) {
+      if (!row.login_email) continue;
+      const r = await getMailer().send({ to: row.login_email, fromName: name, ...mail });
+      if (!r.ok) console.error("[admin] no se pudo avisar el cambio de estado a un Presidente", { tenant_id: tenantId, status });
+    }
+  } catch {
+    console.error("[admin] falló el aviso del cambio de estado", { tenant_id: tenantId, status });
+  }
+}
+
+/**
  * Cambia el estado de la ONG: set_tenant_status (única vía), luego audita, luego invalida cachés y, al suspender o
  * cancelar, bloquea en Auth a todos los usuarios de la ONG (sus refresh tokens dejan de servir; el acceso a datos ya lo
  * corta tenant_is_active). Si set_tenant_status lanza, no se hace nada más. Si la auditoría falla, igual se invalidan los
@@ -223,6 +252,7 @@ export async function changeTenantStatus(
     // se enteran por vencimiento, 10 a 30 s; la RLS corta los datos al instante en todas) y se sincroniza el bloqueo de Auth.
     invalidateTenantCaches(tenantId);
     await applyBans(tenantId, to !== "active");
+    if ((to === "suspended" || to === "cancelled") && from !== to) await notifyPresident(tenantId, to);
   }
 }
 

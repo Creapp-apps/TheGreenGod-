@@ -12,7 +12,10 @@ const updateUserById = vi.fn(async (..._a: unknown[]) => ({ error: null }));
 const upserts: Array<{ table: string; row: unknown }> = [];
 let tenantRow: unknown = { id: T, slug: "mi-ong", status: "active" };
 let planRow: unknown = { id: "p1", name: "Pro", messages_month: 1000, nlu_month: 500, hard_block: true };
-let members: Array<{ auth_user_id: string; disabled_at: string | null }> = [];
+let members: Array<{ auth_user_id: string; disabled_at: string | null; login_email?: string }> = [];
+let presidents: Array<{ id: string }> = [];
+const send = vi.fn(async (..._a: unknown[]) => ({ ok: true }));
+vi.mock("@/lib/mail/mailer", () => ({ getMailer: () => ({ send: (...a: unknown[]) => send(...a) }) }));
 
 const ranges: Array<[number, number]> = [];
 function builder(table: string) {
@@ -23,6 +26,7 @@ function builder(table: string) {
       return { data: null, error: null };
     }
     if (table === "tenants") return { data: tenantRow, error: null };
+    if (table === "profiles") return { data: presidents, error: null };
     if (table === "plans") return { data: planRow, error: null };
     if (table === "tenant_users") return { data: st.range ? members.slice(st.range[0], st.range[1] + 1) : members, error: null };
     return { data: null, error: null };
@@ -31,6 +35,7 @@ function builder(table: string) {
     select: () => b,
     eq: () => b,
     neq: () => b,
+    in: () => b,
     is: () => b,
     order: () => b,
     range: (a: number, z: number) => ((st.range = [a, z]), ranges.push([a, z]), b),
@@ -83,9 +88,12 @@ beforeEach(() => {
     calls.push("audit");
   });
   invalidateTenantCaches.mockClear();
-  tenantRow = { id: T, slug: "mi-ong", status: "active" };
+  send.mockClear();
+  send.mockResolvedValue({ ok: true });
+  presidents = [{ id: "u1" }];
+  tenantRow = { id: T, slug: "mi-ong", status: "active", name: "Mi ONG" };
   members = [
-    { auth_user_id: "u1", disabled_at: null },
+    { auth_user_id: "u1", disabled_at: null, login_email: "presi@ong.test" },
     { auth_user_id: "u2", disabled_at: "2026-01-01" },
   ];
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -103,6 +111,29 @@ describe("changeTenantStatus", () => {
     // revoca a todos los usuarios de la ONG (también al ya deshabilitado: queda baneado igual)
     expect(updateUserById.mock.calls.map((c) => c[0])).toEqual(["u1", "u2"]);
     expect(updateUserById.mock.calls[0][1]).toEqual({ ban_duration: "876000h" });
+  });
+
+  test("avisa al Presidente al suspender y al cancelar, sin el motivo interno", async () => {
+    await changeTenantStatus(actor, T, "suspended", "MOTIVO-INTERNO-SECRETO falta de pago");
+    expect(send).toHaveBeenCalledTimes(1);
+    const m = send.mock.calls[0][0] as { to: string; subject: string; text: string; html: string };
+    expect(m.to).toBe("presi@ong.test");
+    expect(`${m.subject}${m.text}${m.html}`).not.toMatch(/MOTIVO-INTERNO|falta de pago/);
+    expect(m.subject).toContain("Mi ONG");
+    await changeTenantStatus(actor, T, "cancelled", "baja interna", 30);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(String((send.mock.calls[1][0] as { text: string }).text)).not.toContain("baja interna");
+  });
+
+  test("reactivar no manda aviso; si el correo falla o lanza, el cambio de estado sigue bien", async () => {
+    tenantRow = { id: T, slug: "mi-ong", status: "suspended", name: "Mi ONG" };
+    await changeTenantStatus(actor, T, "active", "pagó");
+    expect(send).not.toHaveBeenCalled();
+    send.mockRejectedValue(new Error("resend caído"));
+    await expect(changeTenantStatus(actor, T, "suspended", "x")).resolves.toBeUndefined();
+    send.mockResolvedValue({ ok: false });
+    await expect(changeTenantStatus(actor, T, "suspended", "x")).resolves.toBeUndefined();
+    expect(invalidateTenantCaches).toHaveBeenCalled();
   });
 
   test("cancelar pasa la retención y también revoca", async () => {

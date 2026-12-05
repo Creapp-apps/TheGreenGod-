@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteEmail, resetEmail } from "./templates";
+import { inviteEmail, resetEmail, tenantStatusEmail } from "./templates";
 
 const input = { orgName: "Cannabis <Club> & Co", link: "https://x.test/a?b=1&c=2", expiresHours: 48 };
 
@@ -57,5 +57,16 @@ describe("marca por ONG y pie de plataforma", () => {
     const m = inviteEmail({ ...b, orgName: "ONG\r\nBcc: x@y.com‮evil" });
     expect(m.subject).not.toMatch(/[\r\n‮]/);
     expect(m.text + m.html).not.toMatch(/[‮]/);
+  });
+});
+
+describe("tenantStatusEmail", () => {
+  it.each(["suspended", "cancelled"] as const)("%s: lleva el nombre escapado, es genérico y no trae enlaces ni motivo", (status) => {
+    const m = tenantStatusEmail({ orgName: "Cannabis <Club> & Co", status });
+    expect(m.subject).toContain("Cannabis");
+    expect(m.html).not.toContain("<Club>");
+    expect(m.html).toContain("&lt;Club&gt;");
+    expect(`${m.text}${m.html}`).not.toMatch(/https?:|motivo|\d{4}-\d{2}-\d{2}/i);
+    expect(m.text).toContain("Gestionado con MiONG");
   });
 });

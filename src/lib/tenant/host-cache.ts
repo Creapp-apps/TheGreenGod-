@@ -7,6 +7,8 @@ export type HostResolution =
   | { kind: "tenant"; tenant: ResolvedTenant }
   | { kind: "platform"; host: string }
   | { kind: "redirect"; location: string }
+  /** ONG suspendida o cancelada: el proxy muestra la página de servicio no disponible (503). Nunca `provisioning`. */
+  | { kind: "inactive"; tenant: ResolvedTenant }
   | { kind: "not_found" };
 
 export const HOST_CACHE_TTL_MS = 30_000;
@@ -68,7 +70,7 @@ export function createHostCache(opts: {
         trim(negative, maxNegative);
         return;
       }
-      const id = r.kind === "tenant" ? r.tenant.id : (tenantId ?? null);
+      const id = r.kind === "tenant" || r.kind === "inactive" ? r.tenant.id : (tenantId ?? null);
       real.set(host, { r, expiresAt: now() + opts.ttlMs, tenantId: id });
       trim(real, opts.maxEntries);
     },
@@ -79,6 +81,9 @@ export function createHostCache(opts: {
     invalidateTenant(tenantId) {
       // borra los hosts de la ONG y sus redirecciones de slug viejo
       for (const [host, e] of real) if (e.tenantId === tenantId) real.delete(host);
+      // Los not_found no saben de qué ONG son (un host de una ONG que recién se activó puede estar ahí, 5 s): se vacían
+      // todos. Es barato (tope 200, vencen solos) y así una reactivación o un alta se ven al instante en este proceso.
+      negative.clear();
     },
     clear() {
       real.clear();

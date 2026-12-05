@@ -362,9 +362,9 @@ describe("resolveHost (Task 3)", () => {
     await expect(resolve(hosts[1])).resolves.toEqual({ kind: "not_found" });
   });
 
-  test("ONG C (suspendida) → not_found por subdominio y por dominio", async () => {
-    await expect(resolve("ong-c.miong.com.ar")).resolves.toEqual({ kind: "not_found" });
-    await expect(resolve(hosts[2])).resolves.toEqual({ kind: "not_found" });
+  test("ONG C (suspendida) → inactive (página de servicio no disponible) por subdominio y por dominio, nunca tenant", async () => {
+    await expect(resolve("ong-c.miong.com.ar")).resolves.toMatchObject({ kind: "inactive", tenant: { id: TENANTS.C.id, slug: "ong-c" } });
+    await expect(resolve(hosts[2])).resolves.toMatchObject({ kind: "inactive", tenant: { id: TENANTS.C.id, host: hosts[2] } });
   });
 
   test("slug viejo → redirect al slug actual (sin path: lo agrega el proxy)", async () => {

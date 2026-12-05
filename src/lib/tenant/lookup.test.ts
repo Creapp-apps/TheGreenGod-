@@ -19,7 +19,7 @@ function fakeClient(results: Record<string, Result>) {
     const call = { table, filters: [] as [string, unknown][] };
     calls.push(call);
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "not", "is"]) b[m] = (...a: unknown[]) => (call.filters.push([m, a]), b);
+    for (const m of ["select", "eq", "neq", "not", "is", "in"]) b[m] = (...a: unknown[]) => (call.filters.push([m, a]), b);
     b.maybeSingle = () => Promise.resolve(results[table] ?? { data: null, error: null });
     return b;
   });
@@ -58,12 +58,36 @@ describe("resolveHost", () => {
     await resolveHost("ong-a.miong.com.ar", cfg, { cache, client });
     const f = calls[0].filters;
     expect(f).toContainEqual(["eq", ["slug", "ong-a"]]);
-    expect(f).toContainEqual(["eq", ["status", "active"]]);
+    expect(f).toContainEqual(["in", ["status", ["active", "suspended", "cancelled"]]]);
+    expect(f).not.toContainEqual(["in", ["status", expect.arrayContaining(["provisioning"])]]);
     expect(f).toContainEqual(["neq", ["id", PLATFORM_TENANT_ID]]);
   });
 
-  test("subdominio de ONG suspendida (o inexistente) → not_found", async () => {
-    // la consulta filtra status = 'active': una suspendida no vuelve; tampoco hay redirección
+  test("ONG suspendida o cancelada (subdominio y dominio propio) → inactive con su nombre, y se cachea ligada a la ONG", async () => {
+    for (const status of ["suspended", "cancelled"]) {
+      const c = mkCache();
+      const { client } = fakeClient({ tenants: { data: { ...ong, status }, error: null } });
+      const r = await resolveHost("ong-a.miong.com.ar", cfg, { cache: c, client });
+      expect(r).toEqual({ kind: "inactive", tenant: { id: "a-id", slug: "ong-a", name: "ONG A", host: "ong-a.miong.com.ar" } });
+      c.invalidateTenant("a-id");
+      expect(c.get("ong-a.miong.com.ar")).toBeUndefined();
+      const d = fakeClient({ tenant_domains: { data: { hostname: "ong.org", tenants: { ...ong, status } }, error: null } });
+      await expect(resolveHost("ong.org", cfg, { cache: mkCache(), client: d.client })).resolves.toMatchObject({ kind: "inactive" });
+    }
+  });
+
+  test("ONG en provisioning (o estado desconocido) → not_found, igual que un host inexistente", async () => {
+    // el filtro de la consulta no la trae; aunque una fila la trajera, el estado no se sirve
+    const prov = fakeClient({ tenants: { data: { ...ong, status: "provisioning" }, error: null } });
+    const none = fakeClient({});
+    const a = await resolveHost("ong-a.miong.com.ar", cfg, { cache: mkCache(), client: prov.client });
+    const b = await resolveHost("nadie.miong.com.ar", cfg, { cache: mkCache(), client: none.client });
+    expect(a).toEqual(b);
+    const dom = fakeClient({ tenant_domains: { data: { hostname: "ong.org", tenants: { ...ong, status: "provisioning" } }, error: null } });
+    await expect(resolveHost("ong.org", cfg, { cache: mkCache(), client: dom.client })).resolves.toEqual({ kind: "not_found" });
+  });
+
+  test("subdominio de ONG inexistente → not_found", async () => {
     const { client } = fakeClient({});
     await expect(resolveHost("ong-c.miong.com.ar", cfg, { cache, client })).resolves.toEqual({ kind: "not_found" });
   });
@@ -76,7 +100,7 @@ describe("resolveHost", () => {
     expect(calls[0].filters).toContainEqual(["eq", ["hostname", "ong.org"]]);
     expect(calls[0].filters).toContainEqual(["not", ["verified_at", "is", null]]);
     expect(calls[0].filters).toContainEqual(["eq", ["status", "verified"]]);
-    expect(calls[0].filters).toContainEqual(["eq", ["tenants.status", "active"]]);
+    expect(calls[0].filters).toContainEqual(["in", ["tenants.status", ["active", "suspended", "cancelled"]]]);
   });
 
   test("dominio propio sin fila → not_found", async () => {
