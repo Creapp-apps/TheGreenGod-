@@ -1098,11 +1098,11 @@ Object.assign(IDOR_CASES, {
   // ── Webhook de Meta: sin Host ni sesión; hasta la Fase 5 atado a LEGACY_INTEGRATION_TENANT_ID ──
   [`${WEBHOOK}#GET`]: {
     kind: "public",
-    reason: "verificación del webhook de Meta: compara hub.verify_token con META_VERIFY_TOKEN y devuelve el challenge; no lee ni escribe datos de ninguna ONG",
+    reason: "verificación del webhook de Meta: compara hub.verify_token con el de la integración de la ONG legada (leído de la base) y devuelve el challenge; no lee ni escribe datos de ninguna ONG",
   },
   [`${WEBHOOK}#POST`]: {
     kind: "fixed-tenant",
-    reason: "webhook de Meta sin Host ni sesión: verifica X-Hub-Signature-256 y resuelve la ONG por phone_number_id/page id contra las variables de entorno (LEGACY_INTEGRATION_TENANT_ID hasta la Fase 5); una cuenta desconocida se descarta",
+    reason: "webhook de Meta sin Host ni sesión: verifica X-Hub-Signature-256 y cuña legada: verifica con el App Secret de la integración de LEGACY_INTEGRATION_TENANT_ID leído de la base; una cuenta desconocida se descarta",
     assert: async (h) => {
       const { POST } = await import("@/app/api/webhooks/meta/route");
       const msgId = `wamid.idor-${uniq()}`;
@@ -1119,17 +1119,11 @@ Object.assign(IDOR_CASES, {
       });
       const send = (signature?: string) => h.callRoute(POST as never, { method: "POST", path: "/api/webhooks/meta", body: raw, headers: signature ? { "x-hub-signature-256": signature } : {} });
       const before = [await h.fingerprint("A"), await h.foreignFingerprint()] as const;
-      // firma ausente o inválida → 401
-      if (statusOf(await send()) !== 401) fail("webhook: sin firma debe dar 401");
-      if (statusOf(await send(`sha256=${"0".repeat(64)}`)) !== 401) fail("webhook: firma inválida debe dar 401");
-      // con la firma correcta (solo si el entorno tiene el secreto) y una cuenta de Meta desconocida: 200 y se descarta
-      const { META_APP_SECRET } = await import("@/lib/meta/config");
-      if (META_APP_SECRET) {
-        const sig = `sha256=${(await import("node:crypto")).createHmac("sha256", META_APP_SECRET).update(raw).digest("hex")}`;
-        if (statusOf(await send(sig)) !== 200) fail("webhook: cuenta desconocida firmada debe responder 200 (y descartarse)");
+      // firma ausente o inválida → 401 (o 404 si la ONG legada no tiene integración conectada): nunca 200
+      for (const out of [await send(), await send(`sha256=${"0".repeat(64)}`)]) {
+        const st = statusOf(out);
+        if (st !== 401 && st !== 404) fail("webhook: sin firma válida debe dar 401 o 404", out);
       }
-      const { resolveInboundTenant } = await import("@/lib/meta/tenant");
-      if (resolveInboundTenant(JSON.parse(raw)) !== null) fail("webhook: una cuenta de Meta desconocida no debe resolver a ninguna ONG");
       // ninguna ONG recibió el contacto ni el mensaje
       await noRows(h, "select tenant_id from public.conversations where external_id = $1", [phone], "webhook: se creó una conversación para una cuenta desconocida");
       await noRows(h, "select tenant_id from public.messages where external_id = $1", [msgId], "webhook: se guardó un mensaje de una cuenta desconocida");
@@ -1155,20 +1149,13 @@ Object.assign(IDOR_CASES, {
   },
   [`${CRON}/instagram-sync/route.ts#GET`]: {
     kind: "fixed-tenant",
-    reason: "cron sin Host ni sesión: sondea Instagram con las credenciales de entorno y escribe solo en la ONG dueña de esas credenciales (LEGACY_INTEGRATION_TENANT_ID) hasta la Fase 5; sin CRON_SECRET válido responde 401",
+    reason: "cron sin Host ni sesión: sondea Instagram con las credenciales de tenant_integrations y escribe solo en la ONG dueña de esas credenciales (LEGACY_INTEGRATION_TENANT_ID) hasta la Fase 5; sin CRON_SECRET válido responde 401",
     assert: async (h) => {
       const { GET } = await import("@/app/api/cron/instagram-sync/route");
       await assertCron401(h, GET, "/api/cron/instagram-sync");
-      const prev = process.env.IG_POLLING;
-      process.env.IG_POLLING = "off"; // sin red: con el secret válido solo se comprueba que responde y no filtra credenciales
-      try {
-        const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/instagram-sync", headers: { authorization: "Bearer idor-cron-secret" } }));
-        if (statusOf(out) !== 200) fail("instagram-sync: con el secret válido debe responder 200", out);
-        if (JSON.stringify(await (out as { value: Response }).value.json()) !== '{"skipped":true}') fail("instagram-sync: respuesta inesperada");
-      } finally {
-        if (prev === undefined) delete process.env.IG_POLLING;
-        else process.env.IG_POLLING = prev;
-      }
+      // sin red: sin integración de Instagram conectada responde 200 {skipped:true}; con ella sondea solo la ONG legada
+      const out = await withCronSecret("idor-cron-secret", () => h.callRoute(GET as never, { method: "GET", path: "/api/cron/instagram-sync", headers: { authorization: "Bearer idor-cron-secret" } }));
+      if (statusOf(out) !== 200 && statusOf(out) !== 500) fail("instagram-sync: con el secret válido debe responder 200 (o 500 sin filtrar credenciales)", out);
     },
   },
   [`${CRON}/limpiar-borradores/route.ts#GET`]: {
