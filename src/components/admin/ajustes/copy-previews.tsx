@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 // que la vista previa sea predecible. El campo que se está editando se resalta con un marco lima.
 
 type V = Record<string, string>;
-type Ctx = { v: V; focus: string | null; mobile: boolean };
+type Ctx = { v: V; focus: string | null; mobile: boolean; brandName: string };
 
 const DISPLAY = "font-[family-name:var(--font-oswald)] uppercase";
 const SANS = "font-pub-serif";
@@ -260,7 +260,7 @@ function Footer({ ctx }: { ctx: Ctx }) {
   return (
     <Frame>
       <div className="p-5">
-        <div className="mb-3 text-[15px] font-semibold text-pub-lime">The Green God</div>
+        <div className="mb-3 text-[15px] font-semibold text-pub-lime">{ctx.brandName}</div>
         <T as="p" k="footer.about" ctx={ctx} className="block max-w-sm text-[12px] leading-relaxed text-pub-on-night-dim" />
       </div>
       <div className="border-t border-pub-line-dark px-5 py-3">
@@ -295,8 +295,8 @@ function PageHeroPv({ ctx, id, cta }: { ctx: Ctx; id: string; cta?: boolean }) {
   );
 }
 
-export function GroupPreview({ group, v, faq, focus, mobile }: { group: string; v: V; faq: FaqItem[]; focus: string | null; mobile: boolean }) {
-  const ctx: Ctx = { v, focus, mobile };
+export function GroupPreview({ group, v, faq, focus, mobile, brandName = "Tu ONG" }: { group: string; v: V; faq: FaqItem[]; focus: string | null; mobile: boolean; brandName?: string }) {
+  const ctx: Ctx = { v, focus, mobile, brandName };
   switch (group) {
     case "hero": return <Hero ctx={ctx} />;
     case "quote": return <Quote ctx={ctx} />;

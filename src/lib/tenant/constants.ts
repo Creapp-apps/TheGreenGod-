@@ -1,4 +1,4 @@
-// ONG n.º 1 (The Green God). Mismo valor en todo el código y el SQL (migraciones 0026+).
+// ONG n.º 1 (la primera ONG, slug the-green-god). Mismo valor en todo el código y el SQL (migraciones 0026+).
 // En la Fase 1 el servidor usa esta ONG; la Fase 3 la reemplaza por la ONG resuelta en cada request.
 export const DEFAULT_TENANT_ID = "00000000-0000-4000-8000-000000000001";
 export const DEFAULT_TENANT_SLUG = "the-green-god";

@@ -4,6 +4,8 @@ import { MobileNav } from "./mobile-nav";
 import { CoreMark } from "./core-mark";
 import { navFromCopy } from "./nav-items";
 import { getSiteCopy } from "@/lib/site-copy/public";
+import { getBranding } from "@/lib/brand/branding";
+import { brandIdentity } from "@/lib/brand/identity";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
@@ -11,6 +13,7 @@ const navItem = `rounded-full px-3 py-2 text-sm font-medium text-pub-on-night-di
 
 export async function SiteHeader() {
   const { nav: NAV, cta: HEADER_CTA } = navFromCopy((await getSiteCopy()).v);
+  const brand = brandIdentity(await getBranding());
   // Opciones repartidas a ambos lados del logo central.
   const mid = Math.ceil(NAV.length / 2);
   const LEFT = NAV.slice(0, mid);
@@ -33,7 +36,7 @@ export async function SiteHeader() {
         ))}
 
         {/* Centro: núcleo de la barra (rostro oficial), sobresale del borde */}
-        <CoreMark className="mx-3 -my-4 size-[4.5rem]" />
+        <CoreMark className="mx-3 -my-4 size-[4.5rem]" name={brand.name} markUrl={brand.markUrl} />
 
         {RIGHT.map((item) => (
           <NavLink key={item.href} href={item.href} className={navItem}>

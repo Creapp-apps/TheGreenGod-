@@ -1,13 +1,15 @@
-import Image from "next/image";
 import Link from "next/link";
 import { getPublicContact } from "@/lib/org/public-contact";
 import { getSiteCopy } from "@/lib/site-copy/public";
+import { getBranding } from "@/lib/brand/branding";
+import { brandIdentity } from "@/lib/brand/identity";
 
 const link =
   "rounded-sm underline-offset-4 hover:underline hover:text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 
 export async function SiteFooter() {
   const [contact, { v: c }] = await Promise.all([getPublicContact(), getSiteCopy()]);
+  const brand = brandIdentity(await getBranding());
   const hasContact = Boolean(contact.email || contact.phone || contact.address);
 
   return (
@@ -18,8 +20,13 @@ export async function SiteFooter() {
         }`}
       >
         <div className="space-y-4">
-          <Link href="/" aria-label="The Green God, inicio" className="inline-block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
-            <Image src="/logo-letras.png" alt="The Green God" width={1223} height={388} className="mx-auto h-14 w-auto md:mx-0" />
+          <Link href="/" aria-label={`${brand.name}, inicio`} className="inline-block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
+            {brand.wordmarkUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={brand.wordmarkUrl} alt={brand.name} className="mx-auto h-14 w-auto object-contain md:mx-0" />
+            ) : (
+              <span className="mx-auto block font-pub-serif text-2xl font-semibold text-pub-on-night md:mx-0">{brand.name}</span>
+            )}
           </Link>
           <p className="mx-auto max-w-sm text-sm leading-relaxed text-pub-on-night-dim md:mx-0">
             {c["footer.about"]}

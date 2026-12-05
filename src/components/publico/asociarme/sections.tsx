@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { getBranding } from "@/lib/brand/branding";
+import { brandIdentity } from "@/lib/brand/identity";
 import { ArrowRight } from "lucide-react";
 import { Reveal } from "@/components/publico/motion/reveal";
 import type { FaqItem } from "@/lib/site-copy/schema";
@@ -59,14 +61,15 @@ const BENEFITS: { t: string; d: string }[] = [
   { t: "Tus datos, con reserva", d: "Tu información personal y de salud se trata con confidencialidad y solo con tu consentimiento." },
 ];
 
-export function Benefits() {
+export async function Benefits() {
+  const brand = brandIdentity(await getBranding());
   return (
     <section className="bg-pub-night-2 px-5 py-[14vh] sm:px-[4.5vw]" aria-labelledby="beneficios">
       <div className="mx-auto max-w-[1400px]">
         <Reveal>
           <div id="beneficios">
             <SectionHead
-              eyebrow="Por qué The Green God"
+              eyebrow={`Por qué ${brand.name}`}
               title="Asociarte a un club que te cuida"
               lead="Un trámite que parece complicado se vuelve simple cuando alguien lo hace con vos."
             />

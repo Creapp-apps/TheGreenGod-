@@ -12,7 +12,7 @@ const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 // Menú lateral colapsable: expandido (con textos y secciones plegables) o compacto, solo íconos,
 // para ganar espacio de pantalla. Se recuerda en este navegador. Atajo: Cmd/Ctrl + B.
 // En móvil no se colapsa: sigue siendo la barra superior de siempre.
-export function AdminSidebar({ brandName, email, groups, signOut }: { brandName: string; email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
+export function AdminSidebar({ brandName, markUrl, email, groups, signOut }: { brandName: string; markUrl: string | null; email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
   const [mode, setMode] = usePersistentString("tgg-sidebar", "open");
   const rail = mode === "rail";
   const toggle = () => setMode(rail ? "open" : "rail");
@@ -42,7 +42,7 @@ export function AdminSidebar({ brandName, email, groups, signOut }: { brandName:
       )}
     >
       <div style={d(0.2)} className={cn("tgg-rise flex items-center gap-3", rail ? "md:flex-col md:gap-3" : "")}>
-        <ProfileAvatar className={cn("size-10", rail ? "md:size-10" : "")} />
+        <ProfileAvatar name={brandName} markUrl={markUrl} className={cn("size-10", rail ? "md:size-10" : "")} />
         <div className={cn("min-w-0 flex-1", rail && "md:hidden")}>
           <p className="truncate text-sm font-semibold">{brandName}</p>
           <p className="truncate text-xs text-pub-on-night-dim">{email}</p>

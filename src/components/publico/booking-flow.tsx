@@ -1,5 +1,6 @@
 "use client";
 
+import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
@@ -51,6 +52,7 @@ export function BookingFlow({
   /** Se llama ~5s después de reservar. Sin esto, redirige a la home. */
   onDone?: () => void;
 }) {
+  const brand = useBrandIdentity();
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const [doctorId, setDoctorId] = useState("");
@@ -411,7 +413,7 @@ export function BookingFlow({
                   {...register("consentimiento")}
                 />
                 <label htmlFor="bk-consent" className="text-sm leading-relaxed text-pub-ink">
-                  Acepto que The Green God guarde mis datos para gestionar esta reserva, de acuerdo
+                  Acepto que {brand.name} guarde mis datos para gestionar esta reserva, de acuerdo
                   con la Ley 25.326 de Protección de Datos Personales. Entiendo que la reserva queda
                   pendiente hasta que una persona del equipo me contacte para confirmarla, y que el
                   pago lo coordina el club. Puedo pedir acceso, corrección o eliminación de mis datos

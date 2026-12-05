@@ -1,5 +1,6 @@
 "use client";
 
+import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -19,6 +20,7 @@ const labelCls = "mb-1 block max-md:px-1 max-md:text-left text-sm font-medium te
 const errCls = "mt-1 max-md:px-1 max-md:text-left text-sm text-red-400";
 
 export function LeadForm() {
+  const brand = useBrandIdentity();
   const [done, setDone] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -162,7 +164,7 @@ export function LeadForm() {
             <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
           </span>
           <span className="text-sm leading-relaxed text-pub-on-night-dim">
-            Acepto que The Green God guarde mis datos para contactarme por esta consulta, de
+            Acepto que {brand.name} guarde mis datos para contactarme por esta consulta, de
             acuerdo con la Ley 25.326 de Protección de Datos Personales. Puedo pedir su acceso,
             corrección o eliminación cuando quiera. Más información en la{" "}
             <a href="/privacidad" className="font-medium text-pub-lime underline underline-offset-2">

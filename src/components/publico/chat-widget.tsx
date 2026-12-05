@@ -1,7 +1,8 @@
 "use client";
 
+import { useBrandIdentity } from "@/components/brand/brand-identity";
+import { BrandGlyph } from "@/components/brand/fallback-mark";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { MessageCircle, X } from "lucide-react";
@@ -19,6 +20,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Asistente flotante guiado: respuestas pre-armadas con "escribiendo…" animado. Sin IA ni backend. */
 export function ChatWidget() {
+  const brand = useBrandIdentity();
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -105,7 +107,7 @@ export function ChatWidget() {
           <motion.section
             key="chat"
             role="dialog"
-            aria-label="Asistente de The Green God"
+            aria-label={`Asistente de ${brand.name}`}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
@@ -115,11 +117,11 @@ export function ChatWidget() {
           >
             <header className="flex items-center gap-3 bg-gradient-to-br from-pub-night to-pub-night-2 px-4 py-3 text-pub-on-night">
               <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full border border-pub-line-dark bg-pub-night">
-                <Image src="/logo-greengod.png" alt="" width={1064} height={1091} className="h-7 w-auto" />
+                <BrandGlyph name={brand.name} url={brand.markUrl} className="size-7" />
                 <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-pub-night bg-pub-lime" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-pub-serif text-base font-semibold leading-tight">The Green God</p>
+                <p className="font-pub-serif text-base font-semibold leading-tight">{brand.name}</p>
                 <p className="text-xs text-pub-on-night-dim">Asistente · respuestas rápidas</p>
               </div>
               <button
@@ -185,7 +187,7 @@ export function ChatWidget() {
                         />
                       ))}
                     </span>
-                    <span className="text-xs text-pub-muted">The Green God está escribiendo…</span>
+                    <span className="text-xs text-pub-muted">{brand.name} está escribiendo…</span>
                   </motion.div>
                 )}
               </AnimatePresence>

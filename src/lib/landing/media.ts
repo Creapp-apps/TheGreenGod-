@@ -29,7 +29,7 @@ export type SlotMeta = {
 };
 
 export const SLOT_META: Record<SlotId, SlotMeta> = {
-  hero: { label: "Portada", hint: "Fondo del título principal.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "THE GREEN GOD" },
+  hero: { label: "Portada", hint: "Fondo del título principal.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "TU ONG" },
   intro: { label: "Bloque «Nuestro club»", hint: "Foto grande junto al texto del club.", desktopAspect: 16 / 11, mobileAspect: 4 / 5, sample: "Nuestro club" },
   steps: { label: "Sección «Cómo funciona»", hint: "Fondo de los 4 pasos.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "Cómo funciona" },
   authz: { label: "Sección «Qué permite la autorización»", hint: "Fondo de los alcances del REPROCANN.", desktopAspect: 16 / 9, mobileAspect: 9 / 16, sample: "Qué permite" },

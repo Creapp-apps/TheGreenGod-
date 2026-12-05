@@ -55,7 +55,7 @@ describe("panel de plataforma: cabeceras y proxy", () => {
     // El patrón `/(...)` de Next equivale a esta regex anclada.
     const re = new RegExp(`^${proxyConfig.matcher[0]}$`);
     for (const p of ["/admin", "/admin/leads", "/plataforma", "/plataforma/login", "/", "/api/cron/x"]) expect(re.test(p), p).toBe(true);
-    for (const p of ["/_next/static/x.js", "/_next/image", "/favicon.ico", "/logo-horizontal.png", "/landing/hero.webp"]) expect(re.test(p), p).toBe(false);
+    for (const p of ["/_next/static/x.js", "/_next/image", "/favicon.ico", "/landing/bokeh.webp", "/landing/hero.webp"]) expect(re.test(p), p).toBe(false);
     // Rutas dinámicas con extensión: SÍ pasan por el proxy (si no, renderizarían sin Host ni firma).
     for (const p of ["/guias/x.png", "/asociarme/firmar/x.xml", "/invitacion/a.txt", "/robots.txt", "/catalogo.svg"]) expect(re.test(p), p).toBe(true);
   });

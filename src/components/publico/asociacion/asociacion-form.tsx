@@ -1,5 +1,6 @@
 "use client";
 
+import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { useState } from "react";
 import { Check, HelpCircle } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -60,6 +61,7 @@ function Item({ children }: { children: React.ReactNode }) {
 }
 
 export function AsociacionForm() {
+  const brand = useBrandIdentity();
   const reduced = prefersReducedMotion();
   const [done, setDone] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -292,7 +294,7 @@ export function AsociacionForm() {
                 <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
               </span>
               <span className="text-sm leading-relaxed text-pub-on-night-dim">
-                Acepto que The Green God guarde mis datos para gestionar mi asociación, de acuerdo con
+                Acepto que {brand.name} guarde mis datos para gestionar mi asociación, de acuerdo con
                 la Ley 25.326 de Protección de Datos Personales. Más información en la{" "}
                 <a href="/privacidad" className="font-medium text-pub-lime underline underline-offset-2">
                   política de privacidad

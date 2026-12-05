@@ -20,7 +20,7 @@ const AREA_HINT: Record<(typeof AREAS)[number], string> = { Inicio: "Portada del
 const unbalanced = (s: string) => (s.match(/\*/g) ?? []).length % 2 === 1;
 const sameFaq = (a: FaqItem[], b: FaqItem[]) => JSON.stringify(a) === JSON.stringify(b);
 
-export function CopyEditor({ initialValues, initialFaq }: { initialValues: Record<string, string>; initialFaq: FaqItem[] }) {
+export function CopyEditor({ initialValues, initialFaq, brandName }: { initialValues: Record<string, string>; initialFaq: FaqItem[]; brandName?: string }) {
   const router = useRouter();
   const [baseline, setBaseline] = useState({ v: initialValues, faq: initialFaq });
   const [values, setValues] = useState(initialValues);
@@ -277,7 +277,7 @@ export function CopyEditor({ initialValues, initialFaq }: { initialValues: Recor
                     exit={{ opacity: 0, y: -8 }}
                     transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    <GroupPreview group={group.id} v={{ ...DEFAULT_COPY, ...values }} faq={faq} focus={focus} mobile={mobile} />
+                    <GroupPreview group={group.id} v={{ ...DEFAULT_COPY, ...values }} faq={faq} focus={focus} mobile={mobile} brandName={brandName} />
                   </motion.div>
                 </AnimatePresence>
               </div>

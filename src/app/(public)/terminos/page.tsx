@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getBranding } from "@/lib/brand/branding";
+import { metaName } from "@/lib/brand/metadata";
 
 export const metadata: Metadata = { title: "Términos del servicio" };
 
-export default function TerminosPage() {
+export default async function TerminosPage() {
+  const name = metaName(await getBranding());
   return (
     <div className="pub-dark flex-1 bg-pub-night">
     <div className="mx-auto max-w-3xl space-y-6 px-4 pb-20 pt-32 sm:px-6">
@@ -11,7 +14,7 @@ export default function TerminosPage() {
       <section className="space-y-2 leading-relaxed text-pub-muted">
         <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Quiénes somos</h2>
         <p>
-          The Green God es una organización sin fines de lucro que acompaña a sus socios y
+          {name} es una organización sin fines de lucro que acompaña a sus socios y
           pacientes en el trámite de REPROCANN y en la coordinación de turnos médicos.
         </p>
       </section>

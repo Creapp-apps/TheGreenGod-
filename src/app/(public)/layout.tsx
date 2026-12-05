@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Oswald, Public_Sans } from "next/font/google";
 import { BrandStyle } from "@/components/brand/brand-style";
+import { BrandIdentityProvider } from "@/components/brand/brand-identity";
+import { brandIdentity } from "@/lib/brand/identity";
 import { getBranding } from "@/lib/brand/branding";
 import { brandMetadata } from "@/lib/brand/metadata";
 import { ChatWidget } from "@/components/publico/chat-widget";
@@ -33,8 +35,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 // Sitio público: siempre claro (blanco + verde), independiente del tema del admin.
-export default function PublicLayout({ children }: { children: React.ReactNode }) {
+export default async function PublicLayout({ children }: { children: React.ReactNode }) {
+  const identity = brandIdentity(await getBranding());
   return (
+    <BrandIdentityProvider value={identity}>
     <div
       className={`${display.variable} ${condensed.variable} ${sans.variable} pub-root flex min-h-dvh flex-col bg-pub-night font-pub-sans text-pub-ink antialiased [color-scheme:light]`}
     >
@@ -55,5 +59,6 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
       <SiteFooter />
       <ChatWidget />
     </div>
+    </BrandIdentityProvider>
   );
 }
