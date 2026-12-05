@@ -1,5 +1,18 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+// Cupos: por defecto hay lugar; los tests de cupo lo hacen lanzar QuotaError.
+const quota = vi.hoisted(() => ({ block: false }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return {
+    ...actual,
+    assertQuota: async (_t: string, kind: "staff" | "members" | "storage") => {
+      if (quota.block) throw new actual.QuotaError(kind);
+    },
+  };
+});
+
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][] };
 const calls = vi.hoisted(() => [] as Call[]);
 const results = vi.hoisted(() => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>));
@@ -52,6 +65,7 @@ const ops = (table: string, op: string) =>
   calls.filter((c) => c.table === table && c.op === op);
 
 beforeEach(() => {
+  quota.block = false;
   calls.length = 0;
   for (const k of Object.keys(results)) delete results[k];
 });
@@ -61,6 +75,15 @@ describe("convertLeadToMember", () => {
     results["leads.select"] = { data: null };
     const r = await convertLeadToMember("L1", base);
     expect(r).toEqual({ ok: false, error: "lead_inexistente" });
+  });
+
+  test("convertir lead rechazado por cupo no toca el lead ni inserta el socio", async () => {
+    results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null } };
+    results["members.select"] = { data: null };
+    quota.block = true;
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: false, error: "cupo_socios" });
+    expect(ops("members", "insert")).toHaveLength(0);
+    expect(ops("leads", "update")).toHaveLength(0);
   });
 
   test("ya convertido: idempotente, sin insert ni update", async () => {

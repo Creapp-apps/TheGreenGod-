@@ -6,6 +6,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import type { Json } from "@/types/database.types";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 import {
   BUCKET,
   BUNDLED_IMAGES,
@@ -106,6 +107,7 @@ export async function uploadLandingImage(formData: FormData): Promise<Result & {
     const path = await storage.upload(BUCKET, `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.webp`, file, { contentType: "image/webp", cacheControl: "31536000" });
     return { ok: true, url: storage.publicUrl(BUCKET, path) };
   } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
     console.error("[landing] uploadLandingImage falló", e);
     return { ok: false, error: "error_imagen" };
   }

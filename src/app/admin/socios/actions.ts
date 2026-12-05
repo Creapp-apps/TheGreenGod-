@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getTenantDb } from "@/lib/tenant/db";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { scopeDoctorId } from "@/lib/auth/scope";
 import { patientContactIds } from "@/lib/auth/patients";
@@ -113,6 +114,14 @@ export async function createMember(
     if (existing) return { ok: false, error: "ya_socio" };
   }
 
+  // Cupo de socios del plan: ANTES de insertar.
+  try {
+    await assertQuota(tenantId, "members");
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    throw e;
+  }
+
   const { data, error } = await supabase
     .from("members")
     .insert({ ...memberData, contact_id: contactId, origin: "directa" } as never)
@@ -162,7 +171,20 @@ export async function setMemberStatus(
 ): Promise<void> {
   const { tenantId } = await requirePermission("socios.editar");
   if (!UUID.test(memberId) || (status !== "activo" && status !== "inactivo")) return;
-  await getTenantDb(tenantId).from("members").update({ status }).eq("id", memberId);
+  const db = getTenantDb(tenantId);
+  if (status === "activo") {
+    // Reactivar un socio inactivo suma al cupo de socios: sin lugar, no cambia (la ficha lo muestra por el estado).
+    const { data: cur } = await db.from("members").select("status").eq("id", memberId).maybeSingle();
+    if (cur && (cur as { status: string }).status !== "activo") {
+      try {
+        await assertQuota(tenantId, "members");
+      } catch (e) {
+        if (e instanceof QuotaError) return;
+        throw e;
+      }
+    }
+  }
+  await db.from("members").update({ status }).eq("id", memberId);
   revalidatePath("/admin/socios");
   revalidatePath(`/admin/socios/${memberId}`);
 }

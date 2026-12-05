@@ -7,6 +7,17 @@ const calls = vi.hoisted(() => [] as Call[]);
 const results = vi.hoisted(() => ({} as Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>));
 
 vi.mock("server-only", () => ({}));
+// Cupos: por defecto hay lugar; los tests de cupo lo hacen lanzar QuotaError.
+const quota = vi.hoisted(() => ({ block: false }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return {
+    ...actual,
+    assertQuota: async (_t: string, kind: "staff" | "members" | "storage") => {
+      if (quota.block) throw new actual.QuotaError(kind);
+    },
+  };
+});
 const roleState = vi.hoisted(() => ({ profile: { role: "presidente", doctor_id: null as string | null, active: true }, fake: null as unknown, dbIds: [] as string[], deny: false }));
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -75,6 +86,7 @@ const ops = (table: string, op: string) =>
   calls.filter((c) => c.table === table && c.op === op);
 
 beforeEach(() => {
+  quota.block = false;
   calls.length = 0;
   for (const k of Object.keys(results)) delete results[k];
 });
@@ -120,6 +132,23 @@ describe("createMember", () => {
       ok: false,
       error: "dni_duplicado",
     });
+  });
+});
+
+describe("createMember: cupo de socios", () => {
+  test("alta de socio rechazada con cupo_socios no inserta members", async () => {
+    results["contacts.select"] = { data: [] };
+    results["contacts.insert"] = { data: { id: "c9" } };
+    quota.block = true;
+    expect(await createMember({ ...base, email: "x@y.com" })).toEqual({ ok: false, error: "cupo_socios" });
+    expect(ops("members", "insert")).toHaveLength(0);
+  });
+
+  test("reactivar un socio sin lugar no cambia el estado", async () => {
+    results["members.select"] = { data: { status: "inactivo" } };
+    quota.block = true;
+    await setMemberStatus(M1, "activo");
+    expect(ops("members", "update")).toHaveLength(0);
   });
 });
 

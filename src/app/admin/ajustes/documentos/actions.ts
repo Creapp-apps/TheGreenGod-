@@ -7,6 +7,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { DOC_LIMITS, ORG_DOC_KEYS, safeFileName } from "@/lib/org/documents";
 import { isTenantPath } from "@/lib/tenant/constants";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 
 const BUCKET = "org-documents";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,7 +51,8 @@ export async function uploadOrgDocument(form: FormData): Promise<Result> {
   let path: string;
   try {
     path = await storage.upload(BUCKET, `${key}/${crypto.randomUUID()}.${ext}`, file, { contentType: file.type, upsert: false });
-  } catch {
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: QUOTA_MESSAGES[e.code] };
     console.error("[documentos] subida falló");
     return { ok: false, error: "No se pudo subir el archivo." };
   }

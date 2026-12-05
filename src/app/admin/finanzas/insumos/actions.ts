@@ -7,6 +7,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { financeErrorMessage, isIsoDate, isUnit, parseAmount, parseQuantity } from "@/lib/finanzas/rules";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 
 // Solo quien tiene el permiso "finanzas". Los datos salen por getTenantDb de la ONG de la sesión verificada;
 // el cliente de la sesión (RLS) queda solo para la RPC `finance_register_purchase` (invoker), que getTenantDb no ofrece.
@@ -243,7 +244,8 @@ export async function createPurchase(form: FormData): Promise<Result> {
         contentType: file.type,
         upsert: false,
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof QuotaError) return { ok: false, error: QUOTA_MESSAGES[e.code] };
       console.error("[finanzas] subida de comprobante falló");
       return { ok: false, error: "No se pudo subir el comprobante." };
     }

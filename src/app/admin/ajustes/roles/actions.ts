@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { ROLES, type Role } from "@/lib/auth/permissions";
 import { validateRoleChange } from "@/lib/auth/role-rules";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import { validatePassword } from "@/lib/auth/password-rules";
 import { normalizeEmail } from "@/lib/identity/email";
 import {
@@ -30,6 +31,17 @@ export type OrgUser = {
   /** Tiene una invitación vigente sin usar: todavía no eligió su contraseña. */
   invite_pending: boolean;
 };
+
+/** Cupo de usuarios del plan: "cupo_staff" si sumar una persona al staff pasa el tope duro; null si entra (o falla abierto). */
+async function staffQuotaError(tenantId: string): Promise<"cupo_staff" | null> {
+  try {
+    await assertQuota(tenantId, "staff");
+    return null;
+  } catch (e) {
+    if (e instanceof QuotaError) return "cupo_staff";
+    throw e;
+  }
+}
 
 export type RoleActionResult = { ok: boolean; error?: string };
 export type CreateUserResult = RoleActionResult & {
@@ -260,6 +272,11 @@ export async function setUserRole(userId: string, role: Role): Promise<RoleActio
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newRole: role, users });
   if (!rule.ok) return rule;
   const target = users.find((u) => u.id === userId)!;
+  // Un paciente activo que pasa a staff suma al cupo de usuarios: se chequea ANTES de escribir.
+  if (target.role === "paciente" && role !== "paciente" && target.active) {
+    const q = await staffQuotaError(me.tenantId);
+    if (q) return { ok: false, error: q };
+  }
 
   let doctorId: string | null = null;
   if (role === "medico") {
@@ -297,7 +314,13 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ro
   const rule = validateRoleChange({ actorId: me.id, targetId: userId, newActive: active, users });
   if (!rule.ok) return rule;
 
-  const doctorId = users.find((u) => u.id === userId)?.doctor_id ?? null;
+  const target = users.find((u) => u.id === userId);
+  // Reactivar a alguien del staff suma al cupo de usuarios: se chequea ANTES de escribir.
+  if (active && target && !target.active && target.role !== "paciente") {
+    const q = await staffQuotaError(me.tenantId);
+    if (q) return { ok: false, error: q };
+  }
+  const doctorId = target?.doctor_id ?? null;
   const { error } = await db.from("profiles").update({ active }).eq("id", userId).eq("tenant_id", me.tenantId);
   if (error) {
     console.error("[roles] activar/desactivar falló", { code: error.code });

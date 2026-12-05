@@ -81,7 +81,11 @@ export function StrainForm({ strain }: { strain?: Strain }) {
         fd.set("image", image);
         const up = await uploadStrainImage(res.id, fd);
         if (!up.ok) {
-          setError("La genética se guardó, pero la foto no se pudo subir. Probá de nuevo.");
+          setError(
+            up.error === "cupo_almacenamiento"
+              ? "La genética se guardó, pero llegaste al cupo de almacenamiento de tu plan. Pedí una ampliación a MiONG."
+              : "La genética se guardó, pero la foto no se pudo subir. Probá de nuevo.",
+          );
           router.replace(`/admin/catalogo/${res.id}`);
           return;
         }

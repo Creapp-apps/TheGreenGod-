@@ -2,6 +2,18 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({})); // storage.ts es server-only; acá corre en Node
+// Cupos: por defecto hay lugar; el test de cupo lo hace lanzar QuotaError.
+const quota = vi.hoisted(() => ({ block: false, sizes: [] as number[] }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return {
+    ...actual,
+    assertQuota: async (_t: string, kind: "staff" | "members" | "storage", delta?: number) => {
+      quota.sizes.push(delta ?? 1);
+      if (quota.block) throw new actual.QuotaError(kind);
+    },
+  };
+});
 
 import * as storageModule from "./storage";
 import { getTenantStorage, PRIVATE_BUCKETS, PUBLIC_BUCKETS, SIGNED_URL_MAX_TTL_SEC, type TenantBucket } from "./storage";
@@ -262,6 +274,23 @@ describe("operaciones válidas", () => {
     await expect(storage.signedUrl("org-documents", `${A}/x.pdf`, 60)).rejects.toBeInstanceOf(TenantInactiveError);
     expect(spy.calls).toEqual([]);
     expect(spy.checks.length).toBe(3); // un "no activa" nunca se guarda en caché
+  });
+});
+
+describe("cupo de almacenamiento", () => {
+  afterEach(() => {
+    quota.block = false;
+    quota.sizes = [];
+  });
+  test.each(MODES)("%s: upload rechazado por cupo no sube el archivo; el chequeo cuenta los bytes del archivo", async (mode) => {
+    quota.sizes = [];
+    const { storage, spy } = make(mode);
+    await storage.upload("org-documents", "a.pdf", new Blob(["12345"]));
+    expect(quota.sizes).toEqual([5]);
+    quota.block = true;
+    spy.calls.length = 0;
+    await expect(storage.upload("org-documents", "b.pdf", new ArrayBuffer(8))).rejects.toMatchObject({ code: "cupo_almacenamiento" });
+    expect(spy.calls).toEqual([]);
   });
 });
 

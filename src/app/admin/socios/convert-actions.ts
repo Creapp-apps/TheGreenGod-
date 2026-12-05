@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import type { Database } from "@/types/database.types";
 import { canConvertLead } from "@/lib/socios/rules";
 import {
@@ -97,6 +98,14 @@ export async function convertLeadToMember(
 
   // solo columnas de MemberInput: tenant_id/status/source_lead_id del cuerpo no llegan a la base
   const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input));
+
+  // Cupo de socios del plan: ANTES de insertar el socio (un rechazo no toca el lead).
+  try {
+    await assertQuota(tenantId, "members");
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    throw e;
+  }
 
   // 1) member primero: si falla no se toca el lead.
   const { data: member, error: memberError } = await supabase

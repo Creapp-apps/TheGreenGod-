@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 
 const BUCKET = "strain-images";
 // Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).
@@ -129,6 +130,7 @@ export async function uploadStrainImage(id: string, formData: FormData): Promise
     const path = await storage.upload(BUCKET, imageRel(id), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
     url = `${storage.publicUrl(BUCKET, path)}?v=${Date.now()}`;
   } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
     console.error("[catalogo] uploadStrainImage falló", e);
     return { ok: false, error: "error_imagen" };
   }

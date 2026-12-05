@@ -4,6 +4,7 @@ import type { Role } from "@/lib/auth/permissions";
 import { getMailer } from "@/lib/mail/mailer";
 import { inviteEmail } from "@/lib/mail/templates";
 import { createPlatformClient } from "@/lib/platform/db";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import { getTenantDb } from "@/lib/tenant/db";
 import { buildAlias, isAlias } from "./alias";
 import { normalizeEmail } from "./email";
@@ -38,7 +39,7 @@ export type CreateTenantUserInput = {
 
 export type CreateTenantUserResult =
   | { ok: true; userId: string; inviteLink?: string }
-  | { ok: false; error: "email_invalido" | "ya_existe" | "error" };
+  | { ok: false; error: "email_invalido" | "ya_existe" | "cupo_staff" | "error" };
 
 const UNIQUE_VIOLATION = "23505";
 const AUTH_CONCURRENCY = 10;
@@ -71,6 +72,16 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
     .eq("login_email", loginEmail)
     .maybeSingle();
   if (existing) return { ok: false, error: "ya_existe" };
+
+  // Cupo de usuarios del plan: ANTES de crear la cuenta de Auth (un rechazo no deja nada a medias).
+  if (input.role !== "paciente") {
+    try {
+      await assertQuota(tenantId, "staff");
+    } catch (e) {
+      if (e instanceof QuotaError) return { ok: false, error: "cupo_staff" };
+      throw e;
+    }
+  }
 
   // El uuid del alias lo genera la app; el id del usuario de Auth lo asigna GoTrue (son independientes).
   const alias = buildAlias(tenantId, randomUUID());

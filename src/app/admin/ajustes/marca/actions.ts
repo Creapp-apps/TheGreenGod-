@@ -8,6 +8,7 @@ import { fixPalette, isHex, validatePalette, type BrandPalette, type PaletteIssu
 import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import { rethrowTenantDenial } from "@/lib/tenant/request-db";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 import { BRAND_NAME_MAX, BRAND_TAGLINE_MAX } from "@/lib/brand/limits";
 import { LOGO_ERROR_MESSAGES, LOGO_GENERIC_ERROR, LOGO_MISSING_FILE } from "./messages";
 
@@ -110,6 +111,7 @@ export async function uploadBrandLogo(kind: BrandAssetKind, form: FormData): Pro
     path = await uploadBrandAsset(tenantId, kind, { bytes: await file.arrayBuffer(), type: file.type });
   } catch (e) {
     if (e instanceof BrandAssetError) return fail(LOGO_ERROR_MESSAGES[e.code]);
+    if (e instanceof QuotaError) return fail(QUOTA_MESSAGES[e.code]);
     rethrowTenantDenial(e);
     console.error("[marca] falló la subida de un logo", { name: (e as Error)?.name });
     return fail(LOGO_GENERIC_ERROR);

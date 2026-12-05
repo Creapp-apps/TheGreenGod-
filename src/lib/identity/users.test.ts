@@ -31,6 +31,17 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Cupos: por defecto hay lugar; los tests de cupo lo hacen lanzar QuotaError.
+const quota = vi.hoisted(() => ({ block: false }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return {
+    ...actual,
+    assertQuota: async (_t: string, kind: "staff" | "members" | "storage") => {
+      if (quota.block) throw new actual.QuotaError(kind);
+    },
+  };
+});
 // Los mails llevan el nombre visible de la marca (no tenants.name): acá, uno distinto por ONG.
 vi.mock("@/lib/brand/branding", () => ({
   getBrandingForDocument: async (id: string) => ({ displayName: `Marca de ${id === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" ? "ONG A" : "otra ONG"}` }),
@@ -241,6 +252,19 @@ describe("perfiles por getTenantDb", () => {
     h.failOp.add("profiles.update");
     expect(await createTenantUser(A, base)).toEqual({ ok: false, error: "error" });
     expect(h.deleted).toEqual(["auth-1"]);
+  });
+});
+
+describe("createTenantUser: cupo de usuarios", () => {
+  afterEach(() => {
+    quota.block = false;
+  });
+  test("createTenantUser rechaza con cupo_staff y no crea usuario de Auth", async () => {
+    quota.block = true;
+    expect(await createTenantUser(A, base)).toEqual({ ok: false, error: "cupo_staff" });
+    expect(h.createdAttrs).toHaveLength(0);
+    expect(h.users).toHaveLength(0);
+    expect(table("tenant_users")).toHaveLength(0);
   });
 });
 

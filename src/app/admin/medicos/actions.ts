@@ -5,6 +5,7 @@ import { canProfile, requireAnyPermission, requirePermission } from "@/lib/auth/
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
 
 export type DoctorInput = {
   full_name: string;
@@ -275,6 +276,7 @@ export async function uploadDoctorPhoto(
     // Versión en la URL para saltear el caché al cambiar la foto.
     url = `${storage.publicUrl(PHOTO_BUCKET, path)}?v=${Date.now()}`;
   } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
     console.error("[medicos] uploadDoctorPhoto falló", e);
     return { ok: false, error: "error_foto" };
   }

@@ -30,6 +30,7 @@ const MAX_BYTES = 900_000;
 const ERRORS: Record<string, string> = {
   imagen_muy_grande: "La foto pesa demasiado, probá con una más chica.",
   imagen_invalida: "El archivo no es una imagen válida.",
+  cupo_almacenamiento: "Llegaste al cupo de almacenamiento de tu plan. Pedí una ampliación a MiONG.",
   error_imagen: "No pudimos subir la foto. Probá de nuevo.",
   error_guardar: "No pudimos guardar. Probá de nuevo.",
   imagen_no_permitida: "Esa foto no está permitida.",

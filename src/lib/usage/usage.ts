@@ -9,7 +9,8 @@ import { createPlatformClient } from "@/lib/platform/db";
 export type UsageMetric = "messages_in" | "messages_out" | "nlu_calls";
 export type UsageLevel = "ok" | "soft" | "hard";
 
-const SOFT_RATIO = 0.8;
+/** Desde este porcentaje del tope hay aviso (soft). Lo comparten los cupos (quotas.ts). */
+export const SOFT_RATIO = 0.8;
 
 type UsageResult = { level: UsageLevel; monthTotal: number; limit: number | null };
 

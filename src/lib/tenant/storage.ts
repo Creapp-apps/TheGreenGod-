@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createPlatformClient } from "@/lib/platform/db";
+import { assertQuota, invalidateStorageUsage } from "@/lib/usage/quotas";
 import type { Database } from "@/types/database.types";
 import { assertTenantPath, PLATFORM_TENANT_ID, tenantPath } from "./constants";
 import { signTenantServiceToken, TenantInactiveError, tenantDbMode, type TenantDbMode } from "./db";
@@ -194,11 +195,14 @@ export function getTenantStorage(tenantId: string): TenantStorage {
       const full = ownRelPath(tenantId, relPath);
       const cacheControl = assertCacheControl(opts?.cacheControl);
       await assertActive(client, tenantId);
+      // Cupo de almacenamiento del plan: ANTES de subir (lanza QuotaError con tope duro). Cuenta el archivo entero aunque sea upsert.
+      await assertQuota(tenantId, "storage", body instanceof ArrayBuffer ? body.byteLength : body.size);
       const { data, error } = await files(b).upload(full, body, {
         contentType: opts?.contentType,
         upsert: opts?.upsert === true,
         ...(cacheControl === undefined ? {} : { cacheControl }),
       });
+      invalidateStorageUsage(tenantId);
       if (error) throw storageError("upload", error);
       // Storage tiene que haber guardado exactamente la ruta pedida.
       if (!data || data.fullPath !== `${b}/${full}`) fail("Storage devolvió otra ruta");
@@ -210,6 +214,7 @@ export function getTenantStorage(tenantId: string): TenantStorage {
       const paths = fullPaths.map((p) => ownFullPath(tenantId, p));
       await assertActive(client, tenantId);
       const { error } = await files(b).remove(paths);
+      invalidateStorageUsage(tenantId);
       if (error) throw storageError("remove", error);
     },
     async signedUrl(bucket, fullPath, ttlSec) {
