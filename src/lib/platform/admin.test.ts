@@ -14,8 +14,9 @@ let tenantRow: unknown = { id: T, slug: "mi-ong", status: "active" };
 let planRow: unknown = { id: "p1", name: "Pro", messages_month: 1000, nlu_month: 500, hard_block: true };
 let members: Array<{ auth_user_id: string; disabled_at: string | null }> = [];
 
+const ranges: Array<[number, number]> = [];
 function builder(table: string) {
-  const st: { op: string; payload?: unknown } = { op: "select" };
+  const st: { op: string; payload?: unknown; range?: [number, number] } = { op: "select" };
   const result = () => {
     if (st.op === "upsert" || st.op === "update" || st.op === "insert") {
       upserts.push({ table, row: st.payload });
@@ -23,7 +24,7 @@ function builder(table: string) {
     }
     if (table === "tenants") return { data: tenantRow, error: null };
     if (table === "plans") return { data: planRow, error: null };
-    if (table === "tenant_users") return { data: members, error: null };
+    if (table === "tenant_users") return { data: st.range ? members.slice(st.range[0], st.range[1] + 1) : members, error: null };
     return { data: null, error: null };
   };
   const b: Record<string, unknown> = {
@@ -32,6 +33,7 @@ function builder(table: string) {
     neq: () => b,
     is: () => b,
     order: () => b,
+    range: (a: number, z: number) => ((st.range = [a, z]), ranges.push([a, z]), b),
     upsert: (p: unknown) => ((st.op = "upsert"), (st.payload = p), b),
     update: (p: unknown) => ((st.op = "update"), (st.payload = p), b),
     insert: (p: unknown) => ((st.op = "insert"), (st.payload = p), b),
@@ -61,11 +63,18 @@ const invalidateTenantCaches = vi.fn((_id: string) => {
 vi.mock("./invalidate", () => ({ invalidateTenantCaches: (id: string) => invalidateTenantCaches(id) }));
 vi.mock("@/lib/usage/usage", () => ({ getUsageSummary: vi.fn(async () => []) }));
 
-import { assignPlan, changeTenantStatus, setTenantLimitsOverride } from "./admin";
+const raiseAlert = vi.fn(async (..._a: unknown[]) => {});
+vi.mock("./alerts", () => ({ raiseAlert: (...a: unknown[]) => raiseAlert(...a) }));
+
+import { assignPlan, changeTenantStatus, resyncTenantBans, setTenantLimitsOverride, upsertPlan } from "./admin";
 
 beforeEach(() => {
   calls.length = 0;
   upserts.length = 0;
+  ranges.length = 0;
+  raiseAlert.mockClear();
+  updateUserById.mockReset();
+  updateUserById.mockResolvedValue({ error: null });
   rpc.mockClear();
   rpc.mockResolvedValue({ error: null });
   updateUserById.mockClear();
@@ -130,6 +139,7 @@ describe("changeTenantStatus", () => {
     recordAudit.mockRejectedValue(new Error("audit_failed"));
     await expect(changeTenantStatus(actor, T, "suspended", "x")).rejects.toThrow("audit_failed");
     expect(invalidateTenantCaches).toHaveBeenCalledWith(T);
+    expect(updateUserById).toHaveBeenCalledTimes(2); // la auditoría caída no deja a los usuarios sin bloquear
   });
 
   test("un usuario que no se pudo bloquear no frena a los demás ni al cambio", async () => {
@@ -137,6 +147,58 @@ describe("changeTenantStatus", () => {
     await expect(changeTenantStatus(actor, T, "suspended", "x")).resolves.toBeUndefined();
     expect(updateUserById).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("bloqueo de usuarios", () => {
+  test("pagina tenant_users de a 1000 con range", async () => {
+    members = Array.from({ length: 2500 }, (_, i) => ({ auth_user_id: `u${i}`, disabled_at: null }));
+    await changeTenantStatus(actor, T, "suspended", "x");
+    expect(ranges).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+    expect(updateUserById).toHaveBeenCalledTimes(2500);
+  });
+  test("si algún bloqueo falla levanta una alerta crítica por ONG y día, sin cortar el cambio", async () => {
+    updateUserById.mockResolvedValueOnce({ error: { message: "x" } } as never);
+    await expect(changeTenantStatus(actor, T, "suspended", "x")).resolves.toBeUndefined();
+    expect(raiseAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "auth.ban_sync", severity: "critical", tenantId: T, dedupeKey: expect.stringMatching(new RegExp(`^ban:${T}:\\d{4}-\\d{2}-\\d{2}$`)), meta: expect.objectContaining({ failed: 1 }) }),
+    );
+  });
+  test("sin fallos no hay alerta", async () => {
+    await changeTenantStatus(actor, T, "suspended", "x");
+    expect(raiseAlert).not.toHaveBeenCalled();
+  });
+  test("resyncTenantBans: ONG suspendida bloquea a todos; activa desbloquea salvo disabled_at; idempotente", async () => {
+    tenantRow = { id: T, slug: "mi-ong", status: "suspended" };
+    await resyncTenantBans(T);
+    expect(updateUserById.mock.calls.map((c) => [c[0], (c[1] as { ban_duration: string }).ban_duration])).toEqual([["u1", "876000h"], ["u2", "876000h"]]);
+    updateUserById.mockClear();
+    tenantRow = { id: T, slug: "mi-ong", status: "active" };
+    await resyncTenantBans(T);
+    expect(updateUserById.mock.calls).toEqual([["u1", { ban_duration: "none" }]]);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  test("resyncTenantBans no toca ONG en provisioning ni _platform", async () => {
+    tenantRow = { id: T, slug: "mi-ong", status: "provisioning" };
+    await resyncTenantBans(T);
+    expect(updateUserById).not.toHaveBeenCalled();
+    await expect(resyncTenantBans(PLATFORM)).rejects.toThrow("platform_tenant");
+  });
+});
+
+describe("el servicio exige la capacidad (support no puede escribir)", () => {
+  const support = { id: actor.id, role: "support" as const };
+  const calls2 = async (f: () => Promise<unknown>) => {
+    await expect(f()).rejects.toThrow("forbidden");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(recordAudit).not.toHaveBeenCalled();
+    expect(upserts).toHaveLength(0);
+    expect(updateUserById).not.toHaveBeenCalled();
+  };
+  test("changeTenantStatus", () => calls2(() => changeTenantStatus(support, T, "suspended", "x")));
+  test("assignPlan", () => calls2(() => assignPlan(support, T, "p1")));
+  test("setTenantLimitsOverride", () => calls2(() => setTenantLimitsOverride(support, T, { messagesMonth: 1, nluMonth: 1, hardBlock: false })));
+  test("upsertPlan", () => calls2(() => upsertPlan(support, { name: "X", messagesMonth: 1, nluMonth: 1, hardBlock: false })));
+  test("readonly tampoco", () => calls2(() => changeTenantStatus({ ...support, role: "readonly" }, T, "active", "x")));
 });
 
 describe("assignPlan y límites", () => {

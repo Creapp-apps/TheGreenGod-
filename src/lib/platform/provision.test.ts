@@ -93,6 +93,9 @@ vi.mock("@/lib/mail/mailer", () => ({ getMailer: () => ({ send }) }));
 const recordAudit = vi.fn(async (_e: unknown) => {});
 vi.mock("./audit", () => ({ recordAudit: (e: unknown) => recordAudit(e) }));
 
+const invalidateTenantCaches = vi.fn();
+vi.mock("./invalidate", () => ({ invalidateTenantCaches: (id: string) => invalidateTenantCaches(id) }));
+
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { provisionTenant, ProvisionError } from "./provision";
 
@@ -120,6 +123,7 @@ beforeEach(() => {
   send.mockClear();
   requestLinkBase.mockClear();
   recordAudit.mockClear();
+  invalidateTenantCaches.mockClear();
   createToken.mockReset();
   createToken.mockImplementation(async (_db: unknown, _t: string, _u: string, _k: string, base: string) => ({ id: "tok", link: `${base}/invitacion/TOKEN-UNICO` }));
   process.env.MIONG_ROOT_DOMAIN = "miong.test";
@@ -214,6 +218,27 @@ describe("alta", () => {
     await provisionTenant(actor, input);
     expect(recordAudit).toHaveBeenCalled();
     expect(JSON.stringify(recordAudit.mock.calls)).not.toMatch(/presidenta|example\.com|@/i);
+  });
+});
+
+describe("permisos y cachés", () => {
+  test("support y readonly no pueden dar de alta: nada se crea ni se audita", async () => {
+    for (const role of ["support", "readonly"] as const) {
+      await expect(provisionTenant({ ...actor, role }, input)).rejects.toThrow("forbidden");
+    }
+    expect(tenants()).toHaveLength(0);
+    expect(createUser).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(recordAudit).not.toHaveBeenCalled();
+  });
+  test("al activar invalida los cachés de la ONG; si el alta falla, no", async () => {
+    const r = await provisionTenant(actor, input);
+    expect(invalidateTenantCaches).toHaveBeenCalledWith(r.tenantId);
+    invalidateTenantCaches.mockClear();
+    db.tenants.length = 1;
+    createToken.mockResolvedValueOnce(null);
+    await provisionTenant(actor, input);
+    expect(invalidateTenantCaches).not.toHaveBeenCalled();
   });
 });
 

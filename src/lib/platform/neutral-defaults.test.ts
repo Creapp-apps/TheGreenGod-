@@ -1,7 +1,7 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { isWithinBusinessHours } from "@/lib/bot/hours";
-import { parseLandingMedia, DEFAULT_SLOTS } from "@/lib/landing/media";
+import { parseLandingMedia, DEFAULT_SLOTS, NEUTRAL_IMAGE, SLOT_IDS, isAllowedSrc } from "@/lib/landing/media";
 import { orgSchema, parseOrg } from "@/lib/org/settings";
 import { fillSiteCopy, parseOverrides, SITE_COPY_KEY, mergeCopy } from "@/lib/site-copy/copy";
 import { FIELD_BY_KEY } from "@/lib/site-copy/schema";
@@ -35,9 +35,16 @@ describe("claves y formas", () => {
     const filled = fillSiteCopy(mergeCopy(parseOverrides(o)), { name: NAME, legalName: null, email: null, phone: null, address: null });
     expect(filled.v["hero.headline"]).toBe(`Bienvenidos a ${NAME}.`);
   });
-  test("landing_media: sin ninguna foto (ningún slot propio)", () => {
-    expect(v.landing_media).toEqual({});
-    expect(all(v.landing_media)).not.toMatch(/landing|\.webp|\.jpe?g|\.png/i);
+  test("landing_media: todos los slots fijados al degradé neutro; ninguno resuelve a una foto de DEFAULT_SLOTS", () => {
+    const parsed = parseLandingMedia(v.landing_media);
+    expect(Object.keys(v.landing_media as object).sort()).toEqual([...SLOT_IDS].sort());
+    const tggSrcs = new Set(Object.values(DEFAULT_SLOTS).map((s) => s.src));
+    for (const [id, slot] of Object.entries(parsed)) {
+      expect(slot.src, id).toBe(NEUTRAL_IMAGE);
+      expect(tggSrcs.has(slot.src), id).toBe(false);
+    }
+    expect(existsSync(`public${NEUTRAL_IMAGE}`)).toBe(true);
+    expect(isAllowedSrc(NEUTRAL_IMAGE, null, "x")).toBe(true);
   });
   test("business_hours: siempre abierto, a cualquier hora y día", () => {
     const h = v.business_hours as Parameters<typeof isWithinBusinessHours>[1];
@@ -64,10 +71,10 @@ describe("ningún valor neutro contiene datos de TGG", () => {
   });
   test("ninguna ruta a public/landing ni nombre de sus fotos", () => {
     expect(bundled.length).toBeGreaterThan(0);
-    expect(hay).not.toContain("/landing/");
     expect(hay).not.toContain("public/landing");
-    for (const f of bundled) expect(hay, f).not.toContain(f);
+    // la única ruta a /landing/ es el degradé neutro
+    expect([...hay.matchAll(/\/landing\/[\w.-]+/g)].map((m) => m[0]).every((p) => p === NEUTRAL_IMAGE)).toBe(true);
+    for (const f of bundled.filter((f) => f !== "neutral.webp")) expect(hay, f).not.toContain(f);
     for (const slot of Object.values(DEFAULT_SLOTS)) expect(hay).not.toContain(slot.src);
-    expect(Object.values(parseLandingMedia(v.landing_media)).length).toBeGreaterThan(0); // el parser tolera el vacío
   });
 });

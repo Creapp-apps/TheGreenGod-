@@ -36,6 +36,52 @@ afterAll(async () => {
   await cleanupTenants();
 }, T);
 
+const banned = async (id: string) => (await db.query("select banned_until > now() as b from auth.users where id = $1", [id])).rows[0].b === true;
+
+describe("bloqueo en Auth (base real)", () => {
+  test("suspender A bloquea a sus usuarios y no a los de B; reactivar desbloquea salvo disabled_at", async () => {
+    const { buildAlias } = await import("@/lib/identity/alias");
+    const mine = {
+      a1: seeded.users["A:presidente"].id,
+      a2: seeded.users["A:administracion"].id,
+      b1: seeded.users["B:presidente"].id,
+    };
+    await db.query("delete from public.tenant_users where auth_user_id = any($1::uuid[])", [Object.values(mine)]);
+    const add = (id: string, t: string, n: string, dis: boolean) =>
+      db.query("insert into public.tenant_users (auth_user_id, tenant_id, login_email, alias_email, disabled_at) values ($1, $2, $3, $4, $5)", [
+        id, t, `${n}@bans.example.com`, buildAlias(t, id), dis ? new Date().toISOString() : null,
+      ]);
+    await add(mine.a1, A, "a1", false);
+    await add(mine.a2, A, "a2", true); // deshabilitado por la ONG
+    await add(mine.b1, B, "b1", false);
+    try {
+      await admin.changeTenantStatus(actor, A, "suspended", "prueba de bloqueo");
+      expect(await banned(mine.a1)).toBe(true);
+      expect(await banned(mine.a2)).toBe(true);
+      expect(await banned(mine.b1)).toBe(false);
+
+      await admin.changeTenantStatus(actor, A, "active", "fin de la prueba");
+      expect(await banned(mine.a1)).toBe(false);
+      expect(await banned(mine.a2)).toBe(true); // sigue bloqueado: lo deshabilitó la ONG
+      expect(await banned(mine.b1)).toBe(false);
+
+      // resync idempotente: con la ONG activa no cambia nada; con la ONG suspendida bloquea de nuevo a todos los de A
+      await admin.resyncTenantBans(A);
+      expect(await banned(mine.a1)).toBe(false);
+      await db.query("update public.tenants set status = 'suspended' where id = $1", [A]);
+      await admin.resyncTenantBans(A);
+      expect(await banned(mine.a1)).toBe(true);
+      expect(await banned(mine.b1)).toBe(false);
+    } finally {
+      await db.query("update public.tenants set status = 'active', suspended_at = null where id = $1", [A]);
+      await admin.resyncTenantBans(A);
+      await admin.resyncTenantBans(B);
+      await db.query("update auth.users set banned_until = null where id = any($1::uuid[])", [Object.values(mine)]);
+      await db.query("delete from public.tenant_users where auth_user_id = any($1::uuid[])", [Object.values(mine)]);
+    }
+  }, T);
+});
+
 describe("changeTenantStatus (base real)", () => {
   test("suspender a A la deja sin acceso por RLS, B queda intacta, y reactivar restaura", async () => {
     const before = { a: await visibleLeads("A"), b: await visibleLeads("B") };

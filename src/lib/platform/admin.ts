@@ -3,7 +3,9 @@ import { createPlatformClient } from "@/lib/platform/db";
 import type { PlatformRole } from "@/lib/platform/auth";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { getUsageSummary, type UsageMetric } from "@/lib/usage/usage";
+import { raiseAlert } from "./alerts";
 import { recordAudit } from "./audit";
+import { can, type Capability } from "./capability-table";
 import { invalidateTenantCaches } from "./invalidate";
 
 // Administración de ONG desde la plataforma (Fase 6). Cliente de plataforma: cada función recibe el tenantId
@@ -36,6 +38,15 @@ const BAN_FOREVER = "876000h"; // mismo valor que identity/users.ts: "bloqueado"
 function assertOperable(tenantId: string): void {
   if (tenantId === PLATFORM_TENANT_ID) throw new Error("platform_tenant");
 }
+
+/** Primera línea de cada operación de escritura: el servicio no confía en que la acción haya chequeado el rol. */
+function assertCan(actor: Actor, cap: Capability): void {
+  if (!can(actor.role, cap)) throw new Error("forbidden");
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** El motivo `alta:<hash>` es la marca interna del alta (provision.ts): nunca se muestra. */
+const publicReason = (r: string | null) => (r && r.startsWith("alta:") ? null : r);
 
 type TenantRowWithPlan = {
   id: string;
@@ -100,7 +111,7 @@ export async function getTenantDetail(id: string): Promise<TenantDetail | null> 
   if (domains.error || limits.error) throw new Error("tenants_read_failed");
   return {
     ...summary,
-    statusReason: row.status_reason,
+    statusReason: publicReason(row.status_reason),
     createdAt: row.created_at,
     suspendedAt: row.suspended_at,
     cancelledAt: row.cancelled_at,
@@ -110,26 +121,65 @@ export async function getTenantDetail(id: string): Promise<TenantDetail | null> 
   };
 }
 
-/** Bloquea (o desbloquea) el inicio de sesión de los usuarios de la ONG en Auth. Cada fallo se cuenta, ninguno corta. */
-async function setSessionsRevoked(tenantId: string, revoked: boolean): Promise<void> {
+const PAGE = 1000; // tope de filas de PostgREST (max_rows)
+const BATCH = 10; // actualizaciones de Auth en paralelo
+
+/**
+ * Aplica en Auth el bloqueo (`revoked`) o el desbloqueo a los usuarios de la ONG, paginando tenant_users. Al desbloquear,
+ * los que la propia ONG deshabilitó (disabled_at) siguen bloqueados. Si alguna actualización falla, levanta una alerta
+ * crítica persistente (una por ONG y día) y sigue: `resyncTenantBans` la reintenta. Devuelve la cantidad de fallas.
+ */
+async function applyBans(tenantId: string, revoked: boolean): Promise<number> {
   const db = createPlatformClient();
-  const { data, error } = await db.from("tenant_users").select("auth_user_id, disabled_at").eq("tenant_id", tenantId);
-  if (error) {
-    console.error("[admin] no se pudieron listar los usuarios de la ONG", { code: error.code });
-    return;
-  }
   let failed = 0;
-  for (const u of data ?? []) {
-    // al reactivar, los que la propia ONG deshabilitó siguen bloqueados
-    if (!revoked && u.disabled_at) continue;
-    try {
-      const { error: e } = await db.auth.admin.updateUserById(u.auth_user_id, { ban_duration: revoked ? BAN_FOREVER : "none" });
-      if (e) failed++;
-    } catch {
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db
+      .from("tenant_users")
+      .select("auth_user_id, disabled_at")
+      .eq("tenant_id", tenantId)
+      .order("auth_user_id")
+      .range(from, from + PAGE - 1);
+    if (error) {
       failed++;
+      console.error("[admin] no se pudieron listar los usuarios de la ONG", { code: error.code });
+      break;
     }
+    const users = (data ?? []).filter((u) => revoked || !u.disabled_at);
+    for (let i = 0; i < users.length; i += BATCH) {
+      const results = await Promise.all(
+        users.slice(i, i + BATCH).map(async (u) => {
+          try {
+            const { error: e } = await db.auth.admin.updateUserById(u.auth_user_id, { ban_duration: revoked ? BAN_FOREVER : "none" });
+            return !e;
+          } catch {
+            return false;
+          }
+        }),
+      );
+      failed += results.filter((ok) => !ok).length;
+    }
+    if ((data ?? []).length < PAGE) break;
   }
-  if (failed) console.error("[admin] usuarios sin (des)bloquear en Auth", { tenant_id: tenantId, failed });
+  if (failed > 0) {
+    console.error("[admin] usuarios sin (des)bloquear en Auth", { tenant_id: tenantId, failed });
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+    await raiseAlert({ kind: "auth.ban_sync", severity: "critical", tenantId, dedupeKey: `ban:${tenantId}:${day}`, meta: { failed } }).catch(() => {});
+  }
+  return failed;
+}
+
+/**
+ * Reaplica en Auth el bloqueo que corresponde al estado actual de la ONG (suspendida o cancelada: todos bloqueados; activa:
+ * desbloqueados, salvo los deshabilitados por la ONG). Idempotente; es el reintento del panel tras una alerta `auth.ban_sync`.
+ * En alta (`provisioning`) no toca nada. El llamador (acción) exige la capacidad `tenants:write`.
+ */
+export async function resyncTenantBans(tenantId: string): Promise<number> {
+  assertOperable(tenantId);
+  const { data } = await createPlatformClient().from("tenants").select("status").eq("id", tenantId).maybeSingle();
+  const status = (data as { status?: string } | null)?.status;
+  if (!status) throw new Error("tenant_not_found");
+  if (status === "provisioning") return 0;
+  return applyBans(tenantId, status !== "active");
 }
 
 /**
@@ -145,12 +195,15 @@ export async function changeTenantStatus(
   reason: string,
   retentionDays?: number,
 ): Promise<void> {
+  assertCan(actor, "tenants:write");
   assertOperable(tenantId);
+  if (!UUID.test(tenantId)) throw new Error("tenant_not_found");
   const why = reason.trim();
   if (!why) throw new Error("reason_required");
   const db = createPlatformClient();
   const before = await db.from("tenants").select("status").eq("id", tenantId).maybeSingle();
-  const from = (before.data as { status?: string } | null)?.status ?? "desconocido";
+  const from = (before.data as { status?: string } | null)?.status;
+  if (!from) throw new Error("tenant_not_found");
 
   const days = retentionDays ?? 90;
   const { error } = await db.rpc("set_tenant_status", { p_tenant: tenantId, p_to: to, p_reason: why, p_retention_days: days });
@@ -165,15 +218,18 @@ export async function changeTenantStatus(
       meta: { from, to, ...(to === "cancelled" ? { retention_days: days } : {}) },
     });
   } finally {
+    // El estado ya cambió: pase lo que pase con la auditoría, se olvidan los cachés de ESTE proceso (las demás instancias
+    // se enteran por vencimiento, 10 a 30 s; la RLS corta los datos al instante en todas) y se sincroniza el bloqueo de Auth.
     invalidateTenantCaches(tenantId);
+    await applyBans(tenantId, to !== "active");
   }
-  await setSessionsRevoked(tenantId, to !== "active");
 }
 
 type PlanRow = { id: string; name: string; messages_month: number | null; nlu_month: number | null; hard_block: boolean };
 
 /** Asigna el plan y copia sus topes a tenant_limits (los que usa usage_bump). */
 export async function assignPlan(actor: Actor, tenantId: string, planId: string): Promise<void> {
+  assertCan(actor, "tenants:write");
   assertOperable(tenantId);
   const db = createPlatformClient();
   const { data } = await db.from("plans").select("id, name, messages_month, nlu_month, hard_block").eq("id", planId).eq("active", true).maybeSingle();
@@ -194,6 +250,7 @@ export type PlanInput = { id?: string; name: string; messagesMonth: number | nul
 const validCap = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0);
 
 export async function upsertPlan(actor: Actor, input: PlanInput): Promise<void> {
+  assertCan(actor, "plans:write");
   const name = input.name.trim();
   if (!name || !validCap(input.messagesMonth) || !validCap(input.nluMonth)) throw new Error("plan_invalid");
   const row = {
@@ -213,6 +270,7 @@ export type LimitsInput = { messagesMonth: number | null; nluMonth: number | nul
 
 /** Tope propio de una ONG (pisa lo copiado del plan hasta la próxima asignación). */
 export async function setTenantLimitsOverride(actor: Actor, tenantId: string, limits: LimitsInput): Promise<void> {
+  assertCan(actor, "tenants:write");
   assertOperable(tenantId);
   if (!validCap(limits.messagesMonth) || !validCap(limits.nluMonth)) throw new Error("limits_invalid");
   const { error } = await createPlatformClient()

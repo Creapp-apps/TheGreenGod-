@@ -84,6 +84,15 @@ describe("raiseAlert", () => {
   });
 });
 
+describe("resolveAlert exige la capacidad", () => {
+  test("support y readonly no resuelven ni auditan", async () => {
+    await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" });
+    for (const role of ["support", "readonly"] as const) await expect(resolveAlert(rows[0].id, { ...actor, role })).rejects.toThrow("forbidden");
+    expect(rows[0].resolved_at).toBeNull();
+    expect(recordAudit).not.toHaveBeenCalled();
+  });
+});
+
 describe("listAlerts", () => {
   test("filtra abiertas", async () => {
     await raiseAlert({ kind: "a", severity: "info", dedupeKey: "k1" });

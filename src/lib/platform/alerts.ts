@@ -2,6 +2,7 @@ import "server-only";
 import { createPlatformClient } from "@/lib/platform/db";
 import type { PlatformRole } from "@/lib/platform/auth";
 import { recordAudit } from "./audit";
+import { can } from "./capability-table";
 import { findPiiInMeta, type SafeMeta } from "./pii";
 
 // Alertas persistentes de plataforma (platform_alerts). Mientras haya una abierta con el mismo dedupeKey, una alerta
@@ -79,6 +80,7 @@ export async function listAlerts(filter: { open?: boolean; tenantId?: string; li
 }
 
 export async function resolveAlert(id: number, actor: { id: string; role: PlatformRole }): Promise<void> {
+  if (!can(actor.role, "alerts:resolve")) throw new Error("forbidden");
   const { data, error } = await createPlatformClient()
     .from("platform_alerts")
     .update({ resolved_at: new Date().toISOString() })

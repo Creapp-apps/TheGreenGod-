@@ -11,6 +11,8 @@ import type { PlatformRole } from "@/lib/platform/auth";
 import { hostConfigFromEnv } from "@/lib/tenant/host";
 import { isValidSlug, RESERVED_SLUGS } from "@/lib/tenant/slugs";
 import { recordAudit } from "./audit";
+import { can } from "./capability-table";
+import { invalidateTenantCaches } from "./invalidate";
 import { NEUTRAL_BUSINESS_SETTINGS, NEUTRAL_KEYS } from "./neutral-defaults";
 
 // Alta de una ONG desde la plataforma (Fase 6). Cada paso es idempotente: `provisionTenant` con el mismo slug y el
@@ -189,6 +191,7 @@ async function ensurePresident(db: Db, tenantId: string, slug: string, name: str
 }
 
 export async function provisionTenant(actor: { id: string; role: PlatformRole }, input: ProvisionInput): Promise<ProvisionResult> {
+  if (!can(actor.role, "tenants:write")) throw new Error("forbidden");
   const v = validate(input);
   let rootDomain: string;
   try {
@@ -286,6 +289,8 @@ export async function provisionTenant(actor: { id: string; role: PlatformRole },
       return { tenantId, status: "provisioning", inviteLink: null, steps };
     }
   }
+  // un host negativo cacheado durante el alta (o un "no activa") no tiene que sobrevivir a la activación en este proceso
+  invalidateTenantCaches(tenantId);
   await recordAudit({ actor, tenantId, action: "tenant.provision.completed", meta: { steps: steps.length } }).catch(() => {});
   return { tenantId, status: "active", inviteLink, steps };
 }

@@ -45,8 +45,12 @@ export const SLOT_META: Record<SlotId, SlotMeta> = {
   path4: { label: "Camino 4 · Aprender primero", hint: "Panel de la galería de caminos.", desktopAspect: 11 / 10, mobileAspect: 9 / 16, sample: "Aprender primero" },
 };
 
+/** Fondo neutro (degradé liso): lo usan las ONG nuevas hasta que suben sus propias fotos. */
+export const NEUTRAL_IMAGE = "/landing/neutral.webp";
+
 // Fotos incluidas en el sitio (public/landing). Siempre disponibles en la biblioteca.
 export const BUNDLED_IMAGES: { src: string; label: string }[] = [
+  { src: NEUTRAL_IMAGE, label: "Fondo neutro (degradé)" },
   { src: "/landing/hero.webp", label: "Sala de cultivo (horizontal)" },
   { src: "/landing/dark.webp", label: "Planta en sala oscura (horizontal)" },
   { src: "/landing/bokeh.webp", label: "Cogollo con bokeh (horizontal)" },
