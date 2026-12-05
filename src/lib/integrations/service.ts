@@ -162,11 +162,35 @@ export function isSecretUnreadableError(e: unknown): boolean {
   return m === "integrations_decrypt_failed" || m === "integrations_secret_invalid" || m === "integrations_bytea_invalid" || m.startsWith("integrations_kek_");
 }
 
+const SAVE_MAX_ATTEMPTS = 3;
+
+/**
+ * Guarda con concurrencia optimista: lee la fila (y su updated_at), mezcla los secretos y escribe condicionando a
+ * ese updated_at. Si otra escritura se coló en el medio no afecta filas: se relee, se vuelve a mezclar y se
+ * reintenta (hasta 3 veces; después `integrations_conflict`). Así dos guardados concurrentes de secretos
+ * distintos conservan ambos. El caché se invalida después de la escritura, también si falló.
+ */
 export async function saveIntegration(
   tenantId: string,
   provider: IntegrationProvider,
   input: { publicIdentifiers: Record<string, string>; secrets: Partial<SecretPayload> },
 ): Promise<IntegrationRow> {
+  try {
+    for (let attempt = 0; attempt < SAVE_MAX_ATTEMPTS; attempt++) {
+      const saved = await trySave(tenantId, provider, input);
+      if (saved) return saved;
+    }
+    throw new Error("integrations_conflict");
+  } finally {
+    invalidateIntegrationCache(tenantId);
+  }
+}
+
+async function trySave(
+  tenantId: string,
+  provider: IntegrationProvider,
+  input: { publicIdentifiers: Record<string, string>; secrets: Partial<SecretPayload> },
+): Promise<IntegrationRow | null> {
   const existing = await readRow(tenantId, provider);
   const required = REQUIRED_SECRETS[provider];
   const provided = Object.entries(input.secrets).filter(([, v]) => typeof v === "string" && v !== "");
@@ -184,23 +208,33 @@ export async function saveIntegration(
   const keys = Object.keys(merged);
   const complete = required.every((k) => merged[k]) && (required.length > 0 || keys.length > 0);
   const enc = keys.length > 0 ? encryptSecrets(tenantId, provider, merged) : null;
+  const values = {
+    public_identifiers: input.publicIdentifiers,
+    secrets_encrypted: enc ? toPgBytea(enc.bytes) : null,
+    key_version: enc ? enc.keyVersion : null,
+    status: complete ? "connected" : "disconnected",
+  };
+  const db = createPlatformClient();
 
-  const { data, error } = await createPlatformClient()
+  if (existing) {
+    const { data, error } = await db
+      .from("tenant_integrations")
+      .update(values)
+      .eq("tenant_id", tenantId)
+      .eq("provider", provider)
+      .eq("updated_at", existing.updated_at)
+      .select("*")
+      .maybeSingle();
+    if (error) throw new Error(`integrations_save_failed: ${error.message}`);
+    return data ? toResult(data).row : null; // null = otra escritura se adelantó
+  }
+  const { data, error } = await db
     .from("tenant_integrations")
-    .upsert(
-      {
-        tenant_id: tenantId,
-        provider,
-        public_identifiers: input.publicIdentifiers,
-        secrets_encrypted: enc ? toPgBytea(enc.bytes) : null,
-        key_version: enc ? enc.keyVersion : null,
-        status: complete ? "connected" : "disconnected",
-      },
-      { onConflict: "tenant_id,provider" },
-    )
+    .insert({ tenant_id: tenantId, provider, ...values })
     .select("*")
     .single();
-  invalidateIntegrationCache(tenantId);
+  // otra escritura creó la fila de esta ONG entre la lectura y el insert: se reintenta como actualización
+  if (error && /tenant_integrations_tenant_provider_key/.test(error.message)) return null;
   if (error) throw new Error(`integrations_save_failed: ${error.message}`);
   return toResult(data).row;
 }

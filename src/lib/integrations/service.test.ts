@@ -6,6 +6,7 @@ type Row = Record<string, unknown>;
 let readGate: Promise<void> | null = null;
 const store: { tenant_integrations: Row[]; tenants: Row[] } = { tenant_integrations: [], tenants: [] };
 let seq = 0;
+let clock = 0;
 
 // Cliente de plataforma falso: solo las cadenas que usa service.ts (select/eq/maybeSingle/single, upsert, update).
 function table(name: keyof typeof store) {
@@ -22,16 +23,15 @@ function table(name: keyof typeof store) {
       };
       return q;
     },
-    upsert(payload: Row) {
+    insert(payload: Row) {
       return {
         select: () => ({
           single: async () => {
-            let r = store.tenant_integrations.find((x) => x.tenant_id === payload.tenant_id && x.provider === payload.provider);
-            if (!r) {
-              r = { id: `i${++seq}`, webhook_key: `wk${seq}`, last_ok_at: null, last_error_at: null, last_polled_at: null, secrets_encrypted: null, key_version: null };
-              store.tenant_integrations.push(r);
+            if (store.tenant_integrations.some((x) => x.tenant_id === payload.tenant_id && x.provider === payload.provider)) {
+              return { data: null, error: { message: 'duplicate key value violates unique constraint "tenant_integrations_tenant_provider_key"' } };
             }
-            Object.assign(r, payload);
+            const r = { id: `i${++seq}`, webhook_key: `wk${seq}`, last_ok_at: null, last_error_at: null, last_polled_at: null, secrets_encrypted: null, key_version: null, updated_at: `t${++clock}`, ...payload };
+            store.tenant_integrations.push(r);
             return { data: { ...r }, error: null };
           },
         }),
@@ -39,10 +39,16 @@ function table(name: keyof typeof store) {
     },
     update(patch: Row) {
       const filters: [string, unknown][] = [];
-      const q: { eq: (c: string, v: unknown) => typeof q; then: (f: (v: unknown) => unknown) => unknown } = {
-        eq(c, v) { filters.push([c, v]); return q; },
-        then: (f) => {
-          for (const r of store.tenant_integrations) if (filters.every(([c, v]) => r[c] === v)) Object.assign(r, patch);
+      const apply = () => {
+        const hit = store.tenant_integrations.filter((r) => filters.every(([c, v]) => r[c] === v));
+        for (const r of hit) Object.assign(r, patch, { updated_at: `t${++clock}` });
+        return hit;
+      };
+      const q = {
+        eq(c: string, v: unknown) { filters.push([c, v]); return q; },
+        select: () => ({ maybeSingle: async () => ({ data: structuredClone(apply()[0] ?? null), error: null }) }),
+        then: (f: (v: unknown) => unknown) => {
+          apply();
           return Promise.resolve({ error: null }).then(f);
         },
       };
@@ -160,6 +166,27 @@ describe("servicio de integraciones", () => {
     release();
     expect((await inFlight)?.secrets.graphToken).toBe(FULL.graphToken);
     expect((await getIntegrationSecrets(A, "meta"))?.secrets.graphToken).toBe("nuevo-token-9999");
+  });
+
+  test("dos saveIntegration concurrentes de secretos distintos conservan ambos", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    await Promise.all([
+      saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { graphToken: "token-nuevo-AAAA" } }),
+      saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { appSecret: "secret-nuevo-BBBB" } }),
+    ]);
+    invalidateIntegrationCache();
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets).toEqual({ ...FULL, graphToken: "token-nuevo-AAAA", appSecret: "secret-nuevo-BBBB" });
+  });
+
+  test("tras 3 intentos perdidos lanza integrations_conflict y el caché igual se invalida", async () => {
+    await saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: FULL });
+    const row = store.tenant_integrations[0];
+    // otra escritura gana siempre la carrera: el updated_at cambia entre la lectura y la escritura condicionada
+    Object.defineProperty(row, "updated_at", { get: () => `t${++clock}`, set: () => {}, configurable: true, enumerable: true });
+    await getIntegrationSecrets(A, "meta"); // puebla el caché
+    await expect(saveIntegration(A, "meta", { publicIdentifiers: {}, secrets: { graphToken: "x-token-1234" } })).rejects.toThrow("integrations_conflict");
+    store.tenant_integrations[0] = { ...row, updated_at: "fijo" };
+    expect((await getIntegrationSecrets(A, "meta"))?.secrets.graphToken).toBe(FULL.graphToken); // releyó de la base, no del caché
   });
 
   test("markIntegrationOk no invalida el caché; el caché devuelve copias", async () => {

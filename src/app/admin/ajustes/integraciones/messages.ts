@@ -21,3 +21,8 @@ export const DISCONNECT_FAILED = "No pudimos desconectar. Probá de nuevo.";
 export const ROTATE_FAILED = "No pudimos generar la clave nueva. Probá de nuevo.";
 export const ROTATE_NEEDS_INTEGRATION = "Primero guardá las credenciales de Meta; después podés generar una clave nueva.";
 export const INVALID_INPUT = "Revisá los datos: hay campos que no son válidos.";
+export const ID_NO_PERTENECE = (f: keyof typeof IDENTIFIER_LABEL) =>
+  `El ${IDENTIFIER_LABEL[f]} no pertenece a la cuenta de Meta de tu token de acceso. Revisá que sea el correcto; si lo es, escribinos para ayudarte.`;
+export const TOKEN_INVALIDO = "Meta rechazó el token de acceso (venció o no tiene permisos). Generá uno nuevo y probá de nuevo.";
+export const META_NO_DISPONIBLE = "No pudimos comunicarnos con Meta para verificar los datos. Reintentá en unos minutos.";
+export const TOKEN_REQUERIDO = "Para guardar identificadores de Meta cargá también el token de acceso: lo usamos para comprobar que son de tu cuenta.";

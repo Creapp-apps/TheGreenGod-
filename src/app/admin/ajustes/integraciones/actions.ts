@@ -2,16 +2,21 @@
 
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth/roles";
-import { disconnectIntegration, getIntegration, invalidateIntegrationCache, rotateWebhookKey, saveIntegration } from "@/lib/integrations/service";
+import { disconnectIntegration, getIntegration, getIntegrationSecrets, invalidateIntegrationCache, rotateWebhookKey, saveIntegration } from "@/lib/integrations/service";
+import { verifyMetaOwnership, type MetaIdField } from "@/lib/integrations/verify-meta";
 import { rethrowTenantDenial } from "@/lib/tenant/request-db";
 import {
   CHAT_NUMBER_INVALID,
   DISCONNECT_FAILED,
   DUPLICATE_IDENTIFIER,
+  ID_NO_PERTENECE,
   INVALID_INPUT,
+  META_NO_DISPONIBLE,
   ROTATE_FAILED,
   ROTATE_NEEDS_INTEGRATION,
   SAVE_FAILED,
+  TOKEN_INVALIDO,
+  TOKEN_REQUERIDO,
   identifierInvalid,
   secretInvalid,
   type IdentifierField,
@@ -76,6 +81,8 @@ const PUBLIC_KEYS = {
   chatNumber: "chat_number",
 } as const;
 
+const VERIFIED_KEYS = { phoneNumberId: "phone_number_id", igUserId: "ig_user_id", pageId: "page_id", wabaId: "waba_id" } as const;
+
 function isDuplicate(e: unknown): boolean {
   const m = e instanceof Error ? e.message : "";
   return /duplicate key|23505|unique constraint/i.test(m);
@@ -104,12 +111,40 @@ export async function saveMetaIntegration(input: SaveMetaInput): Promise<Integra
     const secrets: Record<string, string> = {};
     for (const f of ["appSecret", "verifyToken", "graphToken"] as const) if (d[f]) secrets[f] = d[f];
 
+    // Propiedad de los ids: solo los que cambiaron se verifican contra Graph, con el token de ESTA ONG (el nuevo o el
+    // guardado). Sin token no se pueden guardar ids. Todo esto va antes de escribir: si falla, no se toca nada.
+    const stored = current?.publicIdentifiers ?? {};
+    const changed: Partial<Record<MetaIdField, string>> = {};
+    for (const [field, key] of Object.entries(VERIFIED_KEYS) as [keyof typeof VERIFIED_KEYS, MetaIdField][]) {
+      const v = d[field];
+      if (v && v !== stored[key]) changed[key] = v;
+    }
+    if (Object.keys(changed).length > 0) {
+      let graphToken = d.graphToken || "";
+      if (!graphToken) {
+        try {
+          graphToken = (await getIntegrationSecrets(tenantId, "meta"))?.secrets.graphToken ?? "";
+        } catch {
+          graphToken = ""; // credenciales ilegibles: sin token no se verifica
+        }
+      }
+      if (!graphToken) return { ok: false, error: TOKEN_REQUERIDO };
+      const v = await verifyMetaOwnership({ graphToken, identifiers: changed, stored });
+      if (!v.ok) {
+        if (v.reason === "invalid_token") return { ok: false, error: TOKEN_INVALIDO };
+        if (v.reason === "unavailable") return { ok: false, error: META_NO_DISPONIBLE };
+        const field = (Object.entries(VERIFIED_KEYS).find(([, k]) => k === v.field)?.[0] ?? "phoneNumberId") as IdentifierField;
+        return { ok: false, error: ID_NO_PERTENECE(field) };
+      }
+    }
+
     await saveIntegration(tenantId, "meta", { publicIdentifiers, secrets });
     invalidateIntegrationCache(tenantId);
     return { ok: true };
   } catch (e) {
     rethrowTenantDenial(e);
     if (isDuplicate(e)) return { ok: false, error: DUPLICATE_IDENTIFIER };
+    if (e instanceof Error && e.message === "integrations_conflict") return { ok: false, error: SAVE_FAILED };
     console.error("[integraciones] no se pudo guardar", { name: (e as Error)?.name });
     return { ok: false, error: SAVE_FAILED };
   }

@@ -30,6 +30,20 @@ Desaparecen del código (y de Vercel, al final del cutover): `META_APP_SECRET`, 
 
 Son solo tablas y funciones nuevas: el código anterior sigue andando con ellas aplicadas. Reversa: `rollback-0047` y `rollback-0046` (`tenancy-rollback.md`), primero el código.
 
+## Gate previo al piloto: propiedad de los ids de Meta
+
+Ajustes → Integraciones verifica contra Graph, con el token de la propia ONG, que los ids públicos (`phone_number_id`, `page_id`, `ig_user_id`, `waba_id`) sean de su cuenta antes de guardarlos (y sin token no deja guardar ids). Eso cierra el hueco de que una ONG reclame ids de otra antes que su dueña, **pero solo si la integración de TGG ya está cargada**: mientras no lo esté, un id de TGG todavía no está en la base y otra ONG con un token propio no lo podría verificar, pero conviene no depender de eso. Antes del piloto:
+
+1. Correr `migrate-tgg-integration` (ver el cutover de abajo) **antes** de que otra ONG abra Ajustes → Integraciones.
+2. Comprobar en el hospedado que no hay otras ONG todavía (solo la heredada y la de plataforma); el resultado tiene que ser `0`:
+   ```sql
+   select count(*) from tenants
+   where id not in ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000ff');
+   ```
+   Si da más de 0, hay ONG nuevas: confirmar que TGG ya tiene su fila en `tenant_integrations` y que sus ids se cargaron antes de abrirles Ajustes.
+
+Mensajes que puede ver la Presidencia al guardar: "no pertenece a la cuenta de Meta de tu token" (id ajeno), "Meta rechazó el token" (vencido, códigos 190/10) y "No pudimos comunicarnos con Meta" (red/5xx; un reintento y 5 s de espera por id). El guardado de credenciales es sin carrera: lee `updated_at` y escribe condicionado; tras 3 intentos perdidos falla con `integrations_conflict` (se muestra "No pudimos guardar").
+
 ## Orden del cutover de TGG
 
 Objetivo: pasar TGG de las variables de entorno a su fila de `tenant_integrations` sin cortar el bot. **La cuña vieja (`/api/webhooks/meta`) del código nuevo lee las credenciales de la base, no de las variables**: si se despliega antes de que exista la fila de TGG, el webhook responde 404 y el bot deja de recibir. Por eso la fila se carga **antes** de desplegar (el código anterior ignora la tabla y sigue con las variables).

@@ -9,6 +9,9 @@ const h = vi.hoisted(() => ({
   disconnected: [] as unknown[][],
   rotated: [] as unknown[][],
   invalidated: [] as unknown[],
+  storedToken: "EAAB-guardado-" + "y".repeat(20) as string | null,
+  verify: { ok: true } as { ok: boolean; reason?: string; field?: string },
+  verifyCalls: [] as unknown[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -25,9 +28,14 @@ vi.mock("@/lib/integrations/service", () => ({
     h.saved.push(a);
     return {};
   }),
+  getIntegrationSecrets: vi.fn(async () => (h.storedToken ? { secrets: { graphToken: h.storedToken } } : null)),
   disconnectIntegration: vi.fn(async (...a: unknown[]) => void h.disconnected.push(a)),
   rotateWebhookKey: vi.fn(async (...a: unknown[]) => (h.rotated.push(a), "nuevaclave")),
   invalidateIntegrationCache: vi.fn((t: unknown) => void h.invalidated.push(t)),
+}));
+
+vi.mock("@/lib/integrations/verify-meta", () => ({
+  verifyMetaOwnership: vi.fn(async (i: unknown) => (h.verifyCalls.push(i), h.verify)),
 }));
 
 import { disconnectMeta, rotateMetaWebhookKey, saveMetaIntegration } from "./actions";
@@ -43,6 +51,9 @@ beforeEach(() => {
   h.disconnected = [];
   h.rotated = [];
   h.invalidated = [];
+  h.verify = { ok: true };
+  h.verifyCalls = [];
+  h.storedToken = "EAAB-guardado-" + "y".repeat(20);
   vi.mocked(requirePermission).mockClear();
 });
 
@@ -129,5 +140,46 @@ describe("Ajustes → Integraciones: acciones", () => {
   test("rotar la clave de la ONG de la sesión", async () => {
     expect(await rotateMetaWebhookKey()).toEqual({ ok: true });
     expect(h.rotated[0]).toEqual([SESSION_TENANT, "meta"]);
+  });
+
+  test("not_owner: no guarda, nombra el campo y no toca la integración existente", async () => {
+    h.verify = { ok: false, reason: "not_owner", field: "phone_number_id" };
+    const r = await saveMetaIntegration(OK);
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/ID del número de WhatsApp no pertenece/) });
+    expect(h.saved.length).toBe(0);
+    expect(h.invalidated.length).toBe(0);
+  });
+
+  test("unavailable devuelve reintentá sin guardar; invalid_token pide token nuevo", async () => {
+    h.verify = { ok: false, reason: "unavailable" };
+    expect(await saveMetaIntegration(OK)).toEqual({ ok: false, error: expect.stringMatching(/Reintentá/) });
+    h.verify = { ok: false, reason: "invalid_token" };
+    expect(await saveMetaIntegration(OK)).toEqual({ ok: false, error: expect.stringMatching(/token de acceso/) });
+    expect(h.saved.length).toBe(0);
+  });
+
+  test("usa el token nuevo si llegó, si no el guardado; solo verifica ids que cambiaron", async () => {
+    await saveMetaIntegration({ phoneNumberId: "555000111222", igUserId: "17841400000000000" });
+    expect(h.verifyCalls[0]).toMatchObject({ graphToken: h.storedToken, identifiers: { phone_number_id: "555000111222" } });
+    expect(Object.keys((h.verifyCalls[0] as { identifiers: object }).identifiers)).toEqual(["phone_number_id"]);
+    h.verifyCalls = [];
+    await saveMetaIntegration(OK);
+    expect(h.verifyCalls[0]).toMatchObject({ graphToken: OK.graphToken });
+    h.verifyCalls = [];
+    await saveMetaIntegration({ igUserId: "17841400000000000", appSecret: "a".repeat(20) });
+    expect(h.verifyCalls.length).toBe(0);
+  });
+
+  test("sin token (nuevo ni guardado) no se pueden guardar ids", async () => {
+    h.storedToken = null;
+    const r = await saveMetaIntegration({ phoneNumberId: "555000111222" });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/token de acceso/) });
+    expect(h.verifyCalls.length).toBe(0);
+    expect(h.saved.length).toBe(0);
+  });
+
+  test("integrations_conflict devuelve el mensaje genérico", async () => {
+    h.saveError = new Error("integrations_conflict");
+    expect(await saveMetaIntegration(OK)).toEqual({ ok: false, error: expect.stringMatching(/No pudimos guardar/) });
   });
 });
