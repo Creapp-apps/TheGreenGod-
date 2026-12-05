@@ -7,6 +7,7 @@
     "create_case(jsonb,jsonb)",
     "current_app_role()",
     "current_tenant_id()",
+    "finance_account_balances()",
     "finance_movements_immutable()",
     "finance_register_member_payment(uuid,text,uuid,numeric,date,text)",
     "finance_register_purchase(uuid,uuid,date,text,jsonb,text)",
@@ -25,6 +26,7 @@
   ],
   "tenant_service": [
     "current_tenant_id()",
+    "finance_account_balances()",
     "tenant_is_active(uuid)"
   ]
 }

@@ -70,7 +70,7 @@ export const PLATFORM_BUCKETS: readonly string[] = ["platform-exports"];
 
 /**
  * Funciones definer con parámetro de tenant aceptadas. tenant_is_active solo devuelve un booleano de estado de la ONG.
- * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035), usage_bump (0047), set_tenant_status y purge_tenant_rows (0048), son de plataforma: solo service_role las ejecuta (identity.db.test.ts
+ * tenant_user_for_login, login_throttle_hit y login_throttle_locked_until (0035), usage_bump (0047), set_tenant_status y purge_tenant_rows (0048), quota_usage y raise_platform_alert (0049), son de plataforma: solo service_role las ejecuta (identity.db.test.ts
  * lo verifica) y el servidor les pasa la ONG que resolvió del pedido, nunca una que elija el usuario.
  */
 export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
@@ -81,6 +81,8 @@ export const DEFINER_TENANT_PARAM_ALLOWED: readonly string[] = [
   "usage_bump(uuid, text, bigint)",
   "set_tenant_status(uuid, text, text, integer)",
   "purge_tenant_rows(uuid)",
+  "quota_usage(uuid)",
+  "raise_platform_alert(text, text, uuid, text, jsonb)",
 ];
 
 /** Roles cuyo EXECUTE sobre funciones de public se compara con la lista permitida. */

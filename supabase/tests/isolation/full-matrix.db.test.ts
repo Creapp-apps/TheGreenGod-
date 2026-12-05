@@ -474,6 +474,8 @@ const RPC_CASES: Record<string, (o: Ids, f: Ids) => object[]> = {
   is_admin: () => [{}],
   is_staff: () => [{}],
   my_doctor_id: () => [{}],
+  // 0050: sin argumentos, security invoker; la RLS filtra por ONG (quotas-alerts.db.test.ts prueba que no trae cajas de otra)
+  finance_account_balances: () => [{}],
   // sole_active_tenant ya no está: 0041 la borró (ver tenant-service-trim.db.test.ts)
 };
 

@@ -663,14 +663,14 @@ isOneToOne: false
                   ]
                 },"plans": {
                   Row: {
-                    "active": boolean,"created_at": string,"hard_block": boolean,"id": string,"messages_month": number | null,"name": string,"nlu_month": number | null,"updated_at": string
+                    "active": boolean,"created_at": string,"hard_block": boolean,"id": string,"members_max": number | null,"messages_month": number | null,"name": string,"nlu_month": number | null,"staff_max": number | null,"storage_mb": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"hard_block"?: boolean,"id"?: string,"messages_month"?: number | null,"name": string,"nlu_month"?: number | null,"updated_at"?: string
+                    "active"?: boolean,"created_at"?: string,"hard_block"?: boolean,"id"?: string,"members_max"?: number | null,"messages_month"?: number | null,"name": string,"nlu_month"?: number | null,"staff_max"?: number | null,"storage_mb"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"hard_block"?: boolean,"id"?: string,"messages_month"?: number | null,"name"?: string,"nlu_month"?: number | null,"updated_at"?: string
+                    "active"?: boolean,"created_at"?: string,"hard_block"?: boolean,"id"?: string,"members_max"?: number | null,"messages_month"?: number | null,"name"?: string,"nlu_month"?: number | null,"staff_max"?: number | null,"storage_mb"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -1109,14 +1109,14 @@ isOneToOne: false
                   ]
                 },"tenant_limits": {
                   Row: {
-                    "hard_block": boolean,"messages_month": number | null,"nlu_month": number | null,"tenant_id": string,"updated_at": string
+                    "hard_block": boolean,"members_max": number | null,"messages_month": number | null,"nlu_month": number | null,"staff_max": number | null,"storage_mb": number | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "hard_block"?: boolean,"messages_month"?: number | null,"nlu_month"?: number | null,"tenant_id": string,"updated_at"?: string
+                    "hard_block"?: boolean,"members_max"?: number | null,"messages_month"?: number | null,"nlu_month"?: number | null,"staff_max"?: number | null,"storage_mb"?: number | null,"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "hard_block"?: boolean,"messages_month"?: number | null,"nlu_month"?: number | null,"tenant_id"?: string,"updated_at"?: string
+                    "hard_block"?: boolean,"members_max"?: number | null,"messages_month"?: number | null,"nlu_month"?: number | null,"staff_max"?: number | null,"storage_mb"?: number | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1253,6 +1253,11 @@ isOneToOne: false
 "current_tenant_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"finance_account_balances":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "account_id": string,"balance": number
+            }[]
+                           },
 "finance_register_member_payment":
 { Args: { "p_account": string,"p_amount": number,"p_member_id": string,"p_note": string,"p_paid_on": string,"p_period": string }; Returns: string
                            },
@@ -1297,6 +1302,14 @@ isOneToOne: false
                            },
 "purge_tenant_rows":
 { Args: { "p_tenant": string }; Returns: Json
+                           },
+"quota_usage":
+{ Args: { "p_tenant": string }; Returns: {
+              "members": number,"staff": number,"storage_bytes": number
+            }[]
+                           },
+"raise_platform_alert":
+{ Args: { "p_dedupe": string,"p_kind": string,"p_meta": Json,"p_severity": string,"p_tenant": string }; Returns: undefined
                            },
 "requeue_reminders":
 { Args: { "p_case_id": string,"p_events": Json }; Returns: undefined

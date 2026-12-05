@@ -165,11 +165,48 @@ reaplicar:  supabase migration up → 0037; el usuario recibe un alias nuevo (ot
 
 - `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0048 (23 bloques). `rollback-0048` devuelve `guard_last_presidente` y `finance_movements_immutable` a su definición anterior, borra `set_tenant_status`, `purge_tenant_rows`, las cinco tablas nuevas, las columnas nuevas de `tenants` y el bucket `platform-exports`. Pendiente de correr el ensayo completo (lo corre la última tarea de la Fase 6).
 
+## Ensayo de la Fase 7: 0050 (ensayo completo de 0050 a 0026)
+
+- `scripts/rollback-tenancy-rehearsal.sh` ahora empieza por 0050 (25 bloques). `rollback-0050` borra `finance_account_balances()`; `rollback-0049` borra `quota_usage`, `raise_platform_alert` y las columnas de cupos de `plans` y `tenant_limits`. Desde la Fase 7 el script empieza por 0050.
+
 ## Bloques de reversa
 
 Cada bloque está copiado del esquema real de la migración anterior (por ejemplo, las funciones del bloque 0030 son las que había en la base con 0029 aplicada). El script `scripts/rollback-tenancy-rehearsal.sh` lee los bloques directamente de este archivo: si se cambia un bloque, se cambia acá.
 
 Desde la Fase 2, el script empieza por 0037, 0036 y 0035 (identidad por ONG) y sigue con los de la Fase 1. Para volver **solo** a la Fase 1 (base en 0034), se corren únicamente los bloques 0037, 0036 y 0035. Desde la Fase 3, el script empieza por 0042, 0041, 0040, 0039 y 0038 (y los bloques de la Fase 3 van antes que los de la Fase 2). Desde la Fase 4 empieza por 0045, 0044 y 0043. Desde la Fase 5 empieza por 0046. Desde la Fase 6 empieza por 0048.
+
+### 0050: saldos de finanzas por SQL (Fase 7)
+
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 7 que llama a `finance_account_balances()` (saldos por caja). Recién después corré el bloque.
+
+**Si lo hacés al revés**, la pantalla de finanzas falla al pedir los saldos. No hay fuga de datos. Nada se pierde: la función solo calcula.
+
+```sql rollback-0050
+-- Reversa 0050: sin la función de saldos (la vista finance_account_balances de 0021 no se toca).
+begin;
+drop function if exists public.finance_account_balances();
+delete from supabase_migrations.schema_migrations where version = '0050';
+commit;
+```
+
+### 0049: cupos de ONG y alerta atómica (Fase 7)
+
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 7 que usa `quota_usage` y `raise_platform_alert` (cupos de usuarios, socios y almacenamiento, y alertas de plataforma). Recién después corré el bloque.
+
+**Si lo hacés al revés**, los chequeos de cupo y las alertas fallan. No hay fuga de datos.
+
+Qué **se pierde**: los topes `staff_max`, `members_max` y `storage_mb` cargados en `plans` y `tenant_limits`. Si querés conservarlos, guardá antes `select id, staff_max, members_max, storage_mb from public.plans` y lo mismo de `tenant_limits`.
+
+```sql rollback-0049
+-- Reversa 0049: sin cupos ni funciones de la Fase 7.
+begin;
+drop function if exists public.raise_platform_alert(text, text, uuid, text, jsonb);
+drop function if exists public.quota_usage(uuid);
+alter table public.tenant_limits drop column if exists staff_max, drop column if exists members_max, drop column if exists storage_mb;
+alter table public.plans drop column if exists staff_max, drop column if exists members_max, drop column if exists storage_mb;
+delete from supabase_migrations.schema_migrations where version = '0049';
+commit;
+```
 
 ### 0048: núcleo de plataforma (Fase 6)
 

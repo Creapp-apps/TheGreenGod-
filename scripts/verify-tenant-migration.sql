@@ -341,6 +341,28 @@ begin
   else raise notice 'PASS  núcleo de plataforma: tablas y funciones solo de service_role, log de solo agregado, bucket privado y TGG en Piloto (0048)';
   end if;
 
+  -- ---------- 10e. cupos, alerta atómica y saldos (0049, 0050): topes en plans y tenant_limits, funciones solo de service_role, saldos invoker ----------
+  if to_regprocedure('public.quota_usage(uuid)') is null or to_regprocedure('public.raise_platform_alert(text,text,uuid,text,jsonb)') is null
+     or to_regprocedure('public.finance_account_balances()') is null
+     or (select count(*) from information_schema.columns where table_schema = 'public' and table_name in ('plans', 'tenant_limits')
+           and column_name in ('staff_max', 'members_max', 'storage_mb')) <> 6 then
+    raise notice 'FAIL  falta alguna columna o función de cupos, alertas o saldos (0049, 0050)'; fails := fails + 1;
+  elsif exists (select 1 from unnest(array['anon', 'authenticated', 'tenant_service']) as rl(rname)
+                where has_function_privilege(rl.rname, 'public.quota_usage(uuid)', 'execute')
+                   or has_function_privilege(rl.rname, 'public.raise_platform_alert(text,text,uuid,text,jsonb)', 'execute'))
+     or not has_function_privilege('service_role', 'public.quota_usage(uuid)', 'execute')
+     or not has_function_privilege('service_role', 'public.raise_platform_alert(text,text,uuid,text,jsonb)', 'execute')
+     or (select count(*) from pg_proc where oid in ('public.quota_usage(uuid)'::regprocedure, 'public.raise_platform_alert(text,text,uuid,text,jsonb)'::regprocedure)
+           and prosecdef and proconfig is not null) <> 2 then
+    raise notice 'FAIL  quota_usage y raise_platform_alert: permisos distintos de solo service_role o sin security definer con search_path fijo (0049)'; fails := fails + 1;
+  elsif (select prosecdef from pg_proc where oid = 'public.finance_account_balances()'::regprocedure)
+     or has_function_privilege('anon', 'public.finance_account_balances()', 'execute')
+     or not has_function_privilege('authenticated', 'public.finance_account_balances()', 'execute')
+     or not has_function_privilege('tenant_service', 'public.finance_account_balances()', 'execute') then
+    raise notice 'FAIL  finance_account_balances debe ser security invoker, sin anon y con authenticated y tenant_service (0050)'; fails := fails + 1;
+  else raise notice 'PASS  cupos, alerta atómica y saldos de finanzas (0049, 0050)';
+  end if;
+
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname in ('sole_active_tenant', 'tenant_default_fallback');
   select count(*) into m from pg_trigger where not tgisinternal and tgname like '%\_tenant\_default';

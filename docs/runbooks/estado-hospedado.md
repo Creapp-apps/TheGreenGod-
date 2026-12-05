@@ -88,3 +88,14 @@ El ensayo de reversa 0047→0026 se corrió en local el 2026-12-05 (esquema idé
 | 0048 | `plans`, `platform_audit_log`, `platform_alerts`, soporte, columnas de estado y retención de `tenants`, `set_tenant_status`, `purge_tenant_rows`, bucket privado `platform-exports` | aplicada 2026-12-05 |
 
 Antes de depender del cron de purga: **confirmar que `postgres` puede borrar `auth.users` desde `purge_tenant_rows`** (probado solo en local), con una ONG de prueba cancelada y vencida. Variables nuevas en Production: `VERCEL_API_TOKEN` y `VERCEL_PROJECT_ID` (dominios propios al purgar), `CRON_SECRET`. Reversa: `rollback-0048` (borra el audit log; ver `tenancy-rollback.md`). Operación: `plataforma.md`.
+
+## Fase 7 (cupos, alertas atómicas y saldos: 0049 y 0050)
+
+**Estado hospedado F7: 0049 y 0050 PENDIENTES de aplicar.** Solo suman (el código viejo sigue andando con ellas aplicadas). Antes del `db push`: respaldo de esquema y datos. Después: correr `scripts/verify-tenant-migration.sql` con `RESULTADO: PASS` (incluye 10e).
+
+| Migración | Qué agrega | Estado |
+|---|---|---|
+| 0049 | `staff_max`, `members_max`, `storage_mb` en `plans` y `tenant_limits`; `quota_usage` y `raise_platform_alert` (solo service_role) | pendiente |
+| 0050 | `finance_account_balances()` (security invoker; saldos por caja en SQL) | pendiente |
+
+Reversa: `rollback-0050` y `rollback-0049` (`tenancy-rollback.md`).
