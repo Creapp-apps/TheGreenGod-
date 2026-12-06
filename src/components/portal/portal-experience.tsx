@@ -9,6 +9,7 @@ import { claimNext, remaining, simulateOther, type SlotState } from "@/lib/porta
 import type { BrandIdentity } from "@/lib/brand/identity";
 import type { PortalMode } from "@/lib/portal/gate";
 import { claimPortalAccess, pollPortal } from "@/app/portal/actions";
+import { LoadingStatus } from "./loading-status";
 import { PortalIntro } from "./portal-intro";
 import { PortalForm } from "./portal-form";
 import { PortalSceneFallback } from "./portal-scene-fallback";
@@ -17,6 +18,8 @@ import { PortalSceneFallback } from "./portal-scene-fallback";
 const PortalScene3D = dynamic(() => import("./portal-scene-3d").then((m) => m.PortalScene3D), { ssr: false });
 
 type Phase = "idle" | "claiming" | "crossing" | "done";
+
+const ENTERING = ["Abriendo el sitio…", "Preparando tu ingreso…", "Ya casi estamos…"] as const;
 
 export function PortalExperience({
   brand,
@@ -190,7 +193,6 @@ export function PortalExperience({
           className="pointer-events-none absolute inset-x-0 top-[6vh] text-center transition-all duration-[1400ms] ease-out sm:top-[3.5vh]"
           style={{ opacity: revealed ? 1 : 0, transform: revealed ? "none" : "translateY(-18px)", transitionDelay: revealed ? "900ms" : "0ms" }}
         >
-          <p className="text-xs uppercase tracking-[0.4em] text-pub-on-night-dim [text-shadow:0_0_14px_rgba(184,242,74,0.35)]">Ingreso privado</p>
           <p
             aria-live="polite"
             className="mt-2 font-[family-name:var(--font-oswald)] text-5xl uppercase leading-none tracking-wide sm:text-7xl [text-shadow:0_0_28px_rgba(184,242,74,0.45),0_0_70px_rgba(184,242,74,0.2)]"
@@ -221,8 +223,10 @@ export function PortalExperience({
 
       <div
         aria-hidden
-        className={`pointer-events-none absolute inset-0 z-20 bg-pub-night transition-opacity duration-700 ${phase === "done" ? "opacity-100" : "opacity-0"}`}
-      />
+        className={`pointer-events-none absolute inset-0 z-20 flex items-end justify-center bg-pub-night pb-[18vh] transition-opacity duration-700 ${phase === "done" ? "opacity-100" : "opacity-0"}`}
+      >
+        {phase === "done" && <LoadingStatus steps={ENTERING} />}
+      </div>
     </div>
   );
 }

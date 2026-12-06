@@ -5,7 +5,7 @@ const condensed = Oswald({ subsets: ["latin"], weight: ["500", "600"], variable:
 
 // Prototipo: no se indexa.
 export const metadata: Metadata = {
-  title: "Ingreso privado",
+  title: "Bienvenida",
   robots: { index: false, follow: false },
 };
 

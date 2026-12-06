@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { BrandIdentity } from "@/lib/brand/identity";
+import { LoadingStatus } from "./loading-status";
 
 const HOLD_MS = 2900; // el logo se luce antes de abrir la escena
 const LEAVE_MS = 1700; // duración del disolve
@@ -89,12 +90,12 @@ export function PortalIntro({ brand, reducedMotion, ready, onSettled, onReveal }
         ) : (
           <h1 className="max-w-[80vw] text-center font-[family-name:var(--font-oswald)] text-6xl uppercase tracking-wide text-pub-on-night drop-shadow-[0_0_48px_rgba(184,242,74,0.35)]">{brand.name}</h1>
         )}
-        <p
-          className="mt-6 text-xs font-medium uppercase tracking-[0.5em] text-pub-on-night-dim"
-          style={{ opacity: shown && !leaving ? 1 : 0, transform: `translateY(${shown ? 0 : 12}px)`, transition: `all 900ms ease 900ms` }}
+        <div
+          className="mt-8"
+          style={{ opacity: shown && !leaving ? 1 : 0, transform: `translateY(${shown ? 0 : 12}px)`, transition: "all 900ms ease 900ms" }}
         >
-          Ingreso privado
-        </p>
+          <LoadingStatus />
+        </div>
       </div>
     </div>
   );

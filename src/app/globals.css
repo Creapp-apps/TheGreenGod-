@@ -666,3 +666,19 @@ html[data-splash="out"] .tgg-splash {
 .tgg-backdrop-in { animation: tgg-backdrop-in 0.25s ease-out backwards; }
 .tgg-panel-in { animation: tgg-panel-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 @media (prefers-reduced-motion: reduce) { .tgg-backdrop-in, .tgg-panel-in { animation: none; } }
+
+/* Portal de ingreso: estado de carga (mensajes que rotan y barra de luz). Sin movimiento si el sistema lo pide. */
+@keyframes portal-msg-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes portal-bar-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(200%); }
+}
+.portal-msg { animation: portal-msg-in 600ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.portal-bar { animation: portal-bar-slide 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .portal-msg { animation: none; }
+  .portal-bar { animation: none; width: 100%; opacity: 0.6; }
+}
