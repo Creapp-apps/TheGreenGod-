@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { parseTags } from "@/lib/catalogo/strain";
 
 // Etiquetas con chips: se agregan con Enter o coma, se quitan con la X o Backspace.
-// Las sugerencias son atajos de un clic; el campo acepta cualquier valor.
+// Sin valores prefijados: el campo acepta cualquier texto. `suggestions` es opcional (atajos de un clic).
 export function TagInput({
   value,
   onChange,

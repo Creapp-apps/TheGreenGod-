@@ -11,7 +11,7 @@ import { getPrivacyContactEmail, getPublicContact } from "./public-contact";
 beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
 
 describe.each([
-  ["getPublicContact", getPublicContact, { email: null, phone: null, address: null }],
+  ["getPublicContact", getPublicContact, { email: null, phone: null, address: null, legalName: null, cuit: null }],
   ["getPrivacyContactEmail", getPrivacyContactEmail, null],
 ] as const)("%s", (_name, fn, fallback) => {
   test("consulta solo la ONG del Host", async () => {

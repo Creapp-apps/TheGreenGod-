@@ -2,19 +2,32 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
-import { slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
+import { MAX_STRAIN_PHOTOS, photoSlot, slugify, strainSchema, type Strain, type StrainInput } from "@/lib/catalogo/strain";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { QuotaError } from "@/lib/usage/quotas";
 
 const BUCKET = "strain-images";
 // Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).
-const imageRel = (id: string) => `${id.toLowerCase()}.webp`;
+// Slot 1 = portada (`<id>.webp`); 2 y 3 = `<id>-2.webp`, `<id>-3.webp`. Un slot = un archivo fijo (upsert).
+const imageRel = (id: string, slot = 1) => (slot === 1 ? `${id.toLowerCase()}.webp` : `${id.toLowerCase()}-${slot}.webp`);
+const SLOTS = Array.from({ length: MAX_STRAIN_PHOTOS }, (_, i) => i + 1);
+const parseSlot = (v: unknown) => {
+  const n = v === null || v === undefined || v === "" ? 1 : Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_STRAIN_PHOTOS ? n : null;
+};
+/** Reemplaza (o quita, con url null) la foto de un slot y devuelve el campo a guardar: images ordenadas + portada. */
+function withSlot(images: string[] | null | undefined, slot: number, url: string | null) {
+  const next = (images ?? []).filter((u) => photoSlot(u) !== slot);
+  if (url) next.push(url);
+  next.sort((a, b) => photoSlot(a) - photoSlot(b));
+  return { images: next, image_url: next[0] ?? null };
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 const MAX_IMAGE_BYTES = 1_500_000;
 const COLS =
-  "id,slug,name,type,description,lineage,thc_pct,cbd_pct,terpenes,effects,uses,flavors,image_url,published,sort_order";
+  "id,slug,name,type,description,lineage,thc_pct,cbd_pct,terpenes,effects,uses,flavors,image_url,images,profile,published,sort_order";
 
 type Result = { ok: boolean; error?: string; fieldErrors?: Record<string, string> };
 
@@ -103,7 +116,7 @@ export async function deleteStrain(id: string): Promise<Result> {
   }
   try {
     const storage = getTenantStorage(tenantId);
-    await storage.remove(BUCKET, [`${tenantId}/${imageRel(id)}`]);
+    await storage.remove(BUCKET, SLOTS.map((n) => `${tenantId}/${imageRel(id, n)}`));
   } catch (e) {
     console.error("[catalogo] deleteStrain: no se pudo borrar la foto", e);
   }
@@ -111,7 +124,7 @@ export async function deleteStrain(id: string): Promise<Result> {
   return { ok: true };
 }
 
-/** Sube la foto (WebP ya redimensionada en el navegador) y guarda su URL pública. */
+/** Sube la foto de un slot (1–3; WebP ya redimensionada en el navegador) y guarda su URL pública. */
 export async function uploadStrainImage(id: string, formData: FormData): Promise<Result & { url?: string }> {
   // El rol de la app se valida ANTES de tocar Storage: la política de storage del rol tenant_service no mira el rol.
   const { tenantId } = await requirePermission("catalogo");
@@ -120,38 +133,41 @@ export async function uploadStrainImage(id: string, formData: FormData): Promise
   // Bucket público: solo WebP (nunca svg/html), con extensión y contentType fijos.
   if (file.type !== "image/webp") return { ok: false, error: "imagen_invalida" };
   if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: "imagen_muy_grande" };
+  const slot = parseSlot(formData.get("slot"));
+  if (!slot) return { ok: false, error: "imagen_invalida" };
   if (!UUID.test(id)) return NOT_FOUND;
   const db = getTenantDb(tenantId);
-  const { data: row } = await db.from("strains").select("id").eq("id", id).maybeSingle();
+  const { data: row } = await db.from("strains").select("id,images").eq("id", id).maybeSingle();
   if (!row) return NOT_FOUND;
   let url: string;
   try {
     const storage = getTenantStorage(tenantId);
-    const path = await storage.upload(BUCKET, imageRel(id), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
+    const path = await storage.upload(BUCKET, imageRel(id, slot), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
     url = `${storage.publicUrl(BUCKET, path)}?v=${Date.now()}`;
   } catch (e) {
     if (e instanceof QuotaError) return { ok: false, error: e.code };
     console.error("[catalogo] uploadStrainImage falló", e);
     return { ok: false, error: "error_imagen" };
   }
-  const { error } = await db.from("strains").update({ image_url: url }).eq("id", id);
+  const { error } = await db.from("strains").update(withSlot((row as { images?: string[] }).images, slot, url)).eq("id", id);
   if (error) return { ok: false, error: "error_imagen" };
   refresh();
   return { ok: true, url };
 }
 
-export async function removeStrainImage(id: string): Promise<Result> {
+export async function removeStrainImage(id: string, slot = 1): Promise<Result> {
   const { tenantId } = await requirePermission("catalogo");
-  if (!UUID.test(id)) return NOT_FOUND;
+  const n = parseSlot(slot);
+  if (!n || !UUID.test(id)) return NOT_FOUND;
   const db = getTenantDb(tenantId);
-  const { data: row } = await db.from("strains").select("id").eq("id", id).maybeSingle();
+  const { data: row } = await db.from("strains").select("id,images").eq("id", id).maybeSingle();
   if (!row) return NOT_FOUND;
   try {
-    await getTenantStorage(tenantId).remove(BUCKET, [`${tenantId}/${imageRel(id)}`]);
+    await getTenantStorage(tenantId).remove(BUCKET, [`${tenantId}/${imageRel(id, n)}`]);
   } catch (e) {
     console.error("[catalogo] removeStrainImage: no se pudo borrar el archivo", e);
   }
-  const { error } = await db.from("strains").update({ image_url: null }).eq("id", id);
+  const { error } = await db.from("strains").update(withSlot((row as { images?: string[] }).images, n, null)).eq("id", id);
   if (error) return { ok: false, error: "error_imagen" };
   refresh();
   return { ok: true };

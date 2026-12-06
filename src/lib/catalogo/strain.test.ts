@@ -3,7 +3,7 @@ import { collectEffects, filterStrains, parseTags, slugify, strainSchema, type S
 
 const mk = (o: Partial<Strain>): Strain => ({
   id: "1", slug: "a", name: "A", type: "hibrida", description: null, lineage: null, thc_pct: null, cbd_pct: null,
-  terpenes: [], effects: [], uses: [], flavors: [], image_url: null, published: true, sort_order: 0, ...o,
+  terpenes: [], effects: [], uses: [], flavors: [], image_url: null, images: [], profile: null, published: true, sort_order: 0, ...o,
 });
 
 describe("slugify / parseTags", () => {
@@ -37,12 +37,12 @@ describe("strainSchema", () => {
 describe("filtros", () => {
   const list = [
     mk({ id: "1", name: "Alfa", type: "indica", effects: ["Relajante", "Sedante"] }),
-    mk({ id: "2", name: "Beta", type: "sativa", effects: ["Energizante"], terpenes: ["Limoneno"] }),
+    mk({ id: "2", name: "Beta", type: "sativa", effects: ["Energizante"], flavors: ["Limón"] }),
   ];
   it("filtra por tipo, efecto y texto", () => {
     expect(filterStrains(list, { type: "indica" }).map((s) => s.id)).toEqual(["1"]);
     expect(filterStrains(list, { effects: ["relajante"] }).map((s) => s.id)).toEqual(["1"]);
-    expect(filterStrains(list, { q: "limon" }).map((s) => s.id)).toEqual(["2"]);
+    expect(filterStrains(list, { q: "limón" }).map((s) => s.id)).toEqual(["2"]);
     expect(filterStrains(list, {})).toHaveLength(2);
   });
   it("junta efectos por frecuencia", () => {

@@ -9,10 +9,33 @@ export const TYPE_LABEL: Record<StrainType, string> = {
   hibrida: "Híbrida",
 };
 
-/** Sugerencias para cargar rápido; el campo acepta cualquier valor. */
-export const EFFECT_SUGGESTIONS = ["Relajante", "Energizante", "Creativo", "Eufórico", "Sedante", "Enfocado", "Alegre", "Calmante"];
-export const USE_SUGGESTIONS = ["Dolor crónico", "Insomnio", "Ansiedad", "Estrés", "Falta de apetito", "Náuseas", "Espasticidad", "Inflamación"];
-export const TERPENE_SUGGESTIONS = ["Mirceno", "Limoneno", "Cariofileno", "Pineno", "Linalool", "Humuleno", "Terpinoleno"];
+export const MAX_STRAIN_PHOTOS = 3;
+
+/** Slot (1–3) de una URL de foto guardada: `<id>.webp` = 1, `<id>-2.webp` = 2, `<id>-3.webp` = 3. */
+export function photoSlot(url: string): number {
+  const m = /-([2-9])\.webp$/.exec(url.split("?")[0]);
+  return m ? Number(m[1]) : 1;
+}
+
+/** Fotos guardadas por slot (índice 0 = slot 1); null donde no hay. */
+export function photosBySlot(images: string[]): (string | null)[] {
+  const out: (string | null)[] = Array.from({ length: MAX_STRAIN_PHOTOS }, () => null);
+  for (const u of images) out[photoSlot(u) - 1] = u;
+  return out;
+}
+
+/** Ejes del radar de perfil (0–10). El orden define la figura, en sentido horario desde arriba. */
+export const PROFILE_AXES = [
+  { key: "citrico", label: "Cítrico" },
+  { key: "dulce", label: "Dulce" },
+  { key: "terroso", label: "Terroso" },
+  { key: "potencia", label: "Potencia" },
+  { key: "relajante", label: "Relajante" },
+  { key: "energizante", label: "Energizante" },
+] as const;
+export type ProfileKey = (typeof PROFILE_AXES)[number]["key"];
+export type StrainProfile = Record<ProfileKey, number>;
+export const EMPTY_PROFILE: StrainProfile = { citrico: 5, dulce: 5, terroso: 5, potencia: 5, relajante: 5, energizante: 5 };
 
 export type Strain = {
   id: string;
@@ -28,6 +51,9 @@ export type Strain = {
   uses: string[];
   flavors: string[];
   image_url: string | null;
+  /** Hasta MAX_STRAIN_PHOTOS URLs, en orden de slot (la primera es la portada). */
+  images: string[];
+  profile: StrainProfile | null;
   published: boolean;
   sort_order: number;
 };
@@ -67,6 +93,12 @@ const pct = z.preprocess(
 );
 const tags = z.array(z.string().trim().min(1).max(40)).max(12).default([]);
 
+const axis = z.coerce.number().int().min(0).max(10);
+const profileSchema = z
+  .object({ citrico: axis, dulce: axis, terroso: axis, potencia: axis, relajante: axis, energizante: axis })
+  .nullable()
+  .default(null);
+
 export const strainSchema = z.object({
   name: z.string().trim().min(2, "Ingresá el nombre.").max(80),
   type: z.enum(STRAIN_TYPES, "Elegí el tipo."),
@@ -74,10 +106,10 @@ export const strainSchema = z.object({
   lineage: optText(200),
   thc_pct: pct,
   cbd_pct: pct,
-  terpenes: tags,
   effects: tags,
   uses: tags,
   flavors: tags,
+  profile: profileSchema,
   published: z.boolean().default(false),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
 });
@@ -94,7 +126,7 @@ export function filterStrains(
     if (f.type && s.type !== f.type) return false;
     if (f.effects?.length && !f.effects.every((e) => s.effects.some((x) => x.toLowerCase() === e.toLowerCase()))) return false;
     if (q) {
-      const hay = [s.name, s.lineage, ...s.terpenes, ...s.effects, ...s.uses, ...s.flavors].join(" ").toLowerCase();
+      const hay = [s.name, s.lineage, ...s.effects, ...s.uses, ...s.flavors].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;

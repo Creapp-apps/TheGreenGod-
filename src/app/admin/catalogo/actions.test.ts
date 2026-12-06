@@ -68,7 +68,7 @@ const form = (f: Blob | null) => {
   if (f) fd.set("image", f, "x.webp");
   return fd;
 };
-const input = { name: "Cepa", type: "hibrida", description: "", lineage: "", thc_pct: "", cbd_pct: "", terpenes: [], effects: [], uses: [], flavors: [], published: false, sort_order: "0" };
+const input = { name: "Cepa", type: "hibrida", description: "", lineage: "", thc_pct: "", cbd_pct: "", effects: [], uses: [], flavors: [], published: false, sort_order: "0" };
 
 describe("catálogo: todo por getTenantDb de la ONG de la sesión", () => {
   test("cada action: assertAllScoped(requests, A) y solo getTenantDb(A)", async () => {

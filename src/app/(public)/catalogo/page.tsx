@@ -10,7 +10,7 @@ import { tx } from "@/lib/site-copy/copy";
 
 export const metadata: Metadata = {
   title: "Catálogo de genéticas",
-  description: "Conocé las genéticas del club: tipo, perfil de cannabinoides, terpenos y efectos.",
+  description: "Conocé las genéticas del club: tipo, perfil de cannabinoides y efectos.",
 };
 
 // Dinámica (la define el layout): el catálogo es el de la ONG del Host, no se cachea entre ONG.

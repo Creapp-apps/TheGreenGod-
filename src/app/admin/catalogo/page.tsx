@@ -35,7 +35,7 @@ export default async function CatalogoAdminPage() {
           <Leaf className="size-8 text-neutral-400" strokeWidth={1.5} />
           <p className="mt-3 text-sm font-medium">Todavía no hay genéticas cargadas</p>
           <p className="mt-1 max-w-sm text-sm text-neutral-500">
-            Cargá la primera con sus efectos, terpenos y una foto. Se muestra en el sitio recién cuando la publicás.
+            Cargá la primera con sus efectos y una foto. Se muestra en el sitio recién cuando la publicás.
           </p>
         </div>
       ) : (

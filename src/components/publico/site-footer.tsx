@@ -66,9 +66,19 @@ export async function SiteFooter() {
       </div>
 
       <div className="border-t border-pub-line-dark">
-        <p className="mx-auto max-w-6xl px-4 py-4 text-center text-xs leading-relaxed text-pub-on-night-dim sm:px-6 md:text-left">
-          {c["footer.legal"]}
-        </p>
+        <div className="mx-auto max-w-6xl space-y-2 px-4 py-4 text-center text-xs leading-relaxed text-pub-on-night-dim sm:px-6 md:text-left">
+          <p>
+            {[
+              `© ${new Date().getFullYear()} ${brand.name}`,
+              contact.legalName,
+              contact.address,
+              contact.cuit && `CUIT ${contact.cuit}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          <p>{c["footer.legal"]}</p>
+        </div>
       </div>
     </footer>
   );

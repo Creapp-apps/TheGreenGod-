@@ -1,5 +1,6 @@
 "use client";
 
+import { StrainRadar } from "@/components/ui/strain-radar";
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -37,11 +38,11 @@ function Meter({ label, value }: { label: string; value: number | null }) {
   );
 }
 
-function Photo({ s, sizes, className }: { s: Strain; sizes: string; className?: string }) {
+function Photo({ s, sizes, className, src = s.image_url }: { s: Strain; sizes: string; className?: string; src?: string | null }) {
   return (
     <div className={cn("relative overflow-hidden bg-gradient-to-br", TYPE_TONE[s.type], className)}>
-      {s.image_url ? (
-        <Image src={s.image_url} alt={s.name} fill sizes={sizes} className="object-cover" />
+      {src ? (
+        <Image src={src} alt={s.name} fill sizes={sizes} className="object-cover" />
       ) : (
         <Leaf className="absolute left-1/2 top-1/2 size-14 -translate-x-1/2 -translate-y-1/2 opacity-40" strokeWidth={1.25} aria-hidden="true" />
       )}
@@ -67,6 +68,8 @@ function Chip({ children, active }: { children: React.ReactNode; active?: boolea
 
 function Detail({ s, onClose }: { s: Strain; onClose: () => void }) {
   const reduced = useReducedMotion();
+  const [shot, setShot] = useState(0);
+  const photos = s.images?.length ? s.images : s.image_url ? [s.image_url] : [];
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -119,7 +122,25 @@ function Detail({ s, onClose }: { s: Strain; onClose: () => void }) {
         >
           <X className="size-5" />
         </button>
-        <Photo s={s} sizes="(min-width: 768px) 420px, 100vw" className="h-64 md:h-full md:min-h-[28rem]" />
+        <div className="relative h-64 md:h-full md:min-h-[28rem]">
+          <Photo s={s} src={photos[shot] ?? null} sizes="(min-width: 768px) 420px, 100vw" className="absolute inset-0" />
+          {photos.length > 1 && (
+            <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-2" role="group" aria-label="Fotos">
+              {photos.map((u, i) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => setShot(i)}
+                  aria-label={`Ver foto ${i + 1}`}
+                  aria-current={i === shot}
+                  className={`relative size-12 overflow-hidden rounded-lg border-2 shadow-lg transition ${i === shot ? "border-pub-lime" : "border-white/40 opacity-80 hover:opacity-100"} ${focus}`}
+                >
+                  <Image src={u} alt="" fill sizes="48px" className="object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="space-y-5 p-6 sm:p-8">
           <div className="max-md:text-center">
             <TypeBadge type={s.type} />
@@ -132,10 +153,10 @@ function Detail({ s, onClose }: { s: Strain; onClose: () => void }) {
               <Meter label="CBD" value={s.cbd_pct} />
             </div>
           )}
+          {s.profile && <StrainRadar value={s.profile} tone="dark" className="mx-auto w-full max-w-[380px]" />}
           {s.description && <p className="leading-relaxed text-pub-on-night-dim">{s.description}</p>}
           {block("Efectos", s.effects)}
           {block("Usos orientativos", s.uses)}
-          {block("Terpenos", s.terpenes)}
           {block("Sabores y aromas", s.flavors)}
           <p className="rounded-xl border border-pub-line-dark p-3 text-xs leading-relaxed text-pub-on-night-dim">
             Información orientativa: no reemplaza la indicación de tu médico. La dispensa se realiza únicamente a socios habilitados.
@@ -182,7 +203,7 @@ export function CatalogView({ strains }: { strains: Strain[] }) {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar por nombre, terpeno, efecto o sabor…"
+            placeholder="Buscar por nombre, efecto o sabor…"
             aria-label="Buscar genéticas"
             className={`w-full rounded-lg border border-pub-line-dark bg-pub-night py-2.5 pl-10 pr-3 text-base text-pub-on-night placeholder:text-pub-on-night-dim/70 max-md:text-center ${focus}`}
           />

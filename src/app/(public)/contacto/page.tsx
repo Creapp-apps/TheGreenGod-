@@ -22,6 +22,15 @@ export default async function ContactoPage() {
         lead={tx(copy, "contacto.lead")}
       />
       <ContactSection cfg={media.contacto} contact={contact} copy={copy} />
+      {contact.legalName && (
+        <section aria-label="Datos de la asociación" className="mx-auto max-w-6xl px-4 pb-14 text-sm text-pub-on-night-dim sm:px-6">
+          <p>
+            <strong className="font-semibold text-pub-on-night">{contact.legalName}</strong>
+            {contact.cuit && ` · CUIT ${contact.cuit}`}
+            {contact.address && ` · ${contact.address}`}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

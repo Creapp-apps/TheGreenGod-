@@ -223,7 +223,7 @@ export const GROUPS: GroupDef[] = [
     fields: [
       line("catalogo.eyebrow", "Etiqueta", "Catálogo · genéticas del club", 40),
       line("catalogo.title", "Título", "Catálogo", 24),
-      text("catalogo.lead", "Texto", "Explorá cada genética: su perfil de cannabinoides, terpenos, efectos y sabores. Filtrá por tipo o por lo que estás buscando.", 200),
+      text("catalogo.lead", "Texto", "Explorá cada genética: su perfil de cannabinoides, efectos y sabores. Filtrá por tipo o por lo que estás buscando.", 200),
     ],
   },
   {
