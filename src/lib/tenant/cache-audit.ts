@@ -46,6 +46,10 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "clave_con_tenant_id",
     why: "tenant_is_active por ONG (clave = tenantId), 10 s, solo guarda 'activa'.",
   },
+  "src/lib/portal/store.ts::gateCache": {
+    class: "clave_con_tenant_id",
+    why: "Estado de la compuerta del portal por ONG (clave = tenantId), 10 s: modo, capacidad y hashes de tokens. Se invalida al guardar o liberar en esa ONG.",
+  },
   "src/lib/usage/quotas.ts::storageCache": {
     class: "clave_con_tenant_id",
     why: "storage_bytes por ONG (clave = tenantId), 60 s; se invalida al subir o borrar archivos de esa ONG.",

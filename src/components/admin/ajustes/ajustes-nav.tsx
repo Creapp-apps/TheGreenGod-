@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
-import { Building2, FolderOpen, ImageIcon, MapPin, Palette, Type, Users, type LucideIcon } from "lucide-react";
+import { Building2, DoorOpen, FolderOpen, ImageIcon, MapPin, Palette, Type, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const GROUPS: { label: string; items: { href: string; label: string; Icon: LucideIcon }[] }[] = [
@@ -14,6 +14,7 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
       { href: "/admin/ajustes", label: "Datos legales", Icon: Building2 },
       { href: "/admin/ajustes/documentos", label: "Documentos", Icon: FolderOpen },
       { href: "/admin/ajustes/roles", label: "Roles de la ONG", Icon: Users },
+      { href: "/admin/ajustes/ingreso", label: "Ingreso al sitio", Icon: DoorOpen },
     ],
   },
   {

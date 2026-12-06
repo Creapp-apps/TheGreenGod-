@@ -1,7 +1,7 @@
 "use client";
 
 import { useBrandIdentity } from "@/components/brand/brand-identity";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, HelpCircle } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -80,6 +80,20 @@ export function AsociacionForm() {
     resolver: zodResolver(asociacionDatosSchema),
     shouldFocusError: true,
   });
+
+  // Viene del portal de ingreso: pre-llena nombre y apellido una sola vez (la cookie la deja la action del portal).
+  useEffect(() => {
+    const m = document.cookie.match(/(?:^|; )tgg_ingreso_nombre=([^;]*)/);
+    if (!m) return;
+    document.cookie = "tgg_ingreso_nombre=; Max-Age=0; Path=/; SameSite=Lax";
+    try {
+      const [n, a] = decodeURIComponent(m[1]).split("|");
+      if (n) setValue("nombre", n);
+      if (a) setValue("apellido", a);
+    } catch {
+      /* cookie corrupta: se ignora */
+    }
+  }, [setValue]);
 
   // Paso 1 -> 2: arma la declaración jurada con los datos cargados y abre la hoja para firmar.
   async function onContinue(values: FormOut) {

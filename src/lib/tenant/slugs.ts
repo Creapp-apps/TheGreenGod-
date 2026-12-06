@@ -6,7 +6,7 @@ export const RESERVED_SLUGS: readonly string[] = [
   "admin", "api", "app", "www", "login", "plataforma", "_next", "static", "public", "assets",
   "auth", "webhooks", "cron", "status", "soporte", "miong",
   // Rutas de la plataforma (src/app)
-  "recuperar", "invitacion", "acceso-denegado", "ui-mobile",
+  "recuperar", "invitacion", "acceso-denegado", "ui-mobile", "portal",
   "consola",
   // Rutas públicas (src/app/(public))
   "asociarme", "catalogo", "contacto", "eliminar-datos", "guias", "privacidad", "terminos", "turnos", "landing",

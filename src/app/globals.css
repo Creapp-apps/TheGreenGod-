@@ -316,6 +316,11 @@ html[data-splash="out"] .tgg-splash {
   animation: tgg-splash-tag 0.6s ease 0.7s backwards;
 }
 
+@keyframes portal-breathe {
+  0%, 100% { opacity: 0.75; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
 /* Badges de notificación: entran con un pop y "respiran" (escala + aro de luz). */
 @keyframes tgg-badge-pop {
   0% { transform: scale(0.4); opacity: 0; }

@@ -3,6 +3,8 @@ import { updateSession } from "@/lib/supabase/session";
 import { PLATFORM_TENANT_ID, PLATFORM_TENANT_NAME, PLATFORM_TENANT_SLUG } from "@/lib/tenant/constants";
 import { hostConfigFromEnv, type HostConfig } from "@/lib/tenant/host";
 import type { ResolvedTenant } from "@/lib/tenant/host-cache";
+import { decideGate, PORTAL_COOKIE } from "@/lib/portal/gate";
+import { getGateSnapshot } from "@/lib/portal/store";
 import { resolveHost } from "@/lib/tenant/lookup";
 import { stripTenantHeaders, tenantHeaderSecret, writeTenantHeaders } from "@/lib/tenant/signed-header";
 
@@ -156,6 +158,25 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   if (isFrameworkPath(path)) return NextResponse.next({ request: { headers: sign(cleanHeaders(request)) } });
 
+  // Compuerta del portal de ingreso (solo ONG): con el portal activo, el sitio público exige un ingreso gastado.
+  // Falla abierto: si la base no responde, no se corta el sitio (el cupo igual lo cuida claim_access).
+  let gateActive = false;
+  if (!platform) {
+    try {
+      const snap = await getGateSnapshot(tenant.id);
+      gateActive = snap.mode !== "off";
+      const decision = decideGate(path, snap, request.cookies.get(PORTAL_COOKIE)?.value, request.nextUrl.searchParams.get("vista") === "1");
+      if (decision.kind === "redirect") {
+        const res = NextResponse.redirect(new URL(decision.to, request.url));
+        res.headers.set("Cache-Control", "private, no-store");
+        res.headers.append("Vary", "Host");
+        return res;
+      }
+    } catch {
+      console.error("[proxy] no se pudo leer la compuerta del portal");
+    }
+  }
+
   const session = await updateSession(request, { tenantId: tenant.id, platform });
   const effectivePath = rewriteTo ?? path;
   // Redirección de sesión (a /login, /plataforma/login): se devuelve tal cual, con sus cookies y sin firmar.
@@ -172,7 +193,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (key === "set-cookie" || key.startsWith("x-middleware-")) return;
     res.headers.set(key, value);
   });
-  return withCacheHeaders(res, effectivePath, platform);
+  const out = withCacheHeaders(res, effectivePath, platform);
+  // Con el portal activo la respuesta depende de la cookie de ingreso: nunca en una caché compartida.
+  if (gateActive) out.headers.set("Cache-Control", "private, no-store");
+  return out;
 }
 
 export const config = {

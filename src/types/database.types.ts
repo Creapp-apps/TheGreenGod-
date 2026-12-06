@@ -23,7 +23,47 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "appointments": {
+            "access_entries": {
+                  Row: {
+                    "claimed_at": string,"first_name": string,"id": string,"ip_hash": string | null,"last_name": string,"seq": number,"tenant_id": string,"token_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "claimed_at"?: string,"first_name": string,"id"?: string,"ip_hash"?: string | null,"last_name": string,"seq": number,"tenant_id": string,"token_hash": string
+                  }
+                  Update: {
+                    "claimed_at"?: string,"first_name"?: string,"id"?: string,"ip_hash"?: string | null,"last_name"?: string,"seq"?: number,"tenant_id"?: string,"token_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "access_entries_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"access_portal_config": {
+                  Row: {
+                    "capacity": number,"mode": string,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "capacity"?: number,"mode"?: string,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "capacity"?: number,"mode"?: string,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "access_portal_config_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: true
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"appointments": {
                   Row: {
                     "contact_id": string,"created_at": string,"created_by": string | null,"doctor_id": string,"ends_at": string,"fee_amount": number | null,"id": string,"lead_id": string | null,"meeting_url": string | null,"member_id": string | null,"notes": string | null,"origin": string,"starts_at": string,"status": string,"tenant_id": string,"updated_at": string
                   }
@@ -159,10 +199,10 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "clinical_admissions_member_fk"
-      columns: ["tenant_id", "member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: true
       referencedRelation: "members"
-      referencedColumns: ["tenant_id", "id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "clinical_admissions_tenant_id_fkey"
       columns: ["tenant_id"]
@@ -185,16 +225,16 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "clinical_documents_doctor_fk"
-      columns: ["tenant_id", "doctor_id"]
+      columns: ["tenant_id","doctor_id"]
 isOneToOne: false
       referencedRelation: "doctors"
-      referencedColumns: ["tenant_id", "id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "clinical_documents_member_fk"
-      columns: ["tenant_id", "member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
-      referencedColumns: ["tenant_id", "id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "clinical_documents_tenant_id_fkey"
       columns: ["tenant_id"]
@@ -205,34 +245,34 @@ isOneToOne: false
                   ]
                 },"clinical_evolutions": {
                   Row: {
-                    "adverse_effects": string | null,"ai_summary": Json | null,"attachments": Json,"created_at": string,"created_by": string | null,"doctor_id": string | null,"edit_history": Json,"eva_score": number | null,"evolved_on": string,"id": string,"improvement_percent": number | null,"member_id": string,"next_follow_up_on": string | null,"notes": string | null,"template_data": Json,"template_id": string | null,"tenant_id": string,"title": string,"updated_at": string,"updated_by": string | null
+                    "adverse_effects": string | null,"ai_summary": Json | null,"attachments": NonNullable<Json>,"created_at": string,"created_by": string | null,"doctor_id": string | null,"edit_history": NonNullable<Json>,"eva_score": number | null,"evolved_on": string,"id": string,"improvement_percent": number | null,"member_id": string,"next_follow_up_on": string | null,"notes": string | null,"template_data": NonNullable<Json>,"template_id": string | null,"tenant_id": string,"title": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "adverse_effects"?: string | null,"ai_summary"?: Json | null,"attachments"?: Json,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"edit_history"?: Json,"eva_score"?: number | null,"evolved_on"?: string,"id"?: string,"improvement_percent"?: number | null,"member_id": string,"next_follow_up_on"?: string | null,"notes"?: string | null,"template_data"?: Json,"template_id"?: string | null,"tenant_id"?: string,"title": string,"updated_at"?: string,"updated_by"?: string | null
+                    "adverse_effects"?: string | null,"ai_summary"?: Json | null,"attachments"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"edit_history"?: NonNullable<Json>,"eva_score"?: number | null,"evolved_on"?: string,"id"?: string,"improvement_percent"?: number | null,"member_id": string,"next_follow_up_on"?: string | null,"notes"?: string | null,"template_data"?: NonNullable<Json>,"template_id"?: string | null,"tenant_id"?: string,"title": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "adverse_effects"?: string | null,"ai_summary"?: Json | null,"attachments"?: Json,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"edit_history"?: Json,"eva_score"?: number | null,"evolved_on"?: string,"id"?: string,"improvement_percent"?: number | null,"member_id"?: string,"next_follow_up_on"?: string | null,"notes"?: string | null,"template_data"?: Json,"template_id"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "adverse_effects"?: string | null,"ai_summary"?: Json | null,"attachments"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string | null,"edit_history"?: NonNullable<Json>,"eva_score"?: number | null,"evolved_on"?: string,"id"?: string,"improvement_percent"?: number | null,"member_id"?: string,"next_follow_up_on"?: string | null,"notes"?: string | null,"template_data"?: NonNullable<Json>,"template_id"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "clinical_evolutions_doctor_fk"
-      columns: ["tenant_id", "doctor_id"]
+      columns: ["tenant_id","doctor_id"]
 isOneToOne: false
       referencedRelation: "doctors"
-      referencedColumns: ["tenant_id", "id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "clinical_evolutions_member_fk"
-      columns: ["tenant_id", "member_id"]
+      columns: ["tenant_id","member_id"]
 isOneToOne: false
       referencedRelation: "members"
-      referencedColumns: ["tenant_id", "id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "clinical_evolutions_template_fk"
-      columns: ["tenant_id", "template_id"]
+      columns: ["tenant_id","template_id"]
 isOneToOne: false
       referencedRelation: "clinical_templates"
-      referencedColumns: ["tenant_id", "id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "clinical_evolutions_tenant_id_fkey"
       columns: ["tenant_id"]
@@ -243,14 +283,14 @@ isOneToOne: false
                   ]
                 },"clinical_templates": {
                   Row: {
-                    "active": boolean,"body": string | null,"created_at": string,"created_by": string | null,"description": string | null,"fields": Json,"id": string,"kind": string,"name": string,"tenant_id": string,"updated_at": string
+                    "active": boolean,"body": string | null,"created_at": string,"created_by": string | null,"description": string | null,"fields": NonNullable<Json>,"id": string,"kind": string,"name": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"body"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"fields"?: Json,"id"?: string,"kind": string,"name": string,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"body"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"fields"?: NonNullable<Json>,"id"?: string,"kind": string,"name": string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"body"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"fields"?: Json,"id"?: string,"kind"?: string,"name"?: string,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"body"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"fields"?: NonNullable<Json>,"id"?: string,"kind"?: string,"name"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -437,14 +477,14 @@ isOneToOne: false
                   ]
                 },"doctors": {
                   Row: {
-                    "active": boolean,"avatar_url": string | null,"created_at": string,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"id": string,"matricula": string | null,"notes": string | null,"refeps": string | null,"address": string | null,"bio": string | null,"birth_date": string | null,"city": string | null,"cuit": string | null,"degree_title": string | null,"dni": string | null,"documents": Json,"email": string | null,"graduation_year": number | null,"matricula_jurisdiction": string | null,"phone": string | null,"province": string | null,"reprocann_prescriber": string | null,"university": string | null,"signature_path": string | null,"tenant_id": string,"updated_at": string
+                    "active": boolean,"address": string | null,"avatar_url": string | null,"bio": string | null,"birth_date": string | null,"city": string | null,"created_at": string,"cuit": string | null,"degree_title": string | null,"dni": string | null,"documents": NonNullable<Json>,"email": string | null,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"graduation_year": number | null,"id": string,"matricula": string | null,"matricula_jurisdiction": string | null,"notes": string | null,"phone": string | null,"province": string | null,"refeps": string | null,"reprocann_prescriber": string | null,"signature_path": string | null,"tenant_id": string,"university": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"address"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: Json,"email"?: string | null,"graduation_year"?: number | null,"matricula_jurisdiction"?: string | null,"phone"?: string | null,"province"?: string | null,"reprocann_prescriber"?: string | null,"university"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"address"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"created_at"?: string,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: NonNullable<Json>,"email"?: string | null,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"graduation_year"?: number | null,"id"?: string,"matricula"?: string | null,"matricula_jurisdiction"?: string | null,"notes"?: string | null,"phone"?: string | null,"province"?: string | null,"refeps"?: string | null,"reprocann_prescriber"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"university"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"avatar_url"?: string | null,"created_at"?: string,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"id"?: string,"matricula"?: string | null,"notes"?: string | null,"refeps"?: string | null,"address"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: Json,"email"?: string | null,"graduation_year"?: number | null,"matricula_jurisdiction"?: string | null,"phone"?: string | null,"province"?: string | null,"reprocann_prescriber"?: string | null,"university"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "active"?: boolean,"address"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"created_at"?: string,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: NonNullable<Json>,"email"?: string | null,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"graduation_year"?: number | null,"id"?: string,"matricula"?: string | null,"matricula_jurisdiction"?: string | null,"notes"?: string | null,"phone"?: string | null,"province"?: string | null,"refeps"?: string | null,"reprocann_prescriber"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"university"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1045,14 +1085,14 @@ isOneToOne: false
                   ]
                 },"strains": {
                   Row: {
-                    "cbd_pct": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"images": (string)[],"image_url": string | null,"lineage": string | null,"name": string,"profile": Json | null,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"type": string,"updated_at": string,"uses": (string)[]
+                    "cbd_pct": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"images": (string)[],"lineage": string | null,"name": string,"profile": Json | null,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"type": string,"updated_at": string,"uses": (string)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"images"?: (string)[],"image_url"?: string | null,"lineage"?: string | null,"name": string,"profile"?: Json | null,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type": string,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name": string,"profile"?: Json | null,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type": string,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Update: {
-                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"images"?: (string)[],"image_url"?: string | null,"lineage"?: string | null,"name"?: string,"profile"?: Json | null,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type"?: string,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name"?: string,"profile"?: Json | null,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type"?: string,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Relationships: [
                     {
@@ -1359,6 +1399,11 @@ isOneToOne: false
                            },
 "can_front_office":
 { Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"claim_access":
+{ Args: { "p_first": string,"p_ip_hash": string,"p_last": string,"p_tenant": string,"p_token_hash": string }; Returns: {
+              "result": string,"seq": number
+            }[]
                            },
 "create_case":
 { Args: { "p_case": Json,"p_event": Json }; Returns: string

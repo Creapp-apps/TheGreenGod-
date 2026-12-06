@@ -23,7 +23,7 @@ as $$
 -- reserved:begin
     array['admin', 'api', 'app', 'www', 'login', 'plataforma', '_next', 'static', 'public', 'assets',
           'auth', 'webhooks', 'cron', 'status', 'soporte', 'miong',
-          'recuperar', 'invitacion', 'acceso-denegado', 'ui-mobile',
+          'recuperar', 'invitacion', 'acceso-denegado', 'ui-mobile', 'portal',
           'consola',
           'asociarme', 'catalogo', 'contacto', 'eliminar-datos', 'guias', 'privacidad', 'terminos', 'turnos', 'landing',
           'mail', 'smtp', 'ftp', 'ns1', 'ns2', 'cdn', 'docs', 'blog', 'help', 'support', 'dev', 'staging', 'test', 'billing']

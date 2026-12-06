@@ -30,6 +30,8 @@ type NotTenantDb =
   | "tenant_integrations"
   | "tenant_usage_daily"
   | "tenant_limits"
+  | "access_portal_config"
+  | "access_entries"
   | "plans"
   | "platform_audit_log"
   | "platform_alerts"
@@ -234,6 +236,8 @@ const NON_TENANT_RELATIONS: Record<Exclude<keyof Tables | keyof Views, TenantTab
   tenant_integrations: true,
   tenant_usage_daily: true,
   tenant_limits: true,
+  access_portal_config: true,
+  access_entries: true,
   plans: true,
   platform_audit_log: true,
   platform_alerts: true,

@@ -702,6 +702,24 @@ delete from supabase_migrations.schema_migrations where version = '0048';
 commit;
 ```
 
+### 0057: portal de ingreso con cupo
+
+**Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al portal de ingreso (la compuerta del `proxy`, `/portal` y Ajustes → Ingreso al sitio). Recién después corré el bloque.
+
+**Si lo hacés al revés** (código nuevo con 0057 revertida), la compuerta falla abierto (el sitio queda abierto, con `console.error`) y `/portal` no carga. No hay fuga de datos.
+
+Qué **se pierde**: la configuración del portal y la lista de ingresos gastados (nombre, apellido y hashes). Si querés conservarlos, guardá antes `select * from public.access_entries` y `select * from public.access_portal_config`.
+
+```sql rollback-0057
+-- Reversa 0057: sin la función de reclamo ni las tablas del portal (triggers, índices y grants se van con ellas).
+begin;
+drop function if exists public.claim_access(uuid, text, text, text, text);
+drop table if exists public.access_entries;
+drop table if exists public.access_portal_config;
+delete from supabase_migrations.schema_migrations where version = '0057';
+commit;
+```
+
 ### 0047: uso y límites por ONG (Fase 5)
 
 **Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 5 que usa `usage_bump` (medición de mensajes y llamadas de NLU por ONG). Recién después corré el bloque.
