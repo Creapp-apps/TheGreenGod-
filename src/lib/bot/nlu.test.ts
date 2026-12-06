@@ -201,3 +201,46 @@ describe("matchTopic / matchQuestionTopic / isPing", () => {
     expect(await classifyReply({ text: "Hacen reprocann", options: OPTIONS, tenantId: TID, ongName: "X" })).toEqual({ kind: "intent", intent: "no_entendido" });
   });
 });
+
+describe("matchTopic: vocabulario ampliado (rioplatense, tipeos, frases largas)", () => {
+  const CASES: [string, string][] = [
+    // costo
+    ["cuánto sale", "costo"], ["cuanto me sale el tramite", "costo"], ["Cuánto cobran?", "costo"], ["que precio tiene", "costo"],
+    ["presios", "costo"], ["cuanto cuestaaaa", "costo"], ["es gratis?", "costo"], ["tiene algun costo", "costo"], ["valor de la consulta", "costo"],
+    ["aceptan mercado pago", "costo"], ["hay descuento", "costo"], ["cuanto hay que pagar", "costo"], ["pasame los valores", "costo"],
+    ["cuanto es la cuota", "costo"], ["me pasas los precios porfa", "costo"], ["cuanto cuesta el autocultivo", "costo"],
+    // tiempo
+    ["cuanto tarda", "tiempo"], ["cuantos dias demora", "tiempo"], ["cuando me aprueban", "tiempo"], ["es urgente", "tiempo"], ["cuantas semanas", "tiempo"], ["cuanto falta para que salga", "tiempo"],
+    // turno
+    ["quiero sacar turno", "turno"], ["necesito una cita", "turno"], ["quiero agendar", "turno"], ["hay videollamada", "turno"], ["atienden sabado", "turno"], ["quiero cancelar mi turno", "turno"], ["tienen disponibilidad", "turno"],
+    // medico
+    ["quien atiende", "medico"], ["con que doctor", "medico"], ["son medicos matriculados", "medico"], ["tienen psiquiatra", "medico"], ["la dra tiene matricula", "medico"], ["necesito receta", "medico"],
+    // confianza
+    ["son de fiar", "confianza"], ["hay muchos chantas", "confianza"], ["no quiero que me estafen, son confiables", "confianza"], ["es trucho", "confianza"], ["son serios?", "confianza"], ["tienen personería jurídica", "confianza"], ["como se que son reales", "confianza"], ["tienen referencias", "confianza"],
+    // datos
+    ["que hacen con mis datos", "datos"], ["es seguro dar mi dni", "datos"], ["politica de privacidad", "datos"], ["proteccion de datos", "datos"],
+    // asociarme
+    ["quiero ser socio", "asociarme"], ["como me anoto", "asociarme"], ["quiero hacerme socia", "asociarme"], ["que requisitos hay", "asociarme"], ["que papeles tengo que llevar", "asociarme"], ["hay cupos?", "asociarme"], ["como empiezo", "asociarme"], ["quiero renovar mi repro", "asociarme"], ["necesito el reprocan", "asociarme"], ["tengo el reprocann vencido", "asociarme"], ["hacen repro", "asociarme"], ["sacan el reprocann para autocultivo", "asociarme"], ["quiero tramitar", "asociarme"], ["quiero entrar al club", "asociarme"], ["como es el proceso", "asociarme"],
+    // reprocann
+    ["que es el reprocann", "reprocann"], ["para que sirve el reprocann", "reprocann"], ["cuantas plantas puedo tener", "reprocann"], ["que dice la ley 27350", "reprocann"], ["cuanto dura la vigencia", "reprocann"], ["es legal el cultivo", "reprocann"], ["se puede hacer aceite", "reprocann"],
+  ];
+  test.each(CASES)("%s -> %s", (text, topic) => expect(matchTopic(text)).toBe(topic));
+
+  test("datos y mensajes comunes NO matchean ningún tema", () => {
+    const NEG = [
+      "Federico Pedreira", "María José Gómez", "Juan Carlos Pérez", "37760422", "13/04/1993", "nombre@ejemplo.com", "11 3623 7417",
+      "Av. Cabildo 1234 piso 3", "Calle 25 de Mayo 450", "Rosario", "Santa Fe", "Buenos Aires", "ok", "gracias", "si", "no", "dale", "perfecto",
+      "MN 123456", "AB-1234-CD", "dolor crónico de espalda", "ansiedad y insomnio",
+    ];
+    for (const t of NEG) expect(matchTopic(t), t).toBeNull();
+  });
+
+  test("en pasos de datos: preguntas se desvían; el médico tratante y los datos no", () => {
+    expect(matchQuestionTopic("quiero saber cuanto cuesta", "a_nombre")).toBe("costo");
+    expect(matchQuestionTopic("¿son de fiar?", "a_dni")).toBe("confianza");
+    expect(matchQuestionTopic("tengo una duda con los precios", "a_email")).toBe("costo");
+    expect(matchQuestionTopic("es la doctora Pérez", "a_medico")).toBeNull();
+    expect(matchQuestionTopic("es la matricula 1234", "a_matricula")).toBeNull();
+    for (const t of ["Dra. Ana Pérez", "Av. Libertador 123", "Juan Valor", "María Cuota", "Socios Unidos 55"]) expect(matchQuestionTopic(t, "a_nombre"), t).toBeNull();
+  });
+});

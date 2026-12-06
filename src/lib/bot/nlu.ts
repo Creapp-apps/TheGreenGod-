@@ -83,41 +83,78 @@ export function detectGlobalIntent(text: string): BotEvent | null {
 export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "medico" | "confianza" | "datos";
 
 /**
- * Temas del FAQ por palabras clave (sobre texto normalizado, sin LLM). El orden manda: el primero que matchea gana
- * («cuánto cuesta asociarme» es de costo, no de asociación).
+ * Temas del FAQ por palabras clave (sobre texto normalizado: sin tildes, minúsculas, sin puntuación; sin LLM).
+ * El orden manda: el primero que matchea gana («cuánto cuesta asociarme» es de costo, no de asociación;
+ * «hacen reprocann para autocultivo» es una asociación, no la explicación del REPROCANN).
+ * `repro\w*` cubre reprocann / reprocan / repro / repocann (el tipeo más común).
  */
 const TOPIC_PATTERNS: [TopicId, RegExp][] = [
-  ["confianza", /\b(estafa|estafas|estafador\w*|chanta|chantas|trucho|truchos|fraude|confiable|confianza|de fiar|son reales|es real|legitim\w*|verificar)\b/],
-  ["costo", /\b(precio|precios|cuesta|costo|costos|cuanto sale|cuanto es|cuanto cobran|cuanto cobra|cuanto vale|valor|valores|tarifa|tarifas|arancel|cuota|abono)\b/],
-  ["tiempo", /\b(demora|demoran|tarda|tardan|cuanto tiempo|plazo|plazos)\b/],
-  ["turno", /\b(turno|turnos|agendar|reservar|cita)\b/],
-  ["medico", /\b(medico|medica|doctor|doctora|profesional|profesionales|quien me atiende|quien atiende|matricula)\b/],
-  ["datos", /\b(mis datos|privacidad|datos personales|confidencial\w*)\b/],
-  ["reprocann", /\b(que es|para que sirve|que significa) (el )?reprocann\b/],
-  ["asociarme", /\b(asociar\w*|socio|socia|inscrib\w*|anotar\w*|cupos?|unirme|ingresar|tramitar|renovar|(hacer|sacar|hacen|tramitan|gestionan) (el |mi |un )?reprocann|reprocann para)\b/],
+  [
+    "datos",
+    /\b(mis datos|datos personales|datos sensibles|privacidad|confidencial\w*|proteccion de datos|ley 25326|25 326|25326|que (hacen|hacen ustedes) con mis datos|mi informacion|seguridad de mis datos|dar mi dni|compartir mi dni|politica de privacidad|consentimiento)\b/,
+  ],
+  [
+    "confianza",
+    /\b(estafa\w*|estafador\w*|chanta\w*|trucho\w*|fraude\w*|fraudulent\w*|enga(n|ñ)\w*|timo|truchada|apocrif\w*|son (de fiar|reales|serios|legitimos|confiables|seguros)|es (de fiar|real|serio|legitimo|confiable|seguro)|de fiar|fiable\w*|confiable\w*|confianza|legitim\w*|seriedad|garantia\w*|respaldo|personeria|inscripta|inscripto|existen? de verdad|en serio|verificar|comprobar|referencias|opiniones|reputacion|recomiendan|como se que|como (puedo )?saber que (son|es)|tienen (pagina|web|redes)|quienes son|quienes sois|quien esta atras|quien los maneja|a nombre de quien|cuit)\b/,
+  ],
+  [
+    "costo",
+    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar)|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
+  ],
+  [
+    "tiempo",
+    /\b(demora\w*|tarda\w*|tardaria|cuanto tiempo|cuantos dias|cuantas semanas|cuantos meses|cuanto falta|cuando (me )?(aprueban|aprueba|sale|llega|esta listo|lo tengo|me llega)|plazo\w*|aprobacion|aprobar\w*|espera|rapido|rapida|urgente|urgencia|apurado|cuanto lleva|en cuanto)\b/,
+  ],
+  [
+    "turno",
+    /\b(turno\w*|agendar\w*|agenda|reservar|reserva|reservas|cita|citas|pedir hora|sacar hora|horario\w* disponible\w*|disponibilidad|cuando puedo ir|videollamada|consulta online|consulta virtual|teleconsulta|presencial|atienden (hoy|manana|sabado|domingo)|dias y horarios|dias de atencion|reprogramar\w*|cancelar (el |mi )?turno|cambiar (el |mi )?turno)\b/,
+  ],
+  [
+    "medico",
+    /\b(medico\w*|doctor\w*|dr|dra|drs|profesional\w*|especialista\w*|matricula\w*|refeps|quien (me )?atiende\w*|quienes atienden|quien atiende|con quien|psiquiatra|clinico|neurologo|prescri\w*|receta\w*|indicacion medica|certificado medico|historia clinica)\b/,
+  ],
+  [
+    // Pedidos de alta/trámite explícitos: antes que la explicación del REPROCANN.
+    "asociarme",
+    /\b((hacer|hacen|hago|hacemos|hacerme|sacar|sacan|sacarme|sacamos|obtener|conseguir|consiguen|gestionar|gestionan|tramitar|tramitan|tramito|tramitarlo|renovar|renuevan|activar|activan|solicitar|solicitan|pedir|piden) (el |mi |un |una |su |la |mis )?(repro\w*)|(quiero|necesito|busco|quisiera|queria|me interesa|me gustaria|puedo) (el |mi |un |hacer el |sacar el )?repro\w*|repro\w* para (mi|mis|el|un)|tengo repro\w*|no tengo repro\w*|repro\w* (vencido|vencio|vence|activo|inactivo)|renovacion|renovar\w*)\b/,
+  ],
+  [
+    "reprocann",
+    /\b(que es|que son|para que sirve|que significa|como funciona|de que se trata|explicame|explicar|info(rmacion)? (sobre|del|de|acerca)|que plantas|cuantas plantas|cuantos gramos|cuantas flores|ley 27350|27 350|27350|ley de cannabis|cannabis medicinal|autocultivo|auto cultivo|cultivar|cultivo|cultivos|aceite\w*|vigencia|cuantos anos|3 anos|tres anos|que cubre|que permite|es legal|legal\w*|ministerio de salud|anmat)\b/,
+  ],
+  [
+    "asociarme",
+    /\b(asociar\w*|asociacion|ser socio\w*|hacerme socio\w*|hacerme miembro|socio|socia|socios|membresia\w*|miembro\w*|inscrib\w*|inscripcion|inscribirme|anotar\w*|alta|darme de alta|unirme|sumarme|ingresar|ingreso|cupo\w*|lista de espera|vacante\w*|requisito\w*|que (necesito|se necesita|piden|documentos|papeles)|que tengo que llevar|como (hago|empiezo|arranco|comienzo|empezar|arrancar|me anoto|puedo ser|ser)|quiero (entrar|empezar|arrancar|unirme|sumarme|ser parte)|tramit\w*|informacion para ser|como es el proceso|proceso de|pasos para|paso a paso)\b/,
+  ],
 ];
 
 /** Tema del FAQ que corresponde a un texto libre, o null. */
 export function matchTopic(text: string): TopicId | null {
-  const norm = normalize(text);
+  // «holaaa»/«cuanto cuestaaa»: las letras repetidas 3+ veces se reducen a una.
+  const norm = normalize(text).replace(/(.)\1{2,}/g, "$1");
   if (!norm) return null;
   return TOPIC_PATTERNS.find(([, re]) => re.test(norm))?.[0] ?? null;
 }
 
 /** Arranque de una pregunta o pedido (sobre texto normalizado): distingue «Quiero saber precios» de un dato. */
 const QUESTION_START =
-  /^(quiero|queria|quisiera|necesito|necesitaba|puedo|podes|pueden|me (podes|pueden|dicen|decis|interesa)|cuanto|cuanta|cuantos|como|que|cual|cuales|cuando|donde|hay|tienen|hacen|hace|es|son|saber|info|informacion|consulta|consultar)\b/;
+  /^(quiero|queria|quisiera|quisiese|necesito|necesitaba|necesitaria|me gustaria|me interesa|busco|puedo|podes|podria|podrian|pueden|me (podes|podrias|pueden|podrian|dicen|decis|pasas|pasan|explicas|explican|interesa|gustaria)|pasame|pasenme|decime|decime|avisame|cuanto|cuanta|cuantos|cuantas|como|que|cual|cuales|cuando|donde|adonde|hay|tienen|tiene|hacen|hace|es|son|era|saber|info|informacion|consulta|consultar|una pregunta|una consulta|tengo (una )?(duda|pregunta|consulta)|disculpa|disculpen|perdon|perdone|alguien|ustedes|aceptan|trabajan|atienden)\b/;
+
+/** Pasos donde un tema «médico» es un dato legítimo (nombre y matrícula del médico tratante): no se desvía. */
+const MEDICO_DATA_STEPS = new Set<string>(["a_medico", "a_matricula"]);
 
 /**
  * ¿El texto es una pregunta sobre un tema del FAQ, escrita donde el bot esperaba un dato (nombre, DNI...)?
  * Exige forma de pregunta (signo o arranque típico) y un tema que no sea la asociación: «socio»/«inscribir»
- * dentro de un nombre o domicilio no deben disparar.
+ * dentro de un nombre o domicilio no deben disparar. En los pasos del médico tratante, «médico» tampoco.
  */
-export function matchQuestionTopic(text: string): TopicId | null {
+export function matchQuestionTopic(text: string, state?: string): TopicId | null {
   const norm = normalize(text);
   if (!(/[?¿]/.test(text) || QUESTION_START.test(norm))) return null;
   const t = matchTopic(text);
-  return t && t !== "asociarme" ? t : null;
+  if (!t || t === "asociarme") return null;
+  if (t === "medico" && state && MEDICO_DATA_STEPS.has(state)) return null;
+  return t;
 }
 
 /** Saludos y tanteos («hola», «ahora sí?») cuando ya se mostró el menú: no son una opción inválida. */

@@ -264,10 +264,10 @@ export async function runBot(
   } else if (!optionId && text && prev.state === "menu" && isPing(text)) {
     // «Hola» o «ahora sí?» con el menú ya mostrado: no es una opción inválida ni suma reintento.
     outcome = { session: prev, out: [{ ...nodeMessage("menu", conv.channel), body: COPY.menuDeNuevo }], effects: [] };
-  } else if (!optionId && text && isDataStep(prev.state) && matchQuestionTopic(text) && !detectGlobalIntent(text)) {
+  } else if (!optionId && text && isDataStep(prev.state) && matchQuestionTopic(text, prev.state) && !detectGlobalIntent(text)) {
     // Pregunta del FAQ escrita donde se esperaba un dato («Quiero saber precios» en el nombre): se responde y se
     // repite la pregunta pendiente, sin guardarla como dato ni sumar reintento.
-    const topic = matchQuestionTopic(text)!;
+    const topic = matchQuestionTopic(text, prev.state)!;
     const answer = temaMessage(topic, siteBase, await loadBotFaq(db));
     outcome = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
   } else if (!optionId && !text) {
