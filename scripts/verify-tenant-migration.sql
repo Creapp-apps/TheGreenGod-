@@ -28,11 +28,13 @@ declare
   -- tablas de plataforma (igual que PLATFORM_TABLES en supabase/tests/isolation/guard.ts); platform_admins,
   -- password_resets y login_throttle son de 0035; tenant_slug_redirects, de 0038;
   -- tenant_integrations, de 0046; tenant_usage_daily y tenant_limits, de 0047;
-  -- plans, platform_audit_log, platform_alerts, support_access_settings y support_access_grants, de 0048
+  -- plans, platform_audit_log, platform_alerts, support_access_settings y support_access_grants, de 0048;
+  -- access_portal_config y access_entries, de 0057 (portal de ingreso: solo service_role)
   platform constant text[] := array['tenants', 'tenant_domains', 'tenant_counters', 'platform_admins', 'password_resets', 'login_throttle',
                                     'tenant_slug_redirects', 'tenant_integrations',
                                     'tenant_usage_daily', 'tenant_limits',
-                                    'plans', 'platform_audit_log', 'platform_alerts', 'support_access_settings', 'support_access_grants'];
+                                    'plans', 'platform_audit_log', 'platform_alerts', 'support_access_settings', 'support_access_grants',
+                                    'access_portal_config', 'access_entries'];
   expected jsonb := nullif(current_setting('verify.expected', true), '')::jsonb;
   fails int := 0;
   n bigint;

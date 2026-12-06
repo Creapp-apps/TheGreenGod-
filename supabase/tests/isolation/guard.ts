@@ -60,6 +60,9 @@ export const PLATFORM_TABLES: readonly string[] = [
   "platform_alerts",
   "support_access_settings",
   "support_access_grants",
+  // 0057: portal de ingreso (solo service_role, sin políticas)
+  "access_portal_config",
+  "access_entries",
 ];
 
 /**
