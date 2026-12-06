@@ -14,7 +14,8 @@ import {
 import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
-import { nodeMessage, nodeOptions } from "./flow";
+import { loadBotFaq } from "./faq-data";
+import { CONSULTA_PREFIX, nodeMessage, nodeOptions } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
@@ -283,9 +284,12 @@ export async function runBot(
       (prev.state === "a_diagnostico" || (prev.state === "fin" && closedFromFresh(prev, now()) === "a_diagnostico")) &&
       event.kind === "text";
 
+    // Respuestas por ONG (precios, médicos): solo se leen cuando el paciente elige un tema del FAQ.
+    const faq = event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX) ? await loadBotFaq(db) : undefined;
+
     outcome = isTurnoState(prev.state)
       ? await advanceTurno(prev, event, await getTurno(), tctx)
-      : advance(prev, event, { channel: conv.channel, siteBase });
+      : advance(prev, event, { channel: conv.channel, siteBase, faq });
 
     // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
     if (outcome.session.state === "t_medico" && outcome.out.length === 0) {

@@ -53,7 +53,7 @@ describe("advance", () => {
       expect(o.session.state).toBe("consultas");
       expect(o.handoff).toBeFalsy();
       expect(o.leadUpdate).toBeUndefined();
-      expect(o.out[0].list?.rows).toHaveLength(9);
+      expect(o.out[0].list?.rows).toHaveLength(10);
     }
   });
 
@@ -245,7 +245,7 @@ describe("isMidFlow", () => {
 
 describe("consultas", () => {
   const opt = (optionId: string) => ({ kind: "option", optionId }) as const;
-  const TEMAS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "datos"];
+  const TEMAS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "confianza", "datos"];
 
   test("estados declarados y no a medias", () => {
     for (const st of ["consultas", "consulta_tema"] as const) {
@@ -254,12 +254,12 @@ describe("consultas", () => {
     }
   });
 
-  test("la lista tiene 9 filas: 7 temas, Otra consulta e Inicio", () => {
+  test("la lista tiene 10 filas: 8 temas, Otra consulta e Inicio", () => {
     const rows = nodeMessage("consultas", "whatsapp").list!.rows;
     expect(rows.map((r) => r.id)).toEqual([...TEMAS.map((t) => `tema:${t}`), "otra_consulta", "inicio"]);
     expect(rows.map((r) => r.title)).toEqual([
       "¿Cómo me asocio?", "¿Qué es el REPROCANN?", "¿Cuánto cuesta?", "¿Cuánto demora?", "¿Cómo pido turno?",
-      "¿Quién me atiende?", "Mis datos y privacidad", "✍️ Otra consulta", "🏠 Volver al inicio",
+      "¿Quién me atiende?", "¿Son de fiar?", "Mis datos y privacidad", "✍️ Otra consulta", "🏠 Volver al inicio",
     ]);
   });
 

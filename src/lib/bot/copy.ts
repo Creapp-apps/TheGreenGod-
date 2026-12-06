@@ -27,6 +27,7 @@ export const COPY = {
       tiempo: "¿Cuánto demora?",
       turno: "¿Cómo pido turno?",
       medico: "¿Quién me atiende?",
+      confianza: "¿Son de fiar?",
       datos: "Mis datos y privacidad",
     },
     otra: "✍️ Otra consulta",

@@ -1,0 +1,112 @@
+// Respuestas del bot que dependen de cada ONG (precios, médicos, confianza). Se cargan desde
+// Ajustes → Consultas del bot y viven en business_settings con la key `bot_faq`.
+// Todo es opcional: sin datos, el bot responde con el texto genérico de siempre.
+
+export const BOT_FAQ_KEY = "bot_faq";
+
+export const BOT_FAQ_LIMITS = { valor: 80, texto: 600 } as const;
+
+export type BotFaqConfig = {
+  /** Valor de la consulta médica, tal como se le dice al paciente (ej. «$60.000»). */
+  consulta: string;
+  /** Valor de la gestión del trámite. */
+  gestion: string;
+  /** Cuota de socio. */
+  cuota: string;
+  /** Texto libre: modalidades, promociones, formas de pago. */
+  valores: string;
+  /** Texto libre: quiénes somos y cómo verificar que no es una estafa. */
+  confianza: string;
+};
+
+export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion: "", cuota: "", valores: "", confianza: "" };
+
+/** Columnas que se leen de `doctors`. Lista blanca: el honorario solo sirve de respaldo del precio y no se muestra por médico. */
+export const DOCTOR_PUBLIC_COLUMNS = "full_name,matricula,especialidad,refeps,fee_amount";
+
+export type DoctorRow = {
+  full_name: string;
+  matricula: string | null;
+  especialidad: string | null;
+  refeps: string | null;
+  fee_amount: number | string | null;
+};
+
+/** Respuestas ya resueltas (una lista de párrafos por tema) que pisan las del chat web. */
+export type ResolvedFaq = { costo?: string[]; medico?: string[]; confianza?: string[] };
+
+const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ");
+
+const clean = (v: unknown, max: number): string => {
+  if (typeof v !== "string") return "";
+  const s = v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+  return s.length > max ? "" : s;
+};
+
+/** Tolerante: lo desconocido, no-texto o pasado de largo se ignora (el bot vuelve al texto genérico). */
+export function parseBotFaq(raw: unknown): BotFaqConfig {
+  if (!raw || typeof raw !== "object") return EMPTY_BOT_FAQ;
+  const o = raw as Record<string, unknown>;
+  return {
+    consulta: oneLine(clean(o.consulta, BOT_FAQ_LIMITS.valor)),
+    gestion: oneLine(clean(o.gestion, BOT_FAQ_LIMITS.valor)),
+    cuota: oneLine(clean(o.cuota, BOT_FAQ_LIMITS.valor)),
+    valores: clean(o.valores, BOT_FAQ_LIMITS.texto),
+    confianza: clean(o.confianza, BOT_FAQ_LIMITS.texto),
+  };
+}
+
+const paragraphs = (s: string): string[] => s.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+
+const money = (n: number): string => `$${Math.round(n).toLocaleString("es-AR")}`;
+
+/** Honorario de respaldo: el menor honorario positivo de los médicos activos («desde» si difieren). */
+function fallbackFee(doctors: DoctorRow[]): string | null {
+  const fees = doctors.map((d) => Number(d.fee_amount)).filter((n) => Number.isFinite(n) && n > 0);
+  if (fees.length === 0) return null;
+  const min = Math.min(...fees);
+  return fees.every((f) => f === min) ? money(min) : `desde ${money(min)}`;
+}
+
+/**
+ * «¿Cuánto cuesta?». Prioridad: lo que cargó la ONG; si no cargó nada, el honorario del médico;
+ * si tampoco hay, `undefined` (queda el texto genérico del chat web).
+ */
+export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[]): string[] | undefined {
+  const lines: string[] = [];
+  if (cfg.consulta) lines.push(`• Consulta médica: ${cfg.consulta}`);
+  if (cfg.gestion) lines.push(`• Gestión del trámite: ${cfg.gestion}`);
+  if (cfg.cuota) lines.push(`• Cuota de socio: ${cfg.cuota}`);
+  if (lines.length === 0 && cfg.valores === "") {
+    const fee = fallbackFee(doctors);
+    if (!fee) return undefined;
+    lines.push(`• Consulta médica: ${fee}`);
+  }
+  const out = ["El trámite ante el Estado es gratuito."];
+  if (lines.length > 0) out.push(`Valores de {{ong.name}}:\n${lines.join("\n")}`);
+  if (cfg.valores) out.push(...paragraphs(cfg.valores));
+  return out;
+}
+
+/** «¿Quién me atiende?»: solo nombre, matrícula, especialidad y REFEPS. */
+export function medicoAnswer(doctors: DoctorRow[]): string[] | undefined {
+  if (doctors.length === 0) return undefined;
+  const rows = doctors.slice(0, 8).map((d) => {
+    const bits = [d.especialidad, d.matricula ? `Mat. ${d.matricula}` : null, d.refeps ? `REFEPS ${d.refeps}` : null].filter(Boolean);
+    return `• ${d.full_name}${bits.length ? ` — ${bits.join(" · ")}` : ""}`;
+  });
+  return ["Te atienden profesionales médicos inscriptos en el REFEPS (Registro Federal de Profesionales de la Salud):", rows.join("\n")];
+}
+
+export const CONFIANZA_DEFAULT: string[] = [
+  "Somos {{ong.name}}, una organización sin fines de lucro. Los profesionales que te atienden están inscriptos en el REFEPS.",
+  "Si querés verificar algo antes de avanzar, tocá ✍️ Otra consulta y te responde una persona del equipo.",
+];
+
+export function confianzaAnswer(cfg: BotFaqConfig): string[] {
+  return cfg.confianza ? paragraphs(cfg.confianza) : CONFIANZA_DEFAULT;
+}
+
+export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[]): ResolvedFaq {
+  return { costo: costoAnswer(cfg, doctors), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg) };
+}

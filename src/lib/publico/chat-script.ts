@@ -14,7 +14,7 @@ export type ChatNode = {
 /** Saludo con {{ong.name}}: el widget lo completa con el nombre de la ONG (fillOng). */
 export const GREETING = ["¡Hola! 👋 Soy {{ong.name}}!", "¿En qué te puedo ayudar?"];
 
-export const ROOT: string[] = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "datos", "persona"];
+export const ROOT: string[] = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "confianza", "datos", "persona"];
 
 // Las respuestas sobre trámite, costo, REPROCANN, médicos y datos reutilizan el texto de la FAQ del sitio.
 export const NODES: ChatNode[] = [
@@ -70,6 +70,15 @@ export const NODES: ChatNode[] = [
     label: "¿Quién me atiende?",
     answer: ["Profesionales médicos inscriptos en el REFEPS (Registro Federal de Profesionales de la Salud)."],
     next: ["turno", "costo", "datos"],
+  },
+  {
+    id: "confianza",
+    label: "¿Son de fiar?",
+    answer: [
+      "Somos {{ong.name}}, una organización sin fines de lucro. Los profesionales que te atienden están inscriptos en el REFEPS.",
+      "Si querés verificar algo antes de avanzar, escribinos y te responde una persona del equipo.",
+    ],
+    next: ["medico", "turno", "asociarme"],
   },
   {
     id: "datos",

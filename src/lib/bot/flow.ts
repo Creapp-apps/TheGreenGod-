@@ -1,6 +1,7 @@
 import { NODES } from "@/lib/publico/chat-script";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
+import type { ResolvedFaq } from "./faq-config";
 import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
 import { corregirMessage } from "./flows/asociacion";
 import type { OutMessage, OutRow } from "./out-message";
@@ -58,10 +59,11 @@ const CONSULTA_BUTTONS: OutMessage["buttons"] = [
 ];
 
 /** Respuesta de un tema: texto del chat web (fuente única) + línea con el enlace si el nodo tiene acción. */
-export function temaMessage(temaId: string, siteBase: string | null = null): OutMessage {
+export function temaMessage(temaId: string, siteBase: string | null = null, faq: ResolvedFaq = {}): OutMessage {
   const n = consultaNode(temaId);
   if (!n) return BOT_FLOW.consulta_tema.message;
-  const answer = n.answer.join("\n\n");
+  // Lo cargado por la ONG (precios, médicos, confianza) pisa el texto genérico del chat web.
+  const answer = (faq[temaId as keyof ResolvedFaq] ?? n.answer).join("\n\n");
   // Se recorta solo la respuesta: la línea del enlace nunca se corta.
   // Sin base de la ONG no hay enlace (falla cerrado): nunca la URL de otra ONG.
   const link = n.action && siteBase ? `\n\n${n.action.label}: ${siteBase}${n.action.href}` : "";

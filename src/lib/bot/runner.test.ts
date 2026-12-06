@@ -981,7 +981,7 @@ describe("consultas: flujo del paciente", () => {
   test("Consultas -> tema -> Ver más temas -> Otra consulta termina en handoff con el equipo a cargo", async () => {
     await runBot(TID, "c1", null, "consultas");
     expect(botState().state).toBe("consultas");
-    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(9);
+    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(10);
     await runBot(TID, "c1", null, "tema:costo");
     expect(botState().state).toBe("consulta_tema");
     await runBot(TID, "c1", null, "mas_temas");
@@ -994,6 +994,35 @@ describe("consultas: flujo del paciente", () => {
     expect(conv.bot_active).toBe(false);
     expect(db.tables.leads[0].status).toBe("handoff");
     expect(conv.lead_id).toBeTruthy();
+  });
+
+  const ana = { full_name: "Dra. Ana", matricula: "MN 1", especialidad: "Clínica", refeps: "R-1", fee_amount: 70000, active: true, dni: "999", phone: "1155", email: "x@y.z" };
+  const enConsultas = () => seedConv({ bot_state: session({ state: "consultas" }) });
+
+  test("¿Cuánto cuesta? usa el precio cargado por la ONG, no el honorario del médico", async () => {
+    enConsultas();
+    db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000", valores: "Autocultivo: $90.000" } }];
+    db.tables.doctors = [ana];
+    await runBot(TID, "c1", null, "tema:costo");
+    expect(sentText()).toContain("Consulta médica: $60.000");
+    expect(sentText()).toContain("Autocultivo: $90.000");
+    expect(sentText()).not.toContain("70.000");
+  });
+
+  test("¿Cuánto cuesta? sin carga de la ONG usa el honorario del médico", async () => {
+    enConsultas();
+    db.tables.doctors = [ana];
+    await runBot(TID, "c1", null, "tema:costo");
+    expect(sentText()).toContain("Consulta médica: $70.000");
+  });
+
+  test("¿Quién me atiende? lista solo nombre, especialidad, matrícula y REFEPS", async () => {
+    enConsultas();
+    db.tables.doctors = [ana];
+    await runBot(TID, "c1", null, "tema:medico");
+    const txt = sentText();
+    expect(txt).toContain("Dra. Ana — Clínica · Mat. MN 1 · REFEPS R-1");
+    for (const leak of ["999", "1155", "x@y.z", "70.000"]) expect(txt).not.toContain(leak);
   });
 
   test("botón viejo otra_consulta de la bienvenida abre la lista de temas (no deriva)", async () => {

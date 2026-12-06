@@ -2,6 +2,7 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { Channel } from "@/lib/meta/types";
 import type { Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
+import type { ResolvedFaq } from "./faq-config";
 import {
   asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
@@ -49,7 +50,7 @@ export type BotOutcome = {
 };
 
 /** `siteBase`: https://<host de la ONG>; sin él los mensajes salen sin enlace. */
-export type BotContext = { channel: Channel; siteBase?: string | null };
+export type BotContext = { channel: Channel; siteBase?: string | null; faq?: ResolvedFaq };
 
 export const MAX_RETRIES = 2;
 
@@ -249,7 +250,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
       // Tema elegido (solo desde la lista): una sola respuesta, con los tres botones.
       return {
         session: { ...session, state: "consulta_tema", retries: 0 },
-        out: [temaMessage(id.slice(CONSULTA_PREFIX.length), ctx.siteBase ?? null)],
+        out: [temaMessage(id.slice(CONSULTA_PREFIX.length), ctx.siteBase ?? null, ctx.faq)],
         effects: [],
       };
     }

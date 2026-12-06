@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import {
+  costoAnswer, confianzaAnswer, CONFIANZA_DEFAULT, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, type DoctorRow,
+} from "./faq-config";
+
+const doc = (o: Partial<DoctorRow> = {}): DoctorRow => ({
+  full_name: "Dra. Ana Pérez", matricula: "MN 123", especialidad: "Clínica médica", refeps: "R-77", fee_amount: null, ...o,
+});
+
+describe("parseBotFaq", () => {
+  it("tolera basura", () => {
+    expect(parseBotFaq(null)).toEqual(EMPTY_BOT_FAQ);
+    expect(parseBotFaq("x")).toEqual(EMPTY_BOT_FAQ);
+    expect(parseBotFaq({ consulta: 5, valores: "a".repeat(601) })).toEqual(EMPTY_BOT_FAQ);
+  });
+  it("limpia espacios y saltos en los valores cortos", () => {
+    expect(parseBotFaq({ consulta: "  $60.000\n(efectivo) " }).consulta).toBe("$60.000 (efectivo)");
+  });
+});
+
+describe("costoAnswer", () => {
+  it("usa lo que cargó la ONG, aunque el médico tenga honorario", () => {
+    const a = costoAnswer({ ...EMPTY_BOT_FAQ, consulta: "$60.000", cuota: "$20.000" }, [doc({ fee_amount: 90000 })])!;
+    const txt = a.join("\n");
+    expect(txt).toContain("Consulta médica: $60.000");
+    expect(txt).toContain("Cuota de socio: $20.000");
+    expect(txt).not.toContain("90");
+  });
+  it("sin carga de la ONG usa el honorario del médico", () => {
+    expect(costoAnswer(EMPTY_BOT_FAQ, [doc({ fee_amount: "90000" })])!.join("\n")).toContain("Consulta médica: $90.000");
+    expect(costoAnswer(EMPTY_BOT_FAQ, [doc({ fee_amount: 90000 }), doc({ fee_amount: 60000 })])!.join("\n")).toContain("desde $60.000");
+  });
+  it("sin nada devuelve undefined (queda el texto genérico)", () => {
+    expect(costoAnswer(EMPTY_BOT_FAQ, [doc({ fee_amount: null }), doc({ fee_amount: 0 })])).toBeUndefined();
+  });
+  it("solo texto libre también cuenta como cargado", () => {
+    const a = costoAnswer({ ...EMPTY_BOT_FAQ, valores: "Autocultivo: $90.000" }, [doc({ fee_amount: 5 })])!;
+    expect(a).toEqual(["El trámite ante el Estado es gratuito.", "Autocultivo: $90.000"]);
+  });
+});
+
+describe("medicoAnswer", () => {
+  it("muestra solo nombre, especialidad, matrícula y REFEPS", () => {
+    const a = medicoAnswer([doc({ fee_amount: 90000, ...({ dni: "123", phone: "5555", email: "a@b.c" } as object) })])!.join("\n");
+    expect(a).toContain("Dra. Ana Pérez — Clínica médica · Mat. MN 123 · REFEPS R-77");
+    for (const leak of ["90000", "5555", "dni", "a@b.c"]) expect(a).not.toContain(leak);
+  });
+  it("sin médicos: undefined", () => expect(medicoAnswer([])).toBeUndefined());
+  it("la lectura de doctors es una lista blanca sin datos personales", () => {
+    const cols = DOCTOR_PUBLIC_COLUMNS.split(",");
+    for (const bad of ["dni", "cuit", "email", "phone", "birth_date", "address", "documents", "bio", "notes"]) expect(cols).not.toContain(bad);
+  });
+});
+
+describe("confianzaAnswer", () => {
+  it("texto de la ONG o el genérico", () => {
+    expect(confianzaAnswer({ ...EMPTY_BOT_FAQ, confianza: "Uno.\n\nDos." })).toEqual(["Uno.", "Dos."]);
+    expect(confianzaAnswer(EMPTY_BOT_FAQ)).toBe(CONFIANZA_DEFAULT);
+  });
+});
