@@ -19,7 +19,7 @@ const PortalScene3D = dynamic(() => import("./portal-scene-3d").then((m) => m.Po
 
 type Phase = "idle" | "claiming" | "crossing" | "done";
 
-const ENTERING = ["Abriendo el sitio…", "Preparando tu ingreso…", "Ya casi estamos…"] as const;
+const ENTERING = ["Abriendo el sitio…", "Cruzando la puerta…", "Ya casi estamos…"] as const;
 
 export function PortalExperience({
   brand,

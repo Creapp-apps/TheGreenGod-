@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-const STEPS = ["Preparando el invernadero…", "Encendiendo las luces…", "Regando el sendero…", "Ya casi estamos…"];
+const STEPS = ["Preparando tu ingreso…", "Encendiendo las luces…", "Regando el sendero…", "Ya casi estamos…"];
 const STEP_MS = 2400;
 const SLOW_MS = 8000;
 const SLOW_TEXT = "Está tardando más de lo normal. No recargues, seguimos cargando.";
