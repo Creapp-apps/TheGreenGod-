@@ -290,7 +290,7 @@ export async function runBot(
         const extra = toOptions(nodeMessage("consultas", conv.channel)).filter((o) => !options.some((b) => b.id === o.id));
         options = [...options, ...extra];
       }
-      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId, TOPIC_STATES.has(prev.state)));
+      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId, true));
     } else {
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
@@ -306,9 +306,15 @@ export async function runBot(
     const faq =
       event.kind === "topic" || (event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX)) ? await loadBotFaq(db) : undefined;
 
-    outcome = isTurnoState(prev.state)
-      ? await advanceTurno(prev, event, await getTurno(), tctx)
-      : advance(prev, event, { channel: conv.channel, siteBase, faq });
+    // Pregunta del FAQ en un paso de botones (consentimiento, estado del REPROCANN, resumen...): se responde y se
+    // repite el paso, sin sumar reintento (antes el segundo intento derivaba a una persona).
+    const askedInStep = event.kind === "topic" && !TOPIC_STATES.has(prev.state);
+
+    outcome = askedInStep
+      ? { session: prev, out: [{ body: temaMessage((event as { topic: string }).topic, siteBase, faq).body }, ...(await renderCurrent())], effects: [] }
+      : isTurnoState(prev.state)
+        ? await advanceTurno(prev, event, await getTurno(), tctx)
+        : advance(prev, event, { channel: conv.channel, siteBase, faq });
 
     // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
     if (outcome.session.state === "t_medico" && outcome.out.length === 0) {

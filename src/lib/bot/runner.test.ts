@@ -1103,6 +1103,29 @@ describe("consultas: flujo del paciente", () => {
   });
 });
 
+describe("pregunta del FAQ en un paso de botones", () => {
+  test("en consentimiento: se responde el FAQ, se repite el consentimiento y no suma reintento (ni deriva)", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", retries: 1, consent: false, answers: { flujo: "asociacion" } }) });
+    db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+    classifyReply.mockResolvedValue({ kind: "topic", topic: "costo" });
+    await runBot(TID, "c1", "Hola cuánto cuesta o precios");
+    const txt = sentText();
+    expect(txt).toContain("Consulta médica: $60.000");
+    expect(txt).toContain("¿Aceptás que tratemos tus datos?");
+    expect(botState()).toMatchObject({ state: "consentimiento", retries: 1 });
+    expect(db.tables.conversations[0].handled_by).toBe("bot");
+  });
+
+  test("en asoc_estado: lo mismo", async () => {
+    seedConv({ bot_state: session({ state: "asoc_estado" }) });
+    classifyReply.mockResolvedValue({ kind: "topic", topic: "tiempo" });
+    await runBot(TID, "c1", "cuanto tarda?");
+    expect(sentText()).toContain("Ministerio de Salud");
+    expect(sentText()).toContain("estado de tu REPROCANN");
+    expect(botState()).toMatchObject({ state: "asoc_estado", retries: 0 });
+  });
+});
+
 describe("saludo con el menú ya mostrado", () => {
   test("«Ahora si?» no dice «no te entendimos» ni repite la bienvenida larga, y no suma reintento", async () => {
     seedConv({ bot_state: session() });

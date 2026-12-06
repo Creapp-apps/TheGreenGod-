@@ -124,7 +124,7 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   ],
   [
     "asociarme",
-    /\b(asociar\w*|asociacion|ser socio\w*|hacerme socio\w*|hacerme miembro|socio|socia|socios|membresia\w*|miembro\w*|inscrib\w*|inscripcion|inscribirme|anotar\w*|alta|darme de alta|unirme|sumarme|ingresar|ingreso|cupo\w*|lista de espera|vacante\w*|requisito\w*|que (necesito|se necesita|piden|documentos|papeles)|que tengo que llevar|como (hago|empiezo|arranco|comienzo|empezar|arrancar|me anoto|puedo ser|ser)|quiero (entrar|empezar|arrancar|unirme|sumarme|ser parte)|tramit\w*|informacion para ser|como es el proceso|proceso de|pasos para|paso a paso)\b/,
+    /\b(asociar\w*|asociacion|ser socio\w*|hacerme socio\w*|hacerme miembro|socio|socia|socios|membresia\w*|miembro\w*|inscrib\w*|inscripcion|inscribirme|anotar\w*|alta|darme de alta|unirme|sumarme|ingresar|ingreso|cupo\w*|lista de espera|vacante\w*|requisito\w*|que (necesito|se necesita|piden|documentos|papeles)|que tengo que llevar|como (hago|empiezo|arranco|comienzo|empezar|arrancar|me anoto|puedo ser|ser)|quiero (entrar|empezar|arrancar|unirme|sumarme|ser parte)|tramit\w*|informacion|info|informacion para ser|como es el proceso|proceso de|pasos para|paso a paso)\b/,
   ],
 ];
 
