@@ -430,6 +430,18 @@ describe("pasos de texto libre", () => {
     expect(botState()).toMatchObject({ state: "a_nacimiento", answers: { flujo: "asociacion" } });
   });
 
+  test("pregunta en a_nombre («Quiero saber precios»): se responde, no se guarda como nombre y se repite el paso", async () => {
+    seedConv({ bot_state: session({ state: "a_nombre", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+    await runBot(TID, "c1", "Quiero saber precios");
+    const txt = sentText();
+    expect(txt).toContain("Consulta médica: $60.000");
+    expect(txt).toContain("nombre completo");
+    expect(botState()).toMatchObject({ state: "a_nombre", retries: 0 });
+    expect(JSON.stringify(db.tables.conversations[0])).not.toContain("Quiero saber precios");
+    expect(classifyReply).not.toHaveBeenCalled();
+  });
+
   test("un solo nombre en a_nombre: error amable, no guarda nada y suma reintento", async () => {
     seedConv({ bot_state: session({ state: "a_nombre", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot(TID, "c1", "Ana");
@@ -1091,6 +1103,18 @@ describe("consultas: flujo del paciente", () => {
   });
 });
 
+describe("saludo con el menú ya mostrado", () => {
+  test("«Ahora si?» no dice «no te entendimos» ni repite la bienvenida larga, y no suma reintento", async () => {
+    seedConv({ bot_state: session() });
+    await runBot(TID, "c1", "Ahora si?");
+    expect(sentText()).toContain("Acá estamos");
+    expect(sentText()).not.toContain("no te entendimos");
+    expect(sentText()).not.toContain("Te damos la bienvenida");
+    expect(sentMsgs().at(-1)?.buttons).toHaveLength(3);
+    expect(botState().retries).toBe(0);
+  });
+});
+
 describe("sesión fresca", () => {
   test("pedido de humano en el primer mensaje => handoff sin menú", async () => {
     seedConv({ bot_state: null });
@@ -1101,6 +1125,16 @@ describe("sesión fresca", () => {
     expect(conv.bot_active).toBe(false);
     expect(db.tables.leads[0].status).toBe("handoff");
     expect(sentText()).not.toContain("¿En qué podemos ayudarte hoy?");
+  });
+
+  test("pregunta del FAQ en el primer mensaje se responde directo (sin repetir la bienvenida larga)", async () => {
+    seedConv({ bot_state: null });
+    db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+    classifyReply.mockResolvedValue({ kind: "topic", topic: "costo" });
+    await runBot(TID, "c1", "Hola cuánto cuesta asociarse");
+    expect(sentText()).toContain("Consulta médica: $60.000");
+    expect(sentText()).not.toContain("¿En qué podemos ayudarte hoy?");
+    expect(botState().state).toBe("consulta_tema");
   });
 
   test("hola en sesión fresca sigue yendo al menú", async () => {

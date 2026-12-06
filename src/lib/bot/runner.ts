@@ -15,12 +15,12 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
 import { loadBotFaq } from "./faq-data";
-import { CONSULTA_PREFIX, nodeMessage, nodeOptions } from "./flow";
+import { asocStep, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyReply, detectGlobalIntent, normalize } from "./nlu";
+import { classifyReply, detectGlobalIntent, isPing, matchQuestionTopic, normalize } from "./nlu";
 import { redactInboundText } from "./redaccion";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
@@ -64,6 +64,12 @@ const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 const BUTTON_STATES = new Set<BotStateId>([
   "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
 ]);
+
+/** Estados donde el texto libre puede ser una pregunta del FAQ (en el resto el texto es un dato o una opción puntual). */
+const TOPIC_STATES = new Set<BotStateId>(["menu", "consultas", "consulta_tema", "guias"]);
+
+/** Pasos donde el bot espera un dato libre: una pregunta del FAQ se responde sin perder el paso. El diagnóstico queda afuera (dato de salud). */
+const isDataStep = (s: BotStateId): boolean => (s.startsWith("a_") && asocStep(s) !== undefined && s !== "a_diagnostico") || ["t_nombre", "t_dni", "t_email", "t_telefono"].includes(s);
 
 /** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */
 const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", ...TURNO_KEYS];
@@ -151,11 +157,11 @@ function isExpired(s: BotSession, now: Date): boolean {
 }
 
 /** NLU acotado: si tarda o falla, cuenta como "no entendido". */
-async function classifyBounded(text: string, options: BotOption[], tenantId: string): Promise<BotEvent> {
+async function classifyBounded(text: string, options: BotOption[], tenantId: string, topics = false): Promise<BotEvent> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      getOngTextVars(tenantId).then((ong) => classifyReply({ text, options, tenantId, ongName: ong.name })),
+      getOngTextVars(tenantId).then((ong) => classifyReply({ text, options, tenantId, ongName: ong.name, topics })),
       new Promise<BotEvent>((resolve) => {
         timer = setTimeout(() => resolve(NO_ENTENDIDO), NLU_TIMEOUT_MS);
       }),
@@ -230,11 +236,14 @@ export async function runBot(
   let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
-    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel), tenantId) : null;
+    // Una pregunta del FAQ en el primer mensaje («cuánto cuesta», «hacen reprocann») se responde directo.
+    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel), tenantId, true) : null;
     outcome =
       first?.kind === "intent" && first.intent === "humano"
         ? advance(prev, first, { channel: conv.channel, siteBase })
-        : welcomeOutcome(conv.channel);
+        : first?.kind === "topic"
+          ? advance(prev, first, { channel: conv.channel, siteBase, faq: await loadBotFaq(db) })
+          : welcomeOutcome(conv.channel);
   } else if (isExpired(stored, now())) {
     // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
     // bienvenida. El mensaje entrante no se procesa como respuesta.
@@ -252,6 +261,15 @@ export async function runBot(
     // Respuesta al aviso de inactividad: se repite la pregunta sin avanzar ni tocar reintentos (Review Focus 2).
     // Sí persiste: limpia el aviso y renueva la espera.
     outcome = { session: prev, out: [{ body: COPY.seguimos }, ...(await renderCurrent())], effects: [] };
+  } else if (!optionId && text && prev.state === "menu" && isPing(text)) {
+    // «Hola» o «ahora sí?» con el menú ya mostrado: no es una opción inválida ni suma reintento.
+    outcome = { session: prev, out: [{ ...nodeMessage("menu", conv.channel), body: COPY.menuDeNuevo }], effects: [] };
+  } else if (!optionId && text && isDataStep(prev.state) && matchQuestionTopic(text) && !detectGlobalIntent(text)) {
+    // Pregunta del FAQ escrita donde se esperaba un dato («Quiero saber precios» en el nombre): se responde y se
+    // repite la pregunta pendiente, sin guardarla como dato ni sumar reintento.
+    const topic = matchQuestionTopic(text)!;
+    const answer = temaMessage(topic, siteBase, await loadBotFaq(db));
+    outcome = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
   } else if (!optionId && !text) {
     // Audio, foto, documento, sticker...: se repite la pregunta sin avanzar ni sumar reintento (Review Focus 2).
     outcome = { session: prev, out: [{ body: COPY.soloTexto }, ...(await renderCurrent())], effects: [] };
@@ -272,7 +290,7 @@ export async function runBot(
         const extra = toOptions(nodeMessage("consultas", conv.channel)).filter((o) => !options.some((b) => b.id === o.id));
         options = [...options, ...extra];
       }
-      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId));
+      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId, TOPIC_STATES.has(prev.state)));
     } else {
       // Paso de texto libre: el texto es el dato; nunca va al LLM.
       event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
@@ -285,7 +303,8 @@ export async function runBot(
       event.kind === "text";
 
     // Respuestas por ONG (precios, médicos): solo se leen cuando el paciente elige un tema del FAQ.
-    const faq = event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX) ? await loadBotFaq(db) : undefined;
+    const faq =
+      event.kind === "topic" || (event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX)) ? await loadBotFaq(db) : undefined;
 
     outcome = isTurnoState(prev.state)
       ? await advanceTurno(prev, event, await getTurno(), tctx)

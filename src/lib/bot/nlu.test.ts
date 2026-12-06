@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyReply, detectGlobalIntent, mapLlmResult } from "./nlu";
+import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchQuestionTopic, matchTopic } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -160,5 +160,44 @@ describe("classifyReply (medición por ONG)", () => {
     const system = generateText.mock.calls[0][0].system as string;
     expect(system).toContain("ONG Uno");
     expect(system).not.toMatch(/ONG Dos|The Green God/);
+  });
+});
+
+// Frases reales de Instagram/WhatsApp (conversaciones del 2026-12) que el bot no entendía.
+describe("matchTopic / matchQuestionTopic / isPing", () => {
+  test.each([
+    ["Quiero saber precios", "costo"],
+    ["Hola cuánto cuesta asociarse cuento con mi repro", "costo"],
+    ["Cuanto cuesta?", "costo"],
+    ["Hacen reprocann", "asociarme"],
+    ["Quiero hacer reprocann", "asociarme"],
+    ["vi que tiene cupos para la ONG", "asociarme"],
+    ["hay muchas estafas por ahí", "confianza"],
+    ["¿Cuánto demora?", "tiempo"],
+    ["quiero un turno", "turno"],
+    ["quien me atiende", "medico"],
+  ] as const)("%s -> %s", (text, topic) => expect(matchTopic(text)).toBe(topic));
+
+  test("lo que no es del FAQ no matchea", () => {
+    for (const t of ["Federico Pedreira", "37760422", "Av. Cabildo 1234", "ok", ""]) expect(matchTopic(t)).toBeNull();
+  });
+
+  test("en un paso de datos solo cuenta si tiene forma de pregunta y no es asociarme", () => {
+    expect(matchQuestionTopic("Quiero saber precios")).toBe("costo");
+    expect(matchQuestionTopic("cuanto sale?")).toBe("costo");
+    expect(matchQuestionTopic("Juan Carlos Valor")).toBeNull(); // nombre con «valor»
+    expect(matchQuestionTopic("Calle Socios Fundadores 12")).toBeNull();
+    expect(matchQuestionTopic("quiero asociarme")).toBeNull();
+  });
+
+  test("saludos y tanteos", () => {
+    for (const t of ["Hola", "Ahora si?", "buenas tardes", "Hola!!", "holaaa"]) expect(isPing(t)).toBe(true);
+    for (const t of ["Hola cuánto cuesta", "2", "quiero hacer reprocann"]) expect(isPing(t)).toBe(false);
+  });
+
+  test("classifyReply con topics:true devuelve el tema; sin la marca, no", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    expect(await classifyReply({ text: "Hacen reprocann", options: OPTIONS, tenantId: TID, ongName: "X", topics: true })).toEqual({ kind: "topic", topic: "asociarme" });
+    expect(await classifyReply({ text: "Hacen reprocann", options: OPTIONS, tenantId: TID, ongName: "X" })).toEqual({ kind: "intent", intent: "no_entendido" });
   });
 });

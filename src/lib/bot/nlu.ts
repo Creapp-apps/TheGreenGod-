@@ -80,6 +80,51 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   return null;
 }
 
+export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "medico" | "confianza" | "datos";
+
+/**
+ * Temas del FAQ por palabras clave (sobre texto normalizado, sin LLM). El orden manda: el primero que matchea gana
+ * («cuánto cuesta asociarme» es de costo, no de asociación).
+ */
+const TOPIC_PATTERNS: [TopicId, RegExp][] = [
+  ["confianza", /\b(estafa|estafas|estafador\w*|chanta|chantas|trucho|truchos|fraude|confiable|confianza|de fiar|son reales|es real|legitim\w*|verificar)\b/],
+  ["costo", /\b(precio|precios|cuesta|costo|costos|cuanto sale|cuanto es|cuanto cobran|cuanto cobra|cuanto vale|valor|valores|tarifa|tarifas|arancel|cuota|abono)\b/],
+  ["tiempo", /\b(demora|demoran|tarda|tardan|cuanto tiempo|plazo|plazos)\b/],
+  ["turno", /\b(turno|turnos|agendar|reservar|cita)\b/],
+  ["medico", /\b(medico|medica|doctor|doctora|profesional|profesionales|quien me atiende|quien atiende|matricula)\b/],
+  ["datos", /\b(mis datos|privacidad|datos personales|confidencial\w*)\b/],
+  ["reprocann", /\b(que es|para que sirve|que significa) (el )?reprocann\b/],
+  ["asociarme", /\b(asociar\w*|socio|socia|inscrib\w*|anotar\w*|cupos?|unirme|ingresar|tramitar|renovar|(hacer|sacar|hacen|tramitan|gestionan) (el |mi |un )?reprocann|reprocann para)\b/],
+];
+
+/** Tema del FAQ que corresponde a un texto libre, o null. */
+export function matchTopic(text: string): TopicId | null {
+  const norm = normalize(text);
+  if (!norm) return null;
+  return TOPIC_PATTERNS.find(([, re]) => re.test(norm))?.[0] ?? null;
+}
+
+/** Arranque de una pregunta o pedido (sobre texto normalizado): distingue «Quiero saber precios» de un dato. */
+const QUESTION_START =
+  /^(quiero|queria|quisiera|necesito|necesitaba|puedo|podes|pueden|me (podes|pueden|dicen|decis|interesa)|cuanto|cuanta|cuantos|como|que|cual|cuales|cuando|donde|hay|tienen|hacen|hace|es|son|saber|info|informacion|consulta|consultar)\b/;
+
+/**
+ * ¿El texto es una pregunta sobre un tema del FAQ, escrita donde el bot esperaba un dato (nombre, DNI...)?
+ * Exige forma de pregunta (signo o arranque típico) y un tema que no sea la asociación: «socio»/«inscribir»
+ * dentro de un nombre o domicilio no deben disparar.
+ */
+export function matchQuestionTopic(text: string): TopicId | null {
+  const norm = normalize(text);
+  if (!(/[?¿]/.test(text) || QUESTION_START.test(norm))) return null;
+  const t = matchTopic(text);
+  return t && t !== "asociarme" ? t : null;
+}
+
+/** Saludos y tanteos («hola», «ahora sí?») cuando ya se mostró el menú: no son una opción inválida. */
+const PING_PATTERN =
+  /^(hola+|holaa+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|alo|ahora si|ya|ahi|estan|hay alguien|todo bien|que tal)( \w+){0,2}$/;
+export const isPing = (text: string): boolean => PING_PATTERN.test(normalize(text)) && matchTopic(text) === null;
+
 function matchOption(norm: string, options: BotOption[]): BotEvent | null {
   // Número ("2", "2.", "2)") -> N-ésima opción (1-indexado).
   const num = /^(\d{1,2})$/.exec(norm);
@@ -136,6 +181,8 @@ export async function classifyReply(input: {
   options?: BotOption[];
   tenantId: string;
   ongName: string;
+  /** Texto libre en el menú/consultas: un tema del FAQ por palabras clave cuenta como respuesta (sin LLM). */
+  topics?: boolean;
 }): Promise<BotEvent> {
   const norm = normalize(input.text);
 
@@ -147,6 +194,10 @@ export async function classifyReply(input: {
   if (matchesMenu(norm)) return MENU;
   if (matchesHumano(norm)) return HUMANO;
   if (!norm) return NO_ENTENDIDO;
+  if (input.topics) {
+    const topic = matchTopic(input.text);
+    if (topic) return { kind: "topic", topic };
+  }
 
   // Modo simulado: sin API key no se llama al LLM.
   if (!process.env.AI_GATEWAY_API_KEY) return NO_ENTENDIDO;

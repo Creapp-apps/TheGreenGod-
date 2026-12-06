@@ -3,6 +3,7 @@ import type { Channel } from "@/lib/meta/types";
 import type { Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
 import type { ResolvedFaq } from "./faq-config";
+import type { TopicId } from "./nlu";
 import {
   asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
@@ -13,7 +14,9 @@ import { optionIds, type OutMessage } from "./out-message";
 export type BotEvent =
   | { kind: "option"; optionId: string }
   | { kind: "text"; text: string }
-  | { kind: "intent"; intent: "humano" | "no_entendido" | "menu" };
+  | { kind: "intent"; intent: "humano" | "no_entendido" | "menu" }
+  /** Pregunta en texto libre que corresponde a un tema del FAQ (ver `matchTopic`). */
+  | { kind: "topic"; topic: TopicId };
 
 export type Flujo = "asociacion" | "turno";
 
@@ -203,6 +206,15 @@ function asocFirma(session: BotSession, event: BotEvent, ctx: BotContext): BotOu
   return { session: { ...session, retries: 0 }, out: [], effects: [{ type: "signing_link" }] };
 }
 
+/** Responde un tema del FAQ pedido en texto libre y deja la conversación en `consulta_tema` (con sus tres botones). */
+export function topicOutcome(session: BotSession, topic: TopicId, ctx: BotContext): BotOutcome {
+  return {
+    session: { ...session, state: "consulta_tema", retries: 0 },
+    out: [temaMessage(topic, ctx.siteBase ?? null, ctx.faq)],
+    effects: [],
+  };
+}
+
 export function advance(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
   // Ya atiende una persona: el bot no interviene.
   if (session.state === "handoff") return { session: { ...session, answers: { ...session.answers } }, out: [], effects: [] };
@@ -221,6 +233,11 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
   // Pasos t_* sin handler todavía (Tarea 9): vuelven al menú.
   if (!isStaticState(session.state)) return toMenu(session, ctx.channel);
+
+  // Pregunta del FAQ en texto libre: solo desde el menú y las consultas (el runner no la emite en otros estados).
+  if (event.kind === "topic") {
+    return ["menu", "consultas", "consulta_tema", "guias"].includes(session.state) ? topicOutcome(session, event.topic, ctx) : resend(session, ctx.channel);
+  }
 
   if (event.kind !== "option") return retry(session, ctx.channel);
 

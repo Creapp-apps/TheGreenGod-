@@ -200,6 +200,8 @@ export const COPY = {
   sesionVencida: "⏰ Pasó un tiempo desde tu último mensaje, así que empezamos de nuevo 😊",
   /** Respuesta afirmativa al aviso de inactividad: sigue la pregunta actual. */
   seguimos: "¡Genial, seguimos! 😊",
+  /** Saludo o tanteo («hola», «ahora sí?») con el menú ya mostrado: se repiten solo las opciones. */
+  menuDeNuevo: "¡Hola de nuevo! 😊 Acá estamos. Elegí una opción 👇",
   /** Aviso a los 30 min sin respuesta en un flujo a medias. */
   inactividadAviso: "¿Estás por ahí? 😊 Si no respondés en los próximos 5 minutos, vamos a cerrar este chat.",
   /** Cierre 5 min después del aviso, si no hubo respuesta. */
