@@ -44,6 +44,17 @@ export function canMove(from: OnboardingStep, to: OnboardingStep, planConfigured
   return { ok: true };
 }
 
+/**
+ * Pasos por los que pasa una tarjeta al soltarla en `to`. Hacia adelante recorre todos los intermedios (se puede
+ * soltar lejos); hacia atrás, al mismo paso o a un cierre es un solo salto, que canMove valida.
+ */
+export function pathTo(from: OnboardingStep, to: OnboardingStep): OnboardingStep[] {
+  const i = ORDER.indexOf(from);
+  const j = ORDER.indexOf(to);
+  if (i >= 0 && j > i && to !== "activa") return ORDER.slice(i + 1, j + 1);
+  return [to];
+}
+
 export function dueAt(step: OnboardingStep, plan: IncorporacionPlan, from: Date): Date | null {
   if (!BOARD_STEPS.includes(step)) return null;
   const days = plan.vencimientos_dias[step as keyof IncorporacionPlan["vencimientos_dias"]];

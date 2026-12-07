@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLAN } from "./plan";
-import { BOARD_STEPS, CLOSED_STEPS, canMove, dueAt, isOverdue, nextStep } from "./steps";
+import { BOARD_STEPS, CLOSED_STEPS, canMove, dueAt, isOverdue, nextStep, pathTo } from "./steps";
 
 describe("canMove", () => {
   it("avanzar de a un paso es válido", () => {
@@ -80,5 +80,21 @@ describe("dueAt / isOverdue", () => {
     expect(isOverdue({ step: "contactada", due_at: "2026-12-11T00:00:00Z" }, now)).toBe(false);
     expect(isOverdue({ step: "contactada", due_at: null }, now)).toBe(false);
     expect(isOverdue({ step: "activa", due_at: "2026-12-09T00:00:00Z" }, now)).toBe(false);
+  });
+});
+
+describe("pathTo (soltar una tarjeta lejos)", () => {
+  it("hacia adelante recorre todos los pasos intermedios, en orden", () => {
+    expect(pathTo("por_contactar", "contactada")).toEqual(["contactada"]);
+    expect(pathTo("por_contactar", "condiciones_aceptadas")).toEqual(["contactada", "condiciones_aceptadas"]);
+    expect(pathTo("por_contactar", "alta_pagada")).toEqual(["contactada", "condiciones_aceptadas", "alta_pagada"]);
+    expect(pathTo("contactada", "alta_pagada")).toEqual(["condiciones_aceptadas", "alta_pagada"]);
+  });
+  it("hacia atrás, al mismo paso o a un cierre es un solo salto (lo valida canMove)", () => {
+    expect(pathTo("contactada", "por_contactar")).toEqual(["por_contactar"]);
+    expect(pathTo("alta_pagada", "contactada")).toEqual(["contactada"]);
+    expect(pathTo("contactada", "contactada")).toEqual(["contactada"]);
+    expect(pathTo("contactada", "descartada")).toEqual(["descartada"]);
+    expect(pathTo("alta_pagada", "activa")).toEqual(["activa"]);
   });
 });

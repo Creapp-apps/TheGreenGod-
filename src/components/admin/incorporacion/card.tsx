@@ -1,6 +1,7 @@
 "use client";
 
 import { useDraggable } from "@dnd-kit/core";
+import { motion, useReducedMotion } from "motion/react";
 import { AlertTriangle, ArrowRight, GripVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { nextStep, type OnboardingStep } from "@/lib/incorporacion/steps";
@@ -21,49 +22,25 @@ export function daysIn(card: Pick<BoardCard, "step_changed_at">, now: number): n
   return Math.max(0, Math.floor((now - new Date(card.step_changed_at).getTime()) / DAY));
 }
 
-/** Tarjeta de una persona en el tablero. Arrastrable con el mouse; en pantallas táctiles se usa el botón de siguiente paso. */
-export function Card({
-  card,
-  now,
-  assigneeName,
-  onAdvance,
-  onOpen,
-  draggable = true,
-}: {
+type CardProps = {
   card: BoardCard;
   now: number;
   assigneeName: string | null;
   onAdvance: (card: BoardCard) => void;
   onOpen: (card: BoardCard) => void;
-  draggable?: boolean;
-}) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: card.id, data: { card }, disabled: !draggable });
+};
+
+/** Contenido visual de la tarjeta. Lo usan la tarjeta del tablero y la copia que flota mientras se arrastra. */
+export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = true }: CardProps & { grip?: boolean }) {
   const days = daysIn(card, now);
   const next = nextStep(card.step);
   const canAdvance = next !== null && next !== "activa";
 
   return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        "group rounded-xl border bg-white p-3 shadow-sm transition-shadow",
-        card.overdue ? "border-amber-300" : "border-neutral-200",
-        isDragging && "opacity-40",
-      )}
-    >
+    <>
       <div className="flex items-start gap-2">
-        {draggable && (
-          <button
-            type="button"
-            aria-label={`Mover a ${card.name}`}
-            className="mt-0.5 hidden cursor-grab touch-none text-neutral-300 hover:text-neutral-500 md:block"
-            {...listeners}
-            {...attributes}
-          >
-            <GripVertical className="size-4" />
-          </button>
-        )}
-        <button type="button" onClick={() => onOpen(card)} className="min-w-0 flex-1 text-left">
+        {grip && <GripVertical aria-hidden className="mt-0.5 hidden size-4 shrink-0 text-neutral-300 group-hover:text-neutral-500 md:block" />}
+        <button type="button" onClick={() => onOpen(card)} className="min-w-0 flex-1 cursor-[inherit] text-left">
           <span className="block truncate text-sm font-medium text-neutral-900">{card.name}</span>
           <span className="mt-0.5 block text-xs text-neutral-500">
             {days === 0 ? "Hoy en este paso" : days === 1 ? "1 día en este paso" : `${days} días en este paso`}
@@ -89,6 +66,37 @@ export function Card({
       ) : (
         card.step === "alta_pagada" && <p className="mt-2 text-xs text-neutral-500">Falta cobrar la primera expensa.</p>
       )}
-    </div>
+    </>
+  );
+}
+
+export const CARD_CLASS = "group rounded-xl border bg-white p-3";
+
+/**
+ * Tarjeta de una persona en el tablero. Se agarra de cualquier parte (mouse, o mantener apretado en pantallas táctiles).
+ * Las que quedan en la columna se reacomodan con un resorte cuando se va una; la que se suelta llega con la animación de caída.
+ */
+export function Card({ draggable = true, ...props }: CardProps & { draggable?: boolean }) {
+  const { card } = props;
+  const reduce = useReducedMotion();
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: card.id, data: { card }, disabled: !draggable });
+
+  return (
+    <motion.div
+      ref={setNodeRef}
+      layout={reduce ? false : "position"}
+      transition={{ type: "spring", stiffness: 520, damping: 40, mass: 0.8 }}
+      {...listeners}
+      className={cn(
+        CARD_CLASS,
+        "touch-manipulation select-none shadow-sm",
+        draggable && "cursor-grab",
+        card.overdue ? "border-amber-300" : "border-neutral-200",
+        // en el lugar de origen queda un hueco tenue mientras la tarjeta flota
+        isDragging && "border-dashed opacity-35",
+      )}
+    >
+      <CardBody {...props} grip={draggable} />
+    </motion.div>
   );
 }
