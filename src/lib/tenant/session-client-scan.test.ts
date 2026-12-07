@@ -40,6 +40,7 @@ export const MIGRATED_0043 = [
   "src/app/admin/expedientes/actions.ts",
   "src/app/admin/inbox-data.ts",
   "src/app/admin/socios/convert-actions.ts",
+  "src/app/admin/incorporacion/actions.ts",
 ] as const;
 
 const SESSION_MODULE = "@/lib/supabase/server";
