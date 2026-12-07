@@ -70,6 +70,7 @@ const TENANT_TABLE_RECORD: Record<TenantTable, true> = {
   finance_movements: true,
   lead_events: true,
   leads: true,
+  member_onboarding: true,
   member_payments: true,
   members: true,
   messages: true,

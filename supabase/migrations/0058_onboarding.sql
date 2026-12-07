@@ -12,7 +12,7 @@
 --   - Los vencimientos por paso salen del plan de la ONG (business_settings, key incorporacion_plan); sin plan, 2 días.
 --
 -- RLS habilitada y forzada; tenant_isolation restrictiva (como 0051); tenant_id inmutable.
--- tenant_service: select, insert, update (lo que usa el código).
+-- tenant_service: select, insert, update (lo que usa el código), en 0059.
 --
 -- Solo suma (más el create or replace del RPC de pagos). Reversa: bloque `rollback-0058` en docs/runbooks/tenancy-rollback.md.
 
@@ -59,14 +59,7 @@ create trigger member_onboarding_touch_updated_at before update on public.member
 revoke all on public.member_onboarding from anon, authenticated, tenant_service, public;
 grant all on public.member_onboarding to service_role;
 
-grant select, insert, update on public.member_onboarding to tenant_service;
-create policy tenant_service_select on public.member_onboarding as permissive for select to tenant_service
-  using (tenant_id = (select public.current_tenant_id()));
-create policy tenant_service_insert on public.member_onboarding as permissive for insert to tenant_service
-  with check (tenant_id = (select public.current_tenant_id()));
-create policy tenant_service_update on public.member_onboarding as permissive for update to tenant_service
-  using (tenant_id = (select public.current_tenant_id()))
-  with check (tenant_id = (select public.current_tenant_id()));
+-- Los permisos de tenant_service sobre esta tabla los genera 0059 (scripts/gen-tenant-service-trim.ts).
 
 -- ---------- días de vencimiento por paso (plan de la ONG; sin plan o inválido: 2) ----------
 create or replace function public.onboarding_days(p_tenant uuid, p_step text)
