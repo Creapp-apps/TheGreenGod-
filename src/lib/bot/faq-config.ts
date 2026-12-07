@@ -1,6 +1,7 @@
 // Respuestas del bot que dependen de cada ONG (precios, médicos, confianza). Se cargan desde
 // Ajustes → Consultas del bot y viven en business_settings con la key `bot_faq`.
-// Todo es opcional: sin datos, el bot responde con el texto genérico de siempre.
+// Los valores y «¿Son de fiar?» son obligatorios para dar de alta una ONG: sin ellos el bot contesta con textos
+// genéricos e incompletos. Solo «Otros valores y modalidades» es opcional.
 
 import { DESCUENTO_TEXTO, formatArs, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 
@@ -22,6 +23,14 @@ export type BotFaqConfig = {
 };
 
 export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion: "", cuota: "", valores: "", confianza: "" };
+
+/** Campos que la ONG tiene que completar (el resto es opcional). */
+export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota", "confianza"] as const;
+
+/** Cantidad de campos obligatorios sin completar (alimenta el badge del menú). */
+export function countMissingBotFaq(cfg: BotFaqConfig): number {
+  return BOT_FAQ_REQUIRED.filter((k) => !(cfg[k] ?? "").trim()).length;
+}
 
 /** Columnas que se leen de `doctors`. Lista blanca: el honorario solo sirve de respaldo del precio y no se muestra por médico. */
 export const DOCTOR_PUBLIC_COLUMNS = "full_name,matricula,especialidad,refeps,fee_amount";

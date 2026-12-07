@@ -72,6 +72,11 @@ export function parsePlan(raw: unknown): IncorporacionPlan {
   };
 }
 
+/** Montos obligatorios sin cargar (alta y expensa): alimenta el badge del menú. */
+export function countMissingPlan(p: IncorporacionPlan): number {
+  return (p.alta_monto === null ? 1 : 0) + (p.expensa_monto === null ? 1 : 0);
+}
+
 export function isPlanConfigured(p: IncorporacionPlan): boolean {
   return p.alta_monto !== null && p.expensa_monto !== null;
 }

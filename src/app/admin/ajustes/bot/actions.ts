@@ -3,7 +3,7 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { getTenantDb } from "@/lib/tenant/db";
-import { BOT_FAQ_KEY, BOT_FAQ_LIMITS, parseBotFaq, type BotFaqConfig } from "@/lib/bot/faq-config";
+import { BOT_FAQ_KEY, BOT_FAQ_LIMITS, BOT_FAQ_REQUIRED, parseBotFaq, type BotFaqConfig } from "@/lib/bot/faq-config";
 
 export async function getBotFaq(): Promise<BotFaqConfig> {
   await requirePermission("ajustes");
@@ -18,11 +18,14 @@ export async function saveBotFaq(input: BotFaqConfig): Promise<{ ok: boolean; er
 
   // parseBotFaq descarta en silencio lo que pasa el límite: acá se avisa en vez de perder el texto.
   const fieldErrors: Record<string, string> = {};
+  for (const k of BOT_FAQ_REQUIRED) {
+    if (!(input[k] ?? "").trim()) fieldErrors[k] = "Este dato es obligatorio: el bot lo usa para responder.";
+  }
   for (const k of ["consulta", "gestion", "cuota"] as const) {
-    if ((input[k] ?? "").trim().length > BOT_FAQ_LIMITS.valor) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.valor} caracteres.`;
+    if (!fieldErrors[k] && (input[k] ?? "").trim().length > BOT_FAQ_LIMITS.valor) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.valor} caracteres.`;
   }
   for (const k of ["valores", "confianza"] as const) {
-    if ((input[k] ?? "").trim().length > BOT_FAQ_LIMITS.texto) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.texto} caracteres.`;
+    if (!fieldErrors[k] && (input[k] ?? "").trim().length > BOT_FAQ_LIMITS.texto) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.texto} caracteres.`;
   }
   if (Object.keys(fieldErrors).length > 0) return { ok: false, error: "datos_invalidos", fieldErrors };
 

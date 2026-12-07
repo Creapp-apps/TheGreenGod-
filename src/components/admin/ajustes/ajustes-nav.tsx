@@ -15,6 +15,11 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
       { href: "/admin/ajustes/documentos", label: "Documentos", Icon: FolderOpen },
       { href: "/admin/ajustes/roles", label: "Roles de la ONG", Icon: Users },
       { href: "/admin/ajustes/ingreso", label: "Ingreso al sitio", Icon: DoorOpen },
+    ],
+  },
+  {
+    label: "Respuestas automáticas",
+    items: [
       { href: "/admin/ajustes/bot", label: "Consultas del bot", Icon: Bot },
       { href: "/admin/ajustes/incorporacion", label: "Incorporación de socios", Icon: ClipboardList },
     ],
@@ -30,10 +35,28 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
   },
 ];
 
+// Qué contador alimenta el badge de cada sección y cómo se nombra lo que falta.
+const BADGES: Record<string, { key: "documentos" | "marca" | "bot" | "incorporacion"; noun: string }> = {
+  "/admin/ajustes/documentos": { key: "documentos", noun: "documentos" },
+  "/admin/ajustes/marca": { key: "marca", noun: "elementos de marca" },
+  "/admin/ajustes/bot": { key: "bot", noun: "datos obligatorios del bot" },
+  "/admin/ajustes/incorporacion": { key: "incorporacion", noun: "montos obligatorios de incorporación" },
+};
+
 // Pastilla verde que se desliza entre secciones (mismo resorte que el resto del panel).
 const PILL = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const;
 
-export function AjustesNav({ missingDocs = 0, missingBrand = 0 }: { missingDocs?: number; missingBrand?: number }) {
+export function AjustesNav({
+  missingDocs = 0,
+  missingBrand = 0,
+  missingBot = 0,
+  missingIncorporacion = 0,
+}: {
+  missingDocs?: number;
+  missingBrand?: number;
+  missingBot?: number;
+  missingIncorporacion?: number;
+}) {
   const pathname = usePathname();
   // Resalta el destino al instante (hasta que la ruta cambia).
   const [target, setTarget] = useState<{ href: string; from: string } | null>(null);
@@ -73,12 +96,13 @@ export function AjustesNav({ missingDocs = 0, missingBrand = 0 }: { missingDocs?
                       <Icon className="relative size-4 shrink-0 transition-transform duration-200 group-hover:scale-110" aria-hidden />
                       <span className="relative">{label}</span>
                       {(() => {
-                        const n = href === "/admin/ajustes/documentos" ? missingDocs : href === "/admin/ajustes/marca" ? missingBrand : 0;
-                        if (n <= 0) return null;
+                        const pending = BADGES[href];
+                        const n = pending ? { documentos: missingDocs, marca: missingBrand, bot: missingBot, incorporacion: missingIncorporacion }[pending.key] : 0;
+                        if (!pending || n <= 0) return null;
                         return (
                           <span
                             role="status"
-                            aria-label={href === "/admin/ajustes/marca" ? `Faltan ${n} elementos de marca` : `Faltan ${n} documentos`}
+                            aria-label={`Faltan ${n} ${pending.noun}`}
                             className="tgg-breathe relative ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
                           >
                             {n}

@@ -8,10 +8,13 @@ import { PLAN_LIMITS, renderMensaje, type IncorporacionPlan, type VencimientosDi
 const input =
   "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] hover:border-neutral-400 focus:border-neutral-900 focus:ring-3 focus:ring-neutral-900/10";
 
-function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
+function Field({ label, hint, error, required, children }: { label: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs font-medium text-neutral-600">{label}</span>
+      <span className="flex items-center gap-2 text-xs font-medium text-neutral-600">
+        {label}
+        {required && <span className="rounded-full bg-red-50 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-red-700">Obligatorio</span>}
+      </span>
       {children}
       {hint && !error && <span className="block text-xs text-neutral-500">{hint}</span>}
       {error && <span className="block text-xs text-red-600">{error}</span>}
@@ -58,10 +61,10 @@ export function IncorporacionForm({ defaultValues }: { defaultValues: Incorporac
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
       <section className="grid gap-4 sm:grid-cols-3">
-        <Field label="Alta de asociación ($)" hint="Se cobra una sola vez. Ej. 40000" error={errors.alta_monto}>
+        <Field label="Alta de asociación ($)" hint="Se cobra una sola vez. Ej. 40000" error={errors.alta_monto} required>
           <input className={input} inputMode="decimal" value={alta} onChange={(e) => setAlta(e.target.value)} />
         </Field>
-        <Field label="Expensa ($)" hint="Ej. 60000" error={errors.expensa_monto}>
+        <Field label="Expensa ($)" hint="Ej. 60000" error={errors.expensa_monto} required>
           <input className={input} inputMode="decimal" value={expensa} onChange={(e) => setExpensa(e.target.value)} />
         </Field>
         <Field label="Período de la expensa">
