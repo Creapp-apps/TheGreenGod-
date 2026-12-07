@@ -6,7 +6,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { financeErrorMessage, isIsoDate, parseAmount } from "@/lib/finanzas/rules";
 import { INCORPORACION_PLAN_KEY, isPlanConfigured, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
-import { BOARD_STEPS, canMove, dueAt, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
+import { BOARD_STEPS, CLOSED_STEPS, canMove, dueAt, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
 
 // Tablero de incorporación de socios. Todo va por getTenantDb con la ONG de la sesión; el permiso se pide ANTES de
 // tocar la base. El pago del alta usa el RPC con el cliente de sesión (valida can_finance() y created_by = auth.uid()),
@@ -43,22 +43,30 @@ export async function getBoardPlan(): Promise<IncorporacionPlan> {
   return readPlan(getTenantDb(tenantId));
 }
 
+const COLUMNS =
+  "id,step,lead_id,member_id,due_at,step_changed_at,assigned_to,alta_amount,notes,lead:leads!member_onboarding_lead_fk(contacts(display_name,phone))";
+const CLOSED_LIMIT = 50;
+
 export async function listBoard(): Promise<BoardCard[]> {
   const { tenantId } = await requirePermission("socios.editar");
-  const { data, error } = await getTenantDb(tenantId)
-    .from("member_onboarding")
-    .select(
-      "id,step,lead_id,member_id,due_at,step_changed_at,assigned_to,alta_amount,notes,lead:leads!member_onboarding_lead_fk(contacts(display_name,phone))",
-    )
-    .order("step_changed_at", { ascending: true })
-    .limit(500);
-  if (error) console.error("[incorporacion] listBoard falló", error);
+  const db = getTenantDb(tenantId);
+  // Las abiertas (las que se trabajan) se piden aparte de las cerradas: el historial no puede esconder tarjetas nuevas.
+  const [open, closed] = await Promise.all([
+    db.from("member_onboarding").select(COLUMNS).in("step", [...BOARD_STEPS]).order("step_changed_at", { ascending: true }).limit(500),
+    db.from("member_onboarding").select(COLUMNS).in("step", [...CLOSED_STEPS]).order("step_changed_at", { ascending: false }).limit(CLOSED_LIMIT),
+  ]);
+  if (open.error) console.error("[incorporacion] listBoard (abiertas) falló", open.error);
+  if (closed.error) console.error("[incorporacion] listBoard (cerradas) falló", closed.error);
   type Row = Omit<BoardCard, "name" | "phone" | "overdue" | "alta_amount"> & {
     alta_amount: number | string | null;
     lead: { contacts: { display_name: string | null; phone: string | null } | null } | null;
   };
+  const rows = [
+    ...((open.data ?? []) as unknown as Row[]).filter((r) => BOARD_STEPS.includes(r.step)),
+    ...((closed.data ?? []) as unknown as Row[]).filter((r) => CLOSED_STEPS.includes(r.step)),
+  ];
   const now = new Date();
-  return ((data ?? []) as unknown as Row[]).map((r) => ({
+  return rows.map((r) => ({
     id: r.id,
     step: r.step,
     lead_id: r.lead_id,

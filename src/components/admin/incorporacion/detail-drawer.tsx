@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, Copy, MessageCircle, Phone, X } from "lucide-react";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
-import { assignCard, updateNotes, type BoardCard } from "@/app/admin/incorporacion/actions";
+import { assignCard, moveCard, updateNotes, type BoardCard } from "@/app/admin/incorporacion/actions";
+import { moveErrorMessage } from "@/lib/incorporacion/messages";
 import { isPlanConfigured, renderMensaje, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
@@ -37,6 +38,8 @@ export function DetailDrawer({
   const [notes, setNotes] = useState(card.notes ?? "");
   const [assigned, setAssigned] = useState(card.assigned_to ?? "");
   const [copied, setCopied] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [reason, setReason] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [now] = useState(() => Date.now());
@@ -45,6 +48,8 @@ export function DetailDrawer({
   const mensaje = renderMensaje(plan, { nombre: firstName });
   const wa = whatsappUrl(card.phone, mensaje);
   const current = TIMELINE.indexOf(card.step);
+  // mismo criterio que canMove: se descarta hasta antes de cobrar el alta
+  const canDiscard = card.step === "por_contactar" || card.step === "contactada" || card.step === "condiciones_aceptadas";
 
   async function copy() {
     try {
@@ -62,6 +67,15 @@ export function DetailDrawer({
       const res = await updateNotes(card.id, notes);
       setStatus(res.ok ? "Notas guardadas." : "No pudimos guardar las notas.");
       if (res.ok) onChanged();
+    });
+  }
+
+  function discard(close: (after?: unknown) => void) {
+    setStatus(null);
+    start(async () => {
+      const res = await moveCard(card.id, "descartada", reason);
+      if (!res.ok) return setStatus(moveErrorMessage(res.error));
+      close(onChanged);
     });
   }
 
@@ -127,7 +141,7 @@ export function DetailDrawer({
                   Registrar el pago del alta
                 </button>
               ) : (
-                <p className="text-neutral-600">El alta la registra Presidencia o Tesorería desde Finanzas.</p>
+                <p className="text-neutral-600">Solo Presidencia puede registrar el alta.</p>
               )}
             </div>
           )}
@@ -197,6 +211,43 @@ export function DetailDrawer({
             <p role="status" className="text-sm text-neutral-600">
               {status}
             </p>
+          )}
+
+          {canDiscard && (
+            <section className="space-y-2 border-t border-neutral-100 pt-4">
+              {!discarding ? (
+                <button type="button" onClick={() => setDiscarding(true)} className="text-sm text-neutral-500 underline hover:text-neutral-900">
+                  No avanza: descartar
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-sm text-neutral-600">
+                    La tarjeta pasa a «Cerradas» y deja de figurar como vencida.
+                    {card.member_id ? " El socio queda como está: si no va a continuar, marcalo como inactivo desde su ficha." : ""}
+                  </p>
+                  <input
+                    className={input}
+                    placeholder="Motivo (opcional)"
+                    maxLength={300}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => discard(close)}
+                      className="rounded-md bg-red-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+                    >
+                      Descartar
+                    </button>
+                    <button type="button" onClick={() => setDiscarding(false)} className="rounded-md border border-neutral-200 px-3 py-2 text-sm">
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

@@ -789,6 +789,20 @@ begin
 end;
 $$;
 
+create or replace function public.quota_usage(p_tenant uuid)
+returns table (staff bigint, members bigint, storage_bytes bigint)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    (select count(*) from public.profiles p where p.tenant_id = p_tenant and p.active and p.role <> 'paciente'),
+    (select count(*) from public.members m where m.tenant_id = p_tenant and m.status = 'activo'),
+    (select coalesce(sum((o.metadata ->> 'size')::bigint), 0)::bigint
+       from storage.objects o where o.bucket_id <> 'platform-exports' and starts_with(o.name, p_tenant::text || '/'));
+$$;
+
 delete from supabase_migrations.schema_migrations where version = '0058';
 commit;
 ```

@@ -9,6 +9,7 @@
 --   - finance_register_member_payment (de 0030): al registrar la primera expensa de un socio en_alta lo pasa a activo
 --     y cierra su onboarding en 'activa'; además crea la categoría «Cuotas de socios» si la ONG no la tiene. El resto
 --     del cuerpo queda igual.
+--   - quota_usage (de 0049) cuenta también los socios en_alta para el cupo.
 --   - Los vencimientos por paso salen del plan de la ONG (business_settings, key incorporacion_plan); sin plan, 2 días.
 --
 -- RLS habilitada y forzada; tenant_isolation restrictiva (como 0051); tenant_id inmutable.
@@ -89,7 +90,23 @@ as $$
 begin
   if new.channel_source in ('web', 'asociacion')
      and new.contact_id is not null
+     -- quien ya es socio no abre incorporación
      and not exists (select 1 from public.members m where m.tenant_id = new.tenant_id and m.contact_id = new.contact_id)
+     -- un segundo formulario de la misma persona no duplica la tarjeta abierta
+     and not exists (
+       select 1
+         from public.member_onboarding o
+         join public.leads l on l.tenant_id = o.tenant_id and l.id = o.lead_id
+        where o.tenant_id = new.tenant_id and l.contact_id = new.contact_id
+          and o.step in ('por_contactar', 'contactada', 'condiciones_aceptadas', 'alta_pagada'))
+     -- la reserva de un turno desde la web también crea un lead 'web' (bookAppointmentCore, después del turno):
+     -- esa persona pidió una consulta, no asociarse
+     and not (
+       new.channel_source = 'web'
+       and exists (
+         select 1 from public.appointments a
+          where a.tenant_id = new.tenant_id and a.contact_id = new.contact_id
+            and a.created_at >= now() - interval '5 minutes'))
   then
     insert into public.member_onboarding (tenant_id, lead_id, step, due_at)
     values (new.tenant_id, new.id, 'por_contactar',
@@ -107,6 +124,22 @@ revoke all on function public.leads_open_onboarding() from anon, authenticated, 
 
 create trigger leads_open_onboarding_trg after insert on public.leads
   for each row execute function public.leads_open_onboarding();
+
+-- ---------- cupo de socios: quien está en alta ya ocupa un lugar ----------
+-- (0049 contaba solo 'activo': el cupo se podía superar convirtiendo muchos leads y activándolos después con la expensa)
+create or replace function public.quota_usage(p_tenant uuid)
+returns table (staff bigint, members bigint, storage_bytes bigint)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    (select count(*) from public.profiles p where p.tenant_id = p_tenant and p.active and p.role <> 'paciente'),
+    (select count(*) from public.members m where m.tenant_id = p_tenant and m.status in ('activo', 'en_alta')),
+    (select coalesce(sum((o.metadata ->> 'size')::bigint), 0)::bigint
+       from storage.objects o where o.bucket_id <> 'platform-exports' and starts_with(o.name, p_tenant::text || '/'));
+$$;
 
 -- ---------- RPC: pago del alta ----------
 create or replace function public.finance_register_member_alta(

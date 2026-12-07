@@ -23,7 +23,10 @@ export function canMove(from: OnboardingStep, to: OnboardingStep, planConfigured
   if (from === to) return { ok: false, reason: "salto_invalido" };
 
   if (to === "descartada") {
-    return from === "por_contactar" || from === "contactada" ? { ok: true } : { ok: false, reason: "salto_invalido" };
+    // hasta antes de cobrar el alta; con plata en caja ya no (un movimiento de caja no se deshace)
+    return from === "por_contactar" || from === "contactada" || from === "condiciones_aceptadas"
+      ? { ok: true }
+      : { ok: false, reason: "salto_invalido" };
   }
   if (to === "activa") return { ok: false, reason: "salto_invalido" };
 

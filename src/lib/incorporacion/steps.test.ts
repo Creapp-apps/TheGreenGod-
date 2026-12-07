@@ -30,10 +30,11 @@ describe("canMove", () => {
     expect(canMove("condiciones_aceptadas", "contactada", true)).toEqual({ ok: false, reason: "salto_invalido" });
   });
 
-  it("descartar solo antes de convertir", () => {
+  it("descartar hasta antes de cobrar el alta (con plata en caja ya no)", () => {
     expect(canMove("por_contactar", "descartada", true)).toEqual({ ok: true });
     expect(canMove("contactada", "descartada", true)).toEqual({ ok: true });
-    expect(canMove("condiciones_aceptadas", "descartada", true)).toEqual({ ok: false, reason: "salto_invalido" });
+    expect(canMove("condiciones_aceptadas", "descartada", true)).toEqual({ ok: true });
+    expect(canMove("alta_pagada", "descartada", true)).toEqual({ ok: false, reason: "salto_invalido" });
   });
 
   it("desde pasos cerrados no se mueve nada", () => {

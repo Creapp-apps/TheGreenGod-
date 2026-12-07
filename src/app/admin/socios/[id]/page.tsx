@@ -62,7 +62,7 @@ export default async function SocioDetallePage({
   }
   async function toggleStatus() {
     "use server";
-    const res = await setMemberStatus(id, m!.status === "activo" ? "inactivo" : "activo");
+    const res = await setMemberStatus(id, m!.status === "inactivo" ? "activo" : "inactivo");
     if (res === "cupo_socios") redirect(`/admin/socios/${id}?error=cupo_socios`);
   }
 
@@ -77,7 +77,6 @@ export default async function SocioDetallePage({
     canStartOnboarding = !onb.data && (pay.data ?? []).length === 0;
   }
 
-  const active = m.status === "activo";
   const canCreateCase = canProfile(profile, "expedientes.todos");
 
   const canClinical = canProfile(profile, "clinica.leer");
@@ -151,7 +150,7 @@ export default async function SocioDetallePage({
               {canEdit && (
                 <form action={toggleStatus}>
                   <button type="submit" className="w-full rounded-xl border border-neutral-200 px-3 py-2 text-sm transition hover:bg-neutral-50">
-                    {active ? "Marcar como inactivo" : "Marcar como activo"}
+                    {m.status === "inactivo" ? "Marcar como activo" : "Marcar como inactivo"}
                   </button>
                 </form>
               )}

@@ -215,6 +215,25 @@ describe("listBoard / assignCard", () => {
     expect(cards[0].phone).toBe("+5491100000009");
   });
 
+  test("las abiertas se piden sin tope práctico (500) y las cerradas aparte, las más recientes, con su propio límite", async () => {
+    results["member_onboarding.select"] = {
+      data: [
+        { id: "A", step: "contactada", lead_id: "L1", member_id: null, due_at: null, step_changed_at: "2026-12-01T00:00:00Z", assigned_to: null, alta_amount: null, notes: null, lead: null },
+        { id: "B", step: "activa", lead_id: "L2", member_id: "M2", due_at: null, step_changed_at: "2026-11-01T00:00:00Z", assigned_to: null, alta_amount: null, notes: null, lead: null },
+      ],
+    };
+    const cards = await listBoard();
+    const sel = ops("member_onboarding", "select");
+    expect(sel).toHaveLength(2);
+    const open = sel.find((c) => c.filters.some((f) => f[0] === "in" && (f[2] as string[]).includes("por_contactar")))!;
+    const closed = sel.find((c) => c.filters.some((f) => f[0] === "in" && (f[2] as string[]).includes("activa")))!;
+    expect(open.filters).toContainEqual(["limit", 500]);
+    expect(closed.filters).toContainEqual(["order", "step_changed_at", { ascending: false }]);
+    expect(closed.filters).toContainEqual(["limit", 50]);
+    // cada consulta aporta solo lo suyo: no se duplica aunque la base devuelva todo
+    expect(cards.map((c) => c.id).sort()).toEqual(["A", "B"]);
+  });
+
   test("assignCard rechaza a quien no es de la ONG", async () => {
     results["profiles.select"] = { data: null };
     expect(await assignCard("O1", UUID)).toEqual({ ok: false });

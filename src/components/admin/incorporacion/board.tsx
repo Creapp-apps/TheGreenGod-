@@ -80,7 +80,7 @@ export function Board({
     const verdict = canMove(card.step, to, planConfigured);
     if (!verdict.ok) return setMessage(moveErrorMessage(verdict.reason));
     if (verdict.needs === "pago_alta" && !canRegisterAlta) {
-      return setMessage("El alta la registra Presidencia o Tesorería desde Finanzas.");
+      return setMessage("Solo Presidencia puede registrar el alta, desde la ficha de la tarjeta.");
     }
 
     // convertir y cobrar tienen su propio diálogo: el servidor confirma que se puede y la tarjeta no se mueve todavía
