@@ -225,8 +225,8 @@ async function TabBody({
       : [];
   const pagos =
     tab === "cuotas"
-      ? (((await db.from("member_payments").select("id,period,amount,paid_on").eq("member_id", id).order("paid_on", { ascending: false }).limit(36)).data ??
-          []) as { id: string; period: string; amount: number; paid_on: string }[])
+      ? (((await db.from("member_payments").select("id,period,amount,credit_applied,paid_on").eq("member_id", id).order("paid_on", { ascending: false }).limit(36)).data ??
+          []) as { id: string; period: string; amount: number; credit_applied: number; paid_on: string }[])
       : [];
 
   if (tab === "clinica" || tab === "documentos") {
@@ -310,7 +310,12 @@ async function TabBody({
                       <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                         <span className="font-medium">{p.period}</span>
                         <span className="text-neutral-500">Pagado el {formatDate(p.paid_on)}</span>
-                        <span className="font-medium">{money(Number(p.amount))}</span>
+                        <span className="text-right font-medium">
+                          {money(Number(p.amount))}
+                          {Number(p.credit_applied) > 0 ? (
+                            <span className="block text-xs font-normal text-emerald-700">+ {money(Number(p.credit_applied))} de crédito del alta</span>
+                          ) : null}
+                        </span>
                       </li>
                     ))}
                   </ul>
