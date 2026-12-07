@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { sumAjustesPending } from "./ajustes-total";
 import { countMissingBotFaq, EMPTY_BOT_FAQ } from "@/lib/bot/faq-config";
+import { countMissingOrg, EMPTY_ORG } from "@/lib/org/settings";
 import { countMissingPlan, DEFAULT_PLAN } from "@/lib/incorporacion/plan";
 
 describe("sumAjustesPending", () => {
   test("el total suma documentos, marca y respuestas automáticas", () => {
-    expect(sumAjustesPending(13, 4)).toEqual({ docs: 13, brand: 4, bot: 0, incorporacion: 0, total: 17 });
-    expect(sumAjustesPending(1, 2, 4, 2).total).toBe(9);
+    expect(sumAjustesPending(13, 4)).toEqual({ docs: 13, brand: 4, bot: 0, incorporacion: 0, legal: 0, contacto: 0, total: 17 });
+    expect(sumAjustesPending(1, 2, { bot: 4, incorporacion: 2, legal: 3, contacto: 5 }).total).toBe(17);
   });
   test("sin pendientes", () => {
     expect(sumAjustesPending(0, 0).total).toBe(0);
@@ -19,6 +20,13 @@ describe("pendientes de respuestas automáticas", () => {
     expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, valores: "promo" })).toBe(4);
     expect(countMissingBotFaq({ consulta: "$1", gestion: "$2", cuota: "$3", valores: "", confianza: "Somos…" })).toBe(0);
     expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, consulta: "  " })).toBe(4);
+  });
+  test("datos legales y contacto: obligatorios por sección", () => {
+    expect(countMissingOrg(EMPTY_ORG, "legal")).toBe(3);
+    expect(countMissingOrg(EMPTY_ORG, "contacto")).toBe(5);
+    expect(countMissingOrg({ ...EMPTY_ORG, legal_name: "X", cuit: "20-12345678-5" }, "legal")).toBe(2);
+    const full = { ...EMPTY_ORG, legal_name: "X", cuit: "20-12345678-6", reprocann_registration: "R", legal_address: "a", city: "c", province: "p", contact_email: "a@b.com", contact_phone: "1" };
+    expect(countMissingOrg(full, "legal") + countMissingOrg(full, "contacto")).toBe(0);
   });
   test("incorporación: alta y expensa", () => {
     expect(countMissingPlan(DEFAULT_PLAN)).toBe(2);

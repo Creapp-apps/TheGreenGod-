@@ -20,7 +20,7 @@ export default async function AjustesPage() {
       <div>
         <h2 className="text-base font-semibold">Datos legales</h2>
         <p className="text-sm text-neutral-500">
-          Razón social, CUIT y registro REPROCANN. Se usan en los documentos que genera la plataforma,
+          Razón social, CUIT y registro REPROCANN: son obligatorios. Se usan en los documentos que genera la plataforma,
           como la declaración jurada del paciente.
         </p>
       </div>

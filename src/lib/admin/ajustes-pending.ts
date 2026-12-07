@@ -3,6 +3,7 @@ import { countMissingBrandAssets } from "@/lib/brand/missing-assets";
 import { sumAjustesPending, type AjustesPending } from "./ajustes-total";
 import { countMissingOrgDocs } from "@/lib/org/documents-status";
 import { BOT_FAQ_KEY, countMissingBotFaq, parseBotFaq } from "@/lib/bot/faq-config";
+import { ORG_SETTINGS_KEY, countMissingOrg, parseOrg } from "@/lib/org/settings";
 import { INCORPORACION_PLAN_KEY, countMissingPlan, parsePlan } from "@/lib/incorporacion/plan";
 
 type SettingsReader = {
@@ -12,8 +13,8 @@ type SettingsReader = {
 };
 
 /**
- * Pendientes de Ajustes de la ONG: documentos, marca y las respuestas automáticas del bot (consultas del bot e
- * incorporación de socios). Única fuente del menú y del sub-menú.
+ * Pendientes de Ajustes de la ONG: documentos, marca, datos legales, contacto y las respuestas automáticas del bot
+ * (consultas del bot e incorporación de socios). Única fuente del menú y del sub-menú.
  */
 export async function getAjustesPending(db: unknown, tenantId: string, isAdmin: boolean): Promise<AjustesPending> {
   if (!isAdmin) return sumAjustesPending(0, 0);
@@ -28,16 +29,23 @@ export async function getAjustesPending(db: unknown, tenantId: string, isAdmin: 
   // Sin lectura (error de red): se cuenta como 0 para no mostrar un número falso.
   let bot = 0;
   let incorporacion = 0;
+  let legal = 0;
+  let contacto = 0;
   try {
-    const { data, error } = await (db as SettingsReader).from("business_settings").select("key,value").in("key", [BOT_FAQ_KEY, INCORPORACION_PLAN_KEY]);
+    const { data, error } = await (db as SettingsReader).from("business_settings").select("key,value").in("key", [BOT_FAQ_KEY, INCORPORACION_PLAN_KEY, ORG_SETTINGS_KEY]);
     if (!error) {
       const byKey = new Map((data ?? []).map((r) => [r.key, r.value]));
       bot = countMissingBotFaq(parseBotFaq(byKey.get(BOT_FAQ_KEY)));
       incorporacion = countMissingPlan(parsePlan(byKey.get(INCORPORACION_PLAN_KEY)));
+      const org = parseOrg(byKey.get(ORG_SETTINGS_KEY));
+      legal = countMissingOrg(org, "legal");
+      contacto = countMissingOrg(org, "contacto");
     }
   } catch {
     bot = 0;
     incorporacion = 0;
+    legal = 0;
+    contacto = 0;
   }
-  return sumAjustesPending(docs, brand, bot, incorporacion);
+  return sumAjustesPending(docs, brand, { bot, incorporacion, legal, contacto });
 }

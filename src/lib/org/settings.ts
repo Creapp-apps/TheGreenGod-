@@ -55,14 +55,14 @@ export function isValidCuit(raw: string): boolean {
   return dv === Number(d[10]);
 }
 
-export const orgSchema = z.object({
-  legal_name: z.preprocess(emptyToNull, z.string().max(200).nullable()).refine((v) => v !== null, "Ingresá la razón social."),
+/** Solo el formato de cada campo; qué es obligatorio lo decide cada sección (orgSchemaFor). */
+const orgBase = z.object({
+  legal_name: optText,
   display_name: optText,
   cuit: z
     .preprocess(emptyToNull, z.string().nullable())
-    .refine((v) => v !== null, "Ingresá el CUIT.")
     .refine((v) => v === null || isValidCuit(v), "El CUIT no es válido."),
-  /** N° de inscripción de la ONG ante REPROCANN. Opcional: si está, figura en la DJ. */
+  /** N° de inscripción de la ONG ante REPROCANN: figura en la declaración jurada del paciente. */
   reprocann_registration: optText,
   legal_address: optText,
   city: optText,
@@ -75,9 +75,38 @@ export const orgSchema = z.object({
   show_phone: z.boolean().default(true),
 });
 
-export type OrgSettingsInput = z.input<typeof orgSchema>;
-/** Salida validada del formulario (razón social y CUIT ya son obligatorios). */
-export type OrgFormOutput = z.output<typeof orgSchema>;
+export type OrgSection = "legal" | "contacto";
+
+/** Qué tiene que completar la ONG en cada pantalla (alimenta los «Obligatorio» y el badge del menú). */
+export const ORG_REQUIRED: Record<OrgSection, readonly (keyof OrgSettings)[]> = {
+  legal: ["legal_name", "cuit", "reprocann_registration"],
+  contacto: ["legal_address", "city", "province", "contact_email", "contact_phone"],
+};
+
+const REQUIRED_MESSAGES: Partial<Record<keyof OrgSettings, string>> = {
+  legal_name: "Ingresá la razón social.",
+  cuit: "Ingresá el CUIT.",
+  reprocann_registration: "Ingresá el N° de inscripción REPROCANN.",
+};
+
+const requireKeys = (keys: readonly (keyof OrgSettings)[]) =>
+  (data: Record<string, unknown>, ctx: z.RefinementCtx) => {
+    for (const k of keys) {
+      if (data[k] === null || data[k] === undefined) {
+        ctx.addIssue({ code: "custom", path: [k], message: REQUIRED_MESSAGES[k] ?? "Este dato es obligatorio." });
+      }
+    }
+  };
+
+/** Esquema de una pantalla: formato de todo + obligatorios de esa sección (no de la otra, para no trabar el guardado). */
+export const orgSchemaFor = (section: OrgSection) => orgBase.superRefine(requireKeys(ORG_REQUIRED[section]));
+
+/** Esquema histórico: razón social y CUIT (los mínimos para emitir documentos). */
+export const orgSchema = orgBase.superRefine(requireKeys(["legal_name", "cuit"]));
+
+export type OrgSettingsInput = z.input<typeof orgBase>;
+/** Salida validada del formulario. */
+export type OrgFormOutput = z.output<typeof orgBase>;
 /** Lo que está guardado: todo opcional (puede no haberse configurado todavía). */
 export type OrgSettings = {
   legal_name: string | null;
@@ -129,6 +158,14 @@ export function parseOrg(value: unknown): OrgSettings {
     show_email: v.show_email !== false,
     show_phone: v.show_phone !== false,
   };
+}
+
+/** Cantidad de datos obligatorios de una sección que faltan (badge del menú de Ajustes). */
+export function countMissingOrg(o: OrgSettings, section: OrgSection): number {
+  return ORG_REQUIRED[section].filter((k) => {
+    const v = o[k];
+    return v === null || v === undefined || v === "" || (k === "cuit" && !isValidCuit(String(v)));
+  }).length;
 }
 
 /** Los datos mínimos para poder emitir documentos legales. */

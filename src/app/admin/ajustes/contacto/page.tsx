@@ -10,7 +10,7 @@ export default async function ContactoPage() {
       <div>
         <h2 className="text-base font-semibold">Contacto y pie de página</h2>
         <p className="text-sm text-neutral-500">
-          Cómo te encuentra la gente: domicilio, email y teléfono. Elegí cuáles se muestran en el sitio público.
+          Cómo te encuentra la gente: domicilio, email y teléfono, todos obligatorios. Elegí cuáles se muestran en el sitio público.
         </p>
       </div>
       <OrgForm defaultValues={org} section="contacto" />

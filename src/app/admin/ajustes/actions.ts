@@ -7,8 +7,9 @@ import { createServerClient } from "@/lib/supabase/server";
 import {
   formatCuit,
   ORG_SETTINGS_KEY,
-  orgSchema,
+  orgSchemaFor,
   parseOrg,
+  type OrgSection,
   type OrgSettings,
   type OrgSettingsInput,
 } from "@/lib/org/settings";
@@ -27,10 +28,11 @@ export async function getOrgSettings(): Promise<OrgSettings> {
 
 export async function saveOrgSettings(
   input: OrgSettingsInput,
+  section: OrgSection,
 ): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
   const { tenantId } = await requirePermission("ajustes");
 
-  const parsed = orgSchema.safeParse(input);
+  const parsed = orgSchemaFor(section).safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
     for (const issue of parsed.error.issues) {

@@ -440,7 +440,7 @@ Object.assign(IDOR_CASES, {
   },
   [`${AJ}/actions.ts#saveOrgSettings`]: {
     kind: "no-id",
-    run: run("sos", async (h) => (await ajustes()).saveOrgSettings({ ...ORG_AJ, ...spoofB(h) } as never)),
+    run: run("sos", async (h) => (await ajustes()).saveOrgSettings({ ...ORG_AJ, reprocann_registration: "REG-AJ", ...spoofB(h) } as never, "legal")),
     assertScopedToA: async (h) => {
       if (JSON.stringify(last.sos) !== JSON.stringify({ ok: true })) fail("saveOrgSettings", last.sos);
       const { ORG_SETTINGS_KEY } = await import("@/lib/org/settings");

@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/admin/ui/checkbox";
 import { CuitInput } from "@/components/admin/ui/cuit-input";
 import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { saveOrgSettings } from "@/app/admin/ajustes/actions";
-import { orgSchema, type OrgFormOutput, type OrgSettings, type OrgSettingsInput } from "@/lib/org/settings";
+import { orgSchemaFor, type OrgFormOutput, type OrgSettings, type OrgSettingsInput } from "@/lib/org/settings";
 
 const input =
   "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] hover:border-neutral-400 focus:border-neutral-900 focus:ring-3 focus:ring-neutral-900/10";
@@ -29,9 +29,9 @@ function Field({
 }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs font-medium text-neutral-600">
+      <span className="flex items-center gap-2 text-xs font-medium text-neutral-600">
         {label}
-        {required && " *"}
+        {required && <span className="rounded-full bg-red-50 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-red-700">Obligatorio</span>}
       </span>
       {children}
       {hint && !error && <span className="block text-xs text-neutral-500">{hint}</span>}
@@ -42,8 +42,8 @@ function Field({
 
 // Un solo documento de datos de la ONG, editado en dos pantallas: "legal" muestra los datos
 // legales y "contacto" el contacto y el pie. Los campos de la otra sección conservan su valor
-// y se guardan igual (saveOrgSettings escribe el documento completo).
-const LEGAL_FIELDS = ["legal_name", "display_name", "cuit", "reprocann_registration"] as const;
+// y se guardan igual (saveOrgSettings escribe el documento completo). Cada pantalla exige solo
+// sus propios obligatorios (ORG_REQUIRED), así una no traba el guardado de la otra.
 
 export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings; section: "legal" | "contacto" }) {
   const router = useRouter();
@@ -56,7 +56,7 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
     setError,
     formState: { errors, isSubmitting },
   } = useForm<OrgSettingsInput, unknown, OrgFormOutput>({
-    resolver: zodResolver(orgSchema),
+    resolver: zodResolver(orgSchemaFor(section)),
     defaultValues: {
       legal_name: defaultValues.legal_name ?? "",
       display_name: defaultValues.display_name ?? "",
@@ -76,7 +76,7 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
   const submit = handleSubmit(async (values) => {
     setServerError(null);
     setSaved(false);
-    const res = await saveOrgSettings(values);
+    const res = await saveOrgSettings(values, section);
     if (res.ok) {
       setSaved(true);
       router.refresh();
@@ -87,14 +87,7 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
         setError(k as keyof OrgSettingsInput, { message });
       }
     }
-    const hiddenInvalid = section === "contacto" && res.fieldErrors && LEGAL_FIELDS.some((k) => res.fieldErrors?.[k]);
-    setServerError(
-      res.error === "error_guardar"
-        ? "No pudimos guardar. Probá de nuevo."
-        : hiddenInvalid
-          ? "Faltan datos legales obligatorios (razón social o CUIT). Completalos en «Datos legales»."
-          : null,
-    );
+    setServerError(res.error === "error_guardar" ? "No pudimos guardar. Probá de nuevo." : null);
   });
 
   return (
@@ -119,7 +112,8 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
         </Field>
         <Field
           label="N° de inscripción REPROCANN"
-          hint="Opcional. Si lo cargás, figura en la declaración jurada del paciente."
+          hint="Figura en la declaración jurada del paciente."
+          required
           error={errors.reprocann_registration?.message}
         >
           <input className={input} {...register("reprocann_registration")} />
@@ -135,19 +129,19 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
       ) : (
       <>
       <section className="grid gap-4 sm:grid-cols-2">
-        <Field label="Domicilio legal" error={errors.legal_address?.message}>
+        <Field label="Domicilio legal" required error={errors.legal_address?.message}>
           <input className={input} {...register("legal_address")} />
         </Field>
-        <Field label="Ciudad" error={errors.city?.message}>
+        <Field label="Ciudad" required error={errors.city?.message}>
           <input className={input} {...register("city")} />
         </Field>
-        <Field label="Provincia" error={errors.province?.message}>
+        <Field label="Provincia" required error={errors.province?.message}>
           <input className={input} {...register("province")} />
         </Field>
-        <Field label="Email de contacto" error={errors.contact_email?.message}>
+        <Field label="Email de contacto" required error={errors.contact_email?.message}>
           <input type="email" className={input} {...register("contact_email")} />
         </Field>
-        <Field label="Teléfono de contacto" error={errors.contact_phone?.message}>
+        <Field label="Teléfono de contacto" required error={errors.contact_phone?.message}>
           <input className={input} inputMode="tel" {...register("contact_phone")} />
         </Field>
       </section>
