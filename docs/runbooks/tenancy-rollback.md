@@ -3053,3 +3053,107 @@ drop table public.tenants;
 delete from supabase_migrations.schema_migrations where version = '0026';
 commit;
 ```
+
+### 0060: crédito automático del alta
+
+**Antes de correr este bloque:** primero revertí el código (el cobro de expensas con crédito). Si hay pagos cubiertos solo con crédito (sin movimiento de caja), el bloque se detiene: esos pagos no se pueden representar sin la columna `credit_applied`; revisalos y decidí qué hacer con ellos antes de reintentar. El crédito consumido vuelve a figurar como no usado al borrar `alta_credit_used`; en los pagos con crédito parcial, el monto de caja queda como estaba.
+
+```sql rollback-0060
+begin;
+
+do $$
+begin
+  if exists (select 1 from public.member_payments where movement_id is null) then
+    raise exception 'hay pagos cubiertos solo con crédito del alta: revisalos antes de volver atrás';
+  end if;
+end $$;
+
+create or replace function public.finance_register_member_payment(
+  p_member_id uuid,
+  p_period text,
+  p_account uuid,
+  p_amount numeric,
+  p_paid_on date,
+  p_note text
+)
+returns uuid
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_tenant   uuid := public.current_tenant_id();
+  v_cat      uuid;
+  v_mov      uuid;
+  v_paid_on  date := coalesce(p_paid_on, current_date);
+  v_due      date;
+  v_new_due  date;
+begin
+  if v_tenant is null then
+    raise exception 'tenant_requerido' using errcode = '42501';
+  end if;
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+  if p_period !~ '^\d{4}-(0[1-9]|1[0-2])$' then
+    raise exception 'invalid_period' using errcode = 'P0001';
+  end if;
+
+  select next_due_date into v_due from public.members
+   where id = p_member_id and tenant_id = v_tenant
+   for update;
+  if not found then
+    raise exception 'member_not_found' using errcode = 'P0002';
+  end if;
+
+  if not exists (select 1 from public.finance_accounts where id = p_account and tenant_id = v_tenant) then
+    raise exception 'account_not_found' using errcode = 'P0002';
+  end if;
+
+  -- Las ONG nuevas no siembran categorías de Finanzas: se crea la de cuotas si falta (sin ella el insert falla).
+  insert into public.finance_categories (tenant_id, name, kind, system)
+  values (v_tenant, 'Cuotas de socios', 'ingreso', true)
+  on conflict do nothing;
+  select id into v_cat from public.finance_categories
+   where tenant_id = v_tenant and kind = 'ingreso' and name = 'Cuotas de socios';
+
+  insert into public.finance_movements (tenant_id, account_id, kind, amount, category_id, occurred_on, description, member_id, created_by)
+  values (v_tenant, p_account, 'ingreso', p_amount, v_cat, v_paid_on, coalesce(nullif(p_note, ''), 'Cuota ' || p_period), p_member_id, auth.uid())
+  returning id into v_mov;
+
+  insert into public.member_payments (tenant_id, member_id, period, amount, movement_id, paid_on, created_by)
+  values (v_tenant, p_member_id, p_period, p_amount, v_mov, v_paid_on, auth.uid());
+
+  -- Próximo vencimiento: primer día del mes siguiente al período, conservando el día
+  -- del vencimiento actual (tope 28). Solo avanza; cargar un mes viejo no lo retrasa.
+  v_new_due := (to_date(p_period || '-01', 'YYYY-MM-DD') + interval '1 month')::date
+               + (least(coalesce(extract(day from v_due)::int, 1), 28) - 1);
+
+  update public.members
+     set last_payment_at = greatest(coalesce(last_payment_at, 'epoch'::timestamptz), v_paid_on::timestamptz),
+         next_due_date   = case when v_due is null or v_new_due > v_due then v_new_due else v_due end,
+         status          = case when status = 'en_alta' then 'activo' else status end
+   where id = p_member_id and tenant_id = v_tenant;
+
+  -- Primera expensa de un socio en incorporación: se cierra el onboarding.
+  update public.member_onboarding
+     set step = 'activa', step_changed_at = now(), due_at = null
+   where tenant_id = v_tenant and member_id = p_member_id and step in ('condiciones_aceptadas', 'alta_pagada');
+
+  return v_mov;
+end;
+$$;
+
+alter table public.member_onboarding drop constraint member_onboarding_credit_used_check;
+alter table public.member_onboarding drop column alta_credit_used;
+alter table public.member_payments drop constraint member_payments_amount_check;
+alter table public.member_payments drop column credit_applied;
+alter table public.member_payments add constraint member_payments_amount_check check (amount > 0);
+alter table public.member_payments alter column movement_id set not null;
+
+delete from supabase_migrations.schema_migrations where version = '0060';
+
+commit;
+```
