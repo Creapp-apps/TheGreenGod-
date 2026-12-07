@@ -185,6 +185,111 @@ describe("convertLeadToMember", () => {
   });
 });
 
+describe("convertLeadToMember → incorporación", () => {
+  const plan = {
+    value: { alta_monto: 40000, expensa_monto: 60000, expensa_periodo: "mensual", alta_descontable: true },
+  };
+  const leadNuevo = { data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null } };
+  const conPlan = () => {
+    results["business_settings.select"] = { data: plan };
+    results["member_payments.select"] = { data: [] };
+  };
+
+  test("con tarjeta en contactada y plan configurado la deja en condiciones_aceptadas y el socio en en_alta", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "contactada" } };
+    conPlan();
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M1" });
+
+    const onb = ops("member_onboarding", "update")[0];
+    expect(onb.payload).toMatchObject({
+      step: "condiciones_aceptadas",
+      member_id: "M1",
+      alta_amount: 40000,
+      terms_snapshot: { alta_monto: 40000, expensa_monto: 60000, alta_descontable: true },
+    });
+    expect((onb.payload as { terms_accepted_at: string }).terms_accepted_at).toBeTruthy();
+    expect(onb.filters).toContainEqual(["eq", "lead_id", "L1"]);
+    expect(onb.filters).toContainEqual(["eq", "step", "contactada"]);
+
+    const mem = ops("members", "update")[0];
+    expect(mem.payload).toEqual({ status: "en_alta", fee_amount: 60000, fee_period: "mensual" });
+    expect(mem.filters).toContainEqual(["eq", "id", "M1"]);
+  });
+
+  test("sin tarjeta para ese lead (otro canal) el socio queda como hoy", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    results["member_onboarding.select"] = { data: null };
+    conPlan();
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M1" });
+    expect(ops("member_onboarding", "update")).toHaveLength(0);
+    expect(ops("members", "update")).toHaveLength(0);
+  });
+
+  test("con el plan sin configurar solo vincula el socio a la tarjeta: no cambia el paso ni el estado", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "contactada" } };
+    results["business_settings.select"] = { data: null };
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M1" });
+    expect(ops("member_onboarding", "update")[0].payload).toEqual({ member_id: "M1" });
+    expect(ops("members", "update")).toHaveLength(0);
+  });
+
+  test("ya convertido antes (caso Micaela): avanza la tarjeta en contactada sin tocar el lead ni crear otro socio", async () => {
+    results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "socio", converted_member_id: "M9" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "contactada" } };
+    conPlan();
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M9", alreadyConverted: true });
+    expect(ops("members", "insert")).toHaveLength(0);
+    expect(ops("leads", "update")).toHaveLength(0);
+    expect(ops("member_onboarding", "update")[0].payload).toMatchObject({ step: "condiciones_aceptadas", member_id: "M9" });
+    expect(ops("members", "update")[0].payload).toMatchObject({ status: "en_alta" });
+  });
+
+  test("reintento con la tarjeta ya en condiciones_aceptadas no la escribe de nuevo ni retrocede", async () => {
+    results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "socio", converted_member_id: "M9" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "condiciones_aceptadas" } };
+    conPlan();
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M9", alreadyConverted: true });
+    expect(ops("member_onboarding", "update")).toHaveLength(0);
+    expect(ops("members", "update")).toHaveLength(0);
+  });
+
+  test("un socio que ya pagó una expensa no baja a en_alta", async () => {
+    results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "socio", converted_member_id: "M9" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "contactada" } };
+    results["business_settings.select"] = { data: plan };
+    results["member_payments.select"] = { data: [{ id: "P1" }] };
+    await convertLeadToMember("L1", base);
+    expect(ops("members", "update")).toHaveLength(0);
+  });
+
+  test("si falla el update de la tarjeta la conversión sigue ok con el socio creado", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "contactada" } };
+    results["member_onboarding.update"] = { error: { message: "boom" } };
+    conPlan();
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M1" });
+  });
+
+  test("self-healing: el member ya creado desde este lead también avanza la tarjeta", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: { id: "M1", source_lead_id: "L1" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "contactada" } };
+    conPlan();
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M1", alreadyConverted: true });
+    expect(ops("member_onboarding", "update")[0].payload).toMatchObject({ step: "condiciones_aceptadas", member_id: "M1" });
+  });
+});
+
 describe("getConvertPrefill", () => {
   test("lee contacto del lead", async () => {
     results["leads.select"] = {

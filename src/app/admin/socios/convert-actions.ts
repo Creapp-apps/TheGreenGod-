@@ -2,10 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
-import { getTenantDb } from "@/lib/tenant/db";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import type { Database } from "@/types/database.types";
 import { canConvertLead } from "@/lib/socios/rules";
+import { INCORPORACION_PLAN_KEY, isPlanConfigured, parsePlan } from "@/lib/incorporacion/plan";
+import { dueAt } from "@/lib/incorporacion/steps";
 import {
   memberErrorCode,
   pickMemberInput,
@@ -22,6 +24,56 @@ type ConvertResult = {
   error?: string;
   alreadyConverted?: boolean;
 };
+
+// Incorporación de socios (0058): si el lead tiene tarjeta en por_contactar/contactada, la conversión es el paso
+// «condiciones aceptadas». Best effort: el socio ya existe, un error acá se loguea y no cambia el resultado.
+// Un lead sin tarjeta (otro canal) o con la tarjeta más adelantada queda exactamente como antes.
+async function advanceOnboarding(supabase: TenantDb, leadId: string, memberId: string): Promise<void> {
+  try {
+    const { data: row } = await supabase.from("member_onboarding").select("id,step").eq("lead_id", leadId).maybeSingle();
+    const step = (row as { step: string } | null)?.step;
+    if (step !== "por_contactar" && step !== "contactada") return;
+
+    const { data: planRow } = await supabase.from("business_settings").select("value").eq("key", INCORPORACION_PLAN_KEY).maybeSingle();
+    const plan = parsePlan((planRow as { value?: unknown } | null)?.value);
+
+    // Sin plan no hay condiciones que dejar asentadas: solo se vincula el socio y la tarjeta sigue donde estaba.
+    if (!isPlanConfigured(plan)) {
+      await supabase.from("member_onboarding").update({ member_id: memberId }).eq("lead_id", leadId);
+      return;
+    }
+
+    const now = new Date();
+    const { error } = await supabase
+      .from("member_onboarding")
+      .update({
+        step: "condiciones_aceptadas",
+        step_changed_at: now.toISOString(),
+        due_at: dueAt("condiciones_aceptadas", plan, now)?.toISOString() ?? null,
+        member_id: memberId,
+        terms_accepted_at: now.toISOString(),
+        terms_snapshot: plan,
+        alta_amount: plan.alta_monto,
+      } as never)
+      .eq("lead_id", leadId)
+      .eq("step", step);
+    if (error) {
+      console.error("[incorporacion] advanceOnboarding: update de la tarjeta falló", error);
+      return;
+    }
+
+    // Un socio que ya pagó una expensa no baja a en_alta.
+    const { data: payments } = await supabase.from("member_payments").select("id").eq("member_id", memberId).limit(1);
+    if (payments && payments.length > 0) return;
+    const { error: memberError } = await supabase
+      .from("members")
+      .update({ status: "en_alta", fee_amount: plan.expensa_monto, fee_period: plan.expensa_periodo })
+      .eq("id", memberId);
+    if (memberError) console.error("[incorporacion] advanceOnboarding: update del socio falló", memberError);
+  } catch (e) {
+    console.error("[incorporacion] advanceOnboarding falló", e);
+  }
+}
 
 export async function convertLeadToMember(
   leadId: string,
@@ -46,6 +98,8 @@ export async function convertLeadToMember(
 
   if (!canConvertLead(lead)) {
     if (!lead.converted_member_id) return { ok: false, error: "error" };
+    await advanceOnboarding(supabase, leadId, lead.converted_member_id);
+    revalidatePath("/admin/incorporacion");
     return {
       ok: true,
       memberId: lead.converted_member_id,
@@ -91,7 +145,9 @@ export async function convertLeadToMember(
     if (healError) {
       return { ok: false, memberId: existing.id, error: "lead_update_error" };
     }
+    await advanceOnboarding(supabase, leadId, existing.id);
     revalidatePath("/admin/socios");
+    revalidatePath("/admin/incorporacion");
     revalidatePath("/admin");
     return { ok: true, memberId: existing.id, alreadyConverted: true };
   }
@@ -136,7 +192,9 @@ export async function convertLeadToMember(
     .eq("id", leadId);
   if (leadError) return { ok: false, memberId, error: "lead_update_error" };
 
+  await advanceOnboarding(supabase, leadId, memberId);
   revalidatePath("/admin/socios");
+  revalidatePath("/admin/incorporacion");
   revalidatePath("/admin");
   return { ok: true, memberId };
 }
