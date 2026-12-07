@@ -5,6 +5,8 @@ import { getAjustesPending } from "@/lib/admin/ajustes-pending";
 import { getVerifiedProfile } from "@/lib/auth/roles";
 import { getProfilePending } from "@/lib/clinica/profile-pending";
 import { visibleCounts } from "@/components/admin/nav-config";
+import { can } from "@/lib/auth/permissions";
+import { countOverdue } from "@/lib/incorporacion/overdue";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,9 @@ export async function GET() {
   // Ajustes suma todos los indicadores de su sub-menú (documentos + marca).
   const ajustes = (await getAjustesPending(db, profile.tenantId, role === "presidente")).total;
   const configuracion = (await getProfilePending(profile)).total;
-  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes, configuracion }), {
+  // Solo quien ve Incorporación paga la consulta; visibleCounts deja en 0 al resto.
+  const incorporacion = can(role, "socios.editar") ? await countOverdue(profile.tenantId) : 0;
+  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes, configuracion, incorporacion }), {
     headers: { "Cache-Control": "no-store" },
   });
 }

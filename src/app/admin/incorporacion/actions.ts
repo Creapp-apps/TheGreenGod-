@@ -6,6 +6,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { financeErrorMessage, isIsoDate, parseAmount } from "@/lib/finanzas/rules";
 import { INCORPORACION_PLAN_KEY, isPlanConfigured, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
+import { countOverdue } from "@/lib/incorporacion/overdue";
 import { BOARD_STEPS, CLOSED_STEPS, canMove, dueAt, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
 
 // Tablero de incorporación de socios. Todo va por getTenantDb con la ONG de la sesión; el permiso se pide ANTES de
@@ -216,12 +217,5 @@ export async function listAssignees(): Promise<{ id: string; full_name: string |
 /** Cantidad de tarjetas del tablero con el vencimiento pasado (aviso del Panorama). */
 export async function countOverdueCards(): Promise<number> {
   const { tenantId } = await requirePermission("socios.editar");
-  const { data, error } = await getTenantDb(tenantId)
-    .from("member_onboarding")
-    .select("step,due_at")
-    .in("step", [...BOARD_STEPS])
-    .limit(500);
-  if (error) console.error("[incorporacion] countOverdueCards falló", error);
-  const now = new Date();
-  return ((data ?? []) as { step: OnboardingStep; due_at: string | null }[]).filter((r) => isOverdue(r, now)).length;
+  return countOverdue(tenantId);
 }

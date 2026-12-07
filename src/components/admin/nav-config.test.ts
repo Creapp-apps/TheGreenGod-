@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { navHrefs, visibleCounts } from "./nav-config";
+import { navFor, navHrefs, visibleCounts } from "./nav-config";
 
 describe("navHrefs", () => {
   test("presidente ve todo", () => {
@@ -57,14 +57,18 @@ describe("Médicos sin ítem propio", () => {
 });
 
 describe("visibleCounts", () => {
-  const all = { bandeja: 3, turnos: 2, expedientes: 4, ajustes: 1, configuracion: 5 };
+  const all = { bandeja: 3, turnos: 2, expedientes: 4, ajustes: 1, configuracion: 5, incorporacion: 6 };
   test("médico no ve contadores de gestión, solo los pendientes de su perfil", () => {
-    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 0, expedientes: 0, ajustes: 0, configuracion: 5 });
+    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 0, expedientes: 0, ajustes: 0, configuracion: 5, incorporacion: 0 });
   });
   test("administración ve bandeja, turnos y expedientes, no documentos", () => {
-    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, ajustes: 0, configuracion: 0 });
+    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, ajustes: 0, configuracion: 0, incorporacion: 6 });
   });
   test("presidente ve todo menos los pendientes de perfil de médico", () => {
     expect(visibleCounts("presidente", all)).toEqual({ ...all, configuracion: 0 });
+  });
+  test("el ítem Incorporación lleva su contador", () => {
+    const item = navFor("presidente").flatMap((g) => g.items).find((i) => i.href === "/admin/incorporacion");
+    expect(item?.badge).toBe("incorporacion");
   });
 });

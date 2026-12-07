@@ -33,7 +33,7 @@ const SECTIONS: Section[] = [
     label: "Club",
     entries: [
       { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/socios", label: "Socios", icon: "socios" } },
-      { rule: "socios.editar", item: { href: "/admin/incorporacion", label: "Incorporación", icon: "incorporacion" } },
+      { rule: "socios.editar", item: { href: "/admin/incorporacion", label: "Incorporación", icon: "incorporacion", badge: "incorporacion" } },
       { rule: "catalogo", item: { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo" } },
     ],
   },
@@ -62,7 +62,7 @@ export function navFor(role: Role): NavGroup[] {
 
 export const navHrefs = (role: Role): string[] => navFor(role).flatMap((g) => g.items.map((i) => i.href));
 
-type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes: number; configuracion?: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes: number; configuracion?: number; incorporacion?: number };
 
 /** Contadores del menú que el rol puede ver (los demás van en 0). */
 export function visibleCounts(role: Role, c: Counts): Counts {
@@ -72,5 +72,6 @@ export function visibleCounts(role: Role, c: Counts): Counts {
     expedientes: can(role, "expedientes.todos") ? c.expedientes : 0,
     ajustes: can(role, "ajustes") ? c.ajustes : 0,
     configuracion: can(role, "clinica.escribir") ? (c.configuracion ?? 0) : 0,
+    incorporacion: can(role, "socios.editar") ? (c.incorporacion ?? 0) : 0,
   };
 }

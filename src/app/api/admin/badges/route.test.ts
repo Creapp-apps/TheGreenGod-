@@ -38,6 +38,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/admin/summary", () => ({ getNavCounts: async () => ({ bandeja: 3, turnos: 2, expedientes: 1 }) }));
+const overdue = vi.hoisted(() => vi.fn(async (_tenant: string) => 7));
+vi.mock("@/lib/incorporacion/overdue", () => ({ countOverdue: overdue }));
 vi.mock("@/lib/org/documents-status", () => ({ countMissingOrgDocs: async () => 4 }));
 
 import { GET } from "./route";
@@ -48,6 +50,7 @@ beforeEach(() => {
   state.role = "presidente";
   signOut.mockClear();
   profilesQuery.mockClear();
+  overdue.mockClear();
 });
 
 describe("GET /api/admin/badges", () => {
@@ -74,5 +77,16 @@ describe("GET /api/admin/badges", () => {
   test("sin perfil → 401", async () => {
     state.role = null;
     expect((await GET()).status).toBe(401);
+  });
+  test("trae las incorporaciones vencidas de la ONG del pedido para quien las ve", async () => {
+    const body = await (await GET()).json();
+    expect(body.incorporacion).toBe(7);
+    expect(overdue).toHaveBeenCalledWith(A);
+  });
+  test("un rol que no ve Incorporación no dispara la consulta ni recibe el número", async () => {
+    state.role = "medico";
+    const body = await (await GET()).json();
+    expect(body.incorporacion).toBe(0);
+    expect(overdue).not.toHaveBeenCalled();
   });
 });

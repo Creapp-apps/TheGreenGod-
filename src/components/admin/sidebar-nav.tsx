@@ -44,9 +44,9 @@ const ICONS: Record<string, LucideIcon> = {
   configuracion: Settings,
 };
 
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" | "configuracion" };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" | "configuracion" | "incorporacion" };
 export type NavGroup = { label: string; items: NavItem[] };
-type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number; configuracion?: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number; configuracion?: number; incorporacion?: number };
 
 const POLL_MS = 20_000;
 const BASE_TITLE_RE = /^\(\d+\)\s+/;
@@ -181,7 +181,7 @@ export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGro
                   const active = href === activeHref;
                   const n = badge && counts ? (counts[badge] ?? 0) : 0;
                   const i = idx++;
-                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : `${n} sin atender`;
+                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : badge === "incorporacion" ? `${n} ${n === 1 ? "incorporación vencida" : "incorporaciones vencidas"}` : `${n} sin atender`;
                   return (
                     <Link
                       key={href}
