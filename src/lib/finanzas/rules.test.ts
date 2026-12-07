@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, feeStatus, financeErrorMessage, formatQty, isPeriod, parseAmount, parseQuantity, periodLabel } from "./rules";
+import { CUOTAS_MEMBER_STATUSES, addMonths, feeStatus, financeErrorMessage, formatQty, isPeriod, parseAmount, parseQuantity, periodLabel } from "./rules";
 
 describe("parseAmount", () => {
   it.each([
@@ -45,4 +45,14 @@ describe("parseQuantity", () => {
   it("redondea a 3", () => expect(parseQuantity("1.00049")).toBe(1));
   it("rechaza cero", () => expect(parseQuantity("0")).toBeNull());
   it("formatQty", () => expect(formatQty(2.5, "kg")).toBe("2,5 kg"));
+});
+
+describe("socios en_alta en Cuotas", () => {
+  it("entran a la lista de cuotas junto con los activos (para cobrarles la primera expensa)", () => {
+    expect([...CUOTAS_MEMBER_STATUSES]).toEqual(["activo", "en_alta"]);
+  });
+
+  it("un socio en_alta con cuota y sin vencimiento no figura en mora", () => {
+    expect(feeStatus({ paid: false, feeAmount: 60000, nextDueDate: null, today: "2026-12-07" })).toBe("vence_pronto");
+  });
 });

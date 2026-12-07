@@ -8,6 +8,7 @@ import { ROLE_HOME } from "@/lib/auth/permissions";
 import { countMissingOrgDocs, TOTAL_ORG_DOCS } from "@/lib/org/documents-status";
 import { getClubTz } from "@/lib/time/zone";
 import { getDashboard, type DashboardData } from "@/lib/admin/summary";
+import { countOverdueCards } from "./incorporacion/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,8 @@ export default async function PanoramaPage() {
   const data: DashboardData = await getDashboard(db, tz);
   const { counts } = data;
   const missingDocs = await countMissingOrgDocs(db, profile?.role === "presidente");
+  // Incorporaciones: va por el cliente de la ONG (member_onboarding no se lee con la sesión). Los roles del Panorama pueden editar socios.
+  const overdueOnboarding = await countOverdueCards();
   // El email de Auth es un alias interno: se saluda con el email de ingreso real; si no hay, sin email.
   const email = profile ? await loginEmailOf(profile.tenantId, profile.id) : null;
 
@@ -116,6 +119,19 @@ export default async function PanoramaPage() {
             <span className="block text-sm text-red-700">Faltan {missingDocs} de {TOTAL_ORG_DOCS} documentos. Cargalos en Ajustes → Documentos.</span>
           </span>
           <span className="text-sm font-medium text-red-800">Cargar →</span>
+        </Link>
+      ) : null}
+
+      {overdueOnboarding > 0 ? (
+        <Link
+          href="/admin/incorporacion"
+          className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 transition hover:border-amber-300 hover:bg-amber-100/60"
+        >
+          <AlertTriangle className="size-5 shrink-0 text-amber-600" />
+          <span className="min-w-0 flex-1 text-sm font-semibold text-amber-900">
+            {overdueOnboarding === 1 ? "1 incorporación vencida" : `${overdueOnboarding} incorporaciones vencidas`}
+          </span>
+          <span className="text-sm font-medium text-amber-900">Ver tablero →</span>
         </Link>
       ) : null}
 

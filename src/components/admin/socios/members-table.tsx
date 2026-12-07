@@ -6,19 +6,17 @@ import { Mail, Phone } from "lucide-react";
 import { MemberActions } from "@/components/admin/socios/member-actions";
 import { CaseStatusBadge } from "@/components/admin/expedientes/cases-table";
 import type { CaseStatus } from "@/lib/expedientes/types";
+import type { MemberStatus } from "@/lib/socios/types";
 
-export function StatusBadge({ status }: { status: "activo" | "inactivo" }) {
-  const active = status === "activo";
-  return (
-    <span
-      className={cn(
-        "rounded px-1.5 py-0.5 text-[10px] font-medium",
-        active ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-600",
-      )}
-    >
-      {active ? "Activo" : "Inactivo"}
-    </span>
-  );
+const STATUS_BADGE: Record<MemberStatus, { label: string; className: string }> = {
+  activo: { label: "Activo", className: "bg-green-100 text-green-700" },
+  en_alta: { label: "En alta", className: "bg-amber-100 text-amber-800" },
+  inactivo: { label: "Inactivo", className: "bg-neutral-100 text-neutral-600" },
+};
+
+export function StatusBadge({ status }: { status: MemberStatus }) {
+  const { label, className } = STATUS_BADGE[status];
+  return <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", className)}>{label}</span>;
 }
 
 const fmtDate = new Intl.DateTimeFormat("es-AR", {

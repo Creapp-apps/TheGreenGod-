@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { getTenantDb } from "@/lib/tenant/db";
 import {
+  CUOTAS_MEMBER_STATUSES,
   feeStatus,
   financeErrorMessage,
   isIsoDate,
@@ -184,7 +185,7 @@ export async function listCuotas(period?: string): Promise<{ period: string; row
   const p = period && isPeriod(period) ? period : periodOf();
 
   const [members, payments, accounts] = await Promise.all([
-    supabase.from("members").select("id,first_name,last_name,fee_amount,next_due_date").eq("status", "activo").order("last_name"),
+    supabase.from("members").select("id,first_name,last_name,fee_amount,next_due_date").in("status", [...CUOTAS_MEMBER_STATUSES]).order("last_name"),
     supabase.from("member_payments").select("member_id,amount").eq("period", p),
     supabase.from("finance_accounts").select("id,name").order("name"),
   ]);

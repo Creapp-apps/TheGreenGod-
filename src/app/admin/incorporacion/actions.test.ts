@@ -58,7 +58,7 @@ vi.mock("@/lib/tenant/db", () => ({
   }),
 }));
 
-import { assignCard, getBoardPlan, listAssignees, listBoard, listFinanceAccounts, moveCard, registerAltaPayment, startOnboardingForMember, updateNotes } from "./actions";
+import { assignCard, countOverdueCards, getBoardPlan, listAssignees, listBoard, listFinanceAccounts, moveCard, registerAltaPayment, startOnboardingForMember, updateNotes } from "./actions";
 
 const ops = (table: string, op: string) => calls.filter((c) => c.table === table && c.op === op);
 const planOk = { value: { alta_monto: 40000, expensa_monto: 60000, vencimientos_dias: { contactada: 3 } } };
@@ -251,5 +251,21 @@ describe("listAssignees", () => {
     expect(await listAssignees()).toEqual([{ id: UUID, full_name: "Ana" }]);
     expect(perms.asked).toEqual(["socios.editar"]);
     expect(ops("profiles", "select")[0].filters).toContainEqual(["in", "role", ["presidente", "administracion"]]);
+  });
+});
+
+describe("countOverdueCards", () => {
+  test("cuenta solo las tarjetas del tablero con vencimiento pasado, pidiendo socios.editar", async () => {
+    results["member_onboarding.select"] = {
+      data: [
+        { step: "contactada", due_at: "2020-01-01T00:00:00Z" },
+        { step: "por_contactar", due_at: "2999-01-01T00:00:00Z" },
+        { step: "alta_pagada", due_at: null },
+        { step: "contactada", due_at: "2021-01-01T00:00:00Z" },
+      ],
+    };
+    expect(await countOverdueCards()).toBe(2);
+    expect(perms.asked).toEqual(["socios.editar"]);
+    expect(ops("member_onboarding", "select")[0].filters).toContainEqual(["in", "step", ["por_contactar", "contactada", "condiciones_aceptadas", "alta_pagada"]]);
   });
 });

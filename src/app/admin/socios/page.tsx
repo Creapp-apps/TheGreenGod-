@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 const TABS: { label: string; value?: MemberStatus }[] = [
   { label: "Todos" },
   { label: "Activos", value: "activo" },
+  { label: "En alta", value: "en_alta" },
   { label: "Inactivos", value: "inactivo" },
 ];
 
@@ -25,7 +26,7 @@ export default async function SociosPage({
   const canDelete = canProfile(profile, "eliminar");
   const { estado, q } = await searchParams;
   const status: MemberStatus | undefined =
-    estado === "activo" || estado === "inactivo" ? estado : undefined;
+    estado === "activo" || estado === "inactivo" || estado === "en_alta" ? estado : undefined;
   const members = await listMembers({ status, q });
   const cases = await getCaseStatusByContact(members.map((m) => m.contact_id));
 

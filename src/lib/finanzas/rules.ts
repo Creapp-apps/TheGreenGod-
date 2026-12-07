@@ -58,6 +58,9 @@ export function periodLabel(period: string): string {
 
 export type FeeStatus = "al_dia" | "vence_pronto" | "en_mora" | "sin_cuota";
 
+/** Estados de socio que entran a la lista de Cuotas: los activos y los que están en alta (para cobrarles la primera expensa). */
+export const CUOTAS_MEMBER_STATUSES = ["activo", "en_alta"] as const;
+
 /**
  * Estado de la cuota de un socio activo para un período.
  *  - pagado el período -> al_dia

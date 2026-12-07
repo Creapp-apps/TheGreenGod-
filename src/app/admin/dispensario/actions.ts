@@ -18,7 +18,7 @@ type DispensationInsert = Database["public"]["Tables"]["dispensations"]["Insert"
 const COLS =
   "id,ticket_number,member_id,member_name,member_dni,strain_id,strain_name,product,quantity,unit,notes,dispensed_at,dispensed_by,voided_at,void_reason";
 
-export type MemberHit = { id: string; name: string; dni: string; status: "activo" | "inactivo" };
+export type MemberHit = { id: string; name: string; dni: string; status: "activo" | "inactivo" | "en_alta" };
 export type MemberSummary = { month: Partial<Record<Unit, number>>; total: Partial<Record<Unit, number>>; count: number; last: string | null };
 
 // Permiso de rol ANTES de tocar la base (getTenantDb no mira el rol: antes lo frenaba también la RLS con
@@ -38,7 +38,7 @@ export async function searchMembers(q: string): Promise<MemberHit[]> {
     .or(`first_name.ilike.*${term}*,last_name.ilike.*${term}*,dni.ilike.*${term}*`)
     .order("last_name")
     .limit(8);
-  return ((data ?? []) as { id: string; first_name: string; last_name: string; dni: string; status: "activo" | "inactivo" }[]).map((m) => ({
+  return ((data ?? []) as { id: string; first_name: string; last_name: string; dni: string; status: "activo" | "inactivo" | "en_alta" }[]).map((m) => ({
     id: m.id,
     name: `${m.first_name} ${m.last_name}`.trim(),
     dni: m.dni,
