@@ -193,3 +193,14 @@ export async function updateNotes(id: string, notes: string): Promise<{ ok: bool
   revalidatePath(PAGE);
   return { ok: true };
 }
+
+export async function listAssignees(): Promise<{ id: string; full_name: string | null }[]> {
+  const { tenantId } = await requirePermission("socios.editar");
+  const { data, error } = await getTenantDb(tenantId)
+    .from("profiles")
+    .select("id,full_name")
+    .in("role", ["presidente", "administracion"])
+    .order("full_name", { ascending: true });
+  if (error) console.error("[incorporacion] listAssignees falló", error);
+  return (data ?? []) as { id: string; full_name: string | null }[];
+}

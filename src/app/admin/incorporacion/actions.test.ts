@@ -58,7 +58,7 @@ vi.mock("@/lib/tenant/db", () => ({
   }),
 }));
 
-import { assignCard, getBoardPlan, listBoard, listFinanceAccounts, moveCard, registerAltaPayment, startOnboardingForMember, updateNotes } from "./actions";
+import { assignCard, getBoardPlan, listAssignees, listBoard, listFinanceAccounts, moveCard, registerAltaPayment, startOnboardingForMember, updateNotes } from "./actions";
 
 const ops = (table: string, op: string) => calls.filter((c) => c.table === table && c.op === op);
 const planOk = { value: { alta_monto: 40000, expensa_monto: 60000, vencimientos_dias: { contactada: 3 } } };
@@ -242,5 +242,14 @@ describe("acciones auxiliares de la ficha", () => {
     results["finance_accounts.select"] = { data: [{ id: UUID, name: "Efectivo" }] };
     expect(await listFinanceAccounts()).toEqual([{ id: UUID, name: "Efectivo" }]);
     expect(perms.asked).toEqual(["finanzas"]);
+  });
+});
+
+describe("listAssignees", () => {
+  test("lista a quienes operan el tablero (presidente y administración) pidiendo socios.editar", async () => {
+    results["profiles.select"] = { data: [{ id: UUID, full_name: "Ana" }] };
+    expect(await listAssignees()).toEqual([{ id: UUID, full_name: "Ana" }]);
+    expect(perms.asked).toEqual(["socios.editar"]);
+    expect(ops("profiles", "select")[0].filters).toContainEqual(["in", "role", ["presidente", "administracion"]]);
   });
 });

@@ -15,9 +15,12 @@ import type { MemberInput } from "@/app/admin/socios/actions";
 export function ConvertDialog({
   leadId,
   onClose,
+  onDone,
 }: {
   leadId: string;
   onClose: () => void;
+  /** Si viene, se llama al convertir en vez de ir a la ficha del socio (el tablero de incorporación se queda donde está). */
+  onDone?: (memberId: string) => void;
 }) {
   const router = useRouter();
   const [defaults, setDefaults] = useState<Partial<MemberFormInput> | null>(null);
@@ -44,7 +47,8 @@ export function ConvertDialog({
   async function onSubmit(values: MemberInput) {
     const res = await convertLeadToMember(leadId, values);
     if (res.ok && res.memberId) {
-      router.push(`/admin/socios/${res.memberId}`);
+      if (onDone) onDone(res.memberId);
+      else router.push(`/admin/socios/${res.memberId}`);
       return { ok: true };
     }
     return { ok: false, error: res.error };

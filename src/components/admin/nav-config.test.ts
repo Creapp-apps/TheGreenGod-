@@ -36,6 +36,18 @@ describe("navHrefs", () => {
   });
 });
 
+describe("Incorporación en el menú", () => {
+  test("la ven quienes pueden editar socios (presidente y administración)", () => {
+    expect(navHrefs("presidente")).toContain("/admin/incorporacion");
+    expect(navHrefs("administracion")).toContain("/admin/incorporacion");
+  });
+  test("tesorería, médico y paciente no la ven", () => {
+    for (const r of ["tesoreria", "medico", "paciente"] as const) {
+      expect(navHrefs(r)).not.toContain("/admin/incorporacion");
+    }
+  });
+});
+
 describe("Médicos sin ítem propio", () => {
   test("ningún rol ve /admin/medicos en el menú (se gestionan desde Roles de la ONG)", () => {
     for (const r of ["presidente", "administracion", "tesoreria", "medico", "paciente"] as const) {

@@ -18,6 +18,7 @@ import {
   ShoppingCart,
   Wallet,
   ClipboardList,
+  Columns3,
   type LucideIcon,
 } from "lucide-react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
@@ -28,6 +29,7 @@ const ICONS: Record<string, LucideIcon> = {
   panorama: LayoutDashboard,
   bandeja: Inbox,
   socios: Users,
+  incorporacion: Columns3,
   medicos: Stethoscope,
   turnos: CalendarDays,
   expedientes: FileCheck,
