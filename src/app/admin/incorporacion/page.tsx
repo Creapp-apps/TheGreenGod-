@@ -39,6 +39,7 @@ export default async function IncorporacionPage() {
         planConfigured={configured}
         canRegisterAlta={canProfile(profile, "finanzas")}
         altaDefault={plan.alta_monto}
+        plan={plan}
       />
     </div>
   );

@@ -1,0 +1,205 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { Check, Copy, MessageCircle, Phone, X } from "lucide-react";
+import { AnimatedModal } from "@/components/admin/ui/animated-modal";
+import { assignCard, updateNotes, type BoardCard } from "@/app/admin/incorporacion/actions";
+import { isPlanConfigured, renderMensaje, type IncorporacionPlan } from "@/lib/incorporacion/plan";
+import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
+import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
+import { cn } from "@/lib/utils";
+import { STEP_LABEL, daysIn } from "@/components/admin/incorporacion/card";
+
+const TIMELINE: OnboardingStep[] = [...BOARD_STEPS, "activa"];
+
+const input =
+  "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] hover:border-neutral-400 focus:border-neutral-900 focus:ring-3 focus:ring-neutral-900/10";
+
+/** Ficha de una persona en incorporación: dónde está, qué decirle, a quién le toca y el cobro del alta. */
+export function DetailDrawer({
+  card,
+  plan,
+  assignees,
+  canRegisterAlta,
+  onClose,
+  onRegisterAlta,
+  onChanged,
+}: {
+  card: BoardCard;
+  plan: IncorporacionPlan;
+  assignees: { id: string; full_name: string | null }[];
+  canRegisterAlta: boolean;
+  onClose: () => void;
+  onRegisterAlta: (card: BoardCard) => void;
+  onChanged: () => void;
+}) {
+  const [notes, setNotes] = useState(card.notes ?? "");
+  const [assigned, setAssigned] = useState(card.assigned_to ?? "");
+  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const [now] = useState(() => Date.now());
+
+  const firstName = card.name.split(/\s+/)[0] || card.name;
+  const mensaje = renderMensaje(plan, { nombre: firstName });
+  const wa = whatsappUrl(card.phone, mensaje);
+  const current = TIMELINE.indexOf(card.step);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(mensaje);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setStatus("No pudimos copiar. Seleccioná el texto y copialo a mano.");
+    }
+  }
+
+  function saveNotes() {
+    setStatus(null);
+    start(async () => {
+      const res = await updateNotes(card.id, notes);
+      setStatus(res.ok ? "Notas guardadas." : "No pudimos guardar las notas.");
+      if (res.ok) onChanged();
+    });
+  }
+
+  function changeAssignee(value: string) {
+    setAssigned(value);
+    setStatus(null);
+    start(async () => {
+      const res = await assignCard(card.id, value || null);
+      if (!res.ok) setStatus("No pudimos cambiar el responsable.");
+      else onChanged();
+    });
+  }
+
+  return (
+    <AnimatedModal onClose={onClose} label={`Incorporación de ${card.name}`} maxWidth="max-w-lg">
+      {(close) => (
+        <div className="space-y-6 p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-semibold">{card.name}</h2>
+              {card.phone && (
+                <a href={`tel:${card.phone}`} className="mt-0.5 inline-flex items-center gap-1.5 text-sm text-neutral-600 hover:underline">
+                  <Phone className="size-3.5" aria-hidden /> {card.phone}
+                </a>
+              )}
+            </div>
+            <button type="button" onClick={() => close()} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
+              <X className="size-4" />
+            </button>
+          </div>
+
+          <ol className="space-y-1.5" aria-label="Pasos de la incorporación">
+            {TIMELINE.map((s, i) => {
+              const done = card.step === "descartada" ? false : i < current;
+              const here = i === current;
+              return (
+                <li key={s} className={cn("flex items-center gap-2 text-sm", !done && !here && "text-neutral-400")}>
+                  <span
+                    className={cn(
+                      "grid size-5 place-items-center rounded-full border text-[10px]",
+                      done && "border-emerald-600 bg-emerald-600 text-white",
+                      here && "border-neutral-900 bg-neutral-900 text-white",
+                    )}
+                  >
+                    {done ? <Check className="size-3" aria-hidden /> : i + 1}
+                  </span>
+                  <span className={cn(here && "font-medium text-neutral-900")}>{STEP_LABEL[s]}</span>
+                  {here && <span className="text-xs text-neutral-500">· hace {daysIn(card, now)} d</span>}
+                </li>
+              );
+            })}
+            {card.step === "descartada" && <li className="text-sm text-neutral-500">Descartada.</li>}
+          </ol>
+
+          {card.step === "condiciones_aceptadas" && (
+            <div className="rounded-xl bg-neutral-50 p-3 text-sm">
+              {canRegisterAlta ? (
+                <button
+                  type="button"
+                  onClick={() => onRegisterAlta(card)}
+                  className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white"
+                >
+                  Registrar el pago del alta
+                </button>
+              ) : (
+                <p className="text-neutral-600">El alta la registra Presidencia o Tesorería desde Finanzas.</p>
+              )}
+            </div>
+          )}
+
+          <section className="space-y-2">
+            <h3 className="text-xs font-medium text-neutral-600">Mensaje con las condiciones</h3>
+            {!isPlanConfigured(plan) && (
+              <p className="text-xs text-amber-700">Todavía no cargaste el alta y la expensa: el mensaje dice «a confirmar».</p>
+            )}
+            <pre className="whitespace-pre-wrap rounded-md border border-neutral-200 bg-neutral-50 p-3 font-sans text-sm">{mensaje}</pre>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={copy}
+                className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50"
+              >
+                {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+                {copied ? "Copiado" : "Copiar"}
+              </button>
+              {wa ? (
+                <a
+                  href={wa}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50"
+                >
+                  <MessageCircle className="size-4" aria-hidden /> Abrir en WhatsApp
+                </a>
+              ) : (
+                <span className="self-center text-xs text-neutral-500">Sin teléfono cargado: pedíselo primero.</span>
+              )}
+            </div>
+          </section>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-neutral-600">Responsable</span>
+            <select className={input} value={assigned} disabled={pending} onChange={(e) => changeAssignee(e.target.value)}>
+              <option value="">Sin responsable</option>
+              {assignees.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.full_name?.trim() || "Sin nombre"}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-neutral-600">Notas</span>
+            <textarea className={input} rows={3} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </label>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={pending || notes.trim() === (card.notes ?? "").trim()}
+              onClick={saveNotes}
+              className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              Guardar notas
+            </button>
+            {card.member_id && (
+              <Link href={`/admin/socios/${card.member_id}`} className="text-sm underline hover:text-neutral-900">
+                Ver ficha de socio
+              </Link>
+            )}
+          </div>
+          {status && (
+            <p role="status" className="text-sm text-neutral-600">
+              {status}
+            </p>
+          )}
+        </div>
+      )}
+    </AnimatedModal>
+  );
+}

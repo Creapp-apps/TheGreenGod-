@@ -10,6 +10,8 @@ import { moveCard, type BoardCard } from "@/app/admin/incorporacion/actions";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
 import { AltaDialog } from "@/components/admin/incorporacion/alta-dialog";
 import { Card, STEP_LABEL } from "@/components/admin/incorporacion/card";
+import { DetailDrawer } from "@/components/admin/incorporacion/detail-drawer";
+import type { IncorporacionPlan } from "@/lib/incorporacion/plan";
 
 type Assignee = { id: string; full_name: string | null };
 
@@ -39,12 +41,14 @@ export function Board({
   planConfigured,
   canRegisterAlta,
   altaDefault,
+  plan,
 }: {
   initialCards: BoardCard[];
   assignees: Assignee[];
   planConfigured: boolean;
   canRegisterAlta: boolean;
   altaDefault: number | null;
+  plan: IncorporacionPlan;
 }) {
   const router = useRouter();
   const [cards, setCards] = useState(initialCards);
@@ -53,6 +57,7 @@ export function Board({
   const [message, setMessage] = useState<string | null>(null);
   const [convertFor, setConvertFor] = useState<BoardCard | null>(null);
   const [altaFor, setAltaFor] = useState<BoardCard | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [who, setWho] = useState("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 8 } }));
@@ -113,8 +118,11 @@ export function Board({
   function done() {
     setConvertFor(null);
     setAltaFor(null);
+    setOpenId(null);
     router.refresh();
   }
+
+  const open = openId ? (cards.find((c) => c.id === openId) ?? null) : null;
 
   return (
     <div className="space-y-4">
@@ -163,7 +171,7 @@ export function Board({
                       now={now}
                       assigneeName={c.assigned_to ? (names.get(c.assigned_to) ?? null) : null}
                       onAdvance={advance}
-                      onOpen={() => undefined}
+                      onOpen={(c) => setOpenId(c.id)}
                     />
                   ))
                 )}
@@ -188,6 +196,18 @@ export function Board({
         </ul>
       </details>
 
+      {open && !altaFor && (
+        <DetailDrawer
+          key={open.id}
+          card={open}
+          plan={plan}
+          assignees={assignees}
+          canRegisterAlta={canRegisterAlta}
+          onClose={() => setOpenId(null)}
+          onRegisterAlta={(c) => setAltaFor(c)}
+          onChanged={() => router.refresh()}
+        />
+      )}
       {convertFor && <ConvertDialog leadId={convertFor.lead_id} onClose={() => setConvertFor(null)} onDone={done} />}
       {altaFor && (
         <AltaDialog cardId={altaFor.id} name={altaFor.name} defaultAmount={altaDefault} onClose={() => setAltaFor(null)} onDone={done} />

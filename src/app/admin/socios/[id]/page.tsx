@@ -17,6 +17,7 @@ import { MemberTabs } from "@/components/admin/socios/member-tabs";
 import { Bar } from "@/components/admin/ui/skeleton";
 import { initialsOf } from "@/components/admin/socios/members-table";
 import { MemberActions } from "@/components/admin/socios/member-actions";
+import { StartOnboardingButton } from "@/components/admin/incorporacion/start-button";
 import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { MemberForm } from "@/components/admin/socios/member-form";
 import {
@@ -63,6 +64,17 @@ export default async function SocioDetallePage({
     "use server";
     const res = await setMemberStatus(id, m!.status === "activo" ? "inactivo" : "activo");
     if (res === "cupo_socios") redirect(`/admin/socios/${id}?error=cupo_socios`);
+  }
+
+  // «Iniciar incorporación»: socio que vino de una solicitud, sin pagos y todavía sin tarjeta en el tablero.
+  let canStartOnboarding = false;
+  if (canEdit && m.source_lead_id && m.status !== "inactivo") {
+    const tdb = getTenantDb(profile.tenantId);
+    const [onb, pay] = await Promise.all([
+      tdb.from("member_onboarding").select("id").eq("member_id", id).maybeSingle(),
+      tdb.from("member_payments").select("id").eq("member_id", id).limit(1),
+    ]);
+    canStartOnboarding = !onb.data && (pay.data ?? []).length === 0;
   }
 
   const active = m.status === "activo";
@@ -131,6 +143,8 @@ export default async function SocioDetallePage({
               <MessageSquare className="size-4" aria-hidden="true" /> Ver conversación de origen
             </Link>
           )}
+
+          {canStartOnboarding && <StartOnboardingButton memberId={id} />}
 
           {(canEdit || canDelete) && (
             <div className="flex flex-col gap-2 border-t border-neutral-100 pt-4">
