@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUOTAS_MEMBER_STATUSES, addMonths, feeStatus, financeErrorMessage, formatQty, isPeriod, parseAmount, parseQuantity, periodLabel } from "./rules";
+import { CUOTAS_MEMBER_STATUSES, addMonths, parseCashAmount, feeStatus, financeErrorMessage, formatQty, isPeriod, parseAmount, parseQuantity, periodLabel } from "./rules";
 
 describe("parseAmount", () => {
   it.each([
@@ -54,5 +54,18 @@ describe("socios en_alta en Cuotas", () => {
 
   it("un socio en_alta con cuota y sin vencimiento no figura en mora", () => {
     expect(feeStatus({ paid: false, feeAmount: 60000, nextDueDate: null, today: "2026-12-07" })).toBe("vence_pronto");
+  });
+});
+
+describe("parseCashAmount", () => {
+  it("acepta cero (la expensa la cubre el crédito del alta)", () => {
+    expect(parseCashAmount("0")).toBe(0);
+    expect(parseCashAmount("0,00")).toBe(0);
+    expect(parseCashAmount(0)).toBe(0);
+  });
+  it("lo demás se comporta como parseAmount", () => {
+    expect(parseCashAmount("20.000,50")).toBe(20000.5);
+    expect(parseCashAmount("")).toBeNull();
+    expect(parseCashAmount("-5")).toBeNull();
   });
 });

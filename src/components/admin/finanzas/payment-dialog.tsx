@@ -6,7 +6,8 @@ import { AnimatePresence } from "motion/react";
 import { registerPayment, type FeeRow } from "@/app/admin/finanzas/actions";
 import { Select } from "@/components/admin/ui/select";
 import { DatePicker } from "@/components/admin/ui/date-picker";
-import { periodLabel } from "@/lib/finanzas/rules";
+import { creditToApply } from "@/lib/incorporacion/credit";
+import { formatMoney, parseCashAmount, periodLabel } from "@/lib/finanzas/rules";
 import { Modal, inputCls, labelCls, primaryBtn } from "./dialog";
 
 export function PaymentButton({ row, period, accounts }: { row: FeeRow; period: string; accounts: { id: string; name: string }[] }) {
@@ -26,10 +27,15 @@ export function PaymentButton({ row, period, accounts }: { row: FeeRow; period: 
 function PaymentDialog({ row, period, accounts, onClose }: { row: FeeRow; period: string; accounts: { id: string; name: string }[]; onClose: () => void }) {
   const router = useRouter();
   const [accountId, setAccountId] = useState(accounts.find((a) => a.name === "Efectivo")?.id ?? accounts[0]?.id ?? "");
-  const [amount, setAmount] = useState(row.fee_amount ? String(row.fee_amount) : "");
+  // Si el socio tiene crédito del alta, se propone cobrar solo la diferencia: el resto sale del crédito.
+  const suggested = row.fee_amount ? Math.max(row.fee_amount - creditToApply({ fee: row.fee_amount, cash: 0, available: row.credit_available }), 0) : 0;
+  const [amount, setAmount] = useState(row.fee_amount ? String(suggested) : "");
   const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+
+  const cash = parseCashAmount(amount) ?? 0;
+  const credit = creditToApply({ fee: row.fee_amount, cash, available: row.credit_available });
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +68,13 @@ function PaymentDialog({ row, period, accounts, onClose }: { row: FeeRow; period
             <DatePicker value={paidOn} onChange={setPaidOn} clearable={false} aria-label="Fecha de pago" />
           </div>
         </div>
+        {credit > 0 ? (
+          <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            Crédito del alta: se descuentan {formatMoney(credit)} de la cuota. A caja entran {formatMoney(cash)}.
+          </p>
+        ) : row.credit_available > 0 ? (
+          <p className="text-xs text-neutral-500">Tiene {formatMoney(row.credit_available)} de crédito del alta; no se usa si se cobra la cuota entera.</p>
+        ) : null}
         {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="h-10 rounded-md border border-neutral-300 px-4 text-sm hover:bg-neutral-100">Cancelar</button>

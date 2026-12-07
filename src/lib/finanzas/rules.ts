@@ -5,6 +5,12 @@ export function parseAmount(raw: string | number | null | undefined): number | n
   return parsePositive(raw, 2);
 }
 
+/** Monto que entra a caja al cobrar una cuota: como parseAmount, pero acepta 0 (la expensa la cubre el crédito del alta; el RPC valida que haya crédito). */
+export function parseCashAmount(raw: string | number | null | undefined): number | null {
+  if (typeof raw === "number" ? raw === 0 : /^\s*0+([.,]0+)?\s*$/.test(raw ?? "")) return 0;
+  return parseAmount(raw);
+}
+
 /** Cantidad de stock (hasta 3 decimales, p. ej. "2,5" kg). Mismo formato que parseAmount. */
 export function parseQuantity(raw: string | number | null | undefined): number | null {
   return parsePositive(raw, 3);
@@ -99,7 +105,7 @@ export function financeErrorMessage(err: { code?: string; message?: string } | n
   if (err?.code === "23505" && /member_payments/.test(m)) return "Ese mes ya está pagado para este socio.";
   if (err?.code === "42501" || /forbidden/.test(m)) return "No tenés permiso para esta acción.";
   if (/same_account/.test(m)) return "Elegí dos cajas distintas.";
-  if (/invalid_amount/.test(m)) return "El monto debe ser mayor a cero.";
+  if (/invalid_amount/.test(m)) return "El monto debe ser mayor a cero (salvo que el crédito del alta cubra la cuota).";
   if (/invalid_period/.test(m)) return "El período no es válido.";
   if (/member_not_found/.test(m)) return "No se encontró el socio.";
   if (/no_items/.test(m)) return "Agregá al menos un insumo a la compra.";

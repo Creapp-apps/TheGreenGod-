@@ -11,6 +11,7 @@ import {
   isIsoDate,
   isPeriod,
   parseAmount,
+  parseCashAmount,
   periodOf,
   type FeeStatus,
 } from "@/lib/finanzas/rules";
@@ -178,18 +179,27 @@ export type FeeRow = {
   paid: boolean;
   paid_amount: number | null;
   status: FeeStatus;
+  /** Crédito del alta que todavía no se descontó de ninguna expensa. */
+  credit_available: number;
 };
 
 export async function listCuotas(period?: string): Promise<{ period: string; rows: FeeRow[]; accounts: { id: string; name: string }[] }> {
   const { supabase } = await db();
   const p = period && isPeriod(period) ? period : periodOf();
 
-  const [members, payments, accounts] = await Promise.all([
+  const [members, payments, accounts, onboarding] = await Promise.all([
     supabase.from("members").select("id,first_name,last_name,fee_amount,next_due_date").in("status", [...CUOTAS_MEMBER_STATUSES]).order("last_name"),
     supabase.from("member_payments").select("member_id,amount").eq("period", p),
     supabase.from("finance_accounts").select("id,name").order("name"),
+    supabase.from("member_onboarding").select("member_id,alta_credit,alta_credit_used").in("step", ["condiciones_aceptadas", "alta_pagada", "activa"]),
   ]);
   if (members.error || payments.error) console.error("[finanzas] listCuotas falló");
+
+  const credit = new Map<string, number>();
+  for (const o of (onboarding.data ?? []) as { member_id: string | null; alta_credit: number | string; alta_credit_used: number | string }[]) {
+    if (!o.member_id) continue;
+    credit.set(o.member_id, (credit.get(o.member_id) ?? 0) + Math.max(Number(o.alta_credit) - Number(o.alta_credit_used), 0));
+  }
 
   const paid = new Map(((payments.data ?? []) as { member_id: string; amount: number | string }[]).map((x) => [x.member_id, Number(x.amount)]));
   const rows = ((members.data ?? []) as { id: string; first_name: string; last_name: string; fee_amount: number | string | null; next_due_date: string | null }[]).map((m) => {
@@ -203,6 +213,7 @@ export async function listCuotas(period?: string): Promise<{ period: string; row
       paid: isPaid,
       paid_amount: paid.get(m.id) ?? null,
       status: feeStatus({ paid: isPaid, feeAmount: fee, nextDueDate: m.next_due_date }),
+      credit_available: credit.get(m.id) ?? 0,
     };
   });
   return { period: p, rows, accounts: (accounts.data ?? []) as { id: string; name: string }[] };
@@ -212,7 +223,7 @@ export type PaymentInput = { member_id: string; period: string; account_id: stri
 
 export async function registerPayment(input: PaymentInput): Promise<Result> {
   await db();
-  const amount = parseAmount(input.amount);
+  const amount = parseCashAmount(input.amount);
   if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
   if (!UUID.test(input.member_id)) return { ok: false, error: "Socio inválido." };
   if (!UUID.test(input.account_id)) return { ok: false, error: "Elegí una caja." };
