@@ -10,6 +10,9 @@
 --   - crédito aplicado = least(disponible, greatest(expensa - p_amount, 0)), con la expensa de members.fee_amount.
 --     Sin expensa cargada o sin crédito, el pago se comporta como en 0058.
 --
+--   - Los pagos solo se registran por el RPC (security definer): se quita el INSERT directo de `authenticated`. Con
+--     movement_id nulo, un insert directo podía marcar una expensa como pagada sin plata y sin consumir crédito.
+--
 -- Solo suma: el código viejo sigue andando con esta migración aplicada. Reversa: bloque `rollback-0060`.
 
 begin;
@@ -25,6 +28,9 @@ alter table public.member_payments
 alter table public.member_onboarding
   add column alta_credit_used numeric(14, 2) not null default 0,
   add constraint member_onboarding_credit_used_check check (alta_credit_used >= 0 and alta_credit_used <= alta_credit);
+
+revoke insert on public.member_payments from authenticated;
+drop policy "admin_insert_member_payments" on public.member_payments;
 
 create or replace function public.finance_register_member_payment(
   p_member_id uuid,

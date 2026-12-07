@@ -3152,6 +3152,8 @@ alter table public.member_payments drop constraint member_payments_amount_check;
 alter table public.member_payments drop column credit_applied;
 alter table public.member_payments add constraint member_payments_amount_check check (amount > 0);
 alter table public.member_payments alter column movement_id set not null;
+grant insert on public.member_payments to authenticated;
+create policy "admin_insert_member_payments" on public.member_payments for insert to authenticated with check (public.can_finance() and created_by = auth.uid());
 
 delete from supabase_migrations.schema_migrations where version = '0060';
 
