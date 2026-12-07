@@ -2,6 +2,8 @@
 // Ajustes → Consultas del bot y viven en business_settings con la key `bot_faq`.
 // Todo es opcional: sin datos, el bot responde con el texto genérico de siempre.
 
+import { DESCUENTO_TEXTO, formatArs, type IncorporacionPlan } from "@/lib/incorporacion/plan";
+
 export const BOT_FAQ_KEY = "bot_faq";
 
 export const BOT_FAQ_LIMITS = { valor: 80, texto: 600 } as const;
@@ -71,12 +73,23 @@ function fallbackFee(doctors: DoctorRow[]): string | null {
 /**
  * «¿Cuánto cuesta?». Prioridad: lo que cargó la ONG; si no cargó nada, el honorario del médico;
  * si tampoco hay, `undefined` (queda el texto genérico del chat web).
+ * Cuota y alta: si la ONG no cargó la cuota a mano, salen del plan de incorporación (lo que cargó a mano siempre gana).
  */
-export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[]): string[] | undefined {
+export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan): string[] | undefined {
   const lines: string[] = [];
+  let descuento = false;
   if (cfg.consulta) lines.push(`• Consulta médica: ${cfg.consulta}`);
   if (cfg.gestion) lines.push(`• Gestión del trámite: ${cfg.gestion}`);
   if (cfg.cuota) lines.push(`• Cuota de socio: ${cfg.cuota}`);
+  else if (plan) {
+    if (plan.expensa_monto !== null) {
+      lines.push(`• Cuota de socio: ${formatArs(plan.expensa_monto)}${plan.expensa_periodo === "anual" ? " por año" : " por mes"}`);
+    }
+    if (plan.alta_monto !== null) {
+      lines.push(`• Alta de asociación: ${formatArs(plan.alta_monto)}`);
+      descuento = plan.alta_descontable;
+    }
+  }
   if (lines.length === 0 && cfg.valores === "") {
     const fee = fallbackFee(doctors);
     if (!fee) return undefined;
@@ -84,6 +97,7 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[]): string[] |
   }
   const out = ["El trámite ante el Estado es gratuito."];
   if (lines.length > 0) out.push(`Valores de {{ong.name}}:\n${lines.join("\n")}`);
+  if (descuento) out.push(DESCUENTO_TEXTO);
   if (cfg.valores) out.push(...paragraphs(cfg.valores));
   return out;
 }
@@ -107,6 +121,6 @@ export function confianzaAnswer(cfg: BotFaqConfig): string[] {
   return cfg.confianza ? paragraphs(cfg.confianza) : CONFIANZA_DEFAULT;
 }
 
-export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[]): ResolvedFaq {
-  return { costo: costoAnswer(cfg, doctors), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg) };
+export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan): ResolvedFaq {
+  return { costo: costoAnswer(cfg, doctors, plan), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg) };
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_PLAN, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import {
   costoAnswer, confianzaAnswer, CONFIANZA_DEFAULT, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, type DoctorRow,
 } from "./faq-config";
@@ -58,3 +59,42 @@ describe("confianzaAnswer", () => {
     expect(confianzaAnswer(EMPTY_BOT_FAQ)).toBe(CONFIANZA_DEFAULT);
   });
 });
+
+describe("costoAnswer con el plan de incorporación", () => {
+  const plan = (o: Partial<IncorporacionPlan> = {}): IncorporacionPlan => ({
+    ...DEFAULT_PLAN, alta_monto: 40000, expensa_monto: 60000, alta_descontable: true, ...o,
+  });
+
+  it("si la ONG no cargó la cuota, la toma del plan (cuota y alta, con el descuento)", () => {
+    const txt = costoAnswer({ ...EMPTY_BOT_FAQ, consulta: "$30.000" }, [], plan())!.join("\n");
+    expect(txt).toContain("Consulta médica: $30.000");
+    expect(txt).toContain("Cuota de socio: $60.000 por mes");
+    expect(txt).toContain("Alta de asociación: $40.000");
+    expect(txt).toContain("El alta se descuenta de tu primera expensa.");
+  });
+
+  it("expensa anual se dice «por año»; sin descuento no se promete", () => {
+    const txt = costoAnswer(EMPTY_BOT_FAQ, [], plan({ expensa_periodo: "anual", alta_descontable: false }))!.join("\n");
+    expect(txt).toContain("Cuota de socio: $60.000 por año");
+    expect(txt).not.toContain("se descuenta");
+  });
+
+  it("la cuota cargada a mano en Ajustes gana sobre el plan", () => {
+    const txt = costoAnswer({ ...EMPTY_BOT_FAQ, cuota: "$20.000" }, [], plan())!.join("\n");
+    expect(txt).toContain("Cuota de socio: $20.000");
+    expect(txt).not.toContain("$60.000");
+    expect(txt).not.toContain("Alta de asociación");
+  });
+
+  it("un plan a medias muestra solo lo que tiene; sin montos no agrega nada", () => {
+    const soloAlta = costoAnswer(EMPTY_BOT_FAQ, [doc({ fee_amount: 90000 })], plan({ expensa_monto: null }))!.join("\n");
+    expect(soloAlta).toContain("Alta de asociación: $40.000");
+    expect(soloAlta).not.toContain("Cuota de socio");
+    expect(costoAnswer(EMPTY_BOT_FAQ, [], DEFAULT_PLAN)).toBeUndefined();
+  });
+
+  it("sin plan el bot responde como siempre", () => {
+    expect(costoAnswer({ ...EMPTY_BOT_FAQ, consulta: "$30.000" }, [])!.join("\n")).not.toContain("Cuota de socio");
+  });
+});
+
