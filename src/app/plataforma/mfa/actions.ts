@@ -31,7 +31,7 @@ export async function startEnroll(): Promise<EnrollResult> {
   for (const f of data.all.filter((f) => f.factor_type === "totp" && f.status === "unverified")) {
     await supabase.auth.mfa.unenroll({ factorId: f.id });
   }
-  const { data: en, error: ee } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "Panel de plataforma" });
+  const { data: en, error: ee } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "Panel de plataforma", issuer: "MiONG" });
   if (ee || !en) {
     console.error("[plataforma] enroll falló");
     return { error: ERROR_ENROLAR };
