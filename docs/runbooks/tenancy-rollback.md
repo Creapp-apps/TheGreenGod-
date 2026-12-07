@@ -720,6 +720,79 @@ delete from supabase_migrations.schema_migrations where version = '0057';
 commit;
 ```
 
+### 0058: incorporación de socios
+
+**Antes de correr este bloque:** primero revertí el código (publicá el anterior al commit de la incorporación). Los socios `en_alta` pasan a `activo`; los movimientos de caja con categoría «Alta de socio» se conservan (son inmutables) y la categoría queda.
+
+```sql rollback-0058
+-- Reversa 0058: sin onboarding, sin estado en_alta y con el RPC de pagos de 0030.
+begin;
+drop trigger if exists leads_open_onboarding_trg on public.leads;
+drop function if exists public.leads_open_onboarding();
+drop function if exists public.finance_register_member_alta(uuid, uuid, numeric, date, text);
+drop table if exists public.member_onboarding;
+drop function if exists public.onboarding_days(uuid, text);
+update public.members set status = 'activo' where status = 'en_alta';
+alter table public.members drop constraint members_status_check;
+alter table public.members add constraint members_status_check check (status in ('activo', 'inactivo'));
+
+create or replace function public.finance_register_member_payment(
+  p_member_id uuid, p_period text, p_account uuid, p_amount numeric, p_paid_on date, p_note text
+)
+returns uuid
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_tenant   uuid := public.current_tenant_id();
+  v_cat      uuid;
+  v_mov      uuid;
+  v_paid_on  date := coalesce(p_paid_on, current_date);
+  v_due      date;
+  v_new_due  date;
+begin
+  if v_tenant is null then
+    raise exception 'tenant_requerido' using errcode = '42501';
+  end if;
+  if not public.can_finance() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'invalid_amount' using errcode = 'P0001';
+  end if;
+  if p_period !~ '^\d{4}-(0[1-9]|1[0-2])$' then
+    raise exception 'invalid_period' using errcode = 'P0001';
+  end if;
+  select next_due_date into v_due from public.members
+   where id = p_member_id and tenant_id = v_tenant
+   for update;
+  if not found then
+    raise exception 'member_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.finance_accounts where id = p_account and tenant_id = v_tenant) then
+    raise exception 'account_not_found' using errcode = 'P0002';
+  end if;
+  select id into v_cat from public.finance_categories
+   where tenant_id = v_tenant and kind = 'ingreso' and name = 'Cuotas de socios';
+  insert into public.finance_movements (tenant_id, account_id, kind, amount, category_id, occurred_on, description, member_id, created_by)
+  values (v_tenant, p_account, 'ingreso', p_amount, v_cat, v_paid_on, coalesce(nullif(p_note, ''), 'Cuota ' || p_period), p_member_id, auth.uid())
+  returning id into v_mov;
+  insert into public.member_payments (tenant_id, member_id, period, amount, movement_id, paid_on, created_by)
+  values (v_tenant, p_member_id, p_period, p_amount, v_mov, v_paid_on, auth.uid());
+  v_new_due := (to_date(p_period || '-01', 'YYYY-MM-DD') + interval '1 month')::date
+               + (least(coalesce(extract(day from v_due)::int, 1), 28) - 1);
+  update public.members
+     set last_payment_at = greatest(coalesce(last_payment_at, 'epoch'::timestamptz), v_paid_on::timestamptz),
+         next_due_date   = case when v_due is null or v_new_due > v_due then v_new_due else v_due end
+   where id = p_member_id and tenant_id = v_tenant;
+  return v_mov;
+end;
+$$;
+
+delete from supabase_migrations.schema_migrations where version = '0058';
+commit;
+```
+
 ### 0047: uso y límites por ONG (Fase 5)
 
 **Antes de correr este bloque:** primero revertí el código. Publicá el código **anterior** al commit de la Fase 5 que usa `usage_bump` (medición de mensajes y llamadas de NLU por ONG). Recién después corré el bloque.

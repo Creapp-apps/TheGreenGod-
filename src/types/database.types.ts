@@ -669,6 +669,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"member_onboarding": {
+                  Row: {
+                    "alta_amount": number | null,"alta_credit": number,"assigned_to": string | null,"created_at": string,"due_at": string | null,"id": string,"lead_id": string,"member_id": string | null,"notes": string | null,"step": string,"step_changed_at": string,"tenant_id": string,"terms_accepted_at": string | null,"terms_snapshot": Json | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alta_amount"?: number | null,"alta_credit"?: number,"assigned_to"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"lead_id": string,"member_id"?: string | null,"notes"?: string | null,"step"?: string,"step_changed_at"?: string,"tenant_id"?: string,"terms_accepted_at"?: string | null,"terms_snapshot"?: Json | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "alta_amount"?: number | null,"alta_credit"?: number,"assigned_to"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"lead_id"?: string,"member_id"?: string | null,"notes"?: string | null,"step"?: string,"step_changed_at"?: string,"tenant_id"?: string,"terms_accepted_at"?: string | null,"terms_snapshot"?: Json | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "member_onboarding_lead_fk"
+      columns: ["tenant_id","lead_id"]
+isOneToOne: true
+      referencedRelation: "leads"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "member_onboarding_member_fk"
+      columns: ["tenant_id","member_id"]
+isOneToOne: false
+      referencedRelation: "members"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "member_onboarding_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"member_payments": {
                   Row: {
                     "amount": number,"created_at": string,"created_by": string | null,"id": string,"member_id": string,"movement_id": string,"paid_on": string,"period": string,"tenant_id": string
@@ -1419,6 +1451,9 @@ isOneToOne: false
               "account_id": string,"balance": number
             }[]
                            },
+"finance_register_member_alta":
+{ Args: { "p_account": string,"p_amount": number,"p_member_id": string,"p_note": string,"p_paid_on": string }; Returns: string
+                           },
 "finance_register_member_payment":
 { Args: { "p_account": string,"p_amount": number,"p_member_id": string,"p_note": string,"p_paid_on": string,"p_period": string }; Returns: string
                            },
@@ -1460,6 +1495,9 @@ isOneToOne: false
                            },
 "next_tenant_counter":
 { Args: { "p_key": string }; Returns: number
+                           },
+"onboarding_days":
+{ Args: { "p_step": string,"p_tenant": string }; Returns: number
                            },
 "purge_tenant_rows":
 { Args: { "p_tenant": string }; Returns: Json

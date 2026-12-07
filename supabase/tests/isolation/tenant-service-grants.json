@@ -19,6 +19,7 @@
   "finance_movements": ["select", "insert"],
   "lead_events": ["select", "insert"],
   "leads": ["select", "insert", "update", "delete"],
+  "member_onboarding": ["select", "insert", "update"],
   "member_payments": ["select"],
   "members": ["select", "insert", "update", "delete"],
   "messages": ["select", "insert", "update"],
