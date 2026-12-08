@@ -714,9 +714,24 @@ Qué **se pierde**: la configuración del portal y la lista de ingresos gastados
 -- Reversa 0057: sin la función de reclamo ni las tablas del portal (triggers, índices y grants se van con ellas).
 begin;
 drop function if exists public.claim_access(uuid, text, text, text, text);
+drop function if exists public.claim_access(uuid, text, text, text, text, text, text);
 drop table if exists public.access_entries;
 drop table if exists public.access_portal_config;
 delete from supabase_migrations.schema_migrations where version = '0057';
+commit;
+```
+
+### 0061: código de vinculación en el portal de ingreso
+
+**Antes de correr este bloque:** revertí el código (el formulario del portal manda el código a `claim_access`). Después hay que volver a crear `claim_access` de 5 parámetros con el cuerpo de `0057_access_portal.sql`. Se pierden los hashes de código de los ingresos ya gastados.
+
+```sql rollback-0061
+begin;
+drop function if exists public.claim_access(uuid, text, text, text, text, text, text);
+drop index if exists public.access_entries_link_code_uq;
+alter table public.access_entries drop column if exists link_code_hash, drop column if exists link_code_last4;
+-- Recrear claim_access(uuid, text, text, text, text) copiando la función de 0057_access_portal.sql, más su revoke/grant.
+delete from supabase_migrations.schema_migrations where version = '0061';
 commit;
 ```
 

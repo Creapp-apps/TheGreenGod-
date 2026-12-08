@@ -106,18 +106,18 @@ export function PortalExperience({
   }, []);
 
   const handleSubmit = useCallback(
-    async (first: string, last: string, meta: { human: boolean; trap: string; elapsedMs: number }) => {
+    async (first: string, last: string, linkCode: string, meta: { human: boolean; trap: string; elapsedMs: number }) => {
       if (phaseRef.current !== "idle" || submitting) return;
       setServerError(null);
       let seq: number | null = null;
       if (live) {
         setSubmitting(true);
         try {
-          const r = await claimPortalAccess({ first, last, ...meta });
+          const r = await claimPortalAccess({ first, last, linkCode, ...meta });
           if (!r.ok) {
             setServerError(
               r.message ??
-                { invalido: "Revisá tu nombre y apellido.", humano: "No pudimos confirmar que sos una persona. Probá de nuevo.", cerrado: "El acceso está cerrado por el momento.", pausado: "Los ingresos están en pausa por ahora.", completo: "Se agotaron los ingresos.", limite: "Ya se usaron varios ingresos desde esta conexión. Probá más tarde.", error: "No pudimos registrar tu ingreso. Probá de nuevo." }[r.error],
+                { invalido: "Revisá tu nombre y apellido.", codigo: "Revisá tu código de vinculación.", codigo_usado: "Ese código de vinculación ya se usó para ingresar.", humano: "No pudimos confirmar que sos una persona. Probá de nuevo.", cerrado: "El acceso está cerrado por el momento.", pausado: "Los ingresos están en pausa por ahora.", completo: "Se agotaron los ingresos.", limite: "Ya se usaron varios ingresos desde esta conexión. Probá más tarde.", error: "No pudimos registrar tu ingreso. Probá de nuevo." }[r.error],
             );
             if (r.error === "completo" || r.error === "pausado" || r.error === "cerrado") void pollPortal().then((s) => s && (setMode(s.mode), setSlots({ capacity: s.capacity, taken: s.taken })));
             return;

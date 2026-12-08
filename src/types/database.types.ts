@@ -1433,7 +1433,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "claim_access":
-{ Args: { "p_first": string,"p_ip_hash": string,"p_last": string,"p_tenant": string,"p_token_hash": string }; Returns: {
+{ Args: { "p_code_hash": string,"p_code_last4": string,"p_first": string,"p_ip_hash": string,"p_last": string,"p_tenant": string,"p_token_hash": string }; Returns: {
               "result": string,"seq": number
             }[]
                            },

@@ -49,21 +49,23 @@ export async function getPortalState(tenantId: string): Promise<PortalState> {
   return { mode: asMode(cfg.data?.mode), capacity: cfg.data?.capacity ?? 30, taken: (entries.data ?? []).map((r) => r.seq) };
 }
 
-export type ClaimResult = { result: "ok"; seq: number } | { result: "off" | "locked" | "paused" | "full" | "ip_limit" };
+export type ClaimResult = { result: "ok"; seq: number } | { result: "off" | "locked" | "paused" | "full" | "ip_limit" | "code_used" };
 
-export async function claimAccess(tenantId: string, input: { first: string; last: string; tokenHash: string; ipHash: string }): Promise<ClaimResult> {
+export async function claimAccess(tenantId: string, input: { first: string; last: string; tokenHash: string; ipHash: string; codeHash: string; codeLast4: string }): Promise<ClaimResult> {
   const { data, error } = await createPlatformClient().rpc("claim_access", {
     p_tenant: tenantId,
     p_first: input.first,
     p_last: input.last,
     p_token_hash: input.tokenHash,
     p_ip_hash: input.ipHash,
+    p_code_hash: input.codeHash,
+    p_code_last4: input.codeLast4,
   });
   if (error) throw new Error(error.message);
   const r = data?.[0];
   if (!r) throw new Error("claim_access: respuesta vacía");
   if (r.result === "ok" && typeof r.seq === "number") return { result: "ok", seq: r.seq };
-  if (r.result === "off" || r.result === "locked" || r.result === "paused" || r.result === "full" || r.result === "ip_limit") return { result: r.result };
+  if (r.result === "off" || r.result === "locked" || r.result === "paused" || r.result === "full" || r.result === "ip_limit" || r.result === "code_used") return { result: r.result };
   throw new Error("claim_access: resultado desconocido");
 }
 

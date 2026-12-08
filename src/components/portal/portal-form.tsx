@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, CheckboxOption, TextInput } from "@/components/mobile";
 import { checkName } from "@/lib/portal/names";
+import { isValidLinkCode, LINK_CODE_LENGTH, normalizeLinkCode } from "@/lib/reprocann/link-code";
 
 type Props = {
   capacity: number;
@@ -12,7 +13,7 @@ type Props = {
   blocked?: "paused" | "locked" | null;
   /** Error devuelto por el servidor tras el envío. */
   serverError?: string | null;
-  onSubmit: (first: string, last: string, meta: { human: boolean; trap: string; elapsedMs: number }) => void;
+  onSubmit: (first: string, last: string, linkCode: string, meta: { human: boolean; trap: string; elapsedMs: number }) => void;
 };
 
 const field =
@@ -35,8 +36,9 @@ export function PortalForm({ capacity, remaining, busy, blocked = null, serverEr
   const mobile = useIsMobile();
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
+  const [code, setCode] = useState("");
   const [human, setHuman] = useState(false);
-  const [errors, setErrors] = useState<{ first?: string; last?: string; human?: string }>({});
+  const [errors, setErrors] = useState<{ first?: string; last?: string; code?: string; human?: string }>({});
   const [trap, setTrap] = useState("");
   const startedAt = useRef(0);
   useEffect(() => {
@@ -71,10 +73,11 @@ export function PortalForm({ capacity, remaining, busy, blocked = null, serverEr
     const r = checkName(first, last);
     const next: typeof errors = {};
     if (!r.ok) next[r.field] = r.message;
+    if (!isValidLinkCode(code)) next.code = `Tu código de vinculación tiene ${LINK_CODE_LENGTH} letras y números.`;
     if (!human) next.human = "Confirmá que sos una persona.";
     setErrors(next);
-    if (!r.ok || !human) return;
-    onSubmit(r.first, r.last, { human, trap, elapsedMs: Date.now() - startedAt.current });
+    if (!r.ok || !human || next.code) return;
+    onSubmit(r.first, r.last, code, { human, trap, elapsedMs: Date.now() - startedAt.current });
   }
 
   if (mobile) {
@@ -98,6 +101,12 @@ export function PortalForm({ capacity, remaining, busy, blocked = null, serverEr
             className={dark} onChange={(e) => setLast(e.target.value)} aria-invalid={errors.last ? true : undefined}
             aria-describedby={errors.last ? "pt-last-err" : undefined} />
           {errors.last && <p id="pt-last-err" className="mt-1 px-1 text-sm text-pub-lime">{errors.last}</p>}
+        </div>
+        <div>
+          <TextInput id="pt-code" aria-label="Código de vinculación" placeholder="Código de vinculación" autoComplete="off" autoCapitalize="characters" enterKeyHint="go" value={code} disabled={busy}
+            className={dark} onChange={(e) => setCode(normalizeLinkCode(e.target.value).slice(0, LINK_CODE_LENGTH))} aria-invalid={errors.code ? true : undefined}
+            aria-describedby={errors.code ? "pt-code-err" : undefined} />
+          {errors.code && <p id="pt-code-err" className="mt-1 px-1 text-sm text-pub-lime">{errors.code}</p>}
         </div>
         <div className="flex flex-col items-center py-1">
           <CheckboxOption label="Soy humano" checked={human} disabled={busy} onChange={(e) => setHuman(e.target.checked)}
@@ -144,6 +153,14 @@ export function PortalForm({ capacity, remaining, busy, blocked = null, serverEr
           <label htmlFor="pt-last" className={floating}>Apellido</label>
           {errors.last && <p id="pt-last-err" className="mt-1 text-sm text-pub-lime">{errors.last}</p>}
         </div>
+      </div>
+
+      <div className="relative">
+        <input id="pt-code" className={field} placeholder=" " autoComplete="off" autoCapitalize="characters" value={code} disabled={busy}
+          onChange={(e) => setCode(normalizeLinkCode(e.target.value).slice(0, LINK_CODE_LENGTH))} aria-invalid={errors.code ? true : undefined}
+          aria-describedby={errors.code ? "pt-code-err" : undefined} />
+        <label htmlFor="pt-code" className={floating}>Código de vinculación</label>
+        {errors.code && <p id="pt-code-err" className="mt-1 text-sm text-pub-lime">{errors.code}</p>}
       </div>
 
       <div className="flex flex-col items-center">
