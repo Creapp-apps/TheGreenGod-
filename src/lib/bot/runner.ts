@@ -763,6 +763,8 @@ export async function maybeRunBot(
   inboundText: string | null,
   optionId?: string | null,
   inboundMessageId?: string | null,
+  // burstWaitMs 0: no espera (los mensajes de la ráfaga ya están guardados, p. ej. sondeo de Instagram) pero igual los junta.
+  opts?: { burstWaitMs?: number },
 ): Promise<void> {
   const db = getTenantDb(tenantId);
   const { data } = await db
@@ -778,7 +780,13 @@ export async function maybeRunBot(
   if (!optionId && inboundText?.trim() && inboundMessageId) {
     const state = parseSession(conv.bot_state)?.state;
     if (!state || CONTEXT_STATES.has(state)) {
-      const r = await coalesceBurst(db, conv.id, inboundMessageId, inboundText);
+      const r = await coalesceBurst(
+        db,
+        conv.id,
+        inboundMessageId,
+        inboundText,
+        opts?.burstWaitMs === 0 ? { noWait: true } : opts?.burstWaitMs ? { waitMs: opts.burstWaitMs } : {},
+      );
       if (r.action === "skip") return;
       text = r.text;
     }

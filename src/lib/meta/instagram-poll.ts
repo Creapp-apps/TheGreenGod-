@@ -1,6 +1,7 @@
 import type { MetaCreds } from "@/lib/integrations/meta";
 import { GRAPH_BASE } from "./send";
-import { handleEvent } from "./receive";
+import { handleEvent, type DeferredBot } from "./receive";
+import { maybeRunBot } from "@/lib/bot/runner";
 import { fetchIgProfile } from "./ig-profile";
 import { getTenantDb } from "@/lib/tenant/db";
 
@@ -84,8 +85,21 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
 
   const all = (json.data ?? []).flatMap((c) => c.messages?.data ?? []);
   const fresh = pickInbound(all, igUserId, now);
+  // Fase 1: registrar TODO lo nuevo (sin bot). Fase 2: un solo run del bot por conversación, sobre el último mensaje,
+  // sin espera (la ráfaga ya está guardada y coalesceBurst junta los textos). Así la persona recibe UNA respuesta.
+  const deferred: DeferredBot[] = [];
   for (const m of fresh) {
-    await handleEvent(tenantId, creds, toWebhookPayload(igUserId, m));
+    deferred.push(...(await handleEvent(tenantId, creds, toWebhookPayload(igUserId, m), { deferBot: true })));
+  }
+  const lastByConv = new Map<string, DeferredBot>();
+  for (const d of deferred) lastByConv.set(`${d.channel}:${d.externalId}`, d); // el último pisa a los anteriores
+  for (const d of lastByConv.values()) {
+    if (signal?.aborted) break; // pasó el plazo de la corrida: la ráfaga queda guardada, no se reprocesa
+    try {
+      await maybeRunBot(tenantId, d.channel, d.externalId, d.text, d.interactiveId, d.messageExternalId, { burstWaitMs: 0 });
+    } catch (e) {
+      console.error("[bot] error en runner", e);
+    }
   }
   await backfillIgNames(tenantId, creds);
   return fresh.length;

@@ -122,4 +122,17 @@ describe("joinBurst", () => {
     expect(joinBurst([" a, ", "", "b."])).toBe("a. b");
     expect(joinBurst(["x".repeat(800), "y".repeat(800)]).length).toBe(1000);
   });
+
+  test("noWait: no duerme pero igual junta los textos pendientes", async () => {
+    const { db } = fakeDb([inn("a", 1, "uno"), inn("b", 2, "dos"), inn("c", 3, "tres")]);
+    const r = await coalesceBurst(db, "c", "w-c", "tres", { noWait: true, sleep });
+    expect(r).toEqual({ action: "run", text: "uno. dos. tres" });
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  test("noWait con BOT_BURST_MS=0: sigue apagado (texto original)", async () => {
+    process.env.BOT_BURST_MS = "0";
+    const { db } = fakeDb([inn("a", 1, "uno"), inn("b", 2, "dos")]);
+    expect(await coalesceBurst(db, "c", "w-b", "dos", { noWait: true, sleep })).toEqual({ action: "run", text: "dos" });
+  });
 });
