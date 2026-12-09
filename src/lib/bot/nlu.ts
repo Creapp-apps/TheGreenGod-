@@ -213,6 +213,19 @@ async function classifyWithLlm(text: string, options: BotOption[] | undefined, t
   }
 }
 
+/** Primera capa de `classifyReply`: número/etiqueta, «menú», pedido de persona o texto vacío. Sin LLM ni red; null = no resuelve. */
+export function classifyDeterministic(text: string, options?: BotOption[]): BotEvent | null {
+  const norm = normalize(text);
+  if (options?.length) {
+    const hit = matchOption(norm, options);
+    if (hit) return hit;
+  }
+  if (matchesMenu(norm)) return MENU;
+  if (matchesHumano(norm)) return HUMANO;
+  if (!norm) return NO_ENTENDIDO;
+  return null;
+}
+
 export async function classifyReply(input: {
   text: string;
   options?: BotOption[];
@@ -221,16 +234,9 @@ export async function classifyReply(input: {
   /** Texto libre en el menú/consultas: un tema del FAQ por palabras clave cuenta como respuesta (sin LLM). */
   topics?: boolean;
 }): Promise<BotEvent> {
-  const norm = normalize(input.text);
-
   // Capa determinista (sin LLM ni red).
-  if (input.options?.length) {
-    const hit = matchOption(norm, input.options);
-    if (hit) return hit;
-  }
-  if (matchesMenu(norm)) return MENU;
-  if (matchesHumano(norm)) return HUMANO;
-  if (!norm) return NO_ENTENDIDO;
+  const det = classifyDeterministic(input.text, input.options);
+  if (det) return det;
   if (input.topics) {
     const topic = matchTopic(input.text);
     if (topic) return { kind: "topic", topic };

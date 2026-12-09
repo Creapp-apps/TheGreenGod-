@@ -114,7 +114,7 @@ function resend(session: BotSession, channel: string): BotOutcome {
   return { session: { ...session }, out: [nodeMessage(session.state, channel)], effects: [] };
 }
 
-function retry(session: BotSession, channel: string): BotOutcome {
+export function retry(session: BotSession, channel: string): BotOutcome {
   const retries = session.retries + 1;
   if (retries >= MAX_RETRIES) return toHandoff({ ...session, retries });
   return {
