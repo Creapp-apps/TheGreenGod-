@@ -7,7 +7,7 @@
 // La clave se toma del entorno o de `.env.local` (no pisa lo ya definido): GOOGLE_GENERATIVE_AI_API_KEY (Google AI
 // Studio, directo; gana si está) o AI_GATEWAY_API_KEY (Gateway de Vercel). `scripts/set-llm-key.sh` guarda la de Google.
 //
-//   --model <id>     modelo para esta corrida (setea BOT_INTERPRETER_MODEL). Con Google: `gemini-2.5-flash` (por
+//   --model <id>     modelo para esta corrida (setea BOT_INTERPRETER_MODEL). Con Google: `gemini-3.5-flash-lite` (por
 //                    defecto) o `google/gemini-…`; con el Gateway: `proveedor/modelo`.
 //   --show-puente    imprime también la frase puente que devolvió el modelo (por defecto NO se imprime).
 //

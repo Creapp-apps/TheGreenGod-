@@ -2,7 +2,7 @@ import { google } from "@ai-sdk/google";
 import type { LanguageModel } from "ai";
 
 /** Modelo de Gemini por defecto cuando se usa la clave de Google AI Studio. */
-export const GEMINI_DEFAULT_MODEL = "gemini-2.5-flash";
+export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 /** ¿Hay alguna clave de LLM? Google AI Studio (directo) o el AI Gateway de Vercel. */
 export const hasLlmKey = (): boolean => !!(process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.AI_GATEWAY_API_KEY);

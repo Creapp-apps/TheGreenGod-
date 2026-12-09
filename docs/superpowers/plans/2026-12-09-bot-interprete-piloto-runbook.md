@@ -6,7 +6,7 @@
 pnpm exec tsx --conditions=react-server scripts/eval-interpreter.ts [--model <id>] [--show-puente]
 ```
 
-- Necesita una clave en el entorno o en `.env.local`: `GOOGLE_GENERATIVE_AI_API_KEY` (Google AI Studio, directo; gana si está; modelo por defecto `gemini-2.5-flash`) o `AI_GATEWAY_API_KEY` (Gateway de Vercel). `scripts/set-llm-key.sh` guarda la de Google sin mostrarla. Sin ninguna, sale con error y código distinto de 0.
+- Necesita una clave en el entorno o en `.env.local`: `GOOGLE_GENERATIVE_AI_API_KEY` (Google AI Studio, directo; gana si está; modelo por defecto `gemini-3.5-flash-lite`) o `AI_GATEWAY_API_KEY` (Gateway de Vercel). `scripts/set-llm-key.sh` guarda la de Google sin mostrarla. Sin ninguna, sale con error y código distinto de 0.
 - Con Gemini conviene mirar primero la tasa de `salida_invalida` en la evaluación: el intérprete pide salida estructurada y no se probó contra Gemini.
 - `--model <id>` prueba otro modelo del gateway (setea `BOT_INTERPRETER_MODEL` solo para esa corrida).
 - `--show-puente` imprime también la frase puente (por defecto no).
