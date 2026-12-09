@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLAN, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import {
-  costoAnswer, confianzaAnswer, countMissingBotFaq, CONFIANZA_DEFAULT, BOT_FAQ_EXTRA_LIMITS, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, parseBotFaqExtra, type DoctorRow,
+  costoAnswer, confianzaAnswer, countMissingBotFaq, CONFIANZA_DEFAULT, BOT_FAQ_EXTRA_LIMITS, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, parseBotFaqExtra, validateBotFaqExtra, type DoctorRow,
 } from "./faq-config";
 
 const doc = (o: Partial<DoctorRow> = {}): DoctorRow => ({
@@ -136,5 +136,23 @@ describe("parseBotFaqExtra", () => {
     expect(e.respuesta).toHaveLength(BOT_FAQ_EXTRA_LIMITS.respuesta);
     const many = Array.from({ length: 15 }, (_, i) => ({ titulo: `T${i}`, respuesta: `R${i}` }));
     expect(parseBotFaqExtra({ items: many })).toHaveLength(BOT_FAQ_EXTRA_LIMITS.max);
+  });
+});
+
+describe("validateBotFaqExtra", () => {
+  it("ignora filas vacías y sanea las demás", () => {
+    const r = validateBotFaqExtra([{ titulo: " Envíos ", respuesta: " Sí. " }, { titulo: "", respuesta: " " }, null]);
+    expect(r).toEqual({ items: [{ titulo: "Envíos", respuesta: "Sí." }], fieldErrors: {} });
+  });
+  it("avisa filas a medias y pasadas de largo, por índice", () => {
+    const r = validateBotFaqExtra([{ titulo: "Solo título", respuesta: "" }, { titulo: "x".repeat(41), respuesta: "r".repeat(601) }, { titulo: "", respuesta: "sin título" }]);
+    expect(Object.keys(r.fieldErrors).sort()).toEqual(["0.respuesta", "1.respuesta", "1.titulo", "2.titulo"]);
+  });
+  it("más de 10 filas cargadas es error", () => {
+    const rows = Array.from({ length: 11 }, (_, i) => ({ titulo: `T${i}`, respuesta: "R" }));
+    expect(validateBotFaqExtra(rows).fieldErrors.items).toBeTruthy();
+  });
+  it("entrada que no es lista => vacío", () => {
+    expect(validateBotFaqExtra("x")).toEqual({ items: [], fieldErrors: {} });
   });
 });

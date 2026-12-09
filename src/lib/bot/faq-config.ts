@@ -108,6 +108,29 @@ export function parseBotFaqExtra(raw: unknown): BotFaqExtra[] {
   return out;
 }
 
+/**
+ * Validación del formulario de respuestas propias (pura, la usa la server action): las filas totalmente vacías se ignoran;
+ * una fila a medias o pasada de largo da error por campo (clave `<índice>.titulo` / `<índice>.respuesta`) en vez de perder el texto.
+ */
+export function validateBotFaqExtra(input: unknown): { items: BotFaqExtra[]; fieldErrors: Record<string, string> } {
+  const fieldErrors: Record<string, string> = {};
+  const rows = Array.isArray(input) ? input : [];
+  const items: BotFaqExtra[] = [];
+  rows.forEach((row, i) => {
+    const o = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+    const titulo = oneLine(stripCtl(o.titulo));
+    const respuesta = stripCtl(o.respuesta);
+    if (!titulo && !respuesta) return;
+    if (!titulo) fieldErrors[`${i}.titulo`] = "Poné un título corto para ubicarte.";
+    else if (titulo.length > BOT_FAQ_EXTRA_LIMITS.titulo) fieldErrors[`${i}.titulo`] = `Hasta ${BOT_FAQ_EXTRA_LIMITS.titulo} caracteres.`;
+    if (!respuesta) fieldErrors[`${i}.respuesta`] = "Escribí la respuesta del bot.";
+    else if (respuesta.length > BOT_FAQ_EXTRA_LIMITS.respuesta) fieldErrors[`${i}.respuesta`] = `Hasta ${BOT_FAQ_EXTRA_LIMITS.respuesta} caracteres.`;
+    items.push({ titulo, respuesta });
+  });
+  if (items.length > BOT_FAQ_EXTRA_LIMITS.max) fieldErrors.items = `Podés cargar hasta ${BOT_FAQ_EXTRA_LIMITS.max} respuestas.`;
+  return { items, fieldErrors };
+}
+
 const paragraphs = (s: string): string[] => s.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
 
 const money = (n: number): string => `$${Math.round(n).toLocaleString("es-AR")}`;

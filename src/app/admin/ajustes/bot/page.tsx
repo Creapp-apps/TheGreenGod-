@@ -1,10 +1,11 @@
 import { BotFaqForm } from "@/components/admin/ajustes/bot-faq-form";
-import { getBotFaq } from "./actions";
+import { BotFaqExtraForm } from "@/components/admin/ajustes/bot-faq-extra-form";
+import { getBotFaq, getBotFaqExtra } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function BotPage() {
-  const faq = await getBotFaq();
+  const [faq, extras] = await Promise.all([getBotFaq(), getBotFaqExtra()]);
   return (
     <div className="max-w-2xl space-y-4">
       <div>
@@ -16,6 +17,7 @@ export default async function BotPage() {
         </p>
       </div>
       <BotFaqForm defaultValues={faq} />
+      <BotFaqExtraForm defaultValues={extras} />
     </div>
   );
 }
