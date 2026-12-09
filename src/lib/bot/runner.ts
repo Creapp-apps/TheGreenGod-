@@ -86,6 +86,9 @@ function classifyOffline(text: string, options: BotOption[]): BotEvent {
   return classifyDeterministic(text, options) ?? (topic ? { kind: "topic", topic } : NO_ENTENDIDO);
 }
 
+/** Pasos de la asociación donde el modelo nunca interviene (salud o confirmaciones): el diagnóstico y los de botones. */
+const INTERPRETER_BLOCKED_STATES = new Set<BotStateId>(["a_diagnostico", "a_corregir", "a_firma", "a_resumen"]);
+
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
 /** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
@@ -301,14 +304,14 @@ async function runBotUnlocked(
    * Consulta al intérprete (solo estados sin datos de la persona). El historial nunca cruza un paso de datos:
    * se lee desde `ctxSince` (o `touchedAt` en sesiones viejas); sin ninguno de los dos no se lee nada.
    */
-  const interpret = async (options: BotOption[]): Promise<InterpretResult | null> => {
+  const interpret = async (options: BotOption[], dataStep = false): Promise<InterpretResult | null> => {
     try {
       const since = prev.ctxSince ?? prev.touchedAt;
       const history: ContextLine[] =
-        stored && CONTEXT_STATES.has(prev.state) && since ? await withDeadline(loadRecentContext(db, conv.id, 6, since), []) : [];
+        stored && !dataStep && CONTEXT_STATES.has(prev.state) && since ? await withDeadline(loadRecentContext(db, conv.id, 6, since), []) : [];
       const ong = await withDeadline(getOngTextVars(tenantId), { name: "la ONG", legalName: null, email: null, phone: null, address: null });
       return await interpretTurn({
-        text: text!, state: prev.state, options, topics: true, history, tenantId, ongName: ong.name, dataStep: false,
+        text: text!, state: prev.state, options, topics: true, history, tenantId, ongName: ong.name, dataStep,
         lastBotBody: history.findLast((l) => l.from === "bot")?.text,
       });
     } catch {
@@ -417,8 +420,28 @@ async function runBotUnlocked(
         event = await classifyBounded(text!, options, tenantId, true);
       }
     } else {
-      // Paso de texto libre: el texto es el dato; nunca va al LLM.
-      event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
+      // Paso de texto libre: el texto es el dato. Solo si el validador lo rechaza (y no es un intent global) se
+      // consulta al intérprete, con dígitos/correos enmascarados, sin historial y nunca en salud ni confirmaciones.
+      const global = detectGlobalIntent(text!);
+      event = global ?? { kind: "text", text: text! };
+      const step = asocStep(prev.state);
+      if (!global && step && !INTERPRETER_BLOCKED_STATES.has(prev.state) && !step.parse(text!).ok && (await interpOn())) {
+        const r = await interpret([], true);
+        if (r?.kind === "tema" && r.topic) {
+          // Pregunta del FAQ: respuesta fija + el mismo paso, sin reintento (como la rama de matchQuestionTopic).
+          const answer = temaMessage(r.topic, siteBase, await loadBotFaq(db));
+          interpreted = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
+        } else if (r?.kind === "humano") {
+          event = { kind: "intent", intent: "humano" };
+        } else if (r?.kind === "urgencia") {
+          interpreted = toHandoff(prev, COPY.interprete.urgencia);
+        } else if (r) {
+          // Fuera de tema (u opción, que acá no existe): `advance` lleva los reintentos y la derivación; el puente
+          // reemplaza el error genérico del validador salvo que haya derivado.
+          const o = advance(prev, event, { channel: conv.channel, siteBase });
+          interpreted = o.handoff ? o : { ...o, out: [{ body: r.puente }, ...o.out.slice(1)] };
+        }
+      }
     }
 
     // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
