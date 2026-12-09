@@ -13,7 +13,9 @@ import { signTenantServiceToken, TenantInactiveError, tenantDbMode, type TenantD
  * - modo `filter`: clave de servicio (saltea las políticas). El aislamiento es la ruta validada acá.
  * En los DOS modos, antes de llamar a Storage: bucket conocido, ruta dentro de la carpeta de la ONG (sin `..`,
  * `%`, `\`, nulos, unicode, barras de más ni otra ONG) y ONG activa. Así cambiar de modo no cambia qué se acepta.
- * Solo hay cuatro operaciones: subir, borrar, firmar (buckets privados, ≤ 300 s) y URL pública (buckets públicos).
+ * Operaciones: subir, borrar, firmar (buckets privados, ≤ 300 s), URL pública (buckets públicos) y, para archivos
+ * grandes, URL de subida firmada + consulta del objeto subido (createUploadUrl / stat). Vercel corta con 413 los pedidos
+ * a funciones de más de ~4,5 MB: los archivos grandes tienen que subir directo del navegador a Storage.
  * No hay list, download, move ni copy: agregarlas exige su propia tarea y sus tests.
  *
  * El `tenantId` sale SOLO de getTenant()/getOngTenant() o de la sesión verificada, nunca de input del usuario.
@@ -33,6 +35,13 @@ export interface TenantStorage {
     body: Blob | ArrayBuffer,
     opts?: { contentType?: string; upsert?: boolean; cacheControl?: string },
   ): Promise<string>;
+  /**
+   * Permiso de subida directa (navegador → Storage) a `<ONG>/<relPath>`: valida ruta, ONG activa y cupo de
+   * almacenamiento con `sizeBytes`, y devuelve la ruta completa y el token firmado. No sobrescribe archivos.
+   */
+  createUploadUrl(bucket: TenantBucket, relPath: string, sizeBytes: number): Promise<{ path: string; token: string }>;
+  /** Tamaño y tipo reales de un objeto ya subido (null si no existe). La ruta completa tiene que ser de la ONG. */
+  stat(bucket: TenantBucket, fullPath: string): Promise<{ size: number; contentType: string | null } | null>;
   /** Borra rutas completas; todas tienen que ser de la ONG. */
   remove(bucket: TenantBucket, fullPaths: string[]): Promise<void>;
   /** URL firmada de un bucket privado, con vida de 1 a 300 s. */
@@ -207,6 +216,26 @@ export function getTenantStorage(tenantId: string): TenantStorage {
       // Storage tiene que haber guardado exactamente la ruta pedida.
       if (!data || data.fullPath !== `${b}/${full}`) fail("Storage devolvió otra ruta");
       return full;
+    },
+    async createUploadUrl(bucket, relPath, sizeBytes) {
+      const b = assertBucket(bucket, "any");
+      const full = ownRelPath(tenantId, relPath);
+      if (typeof sizeBytes !== "number" || !Number.isFinite(sizeBytes) || sizeBytes <= 0) fail("sizeBytes inválido");
+      await assertActive(client, tenantId);
+      await assertQuota(tenantId, "storage", sizeBytes);
+      const { data, error } = await files(b).createSignedUploadUrl(full, { upsert: false });
+      if (error || !data?.token) throw storageError("createUploadUrl", error);
+      if (data.path !== full) fail("Storage devolvió otra ruta");
+      return { path: full, token: data.token };
+    },
+    async stat(bucket, fullPath) {
+      const b = assertBucket(bucket, "any");
+      const path = ownFullPath(tenantId, fullPath);
+      await assertActive(client, tenantId);
+      const { data, error } = await files(b).info(path);
+      invalidateStorageUsage(tenantId);
+      if (error || !data) return null;
+      return { size: Number(data.size), contentType: data.contentType ?? null };
     },
     async remove(bucket, fullPaths) {
       const b = assertBucket(bucket, "any");

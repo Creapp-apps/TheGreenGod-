@@ -14,7 +14,9 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Probar desde el celular en la red local (dev): sin esto Next bloquea los recursos de desarrollo.
   allowedDevOrigins: ["192.168.*.*"],
-  // Archivos que se suben desde el panel (comprobantes de compras y documentos de la ONG: hasta 10 MB).
+  // Archivos que se suben desde el panel por server action. OJO: en Vercel las funciones rechazan con 413 los pedidos de
+  // más de ~4,5 MB, sin importar este límite: los archivos grandes (documentos de la ONG, adjuntos de socios) suben
+  // directo a Storage con URL firmada (createUploadUrl en src/lib/tenant/storage.ts).
   // El límite es GLOBAL (no se puede fijar por action), así que no baja a 1 MB. Los logos de Ajustes → Marca (512 KB)
   // se acotan en la action (uploadBrandLogo) sobre File.size, antes de leer los bytes, y de nuevo en uploadBrandAsset.
   experimental: { serverActions: { bodySizeLimit: "12mb" } },

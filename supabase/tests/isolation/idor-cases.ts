@@ -410,13 +410,6 @@ export async function cleanupIdorFixtures(h: Harness): Promise<void> {
 let newUsers = 0;
 const settingOf = async (h: Harness, k: "A" | "B" | "C", key: string) =>
   (await rowsOf(h, "select value from public.business_settings where tenant_id = $1 and key = $2", [h.tenantIdOf(k), key]))[0]?.value as Record<string, unknown> | undefined;
-const pdfForm = (h: Harness) => {
-  const f = new FormData();
-  f.set("doc_key", "estatuto");
-  f.set("file", new File([new TextEncoder().encode("%PDF-1.4 idor")], "idor.pdf", { type: "application/pdf" }));
-  for (const [k, v] of Object.entries(spoofB(h))) f.set(k, v);
-  return f;
-};
 const webpForm = () => {
   const f = new FormData();
   f.set("image", new File([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])], "x.webp", { type: "image/webp" }));
@@ -532,18 +525,24 @@ Object.assign(IDOR_CASES, {
       if (ids.some((i) => !mine.includes(i))) fail("listOrgDocuments: devolvió documentos de otra ONG", ids);
     },
   },
-  [`${AJ}/documentos/actions.ts#uploadOrgDocument`]: {
+  // La subida va en dos pasos (Vercel corta con 413 los pedidos de más de ~4,5 MB): permiso firmado y confirmación.
+  [`${AJ}/documentos/actions.ts#prepareOrgDocumentUpload`]: {
     kind: "no-id",
-    run: run("uod", async (h) => (await documentos()).uploadOrgDocument(pdfForm(h))),
+    run: run("pod", async (h) => (await documentos()).prepareOrgDocumentUpload({ doc_key: "estatuto", mime: "application/pdf", size: 1024, ...spoofB(h) } as never)),
     assertScopedToA: async (h) => {
-      if (JSON.stringify(last.uod) !== JSON.stringify({ ok: true })) fail("uploadOrgDocument", last.uod);
-      const docs = await rowsOf(h, "select tenant_id, file_path from public.org_documents where file_name = 'idor.pdf'", []);
-      if (docs.length === 0) fail("uploadOrgDocument: no se guardó el registro");
-      for (const d of docs) {
-        if (d.tenant_id !== h.tenantId || !String(d.file_path).startsWith(`${h.tenantId}/estatuto/`)) fail("uploadOrgDocument: registro fuera de A", d);
-        const o = await rowsOf(h, "select name from storage.objects where bucket_id = 'org-documents' and name = $1", [d.file_path]);
-        if (o.length !== 1) fail("uploadOrgDocument: falta el objeto en la carpeta de A", d);
-      }
+      const r = last.pod as { ok?: boolean; path?: string; token?: string };
+      if (!r?.ok || !r.token) fail("prepareOrgDocumentUpload: control positivo: A obtiene el permiso", r);
+      if (!String(r.path).startsWith(`${h.tenantId}/estatuto/`)) fail("prepareOrgDocumentUpload: la ruta no es de la carpeta de A", r);
+    },
+  },
+  [`${AJ}/documentos/actions.ts#confirmOrgDocumentUpload`]: {
+    kind: "no-id",
+    // Una ruta de B (o un archivo que nunca se subió) no se registra: la ruta tiene que ser la que armó el servidor para A.
+    run: run("cod", async (h) => (await documentos()).confirmOrgDocumentUpload({ doc_key: "estatuto", path: `${h.tenantIdOf("B")}/estatuto/${RANDOM_ID}.pdf`, name: "idor.pdf", mime: "application/pdf" })),
+    assertScopedToA: async (h) => {
+      if (JSON.stringify(last.cod) !== JSON.stringify({ ok: false, error: "Archivo inválido." })) fail("confirmOrgDocumentUpload: debía rechazar la ruta de B", last.cod);
+      const docs = await rowsOf(h, "select id from public.org_documents where file_path like $1", [`${h.tenantIdOf("B")}/estatuto/${RANDOM_ID}%`]);
+      if (docs.length > 0) fail("confirmOrgDocumentUpload: registró una ruta ajena");
     },
   },
   [`${AJ}/documentos/actions.ts#deleteOrgDocument`]: {
@@ -703,6 +702,7 @@ Object.assign(IDOR_CASES, {
 // Los listados/altas no reciben ids: `no-id`, con control positivo (A ve lo suyo) y verificación de dónde quedó lo creado.
 
 const SOC = "src/app/admin/socios/actions.ts";
+const SOC_EXTRAS = "src/app/admin/socios/extras-actions.ts";
 const SOC_PAGE = "src/app/admin/socios/[id]/page.tsx#SocioDetallePage";
 const SOC_NEW = "src/app/admin/socios/nuevo/page.tsx#NuevoSocioPage";
 const LEA = "src/app/admin/leads-lista/actions.ts";
@@ -710,6 +710,7 @@ const TUR = "src/app/admin/turnos/actions.ts";
 const INS = "src/app/admin/finanzas/insumos/actions.ts";
 const TICKET = "src/app/admin/dispensario/[id]/ticket/route.ts#GET";
 const socios = () => import("@/app/admin/socios/actions");
+const sociosExtras = () => import("@/app/admin/socios/extras-actions");
 const leads = () => import("@/app/admin/leads-lista/actions");
 const turnos = () => import("@/app/admin/turnos/actions");
 const insumos = () => import("@/app/admin/finanzas/insumos/actions");
@@ -767,6 +768,14 @@ Object.assign(IDOR_CASES, {
     },
   },
   [`${SOC}#getMember`]: { kind: "by-id", run: async (_h, id) => (await socios()).getMember(id), foreignIds: foreignOf("members"), expectDenied: expectNull },
+  // Notas y adjuntos de la ficha (extras-actions): todas buscan el socio por id dentro de la ONG de la sesión.
+  [`${SOC_EXTRAS}#getMemberExtras`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).getMemberExtras(id), foreignIds: foreignOf("members"), expectDenied: expectNull },
+  [`${SOC_EXTRAS}#addMemberNote`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).addMemberNote(id, "nota ajena"), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
+  [`${SOC_EXTRAS}#deleteMemberNote`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).deleteMemberNote(id, RANDOM_ID), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
+  [`${SOC_EXTRAS}#prepareMemberFileUpload`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).prepareMemberFileUpload({ member_id: id, mime: "application/pdf", size: 1024 }), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
+  [`${SOC_EXTRAS}#confirmMemberFileUpload`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).confirmMemberFileUpload({ member_id: id, path: `x/members/${id}/${RANDOM_ID}.pdf`, name: "x.pdf", mime: "application/pdf" }), foreignIds: foreignOf("members"), expectDenied: expectJson({ ok: false, error: "Archivo inválido." }) },
+  [`${SOC_EXTRAS}#deleteMemberFile`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).deleteMemberFile(id, RANDOM_ID), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
+  [`${SOC_EXTRAS}#getMemberFileUrl`]: { kind: "by-id", run: async (_h, id) => (await sociosExtras()).getMemberFileUrl(id, RANDOM_ID), foreignIds: foreignOf("members"), expectDenied: expectNoEncontrado },
   [`${SOC}#updateMember`]: {
     kind: "by-id",
     run: async (h, id) => (await socios()).updateMember(id, { notes: "pisado", phone: "1100000000", ...spoofB(h) } as never),

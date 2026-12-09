@@ -93,30 +93,53 @@ export async function deleteMemberNote(memberId: string, noteId: string): Promis
   return mutate(c, memberId, "notes_log", (cur) => cur.filter((n) => (n as { id?: unknown })?.id !== noteId));
 }
 
-/** FormData: member_id, file (PDF/JPG/PNG/WebP, hasta 10 MB: el navegador comprime antes si pesa más). */
-export async function uploadMemberFile(form: FormData): Promise<Result> {
+const filePath = (tenantId: string, memberId: string, ext: string) => new RegExp(`^${tenantId}/members/${memberId}/[0-9a-f-]{36}\\.${ext}$`);
+
+/**
+ * Paso 1 de la subida de un adjunto: valida y devuelve un permiso de subida directa a Storage. El archivo NO pasa por
+ * la función (Vercel corta con 413 los pedidos de más de ~4,5 MB). PDF/JPG/PNG/WebP, hasta 10 MB.
+ */
+export async function prepareMemberFileUpload(input: { member_id: string; mime: string; size: number }): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
   const c = await ctx();
   if (!c.canWrite) return { ok: false, error: "sin_permiso" };
-  const memberId = String(form.get("member_id") ?? "");
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Elegí un archivo." };
-  const ext = MEMBER_FILE_LIMITS.types[file.type];
+  const ext = MEMBER_FILE_LIMITS.types[String(input?.mime ?? "")];
+  const size = Number(input?.size);
   if (!ext) return { ok: false, error: "El archivo debe ser PDF, JPG, PNG o WebP." };
-  if (file.size > MEMBER_FILE_LIMITS.maxBytes) return { ok: false, error: "El archivo pesa más de 10 MB." };
-  const row = await loadRow(c, memberId);
+  if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "Elegí un archivo." };
+  if (size > MEMBER_FILE_LIMITS.maxBytes) return { ok: false, error: "El archivo pesa más de 10 MB." };
+  const row = await loadRow(c, String(input?.member_id ?? ""));
   if (!row) return { ok: false, error: "no_encontrado" };
   if (parseFiles(row.files).length >= MAX_MEMBER_FILES) return { ok: false, error: `Ya hay ${MAX_MEMBER_FILES} archivos en esta ficha. Eliminá alguno para subir otro.` };
-
-  const storage = getTenantStorage(c.profile.tenantId);
-  let path: string;
   try {
-    path = await storage.upload(BUCKET, `members/${memberId}/${crypto.randomUUID()}.${ext}`, file, { contentType: file.type, upsert: false });
+    const up = await getTenantStorage(c.profile.tenantId).createUploadUrl(BUCKET, `members/${row.id}/${crypto.randomUUID()}.${ext}`, size);
+    return { ok: true, ...up };
   } catch (e) {
     if (e instanceof QuotaError) return { ok: false, error: QUOTA_MESSAGES[e.code] };
-    console.error("[socios] subida de adjunto falló");
+    console.error("[socios] permiso de subida falló");
     return { ok: false, error: "No se pudo subir el archivo." };
   }
-  const entry: MemberFile = { id: crypto.randomUUID(), name: safeFileName(file.name), path, mime: file.type, size: file.size, by: c.profile.id, at: new Date().toISOString() };
+}
+
+/** Paso 2: el navegador ya subió el archivo; se verifica que exista, su tamaño real, y se agrega a la ficha. */
+export async function confirmMemberFileUpload(input: { member_id: string; path: string; name: string; mime: string }): Promise<Result> {
+  const c = await ctx();
+  if (!c.canWrite) return { ok: false, error: "sin_permiso" };
+  const memberId = String(input?.member_id ?? "");
+  const mime = String(input?.mime ?? "");
+  const path = String(input?.path ?? "");
+  const ext = MEMBER_FILE_LIMITS.types[mime];
+  if (!UUID.test(memberId) || !ext || !filePath(c.profile.tenantId, memberId, ext).test(path)) return { ok: false, error: "Archivo inválido." };
+  const row = await loadRow(c, memberId);
+  if (!row) return { ok: false, error: "no_encontrado" };
+
+  const storage = getTenantStorage(c.profile.tenantId);
+  const info = await storage.stat(BUCKET, path).catch(() => null);
+  if (!info) return { ok: false, error: "No se pudo subir el archivo." };
+  if (info.size <= 0 || info.size > MEMBER_FILE_LIMITS.maxBytes) {
+    await storage.remove(BUCKET, [path]).catch(() => {});
+    return { ok: false, error: "El archivo pesa más de 10 MB." };
+  }
+  const entry: MemberFile = { id: crypto.randomUUID(), name: safeFileName(String(input?.name ?? "")), path, mime, size: info.size, by: c.profile.id, at: new Date().toISOString() };
   const res = await mutate(c, memberId, "files", (cur) => (cur.length >= MAX_MEMBER_FILES ? null : [...cur, entry]));
   if (!res.ok) {
     await storage.remove(BUCKET, [path]).catch(() => {});

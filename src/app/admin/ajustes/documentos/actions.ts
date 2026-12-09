@@ -56,37 +56,63 @@ export async function setReprocannStatus(status: ReprocannStatus): Promise<Resul
   return { ok: true };
 }
 
-/** FormData: doc_key, file (PDF/JPG/PNG/WebP, hasta 10 MB). Hasta 6 archivos por documento. */
-export async function uploadOrgDocument(form: FormData): Promise<Result> {
-  const { supabase, userId, tenantId } = await db();
-  const key = String(form.get("doc_key") ?? "");
-  const file = form.get("file");
+/** Rutas que genera prepareOrgDocumentUpload: <ONG>/<doc>/<uuid>.<ext>. Es lo único que confirmOrgDocumentUpload acepta. */
+const docPath = (tenantId: string, key: string, ext: string) => new RegExp(`^${tenantId}/${key}/[0-9a-f-]{36}\\.${ext}$`);
+
+/**
+ * Paso 1 de la subida: valida y devuelve un permiso de subida directa a Storage. El archivo NO pasa por la función:
+ * Vercel corta con 413 los pedidos de más de ~4,5 MB. Hasta 6 archivos por documento, PDF/JPG/PNG/WebP, hasta 10 MB.
+ */
+export async function prepareOrgDocumentUpload(input: { doc_key: string; mime: string; size: number }): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
+  const { supabase, tenantId } = await db();
+  const key = String(input?.doc_key ?? "");
+  const ext = DOC_LIMITS.types[String(input?.mime ?? "")];
+  const size = Number(input?.size);
   if (!ORG_DOC_KEYS.has(key)) return { ok: false, error: "Documento desconocido." };
-  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Elegí un archivo." };
-  const ext = DOC_LIMITS.types[file.type];
   if (!ext) return { ok: false, error: "El archivo debe ser PDF, JPG, PNG o WebP." };
-  if (file.size > DOC_LIMITS.maxBytes) return { ok: false, error: "El archivo pesa más de 10 MB." };
+  if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "Elegí un archivo." };
+  if (size > DOC_LIMITS.maxBytes) return { ok: false, error: "El archivo pesa más de 10 MB." };
 
   const { count } = await supabase.from("org_documents").select("id", { count: "exact", head: true }).eq("doc_key", key);
   if ((count ?? 0) >= DOC_LIMITS.maxFilesPerDoc) return { ok: false, error: `Ya hay ${DOC_LIMITS.maxFilesPerDoc} archivos en este documento. Eliminá alguno para subir otro.` };
 
-  // Carpeta de la ONG (migración 0031); file_path guarda la ruta completa.
-  const storage = getTenantStorage(tenantId);
-  let path: string;
   try {
-    path = await storage.upload(BUCKET, `${key}/${crypto.randomUUID()}.${ext}`, file, { contentType: file.type, upsert: false });
+    const up = await getTenantStorage(tenantId).createUploadUrl(BUCKET, `${key}/${crypto.randomUUID()}.${ext}`, size);
+    return { ok: true, ...up };
   } catch (e) {
     if (e instanceof QuotaError) return { ok: false, error: QUOTA_MESSAGES[e.code] };
-    console.error("[documentos] subida falló");
+    console.error("[documentos] permiso de subida falló");
     return { ok: false, error: "No se pudo subir el archivo." };
   }
+}
 
+/** Paso 2: el navegador ya subió el archivo; se verifica que exista, su tamaño real, y se registra. */
+export async function confirmOrgDocumentUpload(input: { doc_key: string; path: string; name: string; mime: string }): Promise<Result> {
+  const { supabase, userId, tenantId } = await db();
+  const key = String(input?.doc_key ?? "");
+  const mime = String(input?.mime ?? "");
+  const path = String(input?.path ?? "");
+  const ext = DOC_LIMITS.types[mime];
+  if (!ORG_DOC_KEYS.has(key) || !ext || !docPath(tenantId, key, ext).test(path)) return { ok: false, error: "Archivo inválido." };
+
+  const storage = getTenantStorage(tenantId);
+  const info = await storage.stat(BUCKET, path).catch(() => null);
+  if (!info) return { ok: false, error: "No se pudo subir el archivo." };
+  if (info.size <= 0 || info.size > DOC_LIMITS.maxBytes) {
+    await storage.remove(BUCKET, [path]).catch(() => {});
+    return { ok: false, error: "El archivo pesa más de 10 MB." };
+  }
+  const { count } = await supabase.from("org_documents").select("id", { count: "exact", head: true }).eq("doc_key", key);
+  if ((count ?? 0) >= DOC_LIMITS.maxFilesPerDoc) {
+    await storage.remove(BUCKET, [path]).catch(() => {});
+    return { ok: false, error: `Ya hay ${DOC_LIMITS.maxFilesPerDoc} archivos en este documento. Eliminá alguno para subir otro.` };
+  }
   const { error } = await supabase.from("org_documents").insert({
     doc_key: key,
     file_path: path,
-    file_name: safeFileName(file.name),
-    mime: file.type,
-    size_bytes: file.size,
+    file_name: safeFileName(String(input?.name ?? "")),
+    mime,
+    size_bytes: info.size,
     uploaded_by: userId,
   });
   if (error) {

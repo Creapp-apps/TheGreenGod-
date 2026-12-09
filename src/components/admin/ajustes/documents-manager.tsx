@@ -4,8 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Lock, Trash2 } from "lucide-react";
-import { deleteOrgDocument, getOrgDocumentUrl, setReprocannStatus, uploadOrgDocument, type OrgDocFile } from "@/app/admin/ajustes/documentos/actions";
+import { deleteOrgDocument, confirmOrgDocumentUpload, getOrgDocumentUrl, prepareOrgDocumentUpload, setReprocannStatus, type OrgDocFile } from "@/app/admin/ajustes/documentos/actions";
 import { DOC_LIMITS, ORG_DOCS, formatBytes, missingDocs, requiredDocKeys, type ReprocannStatus } from "@/lib/org/documents";
+import { uploadDirect } from "@/lib/files/direct-upload";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { cn } from "@/lib/utils";
 import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
@@ -183,12 +184,15 @@ function DocCard({ def, files, required = false, locked = false, lockedNote, hea
           return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
         }
       }
-      up.patch(id, { progress: 50, message: "Subiendo…" });
-      const form = new FormData();
-      form.set("doc_key", def.key);
-      form.set("file", toSend);
-      const res = await uploadOrgDocument(form);
-      if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error ?? "No se pudo subir." });
+      up.patch(id, { progress: 55, message: "Subiendo…" });
+      // El archivo va directo a Storage (no por la función: Vercel corta los pedidos de más de ~4,5 MB).
+      const prep = await prepareOrgDocumentUpload({ doc_key: def.key, mime: toSend.type, size: toSend.size });
+      if (!prep.ok) return up.patch(id, { status: "error", errorMessage: prep.error });
+      const sent = await uploadDirect("org-documents", prep.path, prep.token, toSend);
+      if (!sent.ok) return up.patch(id, { status: "error", errorMessage: "No se pudo subir el archivo. Probá de nuevo." });
+      up.patch(id, { progress: 90, message: "Guardando…" });
+      const res = await confirmOrgDocumentUpload({ doc_key: def.key, path: prep.path, name: toSend.name, mime: toSend.type });
+      if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error ?? "No se pudo guardar." });
       up.patch(id, { status: "completed", progress: 100, message: undefined });
       setTimeout(() => up.remove(id), 2000);
       router.refresh();

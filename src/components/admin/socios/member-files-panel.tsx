@@ -4,8 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { ExternalLink, FileText, Trash2 } from "lucide-react";
-import { deleteMemberFile, getMemberFileUrl, uploadMemberFile } from "@/app/admin/socios/extras-actions";
+import { confirmMemberFileUpload, deleteMemberFile, getMemberFileUrl, prepareMemberFileUpload } from "@/app/admin/socios/extras-actions";
 import { MEMBER_FILE_LIMITS, type MemberFile } from "@/lib/socios/member-extras";
+import { uploadDirect } from "@/lib/files/direct-upload";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { formatBytes } from "@/lib/org/documents";
 import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
@@ -45,12 +46,15 @@ export function MemberFilesPanel({ memberId, files, canWrite }: { memberId: stri
             return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
           }
         }
-        up.patch(id, { progress: 50, message: "Subiendo…" });
-        const form = new FormData();
-        form.set("member_id", memberId);
-        form.set("file", toSend);
-        const res = await uploadMemberFile(form);
-        if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error ?? "No se pudo subir." });
+        up.patch(id, { progress: 55, message: "Subiendo…" });
+        // El archivo va directo a Storage (no por la función: Vercel corta los pedidos de más de ~4,5 MB).
+        const prep = await prepareMemberFileUpload({ member_id: memberId, mime: toSend.type, size: toSend.size });
+        if (!prep.ok) return up.patch(id, { status: "error", errorMessage: prep.error });
+        const sent = await uploadDirect("org-documents", prep.path, prep.token, toSend);
+        if (!sent.ok) return up.patch(id, { status: "error", errorMessage: "No se pudo subir el archivo. Probá de nuevo." });
+        up.patch(id, { progress: 90, message: "Guardando…" });
+        const res = await confirmMemberFileUpload({ member_id: memberId, path: prep.path, name: toSend.name, mime: toSend.type });
+        if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error ?? "No se pudo guardar." });
         up.patch(id, { status: "completed", progress: 100, message: undefined });
         setTimeout(() => up.remove(id), 2000);
         router.refresh();

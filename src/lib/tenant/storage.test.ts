@@ -58,7 +58,7 @@ type Call = { url: string; method: string; headers: Headers; body: unknown };
  * fetch simulado: graba cada llamada a Storage y responde como la API. `rpc/tenant_is_active` se responde con
  * `state.active` y se cuenta aparte. `state.storageStatus` fuerza un error de Storage.
  */
-function fakeFetch(state: { active: boolean; storageStatus?: number; uploadKey?: string } = { active: true }) {
+function fakeFetch(state: { active: boolean; storageStatus?: number; uploadKey?: string; missing?: boolean } = { active: true }) {
   const calls: Call[] = [];
   const checks: string[] = [];
   vi.stubGlobal(
@@ -74,6 +74,8 @@ function fakeFetch(state: { active: boolean; storageStatus?: number; uploadKey?:
       const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
       if (state.storageStatus) return json({ statusCode: String(state.storageStatus), error: "x", message: "falla simulada" }, 400);
       const path = new URL(url).pathname;
+      if (path.startsWith("/storage/v1/object/upload/sign/") && init?.method === "POST") return json({ url: `${path.slice("/storage/v1".length)}?token=TOK` });
+      if (path.startsWith("/storage/v1/object/info/")) return state.missing ? json({ statusCode: "404", error: "not_found", message: "no" }, 404) : json({ id: "i", name: "n", size: 4321, content_type: "application/pdf" });
       if (path.startsWith("/storage/v1/object/sign/")) return json({ signedURL: `${path.slice("/storage/v1".length)}?token=t` });
       if (init?.method === "DELETE") return json([]);
       if (init?.method === "POST" || init?.method === "PUT") {
@@ -325,9 +327,33 @@ describe("storage.ts no expone el cliente crudo", () => {
     expect(Object.keys(storageModule).sort()).toEqual(["PRIVATE_BUCKETS", "PUBLIC_BUCKETS", "SIGNED_URL_MAX_TTL_SEC", "getTenantStorage", "invalidateStorageActiveCache"].sort());
   });
 
-  test.each(MODES)("%s: el handle solo tiene upload/remove/signedUrl/publicUrl, sin prototipo y congelado", (mode) => {
+  test.each(MODES)("%s: createUploadUrl da la ruta de la ONG y el token, y cuenta el cupo con el tamaño", async (mode) => {
     const { storage } = make(mode);
-    expect(Object.keys(storage).sort()).toEqual(["publicUrl", "remove", "signedUrl", "upload"]);
+    quota.sizes = [];
+    expect(await storage.createUploadUrl("org-documents", "estatuto/x.pdf", 5000)).toEqual({ path: `${A}/estatuto/x.pdf`, token: "TOK" });
+    expect(quota.sizes).toEqual([5000]);
+  });
+  test.each(MODES)("%s: createUploadUrl rechaza rutas ajenas, tamaños inválidos y cupo lleno", async (mode) => {
+    const { storage, spy } = make(mode);
+    await expect(storage.createUploadUrl("org-documents", `${B}/x.pdf`, 10)).rejects.toThrow();
+    await expect(storage.createUploadUrl("org-documents", "../x.pdf", 10)).rejects.toThrow();
+    await expect(storage.createUploadUrl("org-documents", "x.pdf", 0)).rejects.toThrow("sizeBytes");
+    quota.block = true;
+    await expect(storage.createUploadUrl("org-documents", "x.pdf", 10)).rejects.toThrow();
+    quota.block = false;
+    expect(spy.calls).toEqual([]);
+  });
+  test.each(MODES)("%s: stat devuelve el tamaño real y null si el objeto no existe", async (mode) => {
+    const { storage } = make(mode);
+    expect(await storage.stat("org-documents", `${A}/estatuto/x.pdf`)).toEqual({ size: 4321, contentType: "application/pdf" });
+    const m = make(mode, { active: true, missing: true });
+    expect(await m.storage.stat("org-documents", `${A}/estatuto/x.pdf`)).toBeNull();
+    await expect(m.storage.stat("org-documents", `${B}/estatuto/x.pdf`)).rejects.toThrow();
+  });
+
+  test.each(MODES)("%s: el handle solo tiene upload/createUploadUrl/stat/remove/signedUrl/publicUrl, sin prototipo y congelado", (mode) => {
+    const { storage } = make(mode);
+    expect(Object.keys(storage).sort()).toEqual(["createUploadUrl", "publicUrl", "remove", "signedUrl", "stat", "upload"]);
     expect(Object.getPrototypeOf(storage)).toBeNull();
     expect(Object.isFrozen(storage)).toBe(true);
     const s = storage as unknown as Record<string, unknown>;
