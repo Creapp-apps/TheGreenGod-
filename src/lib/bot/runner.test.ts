@@ -1365,7 +1365,7 @@ describe("webhook duplicado", () => {
         object: "instagram",
         entry: [{ messaging: [{ sender: { id: "1" }, message: { mid: "m1", text: "hola" } }] }],
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([]);
   });
 });
 

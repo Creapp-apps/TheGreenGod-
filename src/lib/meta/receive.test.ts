@@ -175,3 +175,33 @@ describe("recordInbound detección NEW", () => {
     );
   });
 });
+
+describe("handleEvent: deferBot", () => {
+  beforeEach(() => {
+    recordInbound.mockReset();
+    bumpUsage.mockClear();
+    vi.mocked(maybeRunBot).mockReset();
+  });
+
+  test("con deferBot registra y devuelve el descriptor sin correr el bot", async () => {
+    recordInbound.mockResolvedValue(true);
+    const out = await handleEvent(TA, CREDS, waPayload("wamid.d1"), { deferBot: true });
+    expect(recordInbound).toHaveBeenCalledTimes(1);
+    expect(bumpUsage).toHaveBeenCalled();
+    expect(maybeRunBot).not.toHaveBeenCalled();
+    expect(out).toEqual([
+      { channel: "whatsapp", externalId: "5491155550000", text: "hola", interactiveId: null, messageExternalId: "wamid.d1" },
+    ]);
+  });
+
+  test("con deferBot un duplicado no devuelve nada", async () => {
+    recordInbound.mockResolvedValue(false);
+    expect(await handleEvent(TA, CREDS, waPayload("wamid.d2"), { deferBot: true })).toEqual([]);
+  });
+
+  test("sin deferBot corre el bot como siempre y devuelve []", async () => {
+    recordInbound.mockResolvedValue(true);
+    expect(await handleEvent(TA, CREDS, waPayload("wamid.d3"))).toEqual([]);
+    expect(maybeRunBot).toHaveBeenCalledTimes(1);
+  });
+});

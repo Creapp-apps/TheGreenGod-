@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./receive", () => ({ handleEvent: vi.fn() }));
+vi.mock("@/lib/bot/runner", () => ({ maybeRunBot: vi.fn() }));
+vi.mock("./ig-profile", () => ({ fetchIgProfile: vi.fn(async () => null) }));
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: vi.fn() }));
+import { handleEvent } from "./receive";
+import { maybeRunBot } from "@/lib/bot/runner";
 import { parseGraphTime, pickInbound, toWebhookPayload, POLL_WINDOW_MS } from "./instagram-poll";
 
 const SELF = "17841418777758771";
@@ -50,5 +54,64 @@ describe("pollInstagram sin igUserId", () => {
     const { pollInstagram } = await import("./instagram-poll");
     expect(await pollInstagram("t1", { appSecret: "s", verifyToken: "v", graphToken: "g" })).toBe(0);
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("pollInstagram: un solo run del bot por conversación", () => {
+  const CREDS = { appSecret: "s", verifyToken: "v", graphToken: "g", igUserId: SELF };
+  const nowIso = (s: number) => new Date(Date.now() - 60_000 + s * 1000).toISOString().replace(/\.\d+Z$/, "+0000");
+  const dbStub = { from: () => ({ select: () => ({ eq: () => ({ is: () => ({ order: () => ({ limit: async () => ({ data: [] }) }) }) }) }) }) };
+
+  async function setup(messages: ReturnType<typeof msg>[], isNew: (mid: string) => boolean = () => true) {
+    const { getTenantDb } = await import("@/lib/tenant/db");
+    vi.mocked(getTenantDb).mockReturnValue(dbStub as never);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: [{ messages: { data: messages } }] }) })));
+    vi.mocked(maybeRunBot).mockReset();
+    vi.mocked(handleEvent).mockReset();
+    vi.mocked(handleEvent).mockImplementation(async (_t, _c, payload: any, opts) => {
+      const ev = payload.entry[0].messaging[0];
+      expect(opts).toEqual({ deferBot: true });
+      if (!isNew(ev.message.mid)) return [];
+      return [{ channel: "instagram", externalId: ev.sender.id, text: ev.message.text, interactiveId: null, messageExternalId: ev.message.mid }];
+    });
+    return (await import("./instagram-poll")).pollInstagram;
+  }
+
+  it("3 mensajes de la misma conversación: bot una vez, sobre el último, sin espera", async () => {
+    const poll = await setup([msg("m3", "1", nowIso(3), "tres"), msg("m1", "1", nowIso(1), "uno"), msg("m2", "1", nowIso(2), "dos")]);
+    expect(await poll("t1", CREDS)).toBe(3);
+    expect(handleEvent).toHaveBeenCalledTimes(3);
+    expect(maybeRunBot).toHaveBeenCalledTimes(1);
+    expect(maybeRunBot).toHaveBeenCalledWith("t1", "instagram", "1", "tres", null, "m3", { burstWaitMs: 0 });
+  });
+
+  it("dos conversaciones: un run cada una", async () => {
+    const poll = await setup([msg("a1", "1", nowIso(1)), msg("b1", "2", nowIso(2)), msg("a2", "1", nowIso(3))]);
+    await poll("t1", CREDS);
+    expect(vi.mocked(maybeRunBot).mock.calls.map((c) => [c[2], c[5]])).toEqual([["1", "a2"], ["2", "b1"]]);
+  });
+
+  it("duplicados: no corre el bot", async () => {
+    const poll = await setup([msg("m1", "1", nowIso(1))], () => false);
+    await poll("t1", CREDS);
+    expect(maybeRunBot).not.toHaveBeenCalled();
+  });
+
+  it("un error del bot en una conversación no frena la otra", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const poll = await setup([msg("a1", "1", nowIso(1)), msg("b1", "2", nowIso(2))]);
+    vi.mocked(maybeRunBot).mockRejectedValueOnce(new Error("boom"));
+    await expect(poll("t1", CREDS)).resolves.toBe(2);
+    expect(maybeRunBot).toHaveBeenCalledTimes(2);
+    err.mockRestore();
+  });
+
+  it("abortada la señal no arranca runs del bot", async () => {
+    const poll = await setup([msg("a1", "1", nowIso(1))]);
+    const ac = new AbortController();
+    ac.abort();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: [{ messages: { data: [msg("a1", "1", nowIso(1))] } }] }) })));
+    await poll("t1", CREDS, Date.now(), ac.signal);
+    expect(maybeRunBot).not.toHaveBeenCalled();
   });
 });

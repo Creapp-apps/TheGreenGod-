@@ -36,12 +36,13 @@ export async function coalesceBurst(
   conversationId: string,
   inboundMessageId: string,
   originalText: string,
-  opts: { waitMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  // noWait: no duerme pero sigue juntando (sondeo: los mensajes de la ráfaga ya están guardados). BOT_BURST_MS=0 sigue apagando todo.
+  opts: { waitMs?: number; noWait?: boolean; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<BurstResult> {
   const waitMs = opts.waitMs ?? configuredWaitMs();
   if (!(waitMs > 0)) return { action: "run", text: originalText };
   try {
-    await (opts.sleep ?? realSleep)(waitMs);
+    if (!opts.noWait) await (opts.sleep ?? realSleep)(waitMs);
 
     const { data: outs, error: e1 } = await db
       .from("messages")
