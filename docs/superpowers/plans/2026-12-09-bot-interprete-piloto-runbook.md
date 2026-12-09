@@ -54,3 +54,37 @@ Líneas `[bot-interp]` (`state`, `kind`, `confianza`, `fallback`; nunca texto de
 - `abortSignal` al vencer el timeout (la llamada al modelo sigue en curso).
 - Los pasos de datos `t_*` (turnos) quedan fuera del piloto.
 - Sin debounce de ráfagas de mensajes.
+
+## 7. Ráfagas
+
+Cuando alguien manda varios textos seguidos, el bot espera 3 s después del último, junta los pendientes y responde UNA sola vez (solo texto libre, sin sesión o en estados de contexto; botones y pasos de datos responden al instante). Cada mensaje tiene su propio request: los anteriores de la ráfaga se saltean y el último responde por todos. Efecto: toda respuesta de texto del bot se demora ~3 s.
+
+- Apagar: `BOT_BURST_MS=0` en Vercel + redeploy (no es inmediato).
+- Riesgo conocido: si falla el request del último mensaje, los anteriores (ya salteados) quedan sin respuesta.
+- Log: `[bot-burst]` con `action` y `pending` (nunca el texto).
+
+## 8. Respuestas conversacionales
+
+Qué hace: con `conversational: true` el mismo llamado al modelo (mismo tope de 4 s, mismos respaldos) devuelve además `respuesta`, una contestación corta (1 a 3 oraciones, máximo 400 caracteres, voseo) armada SOLO con los textos aprobados de la ONG. En un tema (p. ej. «cuánto cuesta») la persona recibe UN mensaje: la respuesta conversacional + los mismos botones/enlace del texto fijo, en lugar del texto largo. En una opción con confianza alta, la respuesta ocupa el lugar de la frase puente. Fuera de tema, confianza baja/media y «humano» no cambian. Los pasos de datos (`a_*`, `t_*`) nunca la usan. Si la respuesta no pasa la validación (o la base no se pudo armar), el bot hace lo de siempre.
+
+Activar (requiere `enabled: true`; sin eso `conversational` no hace nada):
+
+```sql
+insert into public.business_settings (tenant_id, key, value)
+values ('00000000-0000-4000-8000-000000000001', 'bot_interpreter', '{"enabled": true, "conversational": true}'::jsonb)
+on conflict (tenant_id, key) do update set value = excluded.value, updated_at = now();
+```
+
+Apagar:
+- Inmediato, por ONG: el mismo upsert con `{"enabled": true, "conversational": false}` (o `enabled: false` para apagar todo el intérprete).
+- Global: `BOT_CONVERSATIONAL=off` en Vercel (necesita redeploy; `BOT_INTERPRETER=off` apaga además el intérprete entero).
+
+Qué llega al modelo: además de lo de la §5, la BASE: los textos aprobados de la ONG (respuestas fijas de cada tema, con lo que cargó en Ajustes para costo/médicos/confianza, y la descripción corta del alta; hasta 3500 caracteres). Son textos de la ONG, sin datos de pacientes ni enlaces. El texto de la persona sigue enmascarado igual.
+
+Reglas de fundamento (se validan por código, no por confianza en el modelo; si fallan se descarta la respuesta):
+- Máximo 400 caracteres y 3 oraciones; sin `@`, `http` ni `www.`.
+- Todo número tiene que figurar igual en la base.
+- Promesas (garantizar, asegurar, prometer, aprobar), consejo médico (dosis, mg, CBD/THC, tratamiento, recetar...) y emergencias/teléfonos se rechazan SIEMPRE, aunque la base los diga.
+- Precios (gratis, costo, cobrar...), plazos (horas, «una semana»...) y afirmaciones legales (ley, derecho, amparo...) solo pasan si la misma palabra figura en la base.
+- Log `[bot-interp]`: campos `conversational` y `respuesta_valida`; `fallback: "respuesta_invalida"` cuando el modelo dio una respuesta que no pasó. Nunca se loguea el texto.
+- Evaluación manual: `scripts/eval-interpreter.ts --conversational --show-puente` (base con los textos por defecto, sin base de datos).

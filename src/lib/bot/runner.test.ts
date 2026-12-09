@@ -116,12 +116,32 @@ const interpretTurn = vi.hoisted(() => vi.fn());
 const loadInterpreterEnabled = vi.hoisted(() => vi.fn());
 const loadRecentContext = vi.hoisted(() => vi.fn());
 vi.mock("./interpreter", async (importOriginal) => ({ ...(await importOriginal<typeof import("./interpreter")>()), interpretTurn }));
-vi.mock("./interpreter-config", () => ({ loadInterpreterEnabled }));
+// Modo conversacional: por defecto apagado; el flag `enabled` sigue saliendo de loadInterpreterEnabled (una sola lectura por turno).
+const loadInterpreterSettings = vi.hoisted(() => vi.fn());
+vi.mock("./interpreter-config", () => ({ loadInterpreterEnabled, loadInterpreterSettings }));
 vi.mock("./context", async (importOriginal) => ({ ...(await importOriginal<typeof import("./context")>()), loadRecentContext }));
+const buildKnowledgeBase = vi.hoisted(() => vi.fn());
+vi.mock("./knowledge-base", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./knowledge-base")>();
+  buildKnowledgeBase.mockImplementation(real.buildKnowledgeBase);
+  return { ...real, buildKnowledgeBase };
+});
+const loadBotFaqSpy = vi.hoisted(() => vi.fn());
+vi.mock("./faq-data", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./faq-data")>();
+  loadBotFaqSpy.mockImplementation(real.loadBotFaq);
+  return { ...real, loadBotFaq: loadBotFaqSpy };
+});
+const coalesceBurst = vi.hoisted(() => vi.fn());
+vi.mock("./burst", () => ({ coalesceBurst }));
 beforeEach(() => {
+  coalesceBurst.mockReset().mockImplementation(async (_d: unknown, _c: string, _i: string, t: string) => ({ action: "run", text: t }));
   interpretTurn.mockReset().mockResolvedValue(null);
   loadInterpreterEnabled.mockReset().mockResolvedValue(false);
+  loadInterpreterSettings.mockReset().mockImplementation(async () => ({ enabled: await loadInterpreterEnabled(), conversational: false }));
   loadRecentContext.mockReset().mockResolvedValue([]);
+  buildKnowledgeBase.mockClear();
+  loadBotFaqSpy.mockClear();
 });
 
 const SITE_URL = "https://ong-b.example";
@@ -1254,6 +1274,58 @@ describe("el bot siempre corre con el cliente de UNA ONG (nunca sin tenant)", ()
   });
 });
 
+describe("maybeRunBot: ráfagas", () => {
+  const heard = () => JSON.stringify(classifyReply.mock.calls);
+  beforeEach(() => classifyReply.mockResolvedValue({ kind: "unknown" }));
+
+  test("toque de botón: sin espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", null, "otra_consulta", "m1");
+    expect(coalesceBurst).not.toHaveBeenCalled();
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test("paso de datos: sin espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: session({ state: "a_dni" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "12345678", null, "m1");
+    expect(coalesceBurst).not.toHaveBeenCalled();
+  });
+
+  test("sin id de mensaje: sin espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, null);
+    expect(coalesceBurst).not.toHaveBeenCalled();
+  });
+
+  test("skip: el bot no corre", async () => {
+    const { maybeRunBot } = await import("./runner");
+    coalesceBurst.mockResolvedValue({ action: "skip" });
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, "m1");
+    expect(coalesceBurst).toHaveBeenCalledTimes(1);
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  test("run: el bot corre con el texto unido", async () => {
+    const { maybeRunBot } = await import("./runner");
+    coalesceBurst.mockResolvedValue({ action: "run", text: "texto unido xyz" });
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, "m1");
+    expect(heard()).toContain("texto unido xyz");
+  });
+
+  test("estado de contexto sin sesión guardada también espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: null });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, "m1");
+    expect(coalesceBurst).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("webhook duplicado", () => {
   test("recordInbound NEW=false => no corre el bot (una sola respuesta)", async () => {
     vi.resetModules();
@@ -2300,5 +2372,134 @@ describe("intérprete", () => {
       expect(sentText()).not.toContain(PUENTE);
       expect(botState().state).toBe("handoff");
     });
+  });
+});
+
+describe("intérprete conversacional", () => {
+  const NOW = new Date("2026-12-09T12:00:00.000Z");
+  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const RESP = "¡Hola! Qué bueno que escribas desde San Juan. Primero necesitamos saber si ya tenés el REPROCANN activo, ¿seguimos?";
+  const tema = (topic: string, over: Record<string, unknown> = {}) => ({ kind: "tema", topic, confianza: "alta", puente: "Te ayudo con eso.", respuesta: RESP, ...over });
+  const conv = (on: boolean) => loadInterpreterSettings.mockImplementation(async () => ({ enabled: true, conversational: on }));
+
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(true);
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+  });
+
+  test("conversacional + tema + respuesta => UN mensaje con la respuesta y los mismos botones", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("tiempo"));
+    await runBot(TID, "c1", "cuanto demora todo esto", null, deps());
+    const m = sentMsgs();
+    expect(m).toHaveLength(1);
+    expect(m[0].body).toBe(RESP);
+    expect(m[0].buttons?.map((b) => b.id)).toEqual(["mas_temas", "otra_consulta", "inicio"]);
+    expect(botState().state).toBe("consulta_tema");
+    const input = interpretTurn.mock.calls[0][0];
+    expect(input.base).toContain("[tema:tiempo]");
+    expect(input.base.length).toBeLessThanOrEqual(3500);
+  });
+
+  test("tema con enlace: el enlace del mensaje fijo no se pierde", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("asociarme"));
+    await runBot(TID, "c1", "como me asocio", null, deps());
+    const m = sentMsgs();
+    expect(m).toHaveLength(1);
+    expect(m[0].body.startsWith(RESP)).toBe(true);
+    expect(m[0].body).toContain(SITE_URL);
+    expect(m[0].buttons).toBeDefined();
+  });
+
+  test("conversacional apagado => exactamente lo de siempre (puente + respuesta fija) y sin base", async () => {
+    conv(false);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("tiempo"));
+    await runBot(TID, "c1", "cuanto demora todo esto", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: "Te ayudo con eso." });
+    expect(sentText()).toContain("Ministerio de Salud");
+    expect(interpretTurn.mock.calls[0][0].base).toBeUndefined();
+    expect(buildKnowledgeBase).not.toHaveBeenCalled();
+  });
+
+  test("conversacional sin respuesta válida => puente + mensaje fijo de siempre", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("tiempo", { respuesta: undefined }));
+    await runBot(TID, "c1", "cuanto demora todo esto", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: "Te ayudo con eso." });
+    expect(sentText()).toContain("Ministerio de Salud");
+  });
+
+  test("opción con confianza alta: la respuesta ocupa el lugar del puente", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "opcion", optionId: "asociarme", confianza: "alta", puente: "Puente.", respuesta: RESP });
+    await runBot(TID, "c1", "hola soy de San Juan, cómo tramito el reprocann para asociarme", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: RESP });
+    expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+  });
+
+  test("sesión nueva + tema: un solo mensaje conversacional con botones", async () => {
+    conv(true);
+    interpretTurn.mockResolvedValue(tema("costo"));
+    seedConv({ bot_state: null });
+    await runBot(TID, "c1", "cuánto cuesta?", null, deps());
+    expect(sentMsgs()).toHaveLength(1);
+    expect(sentMsgs()[0].body).toBe(RESP);
+    expect(sentMsgs()[0].buttons).toBeDefined();
+    expect(interpretTurn.mock.calls[0][0].base).toBeDefined();
+  });
+
+  test("fuera de tema con conversacional: igual que siempre (puente + paso actual)", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "fuera_de_tema", confianza: "alta", puente: "Te entiendo 🙂", respuesta: RESP });
+    await runBot(TID, "c1", "qué lindo día", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: "Te entiendo 🙂" });
+    expect(sentText()).not.toContain(RESP);
+  });
+
+  test("paso de datos: no se arma ni se pide base aunque el modo esté activo", async () => {
+    conv(true);
+    seedConv({ bot_state: session({ state: "a_dni", answers: { flujo: "asociacion" } }) });
+    interpretTurn.mockResolvedValue({ kind: "fuera_de_tema", confianza: "alta", puente: "Te entiendo 🙂" });
+    await runBot(TID, "c1", "soy del interior de San Juan", null, deps());
+    expect(interpretTurn.mock.calls[0][0].base).toBeUndefined();
+    expect(buildKnowledgeBase).not.toHaveBeenCalled();
+  });
+
+  test("falla al armar la base => sin base y el comportamiento de siempre", async () => {
+    conv(true);
+    buildKnowledgeBase.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("tiempo", { respuesta: undefined }));
+    await runBot(TID, "c1", "cuanto demora todo esto", null, deps());
+    expect(interpretTurn.mock.calls[0][0].base).toBeUndefined();
+    expect(sentMsgs()[0]).toEqual({ body: "Te ayudo con eso." });
+    expect(sentText()).toContain("Ministerio de Salud");
+  });
+
+  test("el FAQ se lee UNA sola vez por turno (base del intérprete + render del tema)", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("costo", { respuesta: undefined }));
+    await runBot(TID, "c1", "cuanto cuesta esto", null, deps());
+    expect(buildKnowledgeBase).toHaveBeenCalledTimes(1);
+    expect(loadBotFaqSpy).toHaveBeenCalledTimes(1);
+    expect(sentText()).toContain("Te ayudo con eso.");
+  });
+
+  test("una sola lectura de la config por turno", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("tiempo"));
+    await runBot(TID, "c1", "cuanto demora todo esto", null, deps());
+    expect(loadInterpreterSettings).toHaveBeenCalledTimes(1);
   });
 });

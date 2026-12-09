@@ -13,6 +13,7 @@ type Case = {
   options?: { id: string; label: string }[];
   topics?: boolean;
   dataStep?: boolean;
+  conversational?: boolean;
   nota?: string;
   expect: { kind: string; optionId?: string; topic?: string };
 };
@@ -31,6 +32,7 @@ describe("fixtures del intérprete", () => {
     if (c.expect.kind === "opcion") expect(c.expect.optionId).toBeTruthy();
     if (c.expect.topic) expect(TOPICS).toContain(c.expect.topic);
     if (c.expect.kind === "tema") expect(c.expect.topic).toBeTruthy();
+    if (c.conversational) expect(c.dataStep).toBeFalsy(); // el modo conversacional nunca corre en pasos de datos
     for (const h of c.history ?? []) {
       expect(["persona", "bot"]).toContain(h.from);
       expect(h.text.length).toBeGreaterThan(0);
