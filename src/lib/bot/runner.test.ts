@@ -2052,4 +2052,77 @@ describe("intérprete", () => {
       expect("ctxSince" in botState()).toBe(false);
     });
   });
+
+  describe("fix ronda 1: solo estados de contexto, un único intento LLM, plazo compartido", () => {
+    const TURNO_ANS = {
+      flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30",
+      t_nombre: "Ana Gómez", t_dni: "30123456", t_email: "ana@x.com",
+    };
+    const legacy: [string, Record<string, unknown>][] = [
+      ["a_corregir", { state: "a_corregir", consent: true }],
+      ["a_firma", { state: "a_firma", consent: true }],
+      ["a_resumen", { state: "a_resumen", consent: true }],
+      ["t_confirmar", { state: "t_confirmar", consent: true, answers: TURNO_ANS }],
+    ];
+    test.each(legacy)("%s con flag encendido: no se consulta al intérprete y se usa el NLU de siempre", async (_n, over) => {
+      seedConv({ bot_state: session(over) });
+      classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(loadRecentContext).not.toHaveBeenCalled();
+      expect(classifyReply).toHaveBeenCalledTimes(1);
+    });
+
+    test("pending en t_confirmar (o en cualquier estado que no es de contexto) + «sí»: se ignora y se limpia, no se va al menú", async () => {
+      seedConv({ bot_state: session({ state: "t_confirmar", consent: true, answers: TURNO_ANS, pending: pend(ago(60_000), { state: "t_confirmar" }) }) });
+      classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+      await runBot(TID, "c1", "sí", null, deps());
+      expect(botState().state).toBe("t_confirmar");
+      expect("pending" in botState()).toBe(false);
+    });
+
+    test("intérprete null (timeout): no se llama al LLM del NLU; la palabra clave de FAQ se responde igual", async () => {
+      seedConv({ bot_state: session() });
+      db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "cuánto cuesta", null, deps());
+      expect(classifyReply).not.toHaveBeenCalled();
+      expect(sentText()).toContain("Consulta médica: $60.000");
+      expect(botState().state).toBe("consulta_tema");
+    });
+
+    test("intérprete null y nada determinista: no entendido, sin segundo LLM", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "blah blah", null, deps());
+      expect(classifyReply).not.toHaveBeenCalled();
+      expect(sentText()).toContain(COPY.noEntendido);
+      expect(botState()).toMatchObject({ state: "menu", retries: 1 });
+    });
+
+    test("pending vivo + flag apagado + «1»: elige la opción 1 del menú (el texto no toca el pending)", async () => {
+      loadInterpreterEnabled.mockResolvedValue(false);
+      seedConv({ bot_state: session({ pending: pend(ago(60_000), { optionId: "guias", label: "Guías" }) }) });
+      const real = await vi.importActual<typeof import("./nlu")>("./nlu");
+      classifyReply.mockImplementation(real.classifyReply);
+      await runBot(TID, "c1", "1", null, deps());
+      expect(botState().state).toBe("asoc_estado");
+    });
+
+    test("historial que tarda más que el plazo: se sigue con [] y el turno termina", async () => {
+      vi.useFakeTimers();
+      try {
+        seedConv({ bot_state: session({ ctxSince: ago(60_000) }) });
+        loadRecentContext.mockReturnValue(new Promise(() => {}));
+        interpretTurn.mockResolvedValue(opcion("asociarme"));
+        const run = runBot(TID, "c1", "Tengo reprocann", null, deps());
+        await vi.advanceTimersByTimeAsync(2_000);
+        await run;
+        expect(interpretTurn.mock.calls[0][0].history).toEqual([]);
+        expect(botState().state).toBe("asoc_estado");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

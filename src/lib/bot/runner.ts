@@ -26,7 +26,7 @@ import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchQuestionTopic, normalize } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize } from "./nlu";
 import { redactInboundText } from "./redaccion";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
@@ -63,6 +63,28 @@ const SESSION_TTL_MS = 4 * 3600_000;
 const AFIRMACIONES = new Set([
   "si", "sii", "siii", "aca", "aqui", "estoy", "estoy aca", "estoy aqui", "presente", "ok", "dale", "hola",
 ]);
+
+/**
+ * Plazo compartido del intérprete: una sola llamada al modelo por turno (8 s, dentro de interpretTurn) más, como
+ * mucho, 2 s para armar su contexto (historial y nombre de la ONG). Si el contexto tarda, se sigue sin historial;
+ * si el modelo falla, NO se llama a otro LLM: se clasifica solo con la capa determinista.
+ */
+const INTERPRET_CONTEXT_TIMEOUT_MS = 2_000;
+
+async function withDeadline<T>(p: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(fallback), INTERPRET_CONTEXT_TIMEOUT_MS)))]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Clasificación sin LLM (respaldo cuando el intérprete no resolvió): determinista + palabras clave de FAQ. */
+function classifyOffline(text: string, options: BotOption[]): BotEvent {
+  const topic = matchTopic(text);
+  return classifyDeterministic(text, options) ?? (topic ? { kind: "topic", topic } : NO_ENTENDIDO);
+}
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
@@ -240,7 +262,9 @@ async function runBotUnlocked(
   // Candidata pendiente («¿quisiste decir…?»): se resuelve ANTES que cualquier otro manejo del texto (un «1»/«2» solo
   // significa Sí/No mientras hay una viva). Con el flag apagado el texto no la toca (camino de siempre: vence sola).
   const pendingLive = !!stored?.pending && (optionId ? true : text ? await interpOn() : false);
-  const pendingRes = pendingLive ? resolvePending(base, { optionId, text }, now()) : ({ kind: "ignore" } as const);
+  // Solo en estados de contexto: una candidata de otro estado se ignora (y se limpia).
+  const pendingRes =
+    pendingLive && CONTEXT_STATES.has(base.state) ? resolvePending(base, { optionId, text }, now()) : ({ kind: "ignore" } as const);
   // La candidata nunca sobrevive al mensaje que la resuelve (o la ignora): `prev` ya no la trae.
   const prev: BotSession = { ...base };
   if (pendingLive) delete prev.pending;
@@ -281,8 +305,8 @@ async function runBotUnlocked(
     try {
       const since = prev.ctxSince ?? prev.touchedAt;
       const history: ContextLine[] =
-        stored && CONTEXT_STATES.has(prev.state) && since ? await loadRecentContext(db, conv.id, 6, since) : [];
-      const ong = await getOngTextVars(tenantId);
+        stored && CONTEXT_STATES.has(prev.state) && since ? await withDeadline(loadRecentContext(db, conv.id, 6, since), []) : [];
+      const ong = await withDeadline(getOngTextVars(tenantId), { name: "la ONG", legalName: null, email: null, phone: null, address: null });
       return await interpretTurn({
         text: text!, state: prev.state, options, topics: true, history, tenantId, ongName: ong.name, dataStep: false,
         lastBotBody: history.findLast((l) => l.from === "bot")?.text,
@@ -303,7 +327,9 @@ async function runBotUnlocked(
     if (plan && "outcome" in plan) {
       outcome = plan.outcome;
     } else {
-      const first = plan?.event ?? det ?? (text ? await classifyBounded(text, menuOptions, tenantId, true) : null);
+      // Con el intérprete activo no hay segundo LLM: si no resolvió, solo capa determinista.
+      const first =
+        plan?.event ?? det ?? (!text ? null : interpOnMemo ? classifyOffline(text, menuOptions) : await classifyBounded(text, menuOptions, tenantId, true));
       const ctx = { channel: conv.channel, siteBase };
       outcome =
         first?.kind === "intent" && first.intent === "humano"
@@ -373,7 +399,7 @@ async function runBotUnlocked(
       const global = detectGlobalIntent(text!);
       if (global) {
         event = global;
-      } else if (await interpOn()) {
+      } else if (CONTEXT_STATES.has(prev.state) && (await interpOn())) {
         // Capa determinista primero (número/etiqueta); lo que no resuelve lo interpreta el modelo y, si no hay
         // resultado, queda el NLU de siempre (palabras clave de FAQ incluidas).
         const det = classifyDeterministic(text!, options);
@@ -385,7 +411,7 @@ async function runBotUnlocked(
           event = plan.event;
           bridge = plan.event.kind === "intent" ? undefined : plan.bridge;
         } else {
-          event = det ?? (await classifyBounded(text!, options, tenantId, true));
+          event = det ?? classifyOffline(text!, options);
         }
       } else {
         event = await classifyBounded(text!, options, tenantId, true);
