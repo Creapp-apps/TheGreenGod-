@@ -1,4 +1,5 @@
 import { generateText, Output } from "ai";
+import { hasLlmKey, resolveBotModel } from "./llm-model";
 import { z } from "zod";
 import { bumpUsage, peekUsage } from "@/lib/usage/usage";
 import type { BotOption } from "./flow.types";
@@ -197,7 +198,7 @@ async function classifyWithLlm(text: string, options: BotOption[] | undefined, t
     const usage = await peekUsage(tenantId, "nlu_calls");
     if (usage.level === "hard") return NO_ENTENDIDO;
     const { output } = await generateText({
-      model: process.env.BOT_NLU_MODEL ?? DEFAULT_MODEL,
+      model: resolveBotModel(process.env.BOT_NLU_MODEL ?? DEFAULT_MODEL),
       output: Output.object({ schema: llmSchema }),
       system:
         `Clasificás la respuesta de un usuario a un bot de WhatsApp (es-AR) de la ONG "${ongName}" sobre REPROCANN. ` +
@@ -213,6 +214,19 @@ async function classifyWithLlm(text: string, options: BotOption[] | undefined, t
   }
 }
 
+/** Primera capa de `classifyReply`: número/etiqueta, «menú», pedido de persona o texto vacío. Sin LLM ni red; null = no resuelve. */
+export function classifyDeterministic(text: string, options?: BotOption[]): BotEvent | null {
+  const norm = normalize(text);
+  if (options?.length) {
+    const hit = matchOption(norm, options);
+    if (hit) return hit;
+  }
+  if (matchesMenu(norm)) return MENU;
+  if (matchesHumano(norm)) return HUMANO;
+  if (!norm) return NO_ENTENDIDO;
+  return null;
+}
+
 export async function classifyReply(input: {
   text: string;
   options?: BotOption[];
@@ -221,23 +235,16 @@ export async function classifyReply(input: {
   /** Texto libre en el menú/consultas: un tema del FAQ por palabras clave cuenta como respuesta (sin LLM). */
   topics?: boolean;
 }): Promise<BotEvent> {
-  const norm = normalize(input.text);
-
   // Capa determinista (sin LLM ni red).
-  if (input.options?.length) {
-    const hit = matchOption(norm, input.options);
-    if (hit) return hit;
-  }
-  if (matchesMenu(norm)) return MENU;
-  if (matchesHumano(norm)) return HUMANO;
-  if (!norm) return NO_ENTENDIDO;
+  const det = classifyDeterministic(input.text, input.options);
+  if (det) return det;
   if (input.topics) {
     const topic = matchTopic(input.text);
     if (topic) return { kind: "topic", topic };
   }
 
   // Modo simulado: sin API key no se llama al LLM.
-  if (!process.env.AI_GATEWAY_API_KEY) return NO_ENTENDIDO;
+  if (!hasLlmKey()) return NO_ENTENDIDO;
 
   return classifyWithLlm(input.text, input.options, input.tenantId, input.ongName);
 }

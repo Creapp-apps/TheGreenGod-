@@ -15,13 +15,18 @@ import {
 import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
+import { CONTEXT_STATES, loadRecentContext } from "./context";
+import { interpretTurn, maskSensitive, type ContextLine, type InterpretResult } from "./interpreter";
+import { loadInterpreterEnabled } from "./interpreter-config";
+import { planInterpretation, withBridge, type InterpretPlan } from "./interpreter-flow";
+import { isStalePending, resolvePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
 import { asocStep, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyReply, detectGlobalIntent, isPing, matchQuestionTopic, normalize } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize } from "./nlu";
 import { redactInboundText } from "./redaccion";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
@@ -58,6 +63,31 @@ const SESSION_TTL_MS = 4 * 3600_000;
 const AFIRMACIONES = new Set([
   "si", "sii", "siii", "aca", "aqui", "estoy", "estoy aca", "estoy aqui", "presente", "ok", "dale", "hola",
 ]);
+
+/**
+ * Plazo compartido del intérprete: una sola llamada al modelo por turno (8 s, dentro de interpretTurn) más, como
+ * mucho, 2 s para armar su contexto (historial y nombre de la ONG). Si el contexto tarda, se sigue sin historial;
+ * si el modelo falla, NO se llama a otro LLM: se clasifica solo con la capa determinista.
+ */
+const INTERPRET_CONTEXT_TIMEOUT_MS = 2_000;
+
+async function withDeadline<T>(p: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(fallback), INTERPRET_CONTEXT_TIMEOUT_MS)))]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Clasificación sin LLM (respaldo cuando el intérprete no resolvió): determinista + palabras clave de FAQ. */
+function classifyOffline(text: string, options: BotOption[]): BotEvent {
+  const topic = matchTopic(text);
+  return classifyDeterministic(text, options) ?? (topic ? { kind: "topic", topic } : NO_ENTENDIDO);
+}
+
+/** Pasos de la asociación donde el modelo nunca interviene (salud o confirmaciones): el diagnóstico y los de botones. */
+const INTERPRETER_BLOCKED_STATES = new Set<BotStateId>(["a_diagnostico", "a_corregir", "a_firma", "a_resumen"]);
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
@@ -137,7 +167,11 @@ function parseSession(raw: string | null): BotSession | null {
 function toStored(s: BotSession, touchedAt: string): BotSession {
   const answers: Record<string, string> = {};
   for (const k of ANSWER_KEYS) if (typeof s.answers[k] === "string") answers[k] = s.answers[k];
-  return { state: s.state, retries: s.retries, consent: s.consent, answers, touchedAt };
+  const stored: BotSession = { state: s.state, retries: s.retries, consent: s.consent, answers, touchedAt };
+  // La candidata pendiente solo sobrevive si no venció; ctxSince es una marca de tiempo no sensible.
+  if (s.pending && !isStalePending(s, new Date(touchedAt))) stored.pending = s.pending;
+  if (typeof s.ctxSince === "string") stored.ctxSince = s.ctxSince;
+  return stored;
 }
 
 /** La marca de cierre por inactividad vence a las 24 h (un mensaje de días después no es el diagnóstico). */
@@ -222,7 +256,21 @@ async function runBotUnlocked(
   const tctx: TurnoCtx = { channel: conv.channel, phone: conv.channel === "whatsapp" ? conv.external_id : null };
   const text = inboundText?.trim() ? inboundText : null;
   const stored = parseSession(conv.bot_state);
-  const prev = stored ?? freshSession();
+  const base = stored ?? freshSession();
+
+  // Intérprete contextual: el flag se lee una sola vez por mensaje y solo con texto libre (los toques de botón no lo miran).
+  let interpOnMemo: boolean | undefined;
+  const interpOn = async () => (interpOnMemo ??= await loadInterpreterEnabled(db));
+
+  // Candidata pendiente («¿quisiste decir…?»): se resuelve ANTES que cualquier otro manejo del texto (un «1»/«2» solo
+  // significa Sí/No mientras hay una viva). Con el flag apagado el texto no la toca (camino de siempre: vence sola).
+  const pendingLive = !!stored?.pending && (optionId ? true : text ? await interpOn() : false);
+  // Solo en estados de contexto: una candidata de otro estado se ignora (y se limpia).
+  const pendingRes =
+    pendingLive && CONTEXT_STATES.has(base.state) ? resolvePending(base, { optionId, text }, now()) : ({ kind: "ignore" } as const);
+  // La candidata nunca sobrevive al mensaje que la resuelve (o la ignora): `prev` ya no la trae.
+  const prev: BotSession = { ...base };
+  if (pendingLive) delete prev.pending;
 
   // Respondió después del aviso de inactividad (con lo que sea: texto, audio, foto...): se limpia el aviso
   // antes de todo, así el cierre por inactividad no lo alcanza aunque después falle el envío o no se persista.
@@ -249,17 +297,59 @@ async function runBotUnlocked(
   let outcome: BotOutcome;
   let readOnly = false; // respuesta sin cambios de estado (mensaje sin texto)
   let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
+  let ctxReset = false; // sesión vencida y reiniciada: el historial del intérprete arranca de nuevo
+  let bridge: string | undefined; // puente del intérprete, antepuesto a la respuesta normal
+
+  /**
+   * Consulta al intérprete (solo estados sin datos de la persona). El historial nunca cruza un paso de datos:
+   * se lee desde `ctxSince` (o `touchedAt` en sesiones viejas); sin ninguno de los dos no se lee nada.
+   */
+  const interpret = async (options: BotOption[], dataStep = false): Promise<InterpretResult | null> => {
+    try {
+      const since = prev.ctxSince ?? prev.touchedAt;
+      // En paralelo: el plazo extra total es ≤ 2 s (cada lectura con su propio withDeadline).
+      const [history, ong] = await Promise.all([
+        stored && !dataStep && CONTEXT_STATES.has(prev.state) && since
+          ? withDeadline(loadRecentContext(db, conv.id, 6, since), [] as ContextLine[])
+          : Promise.resolve([] as ContextLine[]),
+        withDeadline(getOngTextVars(tenantId), { name: "la ONG", legalName: null, email: null, phone: null, address: null }),
+      ]);
+      return await interpretTurn({
+        text: text!, state: prev.state, options, topics: true, history, tenantId, ongName: ong.name, dataStep,
+        lastBotBody: history.findLast((l) => l.from === "bot")?.text,
+      });
+    } catch {
+      return null; // cualquier falla = camino de siempre
+    }
+  };
+  const planFor = async (r: InterpretResult | null, options: BotOption[]): Promise<InterpretPlan | null> =>
+    r ? await planInterpretation(r, { prev, options, channel: conv.channel, nowIso: now().toISOString(), isNew: !stored, renderCurrent }) : null;
+
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
     // Una pregunta del FAQ en el primer mensaje («cuánto cuesta», «hacen reprocann») se responde directo.
-    const first = text ? await classifyBounded(text, nodeOptions("menu", conv.channel), tenantId, true) : null;
-    outcome =
-      first?.kind === "intent" && first.intent === "humano"
-        ? advance(prev, first, { channel: conv.channel, siteBase })
-        : first?.kind === "topic"
-          ? advance(prev, first, { channel: conv.channel, siteBase, faq: await loadBotFaq(db) })
-          : welcomeOutcome(conv.channel);
+    const menuOptions = nodeOptions("menu", conv.channel);
+    const det = text && (await interpOn()) ? classifyDeterministic(text, menuOptions) : null;
+    const plan = text && interpOnMemo && !det ? await planFor(await interpret(menuOptions), menuOptions) : null;
+    if (plan && "outcome" in plan) {
+      outcome = plan.outcome;
+    } else {
+      // Con el intérprete activo no hay segundo LLM: si no resolvió, solo capa determinista.
+      const first =
+        plan?.event ?? det ?? (!text ? null : interpOnMemo ? classifyOffline(text, menuOptions) : await classifyBounded(text, menuOptions, tenantId, true));
+      const ctx = { channel: conv.channel, siteBase };
+      outcome =
+        first?.kind === "intent" && first.intent === "humano"
+          ? advance(prev, first, ctx)
+          : first?.kind === "topic"
+            ? advance(prev, first, { ...ctx, faq: await loadBotFaq(db) })
+            : plan && first?.kind === "option" // solo si lo dijo el intérprete con confianza alta: un «1» suelto sigue dando la bienvenida
+              ? advance(prev, first, ctx)
+              : welcomeOutcome(conv.channel);
+      if (plan) outcome = withBridge(outcome, plan.bridge);
+    }
   } else if (isExpired(stored, now())) {
+    ctxReset = true;
     // A medias hace más de 4 h: se descarta (sin datos del turno; el borrador no se toca) y se da la
     // bienvenida. El mensaje entrante no se procesa como respuesta.
     // Un pedido de persona escala igual (como en la sesión nueva).
@@ -272,6 +362,13 @@ async function runBotUnlocked(
       const fresh = welcomeOutcome(conv.channel);
       outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
     }
+  } else if (pendingRes.kind === "confirmed") {
+    // «Sí» a la candidata: avanza como si hubiera elegido esa opción (sin puente).
+    const faq = pendingRes.optionId.startsWith(CONSULTA_PREFIX) ? await loadBotFaq(db) : undefined;
+    outcome = advance(prev, { kind: "option", optionId: pendingRes.optionId }, { channel: conv.channel, siteBase, faq });
+  } else if (pendingRes.kind === "declined") {
+    // «No, otra cosa»: se vuelve a mostrar el paso, sin sumar reintento.
+    outcome = { session: prev, out: await renderCurrent(), effects: [] };
   } else if (nudged && !optionId && text && AFIRMACIONES.has(normalize(text))) {
     // Respuesta al aviso de inactividad: se repite la pregunta sin avanzar ni tocar reintentos (Review Focus 2).
     // Sí persiste: limpia el aviso y renueva la espera.
@@ -291,6 +388,7 @@ async function runBotUnlocked(
     readOnly = true;
   } else {
     let event: BotEvent;
+    let interpreted: BotOutcome | undefined; // respuesta ya resuelta por el intérprete (candidata, fuera de tema)
     if (optionId) {
       // Toque de botón/fila: sin NLU; `advance`/`advanceTurno` validan el id contra el estado actual.
       event = { kind: "option", optionId };
@@ -305,10 +403,50 @@ async function runBotUnlocked(
         const extra = toOptions(nodeMessage("consultas", conv.channel)).filter((o) => !options.some((b) => b.id === o.id));
         options = [...options, ...extra];
       }
-      event = detectGlobalIntent(text!) ?? (await classifyBounded(text!, options, tenantId, true));
+      const global = detectGlobalIntent(text!);
+      if (global) {
+        event = global;
+      } else if (CONTEXT_STATES.has(prev.state) && (await interpOn())) {
+        // Capa determinista primero (número/etiqueta); lo que no resuelve lo interpreta el modelo y, si no hay
+        // resultado, queda el NLU de siempre (palabras clave de FAQ incluidas).
+        const det = classifyDeterministic(text!, options);
+        const plan = det ? null : await planFor(await interpret(options), options);
+        if (plan && "outcome" in plan) {
+          event = NO_ENTENDIDO; // no se usa: la respuesta ya está resuelta
+          interpreted = plan.outcome;
+        } else if (plan) {
+          event = plan.event;
+          bridge = plan.event.kind === "intent" ? undefined : plan.bridge;
+        } else {
+          event = det ?? classifyOffline(text!, options);
+        }
+      } else {
+        event = await classifyBounded(text!, options, tenantId, true);
+      }
     } else {
-      // Paso de texto libre: el texto es el dato; nunca va al LLM.
-      event = detectGlobalIntent(text!) ?? { kind: "text", text: text! };
+      // Paso de texto libre: el texto es el dato. Solo si el validador lo rechaza (y no es un intent global) se
+      // consulta al intérprete, con dígitos/correos enmascarados, sin historial y nunca en salud ni confirmaciones.
+      const global = detectGlobalIntent(text!);
+      event = global ?? { kind: "text", text: text! };
+      const step = asocStep(prev.state);
+      // Solo con al menos 2 palabras (texto enmascarado): un DNI/mail/teléfono mal tipeado conserva el error del validador.
+      const palabras = maskSensitive(text!).match(/\p{L}{2,}/gu)?.length ?? 0;
+      if (!global && step && !INTERPRETER_BLOCKED_STATES.has(prev.state) && !step.parse(text!).ok && palabras >= 2 && (await interpOn())) {
+        const r = await interpret([], true);
+        if (r?.kind === "tema" && r.topic) {
+          // Pregunta del FAQ: respuesta fija + el mismo paso, sin reintento (como la rama de matchQuestionTopic).
+          const answer = temaMessage(r.topic, siteBase, await loadBotFaq(db));
+          interpreted = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
+        } else if (r?.kind === "humano") {
+          event = { kind: "intent", intent: "humano" };
+        } else if (r) {
+          // Fuera de tema (u opción, que acá no existe): `advance` lleva los reintentos y la derivación; el puente
+          // reemplaza el error genérico del validador salvo que haya derivado.
+          const o = advance(prev, event, { channel: conv.channel, siteBase });
+          // Sin puente válida se conserva el error específico del validador.
+          interpreted = o.handoff || !r.puente ? o : { ...o, out: [{ body: r.puente }, ...o.out.slice(1)] };
+        }
+      }
     }
 
     // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
@@ -325,17 +463,18 @@ async function runBotUnlocked(
     // repite el paso, sin sumar reintento (antes el segundo intento derivaba a una persona).
     const askedInStep = event.kind === "topic" && !TOPIC_STATES.has(prev.state);
 
-    outcome = askedInStep
+    outcome = interpreted ?? (askedInStep
       ? { session: prev, out: [{ body: temaMessage((event as { topic: string }).topic, siteBase, faq).body }, ...(await renderCurrent())], effects: [] }
       : isTurnoState(prev.state)
         ? await advanceTurno(prev, event, await getTurno(), tctx)
-        : advance(prev, event, { channel: conv.channel, siteBase, faq });
+        : advance(prev, event, { channel: conv.channel, siteBase, faq }));
 
     // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
     if (outcome.session.state === "t_medico" && outcome.out.length === 0) {
       const started = await startTurno(outcome.session, await getTurno());
       outcome = { ...started, effects: [...outcome.effects, ...started.effects] };
     }
+    if (bridge) outcome = withBridge(outcome, bridge);
   }
 
   // ------------------------------------------------------------------ efectos previos al envío
@@ -497,8 +636,14 @@ async function runBotUnlocked(
   const needsLead = Object.keys(leadUpdate).length > 0;
   let { contact_id: contactId, lead_id: leadId } = conv;
   const nowIso = now().toISOString();
+  // Frontera de privacidad del historial: se marca ctxSince al entrar a un estado de contexto desde un paso de datos
+  // (o sesión nueva/reiniciada) y no se guarda fuera de ellos; así el intérprete nunca lee lo tipeado en datos.
+  const finalSession: BotSession = { ...session };
+  if (!CONTEXT_STATES.has(session.state)) delete finalSession.ctxSince;
+  else if (!stored || ctxReset || !CONTEXT_STATES.has(prev.state)) finalSession.ctxSince = nowIso;
+  else if (!finalSession.ctxSince && prev.ctxSince) finalSession.ctxSince = prev.ctxSince;
   const convPatch: TablesUpdate<"conversations"> = {
-    bot_state: JSON.stringify(toStored(session, nowIso)),
+    bot_state: JSON.stringify(toStored(finalSession, nowIso)),
     bot_active: !handoff,
     // Espera de respuesta (para el aviso de inactividad); toda persistencia limpia el aviso enviado.
     bot_waiting_since: !handoff && isMidFlow(session.state) ? nowIso : null,
@@ -555,7 +700,7 @@ async function runBotUnlocked(
   }
 
   // Sin consentimiento registrado, la sesión no lo marca.
-  if (consentEffect && !withConsent) convPatch.bot_state = JSON.stringify(toStored({ ...session, consent: prev.consent }, nowIso));
+  if (consentEffect && !withConsent) convPatch.bot_state = JSON.stringify(toStored({ ...finalSession, consent: prev.consent }, nowIso));
 
   const { error: upErr } = await db.from("conversations").update(convPatch).eq("id", conv.id);
   if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);

@@ -30,6 +30,10 @@ export type BotSession = {
   touchedAt?: string;
   /** Solo la marca del cierre por inactividad: de qué estado se cerró (no sensible). El runner no la persiste. */
   closedFrom?: BotStateId;
+  /** Candidata del intérprete a la espera de «sí/no» (¿quisiste decir…?). Solo la opción y su rótulo: no sensible. */
+  pending?: { optionId: string; label: string; state: BotStateId; at: string };
+  /** ISO del instante desde el cual el intérprete puede leer el historial (no sensible; lo marca el runner). */
+  ctxSince?: string;
 };
 
 export type Effect =
@@ -110,7 +114,7 @@ function resend(session: BotSession, channel: string): BotOutcome {
   return { session: { ...session }, out: [nodeMessage(session.state, channel)], effects: [] };
 }
 
-function retry(session: BotSession, channel: string): BotOutcome {
+export function retry(session: BotSession, channel: string): BotOutcome {
   const retries = session.retries + 1;
   if (retries >= MAX_RETRIES) return toHandoff({ ...session, retries });
   return {

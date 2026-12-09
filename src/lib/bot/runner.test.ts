@@ -103,14 +103,26 @@ vi.mock("@/lib/usage/usage", () => ({ bumpUsage: vi.fn(async () => ({ level: "ok
 const getTenantDb = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb }));
-const ongVars = vi.hoisted(() => ({ name: "ONG B" }));
+const ongVars = vi.hoisted(() => ({ name: "ONG B", calls: 0 }));
 vi.mock("@/lib/brand/ong-text", () => ({
-  getOngTextVars: async () => ({ name: ongVars.name, legalName: null, email: null, phone: null, address: null }),
+  getOngTextVars: async () => ({ name: (ongVars.calls++, ongVars.name), legalName: null, email: null, phone: null, address: null }),
 }));
 vi.mock("@/lib/platform/tenants", () => ({ getTenantSiteBase: async () => "https://ong-b.example" }));
 vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: sendMessage }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound, recordInbound: vi.fn() }));
 vi.mock("./nlu", async (importOriginal) => ({ ...(await importOriginal<typeof import("./nlu")>()), classifyReply }));
+// Intérprete contextual: por defecto apagado (flag false, sin historial) para que nada de lo existente cambie.
+const interpretTurn = vi.hoisted(() => vi.fn());
+const loadInterpreterEnabled = vi.hoisted(() => vi.fn());
+const loadRecentContext = vi.hoisted(() => vi.fn());
+vi.mock("./interpreter", async (importOriginal) => ({ ...(await importOriginal<typeof import("./interpreter")>()), interpretTurn }));
+vi.mock("./interpreter-config", () => ({ loadInterpreterEnabled }));
+vi.mock("./context", async (importOriginal) => ({ ...(await importOriginal<typeof import("./context")>()), loadRecentContext }));
+beforeEach(() => {
+  interpretTurn.mockReset().mockResolvedValue(null);
+  loadInterpreterEnabled.mockReset().mockResolvedValue(false);
+  loadRecentContext.mockReset().mockResolvedValue([]);
+});
 
 const SITE_URL = "https://ong-b.example";
 import { assertAllScoped } from "@/lib/tenant/testing/instrumented";
@@ -1714,6 +1726,579 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
         expect(db.tables.messages.map((m) => m.text)).toEqual([text]);
         expect("closedFrom" in botState()).toBe(false);
       });
+    });
+  });
+});
+
+describe("persistencia de pending y ctxSince", () => {
+  const NOW = new Date("2026-12-09T12:00:00.000Z");
+  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+  const pend = (at: string) => ({ optionId: "asociarme", label: "Quiero asociarme", state: "menu", at });
+
+  test("conserva pending vigente y ctxSince", async () => {
+    const ctxSince = ago(60_000);
+    seedConv({ bot_state: session({ pending: pend(ago(1000)), ctxSince }) });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot(TID, "c1", "blah", null, deps(), "w1");
+    expect(botState().pending).toEqual(pend(ago(1000)));
+    expect(botState().ctxSince).toBe(ctxSince);
+  });
+
+  test("descarta pending vencido; sesión vieja sin ambos campos no falla", async () => {
+    seedConv({ bot_state: session({ pending: pend(ago(700_000)) }) });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot(TID, "c1", "blah", null, deps(), "w1");
+    expect("pending" in botState()).toBe(false);
+    expect("ctxSince" in botState()).toBe(false);
+  });
+});
+
+describe("intérprete", () => {
+  const NOW = new Date("2026-12-09T12:00:00.000Z");
+  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+  const PUENTE = "¡Genial que ya tengas tu REPROCANN! Te ayudo con tu asociación.";
+  const opcion = (optionId: string, confianza: "alta" | "media" | "baja" = "alta") => ({ kind: "opcion", optionId, confianza, puente: PUENTE });
+  const fuera = { kind: "fuera_de_tema", confianza: "alta", puente: "Te entiendo 🙂 Te ayudo con tu REPROCANN." };
+  const pend = (at: string, over: Record<string, unknown> = {}) => ({ optionId: "asociarme", label: COPY.welcome.asociarme, state: "menu", at, ...over });
+
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(true);
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+  });
+
+  test("captura 1: «Tengo reprocann» en el menú => puente + paso asoc_estado con sus botones", async () => {
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(opcion("asociarme"));
+    await runBot(TID, "c1", "Tengo reprocann", null, deps());
+    expect(sentMsgs()[0].body).toBe(PUENTE);
+    expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+    expect(botState().state).toBe("asoc_estado");
+    expect(interpretTurn.mock.calls[0][0]).toMatchObject({ text: "Tengo reprocann", state: "menu", topics: true, dataStep: false });
+    expect(interpretTurn.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toContain("asociarme");
+  });
+
+  test("el puente es su propio mensaje y no incluye el texto de la persona", async () => {
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(opcion("asociarme"));
+    await runBot(TID, "c1", "Tengo reprocann", null, deps());
+    expect(sentMsgs().map((m) => m.body)).not.toContain("Tengo reprocann");
+    expect(sentMsgs()[0]).toEqual({ body: PUENTE });
+  });
+
+  describe("confianza media: candidata pendiente", () => {
+    test("se envía la confirmación y se guarda pending (sin cambiar de estado)", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(opcion("asociarme", "media"));
+      await runBot(TID, "c1", "algo del reprocann", null, deps());
+      const m = sentMsgs();
+      expect(m).toHaveLength(1);
+      expect(m[0].body).toBe(COPY.interprete.confirmar(COPY.welcome.asociarme));
+      expect(m[0].buttons?.map((b) => b.id)).toEqual(["pend_si", "pend_no"]);
+      expect(botState().state).toBe("menu");
+      expect(botState().pending).toEqual(pend(NOW.toISOString()));
+    });
+
+    test("«sí» avanza al estado de esa opción (sin puente) y limpia pending", async () => {
+      seedConv({ bot_state: session({ pending: pend(ago(60_000)) }) });
+      await runBot(TID, "c1", "sí", null, deps());
+      expect(botState().state).toBe("asoc_estado");
+      expect("pending" in botState()).toBe(false);
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(sentMsgs()[0].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+    });
+
+    test("el botón «Sí» (pend_si) también avanza", async () => {
+      seedConv({ bot_state: session({ pending: pend(ago(60_000)) }) });
+      await runBot(TID, "c1", null, "pend_si", deps());
+      expect(botState().state).toBe("asoc_estado");
+    });
+
+    test("«no» re-renderiza el menú, limpia pending y no suma reintento", async () => {
+      seedConv({ bot_state: session({ retries: 1, pending: pend(ago(60_000)) }) });
+      await runBot(TID, "c1", "no", null, deps());
+      expect(sentMsgs()).toHaveLength(1);
+      expect(sentMsgs()[0].buttons?.map((b) => b.id)).toContain("asociarme");
+      expect(botState()).toMatchObject({ state: "menu", retries: 1 });
+      expect("pending" in botState()).toBe(false);
+    });
+
+    test("otro texto limpia pending y sigue el camino normal", async () => {
+      seedConv({ bot_state: session({ pending: pend(ago(60_000)) }) });
+      interpretTurn.mockResolvedValue(opcion("guias"));
+      await runBot(TID, "c1", "mejor las guías", null, deps());
+      expect(botState().state).toBe("guias");
+      expect("pending" in botState()).toBe(false);
+    });
+
+    test("pending vencido (>10 min) + «sí»: no avanza con la candidata", async () => {
+      seedConv({ bot_state: session({ pending: pend(ago(700_000)) }) });
+      await runBot(TID, "c1", "sí", null, deps());
+      expect(botState().state).not.toBe("asoc_estado");
+      expect("pending" in botState()).toBe(false);
+    });
+
+    test("pending de otro estado + «sí»: no avanza con la candidata", async () => {
+      seedConv({ bot_state: session({ state: "guias", pending: pend(ago(60_000), { state: "menu" }) }) });
+      await runBot(TID, "c1", "sí", null, deps());
+      expect(botState().state).not.toBe("asoc_estado");
+    });
+
+    test("sesión nueva con media: menú + confirmación, pending en estado menu", async () => {
+      seedConv({ bot_state: null });
+      interpretTurn.mockResolvedValue(opcion("asociarme", "media"));
+      await runBot(TID, "c1", "algo del reprocann", null, deps());
+      const m = sentMsgs();
+      expect(m).toHaveLength(2);
+      expect(m[0].buttons?.map((b) => b.id)).toContain("asociarme");
+      expect(m[1].body).toBe(COPY.interprete.confirmar(COPY.welcome.asociarme));
+      expect(botState().pending).toEqual(pend(NOW.toISOString()));
+    });
+  });
+
+  describe("fuera de tema / baja confianza", () => {
+    test("puente + menú y +1 reintento; el siguiente seguido deriva a una persona (retry)", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", "qué linda tarde", null, deps());
+      expect(sentMsgs()[0]).toEqual({ body: fuera.puente });
+      expect(sentMsgs()[1].buttons?.map((b) => b.id)).toContain("asociarme");
+      expect(sentMsgs().map((m) => m.body)).not.toContain(COPY.noEntendido);
+      expect(botState()).toMatchObject({ state: "menu", retries: 1 });
+      sendMessage.mockClear();
+      await runBot(TID, "c1", "y el fútbol?", null, deps());
+      expect(botState().state).toBe("handoff");
+      expect(db.tables.conversations[0].handled_by).toBe("human");
+      expect(sentText()).not.toContain(fuera.puente);
+    });
+
+    test("opción con confianza baja se trata igual", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(opcion("asociarme", "baja"));
+      await runBot(TID, "c1", "mmm", null, deps());
+      expect(sentMsgs()[0].body).toBe(PUENTE);
+      expect(botState()).toMatchObject({ state: "menu", retries: 1 });
+    });
+
+    test("sesión nueva: puente + bienvenida", async () => {
+      seedConv({ bot_state: null });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", "qué linda tarde", null, deps());
+      expect(sentMsgs()[0]).toEqual({ body: fuera.puente });
+      expect(sentMsgs()[1].buttons).toHaveLength(3);
+      expect(botState()).toMatchObject({ state: "menu", retries: 0 });
+    });
+  });
+
+  test("humano => handoff común, sin puente", async () => {
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "humano", confianza: "alta", puente: PUENTE });
+    await runBot(TID, "c1", "necesito que me atienda alguien", null, deps());
+    expect(sentText()).not.toContain(PUENTE);
+    expect(botState().state).toBe("handoff");
+  });
+
+  test("tema => respuesta del FAQ con puente antepuesto", async () => {
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "tema", topic: "tiempo", confianza: "alta", puente: PUENTE });
+    await runBot(TID, "c1", "cuanto demora todo esto", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: PUENTE });
+    expect(sentText()).toContain("Ministerio de Salud");
+    expect(botState().state).toBe("consulta_tema");
+  });
+
+  describe("sesión nueva", () => {
+    test("opción con confianza alta => puente + ese paso (sin bienvenida)", async () => {
+      seedConv({ bot_state: null });
+      interpretTurn.mockResolvedValue(opcion("asociarme"));
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(sentMsgs()[0]).toEqual({ body: PUENTE });
+      expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+      expect(botState().state).toBe("asoc_estado");
+      expect(botState().ctxSince).toBe(NOW.toISOString());
+    });
+  });
+
+  describe("camino de hoy", () => {
+    test("flag apagado: no se consulta al intérprete y sale lo de siempre", async () => {
+      loadInterpreterEnabled.mockResolvedValue(false);
+      seedConv({ bot_state: session() });
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(sentText()).toContain(COPY.noEntendido);
+      expect(botState()).toMatchObject({ state: "menu", retries: 1 });
+    });
+
+    test("intérprete devuelve null: cae al NLU de siempre (tema por palabras clave)", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(null);
+      classifyReply.mockResolvedValue({ kind: "topic", topic: "tiempo" });
+      await runBot(TID, "c1", "cuanto tarda?", null, deps());
+      expect(interpretTurn).toHaveBeenCalledTimes(1);
+      expect(sentText()).toContain("Ministerio de Salud");
+      expect(botState().state).toBe("consulta_tema");
+    });
+
+    test("toque de botón: ni se mira el flag ni se consulta al intérprete", async () => {
+      seedConv({ bot_state: session() });
+      await runBot(TID, "c1", null, "asociarme", deps());
+      expect(loadInterpreterEnabled).not.toHaveBeenCalled();
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(botState().state).toBe("asoc_estado");
+    });
+
+    test("número y etiqueta exacta se resuelven sin intérprete", async () => {
+      seedConv({ bot_state: session() });
+      await runBot(TID, "c1", "1", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(botState().state).toBe("asoc_estado");
+    });
+
+    test("«menú» global no pasa por el intérprete", async () => {
+      seedConv({ bot_state: session({ state: "asoc_estado" }) });
+      await runBot(TID, "c1", "menú", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(botState().state).toBe("menu");
+    });
+
+    test("audio/foto: no se consulta al intérprete", async () => {
+      seedConv({ bot_state: session() });
+      await runBot(TID, "c1", null, null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(loadInterpreterEnabled).not.toHaveBeenCalled();
+      expect(sentText()).toContain(COPY.soloTexto);
+    });
+
+    test("paso de datos con dato válido: no se consulta al intérprete (Tarea 7: solo si el validador rechaza)", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true }) });
+      await runBot(TID, "c1", "30123456", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("historial y ctxSince", () => {
+    test("en un estado de contexto se carga con since = ctxSince y 6 líneas", async () => {
+      const ctxSince = ago(120_000);
+      seedConv({ bot_state: session({ ctxSince, touchedAt: ago(60_000) }) });
+      loadRecentContext.mockResolvedValue([
+        { from: "persona", text: "hola" },
+        { from: "bot", text: "Te damos la bienvenida" },
+      ]);
+      interpretTurn.mockResolvedValue(opcion("asociarme"));
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(loadRecentContext).toHaveBeenCalledTimes(1);
+      expect(loadRecentContext.mock.calls[0].slice(1)).toEqual(["c1", 6, ctxSince]);
+      expect(interpretTurn.mock.calls[0][0].history).toHaveLength(2);
+      expect(interpretTurn.mock.calls[0][0].lastBotBody).toBe("Te damos la bienvenida");
+    });
+
+    test("sin ctxSince usa touchedAt; sin ninguno de los dos no carga historial (falla cerrado)", async () => {
+      const touchedAt = ago(60_000);
+      seedConv({ bot_state: session({ touchedAt }) });
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "algo raro", null, deps());
+      expect(loadRecentContext.mock.calls[0][3]).toBe(touchedAt);
+
+      loadRecentContext.mockClear();
+      seedConv({ bot_state: session() });
+      await runBot(TID, "c1", "algo raro", null, deps());
+      expect(loadRecentContext).not.toHaveBeenCalled();
+      expect(interpretTurn.mock.calls.at(-1)![0].history).toEqual([]);
+    });
+
+    test("sesión nueva: no se carga historial", async () => {
+      seedConv({ bot_state: null });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", "qué linda tarde", null, deps());
+      expect(loadRecentContext).not.toHaveBeenCalled();
+    });
+
+    test("estado fuera de CONTEXT_STATES: nunca se carga historial", async () => {
+      seedConv({ bot_state: session({ state: "a_resumen", consent: true, ctxSince: ago(60_000) }) });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", "qué linda tarde", null, deps());
+      expect(loadRecentContext).not.toHaveBeenCalled();
+    });
+
+    test("de un paso de datos al menú («menú») se marca ctxSince", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, touchedAt: ago(60_000) }) });
+      await runBot(TID, "c1", "menú", null, deps());
+      expect(botState().state).toBe("menu");
+      expect(botState().ctxSince).toBe(NOW.toISOString());
+    });
+
+    test("dentro de estados de contexto, ctxSince se conserva", async () => {
+      const ctxSince = ago(120_000);
+      seedConv({ bot_state: session({ ctxSince }) });
+      await runBot(TID, "c1", null, "asociarme", deps());
+      expect(botState().state).toBe("asoc_estado");
+      expect(botState().ctxSince).toBe(ctxSince);
+    });
+
+    test("al salir a un paso de datos ctxSince no se guarda", async () => {
+      seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" }, ctxSince: ago(60_000) }) });
+      await runBot(TID, "c1", null, "acepto", deps());
+      expect(botState().state).toBe("a_nombre");
+      expect("ctxSince" in botState()).toBe(false);
+    });
+  });
+
+  describe("fix ronda 1: solo estados de contexto, un único intento LLM, plazo compartido", () => {
+    const TURNO_ANS = {
+      flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30",
+      t_nombre: "Ana Gómez", t_dni: "30123456", t_email: "ana@x.com",
+    };
+    const legacy: [string, Record<string, unknown>][] = [
+      ["a_corregir", { state: "a_corregir", consent: true }],
+      ["a_firma", { state: "a_firma", consent: true }],
+      ["a_resumen", { state: "a_resumen", consent: true }],
+      ["t_confirmar", { state: "t_confirmar", consent: true, answers: TURNO_ANS }],
+    ];
+    test.each(legacy)("%s con flag encendido: no se consulta al intérprete y se usa el NLU de siempre", async (_n, over) => {
+      seedConv({ bot_state: session(over) });
+      classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(loadRecentContext).not.toHaveBeenCalled();
+      expect(classifyReply).toHaveBeenCalledTimes(1);
+    });
+
+    test("pending en t_confirmar (o en cualquier estado que no es de contexto) + «sí»: se ignora y se limpia, no se va al menú", async () => {
+      seedConv({ bot_state: session({ state: "t_confirmar", consent: true, answers: TURNO_ANS, pending: pend(ago(60_000), { state: "t_confirmar" }) }) });
+      classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+      await runBot(TID, "c1", "sí", null, deps());
+      expect(botState().state).toBe("t_confirmar");
+      expect("pending" in botState()).toBe(false);
+    });
+
+    test("intérprete null (timeout): no se llama al LLM del NLU; la palabra clave de FAQ se responde igual", async () => {
+      seedConv({ bot_state: session() });
+      db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "cuánto cuesta", null, deps());
+      expect(classifyReply).not.toHaveBeenCalled();
+      expect(sentText()).toContain("Consulta médica: $60.000");
+      expect(botState().state).toBe("consulta_tema");
+    });
+
+    test("intérprete null y nada determinista: no entendido, sin segundo LLM", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "blah blah", null, deps());
+      expect(classifyReply).not.toHaveBeenCalled();
+      expect(sentText()).toContain(COPY.noEntendido);
+      expect(botState()).toMatchObject({ state: "menu", retries: 1 });
+    });
+
+    test("pending vivo + flag apagado + «1»: elige la opción 1 del menú (el texto no toca el pending)", async () => {
+      loadInterpreterEnabled.mockResolvedValue(false);
+      seedConv({ bot_state: session({ pending: pend(ago(60_000), { optionId: "guias", label: "Guías" }) }) });
+      const real = await vi.importActual<typeof import("./nlu")>("./nlu");
+      classifyReply.mockImplementation(real.classifyReply);
+      await runBot(TID, "c1", "1", null, deps());
+      expect(botState().state).toBe("asoc_estado");
+    });
+
+    test("historial que tarda más que el plazo: se sigue con [] y el turno termina", async () => {
+      vi.useFakeTimers();
+      try {
+        seedConv({ bot_state: session({ ctxSince: ago(60_000) }) });
+        loadRecentContext.mockReturnValue(new Promise(() => {}));
+        interpretTurn.mockResolvedValue(opcion("asociarme"));
+        const run = runBot(TID, "c1", "Tengo reprocann", null, deps());
+        await vi.advanceTimersByTimeAsync(2_000);
+        await run;
+        expect(interpretTurn.mock.calls[0][0].history).toEqual([]);
+        expect(botState().state).toBe("asoc_estado");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("revisión final", () => {
+    const sinPuente = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, confianza: "alta", ...extra });
+
+    test("I2: en consentimiento una opción con confianza alta pasa por «¿Quisiste decir…?» y no registra consentimiento", async () => {
+      seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
+      interpretTurn.mockResolvedValue(sinPuente("opcion", { optionId: "acepto", puente: PUENTE }));
+      await runBot(TID, "c1", "bueno dale, ¿qué hacen con mis datos?", null, deps());
+      expect(sentMsgs().map((m) => m.body)).toEqual([COPY.interprete.confirmar(COPY.consentimiento.acepto)]);
+      expect(botState().state).toBe("consentimiento");
+      expect(botState().consent).toBeFalsy();
+      expect(botState().pending).toMatchObject({ optionId: "acepto" });
+    });
+
+    test("I6 menú: puente inválida en opción alta => sin puente (solo el paso)", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(sinPuente("opcion", { optionId: "asociarme" }));
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(sentText()).not.toContain(COPY.interprete.puenteFijo);
+      expect(sentMsgs()).toHaveLength(1);
+    });
+
+    test("I6 menú: puente inválida en tema => solo la respuesta del FAQ, sin puente fija", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(sinPuente("tema", { topic: "tiempo" }));
+      await runBot(TID, "c1", "y eso cuánto lleva", null, deps());
+      expect(sentText()).not.toContain(COPY.interprete.puenteFijo);
+    });
+
+    test("I6 menú: fuera_de_tema sin puente válida => puenteFijo + menú", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(sinPuente("fuera_de_tema"));
+      await runBot(TID, "c1", "qué lindo día", null, deps());
+      expect(sentMsgs()[0]).toEqual({ body: COPY.interprete.puenteFijo });
+    });
+
+    test("I6 paso de datos: fuera_de_tema sin puente válida => se conserva el error del validador (sin puenteFijo)", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" }, retries: 0 }) });
+      interpretTurn.mockResolvedValue(sinPuente("fuera_de_tema"));
+      await runBot(TID, "c1", "soy del interior de San Juan", null, deps());
+      expect(sentText()).not.toContain(COPY.interprete.puenteFijo);
+      expect(sentMsgs().at(-1)?.body).toBe(COPY.asoc.prompts.a_dni);
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
+    });
+
+    test.each(["1234567", "juan@gmail", "12 34"])("I4 a_dni con «%s»: no se llama al intérprete ni se lee el flag", async (txt) => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
+      interpretTurn.mockResolvedValue(sinPuente("fuera_de_tema", { puente: PUENTE }));
+      await runBot(TID, "c1", txt, null, deps());
+      expect(loadInterpreterEnabled).not.toHaveBeenCalled();
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(sentText()).not.toContain(PUENTE);
+    });
+
+    test("I4: 6 dígitos en a_dni conserva el error específico del validador", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
+      await runBot(TID, "c1", "123456", null, deps());
+      expect(sentText()).toMatch(/7 u 8/);
+    });
+
+    test("I7: historial y nombre de la ONG se piden en paralelo", async () => {
+      seedConv({ bot_state: session({ ctxSince: ago(60_000) }) });
+      ongVars.calls = 0;
+      let vistoAlResolver = -1;
+      loadRecentContext.mockImplementation(async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        vistoAlResolver = ongVars.calls;
+        return [];
+      });
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "algo raro", null, deps());
+      expect(vistoAlResolver).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe("pasos de datos de la asociación", () => {
+    const aSess = (state: string, over: Record<string, unknown> = {}) =>
+      session({ state, consent: true, answers: { flujo: "asociacion" }, ...over });
+    const FUERA_TEXTO = "soy del interior de San Juan";
+
+    test("a_dni con texto que el validador rechaza + fuera_de_tema => puente + pregunta del DNI, retries +1", async () => {
+      seedConv({ bot_state: aSess("a_dni", { retries: 1 }) });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", FUERA_TEXTO, null, deps());
+      expect(sentMsgs().map((m) => m.body)).toEqual([fuera.puente, COPY.asoc.prompts.a_dni]);
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 2 });
+      expect(sentText()).not.toContain(FUERA_TEXTO);
+    });
+
+    test("tercera inválida seguida => handoff sin puente", async () => {
+      seedConv({ bot_state: aSess("a_dni", { retries: 2 }) });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", FUERA_TEXTO, null, deps());
+      expect(sentText()).not.toContain(fuera.puente);
+      expect(botState().state).toBe("handoff");
+    });
+
+    test("opcion en un paso de datos se trata como fuera_de_tema", async () => {
+      seedConv({ bot_state: aSess("a_dni") });
+      interpretTurn.mockResolvedValue(opcion("asociarme"));
+      await runBot(TID, "c1", FUERA_TEXTO, null, deps());
+      expect(sentMsgs()[0]).toEqual({ body: PUENTE });
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
+    });
+
+    test("a_dni con DNI válido: ni se mira el flag ni se llama al intérprete", async () => {
+      seedConv({ bot_state: aSess("a_dni") });
+      await runBot(TID, "c1", "30123456", null, deps());
+      expect(loadInterpreterEnabled).not.toHaveBeenCalled();
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(botState().state).not.toBe("a_dni");
+    });
+
+    test("a_nombre con «cuánto cuesta»: la rama de FAQ de siempre gana y no hay intérprete", async () => {
+      seedConv({ bot_state: aSess("a_nombre") });
+      db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+      await runBot(TID, "c1", "cuánto cuesta", null, deps());
+      expect(sentText()).toContain("Consulta médica: $60.000");
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(botState()).toMatchObject({ state: "a_nombre", retries: 0 });
+    });
+
+    test("a_nombre con una pregunta que las palabras clave no atrapan + tema/costo => respuesta + pregunta del nombre, sin reintento", async () => {
+      seedConv({ bot_state: aSess("a_nombre") });
+      db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+      interpretTurn.mockResolvedValue({ kind: "tema", topic: "costo", confianza: "alta", puente: PUENTE });
+      await runBot(TID, "c1", "y eso sale mucho?", null, deps());
+      expect(interpretTurn).toHaveBeenCalledTimes(1);
+      const m = sentMsgs();
+      expect(m[0].body).toContain("Consulta médica: $60.000");
+      expect(m.at(-1)?.body).toBe(COPY.asoc.prompts.a_nombre);
+      expect(m.map((x) => x.body)).not.toContain(PUENTE);
+      expect(botState()).toMatchObject({ state: "a_nombre", retries: 0 });
+    });
+
+    test.each(["a_diagnostico", "a_corregir", "a_firma", "a_resumen"])("%s: el intérprete nunca se llama", async (state) => {
+      seedConv({ bot_state: aSess(state) });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", FUERA_TEXTO, null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+    });
+
+    test("t_nombre (turno): el intérprete nunca se llama", async () => {
+      seedConv({ bot_state: session({ state: "t_nombre", consent: true, answers: { flujo: "turno" } }) });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", "1", null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+    });
+
+    test("se llama con dataStep, history [] y el texto tal cual (el enmascarado ocurre dentro)", async () => {
+      seedConv({ bot_state: aSess("a_dni", { ctxSince: ago(60_000) }) });
+      interpretTurn.mockResolvedValue(fuera);
+      await runBot(TID, "c1", "mi dni es doce y soy del interior", null, deps());
+      expect(interpretTurn.mock.calls[0][0]).toMatchObject({
+        dataStep: true, history: [], options: [], topics: true, state: "a_dni", text: "mi dni es doce y soy del interior",
+      });
+      expect(loadRecentContext).not.toHaveBeenCalled();
+    });
+
+    test("intérprete null => igual que antes (mensaje de error del validador)", async () => {
+      seedConv({ bot_state: aSess("a_dni", { retries: 1 }) });
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", FUERA_TEXTO, null, deps());
+      expect(sentMsgs()).toHaveLength(2);
+      expect(sentMsgs()[0].body).not.toBe(fuera.puente);
+      expect(sentMsgs()[1].body).toBe(COPY.asoc.prompts.a_dni);
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 2 });
+    });
+
+    test("flag apagado => no se llama", async () => {
+      loadInterpreterEnabled.mockResolvedValue(false);
+      seedConv({ bot_state: aSess("a_dni") });
+      await runBot(TID, "c1", FUERA_TEXTO, null, deps());
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
+    });
+
+    test("humano => handoff común", async () => {
+      seedConv({ bot_state: aSess("a_dni") });
+      interpretTurn.mockResolvedValue({ kind: "humano", confianza: "alta", puente: PUENTE });
+      await runBot(TID, "c1", "quiero hablar con alguien de verdad", null, deps());
+      expect(sentText()).not.toContain(PUENTE);
+      expect(botState().state).toBe("handoff");
     });
   });
 });

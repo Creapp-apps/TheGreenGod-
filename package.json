@@ -19,6 +19,7 @@
     "e2e:f3": "scripts/e2e-f3.sh"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.134",
     "@base-ui/react": "^1.9.0",
     "@dnd-kit/core": "^6.3.1",
     "@hookform/resolvers": "^7.0.9",
