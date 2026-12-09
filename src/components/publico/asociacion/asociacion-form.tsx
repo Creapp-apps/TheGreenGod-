@@ -173,7 +173,6 @@ export function AsociacionForm() {
                 id="as-dob"
                 value={dob}
                 max={new Date()}
-                placeholder="Elegí tu fecha"
                 invalid={!!errors.edad}
                 describedBy={errors.edad ? "as-edad-err" : undefined}
                 onChange={(d) => {

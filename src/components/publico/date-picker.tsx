@@ -8,6 +8,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
 } from "lucide-react";
+import { YearInput } from "@/components/ui/year-input";
+import { maskDate, parseDmy } from "@/lib/date-input";
 
 const MONTHS = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -35,7 +37,6 @@ function buildCells(year: number, month: number): (Date | null)[] {
 type Props = {
   value: Date | null;
   onChange: (d: Date) => void;
-  placeholder?: string;
   /** Fecha máxima seleccionable (p.ej. hoy). */
   max?: Date;
   id?: string;
@@ -43,11 +44,24 @@ type Props = {
   describedBy?: string;
 };
 
-export function DatePicker({ value, onChange, placeholder = "Elegí una fecha", max, id, invalid, describedBy }: Props) {
+export function DatePicker({ value, onChange, max, id, invalid, describedBy }: Props) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => value ?? new Date(2000, 0, 1));
   const ref = useRef<HTMLDivElement>(null);
   const today = max ?? new Date();
+  // Texto que se está tipeando; null = se muestra la fecha elegida.
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function typed(raw: string) {
+    const t = maskDate(raw);
+    setDraft(t);
+    const p = parseDmy(t, today.getFullYear());
+    if (!p) return;
+    const d = new Date(p.y, p.m, p.d);
+    if (d > today) return; // una fecha futura no se acepta
+    onChange(d);
+    setView(d);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -73,21 +87,31 @@ export function DatePicker({ value, onChange, placeholder = "Elegí una fecha", 
 
   return (
     <div className="relative" ref={ref}>
-      <button
-        type="button"
-        id={id}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between max-md:justify-center max-md:gap-3 rounded-md border border-pub-line-dark bg-pub-night px-3 py-2.5 text-left text-base text-pub-on-night transition hover:border-pub-lime/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime aria-[invalid=true]:border-red-500"
-      >
-        <span className={value ? "" : "text-pub-on-night-dim/70"}>
-          {value ? fmt(value) : placeholder}
-        </span>
-        <CalIcon className="size-4 text-pub-on-night-dim" aria-hidden="true" />
-      </button>
+      <div className="flex w-full items-center rounded-md border border-pub-line-dark bg-pub-night text-base text-pub-on-night transition focus-within:border-pub-lime/60 hover:border-pub-lime/60 has-[input[aria-invalid=true]]:border-red-500">
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          placeholder="dd/mm/aaaa"
+          value={draft ?? (value ? fmt(value) : "")}
+          onChange={(e) => typed(e.target.value)}
+          onBlur={() => setDraft(null)}
+          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 outline-none placeholder:text-pub-on-night-dim/70"
+        />
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label="Abrir calendario"
+          onClick={() => setOpen((o) => !o)}
+          className="flex size-10 shrink-0 items-center justify-center text-pub-on-night-dim transition hover:text-pub-lime focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime"
+        >
+          <CalIcon className="size-4" aria-hidden="true" />
+        </button>
+      </div>
 
       {open && (
         <div
@@ -104,8 +128,24 @@ export function DatePicker({ value, onChange, placeholder = "Elegí una fecha", 
                 <ChevronLeft className="size-4" />
               </button>
             </div>
-            <span className="text-sm font-semibold text-pub-on-night">
-              {MONTHS[m]} {y}
+            <span className="flex items-center gap-1 text-sm font-semibold text-pub-on-night">
+              <select
+                aria-label="Mes"
+                value={m}
+                onChange={(e) => setView(new Date(y, Number(e.target.value), 1))}
+                className="cursor-pointer rounded-md bg-transparent px-1 py-0.5 outline-none hover:bg-pub-night focus-visible:outline-2 focus-visible:outline-pub-lime"
+              >
+                {MONTHS.map((n, i) => (
+                  <option key={n} value={i} className="bg-pub-night-2">{n}</option>
+                ))}
+              </select>
+              <YearInput
+                key={y}
+                year={y}
+                max={today.getFullYear()}
+                onCommit={(ny) => setView(new Date(ny, m, 1))}
+                className="w-14 rounded-md bg-transparent px-1 py-0.5 text-center tabular-nums outline-none hover:bg-pub-night focus-visible:outline-2 focus-visible:outline-pub-lime"
+              />
             </span>
             <div className="flex gap-0.5">
               <button type="button" aria-label="Mes siguiente" className={navBtn} onClick={() => shift(0, 1)}>
@@ -133,6 +173,7 @@ export function DatePicker({ value, onChange, placeholder = "Elegí una fecha", 
                   type="button"
                   disabled={disabled}
                   onClick={() => {
+                    setDraft(null);
                     onChange(cell);
                     setOpen(false);
                   }}
