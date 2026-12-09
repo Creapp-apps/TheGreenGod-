@@ -40,7 +40,7 @@ describe("buildKnowledgeBase", () => {
   it("entran 10 respuestas propias de ~400 caracteres dentro del tope", () => {
     const extras = Array.from({ length: 10 }, (_, i) => ({ titulo: `Tema ${i}`, respuesta: "r".repeat(400) }));
     const b = buildKnowledgeBase({ extras }, ONG);
-    expect(BASE_MAX_CHARS).toBe(6500);
+    expect(BASE_MAX_CHARS).toBe(8500);
     expect(b.length).toBeLessThanOrEqual(BASE_MAX_CHARS);
     expect(b).toContain("[propia:Tema 9]");
   });

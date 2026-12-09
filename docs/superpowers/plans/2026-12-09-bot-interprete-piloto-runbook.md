@@ -97,7 +97,7 @@ Dónde se cargan: Ajustes → Bot → «Respuestas propias del bot» (`/admin/aj
 
 Requisitos: el intérprete y el modo conversacional activos (§8). Con el modo conversacional apagado las respuestas propias no se usan y el bot deriva como siempre.
 
-Qué llega al modelo: cada entrada se suma a la BASE como un bloque `[propia:<título>]` + su respuesta (la base sube a 6500 caracteres). Es texto que escribe la ONG: no cargar datos personales de nadie ni precios/plazos que cambian seguido. Si la pregunta se contesta con un bloque `[propia:…]`, el modelo devuelve `kind=info` + `respuesta`; pasa por la misma validación de fundamento (§8). La persona recibe la respuesta y el paso actual (menú o botones), sin sumar reintentos ni derivar. Si ningún bloque cubre la pregunta, o la respuesta no pasa la validación, el bot hace lo de siempre (puente + derivación).
+Qué llega al modelo: cada entrada se suma a la BASE como un bloque `[propia:<título>]` + su respuesta (la base sube a 8500 caracteres). Es texto que escribe la ONG: no cargar datos personales de nadie ni precios/plazos que cambian seguido. Si la pregunta se contesta con un bloque `[propia:…]`, el modelo devuelve `kind=info` + `respuesta`; pasa por la misma validación de fundamento (§8). La persona recibe la respuesta y el paso actual (menú o botones), sin sumar reintentos ni derivar. Si ningún bloque cubre la pregunta, o la respuesta no pasa la validación, el bot hace lo de siempre (puente + derivación).
 
 Ejemplo: título `Envíos`, respuesta `Sí, enviamos a todo el país por correo; el costo del envío lo coordinamos con vos.` Pregunta: «¿Hacen envíos a San Juan?» → «¡Sí! Enviamos a todo el país por correo y el costo del envío lo coordinamos con vos.» + el menú.
 

@@ -9,7 +9,7 @@ import { fillOutMessage, renderPlainText } from "./out-message";
 const noTriple = (t: string) => t.replace(/"""/g, '"');
 
 /** Tope de la base que se manda al modelo (caracteres). */
-export const BASE_MAX_CHARS = 6500;
+export const BASE_MAX_CHARS = 8500;
 
 /**
  * Base de conocimiento del modo conversacional: SOLO textos aprobados de la ONG, en texto plano y rotulados por
