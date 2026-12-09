@@ -9,6 +9,7 @@ function fakeDb(rows: Row[], fail = false) {
   const chain = {
     select: (...a: unknown[]) => ((calls.select = a), chain),
     eq: (...a: unknown[]) => ((calls.eq = a), chain),
+    gte: (...a: unknown[]) => ((calls.gte = a), chain),
     order: (...a: unknown[]) => ((calls.order = a), chain),
     limit: (...a: unknown[]) => {
       calls.limit = a;
@@ -55,6 +56,47 @@ describe("loadRecentContext", () => {
   it("si la consulta falla devuelve []", async () => {
     const { db } = fakeDb([], true);
     expect(await loadRecentContext(db, "c1")).toEqual([]);
+  });
+});
+
+describe("fix round 1", () => {
+  it("aplica gte solo si se pasa since", async () => {
+    const a = fakeDb([]);
+    await loadRecentContext(a.db, "c1");
+    expect(a.calls.gte).toBeUndefined();
+    const b = fakeDb([]);
+    await loadRecentContext(b.db, "c1", 6, "2026-01-01T00:00:00Z");
+    expect(b.calls.gte).toEqual(["created_at", "2026-01-01T00:00:00Z"]);
+  });
+
+  it("descarta filas con el placeholder y direcciones desconocidas", async () => {
+    const { db } = fakeDb([
+      { direction: "in", text: "[dato de salud omitido]" },
+      { direction: "out", text: "[dato de salud omitido]" },
+      { direction: "sys", text: "algo" },
+      { direction: "in", text: "hola" },
+    ]);
+    expect(await loadRecentContext(db, "c1")).toEqual([{ from: "persona", text: "hola" }]);
+  });
+
+  it("no deja sustitutos sueltos al cortar emojis", async () => {
+    const { db } = fakeDb([
+      { direction: "in", text: "😀".repeat(400) },
+      { direction: "out", text: "😀".repeat(200) },
+    ]);
+    const r = await loadRecentContext(db, "c1");
+    for (const l of r) expect(l.text.isWellFormed()).toBe(true);
+    expect(Array.from(r[0].text)).toHaveLength(120);
+    expect(Array.from(r[1].text)).toHaveLength(300);
+  });
+
+  it("acota limit entre 1 y 20", async () => {
+    const a = fakeDb([]);
+    await loadRecentContext(a.db, "c1", 0);
+    expect(a.calls.limit).toEqual([1]);
+    const b = fakeDb([]);
+    await loadRecentContext(b.db, "c1", 999);
+    expect(b.calls.limit).toEqual([20]);
   });
 });
 
