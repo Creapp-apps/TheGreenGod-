@@ -36,7 +36,9 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
   if (r.kind === "opcion" && r.confianza !== "baja") {
     const opt = a.options.find((o) => o.id === r.optionId);
     if (!opt) return null;
-    if (r.confianza === "alta") return { event: { kind: "option", optionId: opt.id }, bridge: r.puente };
+    // El consentimiento de datos de salud nunca se registra por inferencia del modelo: «alta» se trata como «media».
+    const confianza = a.prev.state === "consentimiento" ? "media" : r.confianza;
+    if (confianza === "alta") return { event: { kind: "option", optionId: opt.id }, bridge: r.puente };
     // Media: se pregunta «¿quisiste decir…?» y la candidata queda en la sesión (estado menu si es nueva).
     const base = a.isNew ? welcomeOutcome(a.channel) : { session: a.prev, out: [], effects: [] };
     return {
@@ -51,11 +53,13 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
   if (r.kind === "tema" && r.confianza !== "baja" && r.topic) return { event: { kind: "topic", topic: r.topic }, bridge: r.puente };
 
   // Fuera de tema o baja confianza: puente + el paso actual; suma un reintento (al tope deriva, sin puente).
+  // Si el modelo no dio una puente válida, se usa la frase fija (acá siempre hay opciones: menú o paso de botones).
+  const puente = r.puente ?? COPY.interprete.puenteFijo;
   if (a.isNew) {
     const w = welcomeOutcome(a.channel);
-    return { outcome: { ...w, out: [{ body: r.puente }, ...w.out] } };
+    return { outcome: { ...w, out: [{ body: puente }, ...w.out] } };
   }
   const o = retry(a.prev, a.channel);
   if (o.handoff) return { outcome: o };
-  return { outcome: { ...o, out: [{ body: r.puente }, ...(await a.renderCurrent())] } };
+  return { outcome: { ...o, out: [{ body: puente }, ...(await a.renderCurrent())] } };
 }

@@ -103,9 +103,9 @@ vi.mock("@/lib/usage/usage", () => ({ bumpUsage: vi.fn(async () => ({ level: "ok
 const getTenantDb = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb }));
-const ongVars = vi.hoisted(() => ({ name: "ONG B" }));
+const ongVars = vi.hoisted(() => ({ name: "ONG B", calls: 0 }));
 vi.mock("@/lib/brand/ong-text", () => ({
-  getOngTextVars: async () => ({ name: ongVars.name, legalName: null, email: null, phone: null, address: null }),
+  getOngTextVars: async () => ({ name: (ongVars.calls++, ongVars.name), legalName: null, email: null, phone: null, address: null }),
 }));
 vi.mock("@/lib/platform/tenants", () => ({ getTenantSiteBase: async () => "https://ong-b.example" }));
 vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: sendMessage }));
@@ -115,7 +115,7 @@ vi.mock("./nlu", async (importOriginal) => ({ ...(await importOriginal<typeof im
 const interpretTurn = vi.hoisted(() => vi.fn());
 const loadInterpreterEnabled = vi.hoisted(() => vi.fn());
 const loadRecentContext = vi.hoisted(() => vi.fn());
-vi.mock("./interpreter", () => ({ interpretTurn }));
+vi.mock("./interpreter", async (importOriginal) => ({ ...(await importOriginal<typeof import("./interpreter")>()), interpretTurn }));
 vi.mock("./interpreter-config", () => ({ loadInterpreterEnabled }));
 vi.mock("./context", async (importOriginal) => ({ ...(await importOriginal<typeof import("./context")>()), loadRecentContext }));
 beforeEach(() => {
@@ -2123,6 +2123,103 @@ describe("intérprete", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("revisión final", () => {
+    const CLOSED = { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } };
+    const sinPuente = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, confianza: "alta", ...extra });
+
+    test("C1 menú: urgencia fuera de horario conserva la frase de emergencias y suma el aviso de horario", async () => {
+      seedConv({ bot_state: session() });
+      db.tables.business_settings = [{ key: "business_hours", value: CLOSED }];
+      interpretTurn.mockResolvedValue(sinPuente("urgencia", { puente: PUENTE }));
+      await runBot(TID, "c1", "me siento muy mal", null, deps());
+      const body = sentMsgs().map((m) => m.body).join("\n");
+      expect(body).toContain(COPY.interprete.urgenciaEmergencia);
+      expect(body).toMatch(/horario de atención/);
+      expect(body).not.toMatch(/\d{3}/); // sin teléfonos inventados
+      expect(botState().state).toBe("handoff");
+    });
+
+    test("C1 paso de datos: urgencia fuera de horario conserva la frase de emergencias", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
+      db.tables.business_settings = [{ key: "business_hours", value: CLOSED }];
+      interpretTurn.mockResolvedValue(sinPuente("urgencia", { puente: PUENTE }));
+      await runBot(TID, "c1", "me siento muy mal y no puedo", null, deps());
+      const body = sentMsgs().map((m) => m.body).join("\n");
+      expect(body).toContain(COPY.interprete.urgenciaEmergencia);
+      expect(body).toMatch(/horario de atención/);
+    });
+
+    test("I2: en consentimiento una opción con confianza alta pasa por «¿Quisiste decir…?» y no registra consentimiento", async () => {
+      seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
+      interpretTurn.mockResolvedValue(sinPuente("opcion", { optionId: "acepto", puente: PUENTE }));
+      await runBot(TID, "c1", "bueno dale, ¿qué hacen con mis datos?", null, deps());
+      expect(sentMsgs().map((m) => m.body)).toEqual([COPY.interprete.confirmar(COPY.consentimiento.acepto)]);
+      expect(botState().state).toBe("consentimiento");
+      expect(botState().consent).toBeFalsy();
+      expect(botState().pending).toMatchObject({ optionId: "acepto" });
+    });
+
+    test("I6 menú: puente inválida en opción alta => sin puente (solo el paso)", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(sinPuente("opcion", { optionId: "asociarme" }));
+      await runBot(TID, "c1", "Tengo reprocann", null, deps());
+      expect(sentText()).not.toContain(COPY.interprete.puenteFijo);
+      expect(sentMsgs()).toHaveLength(1);
+    });
+
+    test("I6 menú: puente inválida en tema => solo la respuesta del FAQ, sin puente fija", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(sinPuente("tema", { topic: "tiempo" }));
+      await runBot(TID, "c1", "y eso cuánto lleva", null, deps());
+      expect(sentText()).not.toContain(COPY.interprete.puenteFijo);
+    });
+
+    test("I6 menú: fuera_de_tema sin puente válida => puenteFijo + menú", async () => {
+      seedConv({ bot_state: session() });
+      interpretTurn.mockResolvedValue(sinPuente("fuera_de_tema"));
+      await runBot(TID, "c1", "qué lindo día", null, deps());
+      expect(sentMsgs()[0]).toEqual({ body: COPY.interprete.puenteFijo });
+    });
+
+    test("I6 paso de datos: fuera_de_tema sin puente válida => se conserva el error del validador (sin puenteFijo)", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" }, retries: 0 }) });
+      interpretTurn.mockResolvedValue(sinPuente("fuera_de_tema"));
+      await runBot(TID, "c1", "soy del interior de San Juan", null, deps());
+      expect(sentText()).not.toContain(COPY.interprete.puenteFijo);
+      expect(sentMsgs().at(-1)?.body).toBe(COPY.asoc.prompts.a_dni);
+      expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
+    });
+
+    test.each(["1234567", "juan@gmail", "12 34"])("I4 a_dni con «%s»: no se llama al intérprete ni se lee el flag", async (txt) => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
+      interpretTurn.mockResolvedValue(sinPuente("fuera_de_tema", { puente: PUENTE }));
+      await runBot(TID, "c1", txt, null, deps());
+      expect(loadInterpreterEnabled).not.toHaveBeenCalled();
+      expect(interpretTurn).not.toHaveBeenCalled();
+      expect(sentText()).not.toContain(PUENTE);
+    });
+
+    test("I4: 6 dígitos en a_dni conserva el error específico del validador", async () => {
+      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
+      await runBot(TID, "c1", "123456", null, deps());
+      expect(sentText()).toMatch(/7 u 8/);
+    });
+
+    test("I7: historial y nombre de la ONG se piden en paralelo", async () => {
+      seedConv({ bot_state: session({ ctxSince: ago(60_000) }) });
+      ongVars.calls = 0;
+      let vistoAlResolver = -1;
+      loadRecentContext.mockImplementation(async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        vistoAlResolver = ongVars.calls;
+        return [];
+      });
+      interpretTurn.mockResolvedValue(null);
+      await runBot(TID, "c1", "algo raro", null, deps());
+      expect(vistoAlResolver).toBeGreaterThanOrEqual(1);
     });
   });
 

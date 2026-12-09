@@ -16,7 +16,7 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
 import { CONTEXT_STATES, loadRecentContext } from "./context";
-import { interpretTurn, type ContextLine, type InterpretResult } from "./interpreter";
+import { interpretTurn, maskSensitive, type ContextLine, type InterpretResult } from "./interpreter";
 import { loadInterpreterEnabled } from "./interpreter-config";
 import { planInterpretation, withBridge, type InterpretPlan } from "./interpreter-flow";
 import { isStalePending, resolvePending } from "./pending";
@@ -307,9 +307,13 @@ async function runBotUnlocked(
   const interpret = async (options: BotOption[], dataStep = false): Promise<InterpretResult | null> => {
     try {
       const since = prev.ctxSince ?? prev.touchedAt;
-      const history: ContextLine[] =
-        stored && !dataStep && CONTEXT_STATES.has(prev.state) && since ? await withDeadline(loadRecentContext(db, conv.id, 6, since), []) : [];
-      const ong = await withDeadline(getOngTextVars(tenantId), { name: "la ONG", legalName: null, email: null, phone: null, address: null });
+      // En paralelo: el plazo extra total es ≤ 2 s (cada lectura con su propio withDeadline).
+      const [history, ong] = await Promise.all([
+        stored && !dataStep && CONTEXT_STATES.has(prev.state) && since
+          ? withDeadline(loadRecentContext(db, conv.id, 6, since), [] as ContextLine[])
+          : Promise.resolve([] as ContextLine[]),
+        withDeadline(getOngTextVars(tenantId), { name: "la ONG", legalName: null, email: null, phone: null, address: null }),
+      ]);
       return await interpretTurn({
         text: text!, state: prev.state, options, topics: true, history, tenantId, ongName: ong.name, dataStep,
         lastBotBody: history.findLast((l) => l.from === "bot")?.text,
@@ -425,7 +429,9 @@ async function runBotUnlocked(
       const global = detectGlobalIntent(text!);
       event = global ?? { kind: "text", text: text! };
       const step = asocStep(prev.state);
-      if (!global && step && !INTERPRETER_BLOCKED_STATES.has(prev.state) && !step.parse(text!).ok && (await interpOn())) {
+      // Solo con al menos 2 palabras (texto enmascarado): un DNI/mail/teléfono mal tipeado conserva el error del validador.
+      const palabras = maskSensitive(text!).match(/\p{L}{2,}/gu)?.length ?? 0;
+      if (!global && step && !INTERPRETER_BLOCKED_STATES.has(prev.state) && !step.parse(text!).ok && palabras >= 2 && (await interpOn())) {
         const r = await interpret([], true);
         if (r?.kind === "tema" && r.topic) {
           // Pregunta del FAQ: respuesta fija + el mismo paso, sin reintento (como la rama de matchQuestionTopic).
@@ -439,7 +445,8 @@ async function runBotUnlocked(
           // Fuera de tema (u opción, que acá no existe): `advance` lleva los reintentos y la derivación; el puente
           // reemplaza el error genérico del validador salvo que haya derivado.
           const o = advance(prev, event, { channel: conv.channel, siteBase });
-          interpreted = o.handoff ? o : { ...o, out: [{ body: r.puente }, ...o.out.slice(1)] };
+          // Sin puente válida se conserva el error específico del validador.
+          interpreted = o.handoff || !r.puente ? o : { ...o, out: [{ body: r.puente }, ...o.out.slice(1)] };
         }
       }
     }
@@ -563,7 +570,14 @@ async function runBotUnlocked(
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
       // Si era la derivación de Consultas, se conserva el pedido de dejar la consulta escrita.
       const esConsulta = out.at(-1)?.body === COPY.consultas.derivada;
-      const msg: OutMessage = { body: outOfHoursReply(hours) + (esConsulta ? `\n\n${COPY.consultas.fueraDeHorario}` : "") };
+      // Urgencia del intérprete: la frase de emergencias nunca se pierde; se le suma el aviso de horario.
+      const esUrgencia = out.at(-1)?.body === COPY.interprete.urgencia;
+      const msg: OutMessage = {
+        body:
+          (esUrgencia ? `${COPY.interprete.urgenciaEmergencia}\n\n` : "") +
+          outOfHoursReply(hours) +
+          (esConsulta ? `\n\n${COPY.consultas.fueraDeHorario}` : ""),
+      };
       if (out.length) out[out.length - 1] = msg;
       else out.push(msg);
     }

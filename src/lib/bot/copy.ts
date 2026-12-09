@@ -212,6 +212,9 @@ export const COPY = {
     confirmar: (label: string) => `Perdón, no te entendí del todo. ¿Quisiste decir «${label}»?`,
     si: "Sí",
     no: "No, otra cosa",
+    // La frase de emergencias se conserva SIEMPRE (también fuera de horario); no lleva teléfonos (no se inventan).
+    urgenciaEmergencia: "Si es una urgencia o sentís que tu salud está en riesgo, comunicate ahora con el servicio de emergencias de tu zona 🚑.",
+    urgenciaEquipo: "Además, una persona del equipo se va a poner en contacto con vos lo antes posible.",
     urgencia:
       "Si es una urgencia o sentís que tu salud está en riesgo, comunicate ahora con el servicio de emergencias de tu zona 🚑. " +
       "Además, una persona del equipo se va a poner en contacto con vos lo antes posible.",
