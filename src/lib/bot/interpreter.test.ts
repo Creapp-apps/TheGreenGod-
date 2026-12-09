@@ -161,3 +161,28 @@ describe("interpretTurn", () => {
     expect(info.mock.calls[1][1].fallback).toEqual(expect.any(String));
   });
 });
+
+describe("interpretTurn skipUsage", () => {
+  beforeEach(() => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "test-key");
+    bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+    peekUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("skipUsage: no consulta ni suma uso y devuelve el resultado", async () => {
+    const r = await interpretTurn(BASE, { generate: gen(OK), skipUsage: true });
+    expect(r?.kind).toBe("opcion");
+    expect(peekUsage).not.toHaveBeenCalled();
+    expect(bumpUsage).not.toHaveBeenCalled();
+  });
+  it("por defecto consulta y suma uso", async () => {
+    await interpretTurn(BASE, { generate: gen(OK) });
+    expect(peekUsage).toHaveBeenCalledWith("t1", "nlu_calls");
+    expect(bumpUsage).toHaveBeenCalledWith("t1", "nlu_calls");
+  });
+});

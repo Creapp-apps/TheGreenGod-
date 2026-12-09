@@ -61,6 +61,8 @@ export type InterpretResult = {
 };
 export type InterpretDeps = {
   generate?: (a: { system: string; prompt: string; model: string }) => Promise<unknown>;
+  /** Sin peekUsage ni bumpUsage (evaluación manual, no toca la base). */
+  skipUsage?: boolean;
 };
 
 const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
@@ -118,8 +120,10 @@ export async function interpretTurn(input: InterpretInput, deps: InterpretDeps =
   if (!process.env.AI_GATEWAY_API_KEY) return fail("sin_api_key");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const usage = await peekUsage(input.tenantId, "nlu_calls");
-    if (usage.level === "hard") return fail("tope_duro");
+    if (!deps.skipUsage) {
+      const usage = await peekUsage(input.tenantId, "nlu_calls");
+      if (usage.level === "hard") return fail("tope_duro");
+    }
 
     const text = input.dataStep ? maskSensitive(input.text) : input.text;
     const generate = deps.generate ?? defaultGenerate;
@@ -130,7 +134,7 @@ export async function interpretTurn(input: InterpretInput, deps: InterpretDeps =
       }),
     ]);
     // El modelo respondió: se mide aunque después la salida no sirva.
-    await bumpUsage(input.tenantId, "nlu_calls");
+    if (!deps.skipUsage) await bumpUsage(input.tenantId, "nlu_calls");
 
     const parsed = outSchema.safeParse(raw);
     if (!parsed.success) return fail("salida_invalida");
