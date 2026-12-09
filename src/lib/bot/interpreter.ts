@@ -214,6 +214,8 @@ export function thinkingOptions(modelId: string): { google: { thinkingConfig: { 
 
 async function defaultGenerate(a: { system: string; prompt: string; model: string }): Promise<unknown> {
   const { output } = await generateText({ model: resolveBotModel(a.model), output: Output.object({ schema: outSchema }), system: a.system, prompt: a.prompt,
+    // Sin reintentos del SDK: ante un 429/cuota el bot cae al camino de siempre al instante, en vez de esperar el tope.
+    maxRetries: 0,
     providerOptions: thinkingOptions(a.model),
   });
   return output;
