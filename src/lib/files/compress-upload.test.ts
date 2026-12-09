@@ -17,7 +17,7 @@ function deps(over: Partial<UploadDeps> & { w?: number; h?: number; base?: numbe
       // Los pesos enormes no se asignan de verdad: alcanza con que informen su tamaño.
       return size > 20 * MB ? ({ size, type } as Blob) : new Blob([new Uint8Array(size)], { type });
     },
-    optimizePdf: over.optimizePdf ?? (async () => new Uint8Array(1)),
+    optimizePdf: over.optimizePdf ?? (async () => ({ bytes: new Uint8Array(1) })),
   };
 }
 
@@ -57,14 +57,15 @@ describe("compressForUpload", () => {
   });
 
   it("PDF: reescritura sin pérdida si alcanza", async () => {
-    const r = await compressForUpload(file(11 * MB, "application/pdf", "estatuto.pdf"), 10 * MB, deps({ optimizePdf: async () => new Uint8Array(8 * MB) }));
+    const r = await compressForUpload(file(11 * MB, "application/pdf", "estatuto.pdf"), 10 * MB, deps({ optimizePdf: async () => ({ bytes: new Uint8Array(8 * MB), lossy: true }) }));
     expect(r.compressed).toBe(true);
     expect(r.file.type).toBe("application/pdf");
     expect(r.file.name).toBe("estatuto.pdf");
+    expect(r.reduced).toBe(true);
   });
 
   it("PDF que sigue pesado: error claro, sin tocar calidad", async () => {
-    const e = await compressForUpload(file(30 * MB, "application/pdf"), 10 * MB, deps({ optimizePdf: async () => new Uint8Array(25 * MB) })).catch((x) => x);
+    const e = await compressForUpload(file(30 * MB, "application/pdf"), 10 * MB, deps({ optimizePdf: async () => ({ bytes: new Uint8Array(25 * MB) }) })).catch((x) => x);
     expect(e).toBeInstanceOf(UploadCompressError);
     expect(e.code).toBe("peso_pdf");
   });

@@ -21,10 +21,12 @@ export function MemberFilesPanel({ memberId, files, canWrite }: { memberId: stri
   const up = useUploadItems();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   function upload(picked: File[]) {
     setError(null);
+    setNotice(null);
     for (const file of picked) {
       if (!matchesAccept(file, ACCEPT)) {
         up.add(file, { status: "error", errorMessage: "Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP." });
@@ -36,7 +38,9 @@ export function MemberFilesPanel({ memberId, files, canWrite }: { memberId: stri
         if (file.size > MEMBER_FILE_LIMITS.maxBytes) {
           up.patch(id, { progress: 20, message: "Comprimiendo para que entre en el límite…" });
           try {
-            toSend = (await compressForUpload(file, MEMBER_FILE_LIMITS.maxBytes)).file;
+            const res = await compressForUpload(file, MEMBER_FILE_LIMITS.maxBytes, undefined, (f) => up.patch(id, { progress: 20 + Math.round(f * 30) }));
+          toSend = res.file;
+          if (res.reduced) setNotice("Para que entre en 10 MB se redujo la resolución de las imágenes. Revisá que el documento se lea bien.");
           } catch (e) {
             return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
           }
@@ -136,6 +140,7 @@ export function MemberFilesPanel({ memberId, files, canWrite }: { memberId: stri
           ))}
         </AnimatePresence>
 
+        {notice ? <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{notice}</p> : null}
         {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       </section>
     </MotionConfig>

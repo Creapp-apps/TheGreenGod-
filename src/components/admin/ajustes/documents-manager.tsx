@@ -154,6 +154,7 @@ function DocCard({ def, files, required = false, locked = false, lockedNote, hea
   const router = useRouter();
   const up = useUploadItems();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const has = files.length > 0;
@@ -161,6 +162,7 @@ function DocCard({ def, files, required = false, locked = false, lockedNote, hea
   function upload(file: File | undefined) {
     if (!file) return;
     setError(null);
+    setNotice(null);
     // Un solo archivo en vuelo por documento: el anterior (listo o con error) se descarta.
     up.clear();
     if (!matchesAccept(file, ACCEPT)) {
@@ -174,7 +176,9 @@ function DocCard({ def, files, required = false, locked = false, lockedNote, hea
       if (file.size > DOC_LIMITS.maxBytes) {
         up.patch(id, { progress: 20, message: "Comprimiendo para que entre en el límite…" });
         try {
-          toSend = (await compressForUpload(file, DOC_LIMITS.maxBytes)).file;
+          const res = await compressForUpload(file, DOC_LIMITS.maxBytes, undefined, (f) => up.patch(id, { progress: 20 + Math.round(f * 30) }));
+          toSend = res.file;
+          if (res.reduced) setNotice("Para que entre en 10 MB se redujo la resolución de las imágenes. Revisá que el documento se lea bien.");
         } catch (e) {
           return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
         }
@@ -280,6 +284,7 @@ function DocCard({ def, files, required = false, locked = false, lockedNote, hea
         ))}
       </AnimatePresence>
 
+      {notice ? <p role="status" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{notice}</p> : null}
       {error ? <p role="alert" className="mt-2 text-sm text-red-600">{error}</p> : null}
     </div>
   );

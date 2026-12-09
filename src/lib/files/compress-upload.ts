@@ -8,8 +8,8 @@
  *  - Imágenes: se mantiene el tamaño en píxeles y se baja la calidad de a poco, de la más alta a la más baja; recién
  *    si no alcanza se achica la resolución, sin pasar de MIN_LONG_SIDE (por debajo el texto de un documento deja de
  *    leerse). Se usa lo primero que entra: el mínimo de pérdida necesario.
- *  - PDF: se reescribe sin pérdida (flujos de objetos, sin metadatos sobrantes). No se rasteriza ni se tocan las
- *    imágenes internas: si aun así pesa de más, se avisa con un mensaje claro.
+ *  - PDF: si lleva imágenes JPEG (un escaneo), se recomprimen de la calidad más alta a la más baja hasta que entre
+ *    (ver pdf-recompress.ts); si no, se reescribe sin pérdida. Si aun así pesa de más, se avisa con un mensaje claro.
  */
 import { browserDeps, type CompressDeps, type Decoded } from "@/lib/brand/compress-image";
 
@@ -41,30 +41,31 @@ export class UploadCompressError extends Error {
 }
 
 export type UploadDeps = CompressDeps & {
-  /** Reescribe el PDF sin pérdida. Devuelve los bytes nuevos. */
-  optimizePdf: (file: Blob) => Promise<Uint8Array>;
+  /** Achica el PDF hasta `goalBytes` (o lo reescribe sin pérdida). Devuelve los bytes nuevos. */
+  optimizePdf: (file: Blob, goalBytes: number, onProgress?: (fraction: number) => void) => Promise<{ bytes: Uint8Array; lossy?: boolean }>;
 };
 
 const baseName = (n: string) => n.replace(/\.[^.]+$/, "") || "documento";
 
-export type CompressResult = { file: File; compressed: boolean; before: number; after: number };
+/** `reduced`: hizo falta bajar la resolución de las imágenes; conviene avisar a quien sube para que revise que se lea. */
+export type CompressResult = { file: File; compressed: boolean; before: number; after: number; reduced: boolean };
 
 /** Devuelve el archivo listo para subir (o el mismo si ya entra en `limitBytes`). Lanza UploadCompressError. */
-export async function compressForUpload(file: File, limitBytes: number, deps: UploadDeps = uploadDeps): Promise<CompressResult> {
-  const same: CompressResult = { file, compressed: false, before: file.size, after: file.size };
+export async function compressForUpload(file: File, limitBytes: number, deps: UploadDeps = uploadDeps, onProgress?: (fraction: number) => void): Promise<CompressResult> {
+  const same: CompressResult = { file, compressed: false, before: file.size, after: file.size, reduced: false };
   if (file.size <= limitBytes) return same;
   const goal = Math.floor(limitBytes * HEADROOM);
 
   if (file.type === "application/pdf") {
-    let bytes: Uint8Array;
+    let res: { bytes: Uint8Array; lossy?: boolean };
     try {
-      bytes = await deps.optimizePdf(file);
+      res = await deps.optimizePdf(file, goal, onProgress);
     } catch {
       throw new UploadCompressError("decodificar");
     }
-    if (bytes.byteLength === 0 || bytes.byteLength > limitBytes) throw new UploadCompressError("peso_pdf");
-    const out = new File([bytes as BlobPart], file.name, { type: "application/pdf" });
-    return { file: out, compressed: true, before: file.size, after: out.size };
+    if (res.bytes.byteLength === 0 || res.bytes.byteLength > limitBytes) throw new UploadCompressError("peso_pdf");
+    const out = new File([res.bytes as BlobPart], file.name, { type: "application/pdf" });
+    return { file: out, compressed: true, before: file.size, after: out.size, reduced: !!res.lossy };
   }
 
   if (!IMAGE_TYPES.includes(file.type)) return same; // otro tipo: lo rechaza la validación de formato
@@ -87,7 +88,7 @@ export async function compressForUpload(file: File, limitBytes: number, deps: Up
         if (blob && blob.size > 0 && blob.size <= goal) {
           const t = (IMAGE_TYPES.includes(blob.type) ? blob.type : outType) as UploadImageType;
           const out = new File([blob], `${baseName(file.name)}.${EXT[t]}`, { type: t });
-          return { file: out, compressed: true, before: file.size, after: out.size };
+          return { file: out, compressed: true, before: file.size, after: out.size, reduced: width !== img.width || height !== img.height };
         }
       }
       // No entró ni con la calidad más baja: achicar píxeles, sin bajar del lado largo mínimo.
@@ -103,9 +104,14 @@ export async function compressForUpload(file: File, limitBytes: number, deps: Up
 
 export const uploadDeps: UploadDeps = {
   ...browserDeps,
-  async optimizePdf(file) {
+  async optimizePdf(file, goalBytes, onProgress) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const { recompressPdf, browserRecode } = await import("./pdf-recompress");
+    const done = await recompressPdf(data, goalBytes, browserRecode, onProgress);
+    if (done) return done;
+    // Sin imágenes recomprimibles (o ni así entra): reescritura sin pérdida; el llamador valida el peso.
     const { PDFDocument } = await import("pdf-lib");
-    const doc = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: false, updateMetadata: false });
-    return doc.save({ useObjectStreams: true });
+    const doc = await PDFDocument.load(data, { updateMetadata: false });
+    return { bytes: await doc.save({ useObjectStreams: true }) };
   },
 };
