@@ -54,3 +54,11 @@ Líneas `[bot-interp]` (`state`, `kind`, `confianza`, `fallback`; nunca texto de
 - `abortSignal` al vencer el timeout (la llamada al modelo sigue en curso).
 - Los pasos de datos `t_*` (turnos) quedan fuera del piloto.
 - Sin debounce de ráfagas de mensajes.
+
+## 7. Ráfagas
+
+Cuando alguien manda varios textos seguidos, el bot espera 3 s después del último, junta los pendientes y responde UNA sola vez (solo texto libre, sin sesión o en estados de contexto; botones y pasos de datos responden al instante). Cada mensaje tiene su propio request: los anteriores de la ráfaga se saltean y el último responde por todos. Efecto: toda respuesta de texto del bot se demora ~3 s.
+
+- Apagar: `BOT_BURST_MS=0` en Vercel + redeploy (no es inmediato).
+- Riesgo conocido: si falla el request del último mensaje, los anteriores (ya salteados) quedan sin respuesta.
+- Log: `[bot-burst]` con `action` y `pending` (nunca el texto).

@@ -118,7 +118,10 @@ const loadRecentContext = vi.hoisted(() => vi.fn());
 vi.mock("./interpreter", async (importOriginal) => ({ ...(await importOriginal<typeof import("./interpreter")>()), interpretTurn }));
 vi.mock("./interpreter-config", () => ({ loadInterpreterEnabled }));
 vi.mock("./context", async (importOriginal) => ({ ...(await importOriginal<typeof import("./context")>()), loadRecentContext }));
+const coalesceBurst = vi.hoisted(() => vi.fn());
+vi.mock("./burst", () => ({ coalesceBurst }));
 beforeEach(() => {
+  coalesceBurst.mockReset().mockImplementation(async (_d: unknown, _c: string, _i: string, t: string) => ({ action: "run", text: t }));
   interpretTurn.mockReset().mockResolvedValue(null);
   loadInterpreterEnabled.mockReset().mockResolvedValue(false);
   loadRecentContext.mockReset().mockResolvedValue([]);
@@ -1251,6 +1254,58 @@ describe("el bot siempre corre con el cliente de UNA ONG (nunca sin tenant)", ()
     await maybeRunBot(TID, "whatsapp", "549", "hola");
     expect(getTenantDb).toHaveBeenCalledWith(TID);
     expect(getTenantDb).not.toHaveBeenCalledWith(OTRA);
+  });
+});
+
+describe("maybeRunBot: ráfagas", () => {
+  const heard = () => JSON.stringify(classifyReply.mock.calls);
+  beforeEach(() => classifyReply.mockResolvedValue({ kind: "unknown" }));
+
+  test("toque de botón: sin espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", null, "otra_consulta", "m1");
+    expect(coalesceBurst).not.toHaveBeenCalled();
+    expect(db.tables.conversations[0].handled_by).toBe("human");
+  });
+
+  test("paso de datos: sin espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: session({ state: "a_dni" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "12345678", null, "m1");
+    expect(coalesceBurst).not.toHaveBeenCalled();
+  });
+
+  test("sin id de mensaje: sin espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, null);
+    expect(coalesceBurst).not.toHaveBeenCalled();
+  });
+
+  test("skip: el bot no corre", async () => {
+    const { maybeRunBot } = await import("./runner");
+    coalesceBurst.mockResolvedValue({ action: "skip" });
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, "m1");
+    expect(coalesceBurst).toHaveBeenCalledTimes(1);
+    expect(classifyReply).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  test("run: el bot corre con el texto unido", async () => {
+    const { maybeRunBot } = await import("./runner");
+    coalesceBurst.mockResolvedValue({ action: "run", text: "texto unido xyz" });
+    seedConv({ bot_state: session({ state: "consultas" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, "m1");
+    expect(heard()).toContain("texto unido xyz");
+  });
+
+  test("estado de contexto sin sesión guardada también espera", async () => {
+    const { maybeRunBot } = await import("./runner");
+    seedConv({ bot_state: null });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", "hola", null, "m1");
+    expect(coalesceBurst).toHaveBeenCalledTimes(1);
   });
 });
 

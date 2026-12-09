@@ -16,6 +16,7 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
 import { CONTEXT_STATES, loadRecentContext } from "./context";
+import { coalesceBurst } from "./burst";
 import { interpretTurn, maskSensitive, type ContextLine, type InterpretResult } from "./interpreter";
 import { loadInterpreterEnabled } from "./interpreter-config";
 import { planInterpretation, withBridge, type InterpretPlan } from "./interpreter-flow";
@@ -717,12 +718,24 @@ export async function maybeRunBot(
   optionId?: string | null,
   inboundMessageId?: string | null,
 ): Promise<void> {
-  const { data } = await getTenantDb(tenantId)
+  const db = getTenantDb(tenantId);
+  const { data } = await db
     .from("conversations")
-    .select("id")
+    .select("id, bot_state")
     .eq("channel", channel)
     .eq("external_id", externalId)
     .maybeSingle();
   if (!data) return;
-  await runBot(tenantId, (data as { id: string }).id, inboundText, optionId, {}, inboundMessageId ?? null);
+  const conv = data as { id: string; bot_state: string | null };
+  let text = inboundText;
+  // Ráfagas: solo texto libre, y solo sin sesión o en estados de contexto (en pasos de datos cada mensaje es una respuesta).
+  if (!optionId && inboundText?.trim() && inboundMessageId) {
+    const state = parseSession(conv.bot_state)?.state;
+    if (!state || CONTEXT_STATES.has(state)) {
+      const r = await coalesceBurst(db, conv.id, inboundMessageId, inboundText);
+      if (r.action === "skip") return;
+      text = r.text;
+    }
+  }
+  await runBot(tenantId, conv.id, text, optionId, {}, inboundMessageId ?? null);
 }
