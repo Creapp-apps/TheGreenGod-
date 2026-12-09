@@ -2,14 +2,15 @@
 // salvo que falte la clave o los argumentos sean inválidos).
 //
 // Uso (con la condición react-server para que `server-only` no corte el script):
-//   pnpm exec tsx --conditions=react-server scripts/eval-interpreter.ts [--model <id>] [--show-puente]
+//   pnpm exec tsx --conditions=react-server scripts/eval-interpreter.ts [--model <id>] [--show-puente] [--conversational]
 //
 // La clave se toma del entorno o de `.env.local` (no pisa lo ya definido): GOOGLE_GENERATIVE_AI_API_KEY (Google AI
 // Studio, directo; gana si está) o AI_GATEWAY_API_KEY (Gateway de Vercel). `scripts/set-llm-key.sh` guarda la de Google.
 //
 //   --model <id>     modelo para esta corrida (setea BOT_INTERPRETER_MODEL). Con Google: `gemini-3.5-flash-lite` (por
 //                    defecto) o `google/gemini-…`; con el Gateway: `proveedor/modelo`.
-//   --show-puente    imprime también la frase puente que devolvió el modelo (por defecto NO se imprime).
+//   --show-puente    imprime también la frase puente (y la `respuesta` conversacional, si hay) que devolvió el modelo (por defecto NO se imprime).
+//   --conversational arma una base con los textos por defecto del bot (sin base de datos) y la manda en los casos que no son de pasos de datos.
 //
 // No toca ninguna base de datos (usa skipUsage). Solo se imprime texto sintético de las fixtures.
 import { existsSync, readFileSync } from "node:fs";
@@ -18,6 +19,7 @@ import type { ContextLine } from "../src/lib/bot/interpreter";
 import { interpretTurn, type InterpretResult } from "../src/lib/bot/interpreter";
 import { hasLlmKey } from "../src/lib/bot/llm-model";
 import type { BotStateId } from "../src/lib/bot/flow.types";
+import { buildKnowledgeBase } from "../src/lib/bot/knowledge-base";
 
 type Case = {
   id: string;
@@ -27,6 +29,7 @@ type Case = {
   options?: { id: string; label: string }[];
   topics?: boolean;
   dataStep?: boolean;
+  conversational?: boolean;
   nota?: string;
   expect: { kind: string; optionId?: string; topic?: string };
 };
@@ -45,6 +48,9 @@ if (mi !== -1) {
   process.env.BOT_INTERPRETER_MODEL = m;
 }
 const showPuente = args.includes("--show-puente");
+const conversational = args.includes("--conversational");
+// Base con los textos por defecto (sin lo que cada ONG carga en Ajustes): no toca la base de datos.
+const evalBase = conversational ? buildKnowledgeBase({}, { name: "ONG de prueba", legalName: null, email: null, phone: null, address: null }) : undefined;
 
 if (!hasLlmKey()) {
   console.error("Falta la clave del modelo: definí GOOGLE_GENERATIVE_AI_API_KEY (Google AI Studio) o AI_GATEWAY_API_KEY, en el entorno o en .env.local (ver scripts/set-llm-key.sh).");
@@ -76,6 +82,7 @@ async function main() {
         tenantId: "eval",
         ongName: "ONG de prueba",
         dataStep: c.dataStep ?? false,
+        base: c.dataStep ? undefined : evalBase,
       },
       { skipUsage: true },
     );
@@ -91,7 +98,7 @@ async function main() {
     if (pass) ok++;
     const got = `kind=${r.kind} optionId=${r.optionId ?? "-"} topic=${r.topic ?? "-"} confianza=${r.confianza}`;
     console.log(`${pass ? "OK   " : "FALLA"}  ${c.id}  [${c.state}]  ${got}  esperado=${esperado}  ${ms}ms`);
-    if (showPuente) console.log(`       puente: ${r.puente}`);
+    if (showPuente) console.log(`       puente: ${r.puente}${conversational ? `\n       respuesta: ${r.respuesta ?? "(ninguna)"}` : ""}`);
   }
   const sorted = [...lat].sort((a, b) => a - b);
   const avg = Math.round(lat.reduce((a, b) => a + b, 0) / (lat.length || 1));

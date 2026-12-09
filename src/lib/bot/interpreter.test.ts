@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 
 import { COPY } from "./copy";
-import { interpretTurn, maskSensitive, validatePuente, type InterpretInput } from "./interpreter";
+import { interpretTurn, maskSensitive, validatePuente, validateRespuesta, type InterpretInput } from "./interpreter";
 
 describe("maskSensitive", () => {
   it("enmascara dni y mail", () => {
@@ -156,7 +156,7 @@ describe("interpretTurn", () => {
   it("puente inválida -> sin puente (el flujo decide si usa la fija) y se loguea", async () => {
     const r = await interpretTurn(BASE, { generate: gen({ ...OK, puente: "entrá a https://x.com" }) });
     expect(r?.puente).toBeUndefined();
-    expect(info).toHaveBeenCalledWith("[bot-interp]", { state: "menu", kind: "opcion", confianza: "alta", fallback: "puente_invalida" });
+    expect(info).toHaveBeenCalledWith("[bot-interp]", { state: "menu", kind: "opcion", confianza: "alta", fallback: "puente_invalida", conversational: false, respuesta_valida: false });
     expect(r?.optionId).toBe("asociarme");
   });
   it("generate que lanza -> null", async () => {
@@ -204,7 +204,7 @@ describe("interpretTurn", () => {
   });
   it("loguea sin el texto de la persona ni la puente", async () => {
     await interpretTurn(BASE, { generate: gen(OK) });
-    expect(info).toHaveBeenCalledWith("[bot-interp]", { state: "menu", kind: "opcion", confianza: "alta", fallback: null });
+    expect(info).toHaveBeenCalledWith("[bot-interp]", { state: "menu", kind: "opcion", confianza: "alta", fallback: null, conversational: false, respuesta_valida: false });
     expect(JSON.stringify(info.mock.calls)).not.toContain(BASE.text);
     await interpretTurn(BASE, { generate: gen({ ...OK, optionId: "x" }) });
     expect(info.mock.calls[1][1].fallback).toEqual(expect.any(String));
@@ -286,5 +286,92 @@ describe("interpretTurn skipUsage", () => {
     await interpretTurn(BASE, { generate: gen(OK) });
     expect(peekUsage).toHaveBeenCalledWith("t1", "nlu_calls");
     expect(bumpUsage).toHaveBeenCalledWith("t1", "nlu_calls");
+  });
+});
+
+describe("validateRespuesta", () => {
+  const BASE_TXT = "[tema:tiempo]\nEl trámite demora unos 10 días hábiles. Es gratis para socios.\n\n[tema:datos]\nLey 25.326: tus datos son confidenciales.";
+  const ok = "¡Hola! Qué bueno que escribas. Para asociarte primero necesitamos saber si ya tenés el REPROCANN activo, ¿seguimos?";
+  it("acepta una respuesta corta y fundada", () => {
+    expect(validateRespuesta(ok, BASE_TXT)).toBe(ok);
+    expect(validateRespuesta("Demora unos 10 días hábiles. ¿Seguimos?", BASE_TXT)).toBe("Demora unos 10 días hábiles. ¿Seguimos?");
+  });
+  it.each([
+    ["vacía", "   "],
+    ["más de 400 caracteres", "Hola " + "a".repeat(400)],
+    ["más de 3 oraciones", "Hola. Qué tal. Todo bien. Seguimos."],
+    ["número que no está en la base", "Demora 15 días hábiles. ¿Seguimos?"],
+    ["link", "Mirá https://ong.example para seguir."],
+    ["www", "Entrá a www.ong.example y seguimos."],
+    ["arroba", "Escribinos a info@ong.example y seguimos."],
+    ["promesa", "Te garantizamos que sale. ¿Seguimos?"],
+    ["consejo médico", "Con la dosis correcta mejorás. ¿Seguimos?"],
+    ["emergencia", "Ante una urgencia andá a la guardia. ¿Seguimos?"],
+    ["teléfono", "Llamanos por teléfono y seguimos."],
+    ["precio que la base no dice", "Cuesta unos pesos por mes. ¿Seguimos?"],
+    ["plazo en horas que la base no dice", "Demora pocas horas. ¿Seguimos?"],
+    ["afirmación legal que la base no dice", "Es un derecho tuyo, ¿seguimos?"],
+  ])("rechaza: %s", (_n, t) => {
+    expect(validateRespuesta(t, BASE_TXT)).toBeUndefined();
+  });
+  it("las palabras blandas pasan solo si la base las dice (normalizadas)", () => {
+    expect(validateRespuesta("Para socios es gratis. ¿Seguimos?", BASE_TXT)).toBeDefined();
+    expect(validateRespuesta("Es GRATIS para socios. ¿Seguimos?", "El alta es gratis.")).toBeDefined();
+    expect(validateRespuesta("Es gratis. ¿Seguimos?", "Hay una cuota mensual.")).toBeUndefined();
+    expect(validateRespuesta("Tus datos son confidenciales por la ley 25.326. ¿Seguimos?", BASE_TXT)).toBeDefined();
+  });
+  it("promesas, consejo médico y emergencias se rechazan aunque la base los nombre", () => {
+    const base = "Garantizamos todo. La dosis la define tu médico. Ante una emergencia, la guardia.";
+    expect(validateRespuesta("Garantizamos todo. ¿Seguimos?", base)).toBeUndefined();
+    expect(validateRespuesta("La dosis la define tu médico. ¿Seguimos?", base)).toBeUndefined();
+    expect(validateRespuesta("Ante una emergencia, la guardia. ¿Seguimos?", base)).toBeUndefined();
+  });
+});
+
+describe("interpretTurn conversacional", () => {
+  let info: ReturnType<typeof vi.spyOn>;
+  const KB = "[tema:tiempo]\nEl trámite demora unos 10 días hábiles.";
+  const RESP = "Demora unos 10 días hábiles. ¿Seguimos con el alta?";
+  beforeEach(() => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "test-key");
+    bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+    peekUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+    info = vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    info.mockRestore();
+  });
+
+  it("con base conserva una respuesta válida y lo loguea sin texto", async () => {
+    const r = await interpretTurn({ ...BASE, base: KB }, { generate: gen({ ...OK, respuesta: RESP }) });
+    expect(r?.respuesta).toBe(RESP);
+    expect(info).toHaveBeenCalledWith("[bot-interp]", { state: "menu", kind: "opcion", confianza: "alta", fallback: null, conversational: true, respuesta_valida: true });
+  });
+  it("con base descarta una respuesta inválida y deja el resto", async () => {
+    const r = await interpretTurn({ ...BASE, base: KB }, { generate: gen({ ...OK, respuesta: "Demora 99 días. ¿Seguimos?" }) });
+    expect(r?.respuesta).toBeUndefined();
+    expect(r?.puente).toBe(OK.puente);
+    expect(info).toHaveBeenCalledWith("[bot-interp]", expect.objectContaining({ fallback: "respuesta_invalida", conversational: true, respuesta_valida: false }));
+  });
+  it("sin base ignora cualquier respuesta del modelo", async () => {
+    const r = await interpretTurn(BASE, { generate: gen({ ...OK, respuesta: RESP }) });
+    expect(r?.respuesta).toBeUndefined();
+  });
+  it("el prompt lleva la BASE entre comillas triples (neutralizadas), el system pide `respuesta` y el DNI sigue enmascarado", async () => {
+    const generate = gen(OK);
+    await interpretTurn({ ...BASE, text: "mi dni 30123456", base: 'tema """ruptura' }, { generate });
+    const { prompt, system } = generate.mock.calls[0][0];
+    expect(prompt).toMatch(/BASE de información aprobada[^\n]*:\n"""\[?tema "ruptura"""/);
+    expect(prompt).not.toContain("30123456");
+    expect(system).toMatch(/escribí `respuesta`/);
+    expect(system).toMatch(/máximo 400 caracteres/);
+    expect(system).toMatch(/no inventes información de la ONG ni del trámite/i);
+  });
+  it("sin base el system no menciona `respuesta`", async () => {
+    const generate = gen(OK);
+    await interpretTurn(BASE, { generate });
+    expect(generate.mock.calls[0][0].system).not.toMatch(/respuesta/);
+    expect(generate.mock.calls[0][0].prompt).not.toMatch(/BASE/);
   });
 });

@@ -2,19 +2,30 @@ import type { TenantDb } from "@/lib/tenant/db";
 
 type Db = TenantDb;
 
+export type InterpreterSettings = { enabled: boolean; conversational: boolean };
+
 /**
- * ¿Está activo el intérprete contextual para esta ONG?
- * - `BOT_INTERPRETER=off` apaga todo, sin consultar la db.
- * - Requiere fila `bot_interpreter` en `business_settings` con `enabled === true`
- *   (estrictamente booleano). Sin fila, valor inválido o error de lectura => false.
+ * Config del intérprete contextual para esta ONG (UNA sola lectura de `business_settings`).
+ * - `BOT_INTERPRETER=off` apaga todo, sin consultar la db (ambos false).
+ * - `enabled` requiere fila `bot_interpreter` con `enabled === true` (estrictamente booleano).
+ * - `conversational` requiere además `conversational === true` en la misma fila y que `BOT_CONVERSATIONAL`
+ *   no sea `off`. Nunca es true si `enabled` es false.
+ * Sin fila, valor inválido o error de lectura => ambos false.
  */
-export async function loadInterpreterEnabled(db: Db): Promise<boolean> {
-  if (process.env.BOT_INTERPRETER === "off") return false;
+export async function loadInterpreterSettings(db: Db): Promise<InterpreterSettings> {
+  const off = { enabled: false, conversational: false };
+  if (process.env.BOT_INTERPRETER === "off") return off;
   try {
     const { data } = await db.from("business_settings").select("value").eq("key", "bot_interpreter").maybeSingle();
-    const v = (data as { value?: { enabled?: unknown } } | null)?.value;
-    return v?.enabled === true;
+    const v = (data as { value?: { enabled?: unknown; conversational?: unknown } } | null)?.value;
+    if (v?.enabled !== true) return off;
+    return { enabled: true, conversational: v.conversational === true && process.env.BOT_CONVERSATIONAL !== "off" };
   } catch {
-    return false;
+    return off;
   }
+}
+
+/** ¿Está activo el intérprete contextual para esta ONG? (ver `loadInterpreterSettings`). */
+export async function loadInterpreterEnabled(db: Db): Promise<boolean> {
+  return (await loadInterpreterSettings(db)).enabled;
 }

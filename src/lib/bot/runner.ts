@@ -18,8 +18,9 @@ import { COPY } from "./copy";
 import { CONTEXT_STATES, loadRecentContext } from "./context";
 import { coalesceBurst } from "./burst";
 import { interpretTurn, maskSensitive, type ContextLine, type InterpretResult } from "./interpreter";
-import { loadInterpreterEnabled } from "./interpreter-config";
-import { planInterpretation, withBridge, type InterpretPlan } from "./interpreter-flow";
+import { loadInterpreterSettings } from "./interpreter-config";
+import { buildKnowledgeBase } from "./knowledge-base";
+import { mergeTemaRespuesta, planInterpretation, respuestaConEnlace, withBridge, type InterpretPlan } from "./interpreter-flow";
 import { isStalePending, resolvePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
 import { asocStep, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
@@ -261,7 +262,18 @@ async function runBotUnlocked(
 
   // Intérprete contextual: el flag se lee una sola vez por mensaje y solo con texto libre (los toques de botón no lo miran).
   let interpOnMemo: boolean | undefined;
-  const interpOn = async () => (interpOnMemo ??= await loadInterpreterEnabled(db));
+  let conversationalMemo = false;
+  let settingsRead = false;
+  // Una sola lectura de la config por turno: da el flag del intérprete y el modo conversacional (sub-flag).
+  const interpOn = async () => {
+    if (!settingsRead) {
+      settingsRead = true;
+      const st = await loadInterpreterSettings(db);
+      interpOnMemo = st.enabled;
+      conversationalMemo = st.enabled && st.conversational;
+    }
+    return interpOnMemo!;
+  };
 
   // Candidata pendiente («¿quisiste decir…?»): se resuelve ANTES que cualquier otro manejo del texto (un «1»/«2» solo
   // significa Sí/No mientras hay una viva). Con el flag apagado el texto no la toca (camino de siempre: vence sola).
@@ -300,6 +312,7 @@ async function runBotUnlocked(
   let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   let ctxReset = false; // sesión vencida y reiniciada: el historial del intérprete arranca de nuevo
   let bridge: string | undefined; // puente del intérprete, antepuesto a la respuesta normal
+  let respuestaTema: string | undefined; // respuesta conversacional del intérprete para un tema (se fusiona con el mensaje fijo)
 
   /**
    * Consulta al intérprete (solo estados sin datos de la persona). El historial nunca cruza un paso de datos:
@@ -309,22 +322,32 @@ async function runBotUnlocked(
     try {
       const since = prev.ctxSince ?? prev.touchedAt;
       // En paralelo: el plazo extra total es ≤ 2 s (cada lectura con su propio withDeadline).
-      const [history, ong] = await Promise.all([
+      const ongP = getOngTextVars(tenantId);
+      // Modo conversacional: solo en estados de contexto (nunca en pasos de datos). Si algo falla, sin base => sin respuesta.
+      const baseP: Promise<string | undefined> =
+        conversationalMemo && !dataStep && CONTEXT_STATES.has(prev.state)
+          ? withDeadline(
+              Promise.all([loadBotFaq(db), ongP]).then(([faq, o]) => buildKnowledgeBase(faq, o)).catch(() => undefined),
+              undefined as string | undefined,
+            )
+          : Promise.resolve(undefined);
+      const [history, ong, base] = await Promise.all([
         stored && !dataStep && CONTEXT_STATES.has(prev.state) && since
           ? withDeadline(loadRecentContext(db, conv.id, 6, since), [] as ContextLine[])
           : Promise.resolve([] as ContextLine[]),
-        withDeadline(getOngTextVars(tenantId), { name: "la ONG", legalName: null, email: null, phone: null, address: null }),
+        withDeadline(ongP, { name: "la ONG", legalName: null, email: null, phone: null, address: null }),
+        baseP,
       ]);
       return await interpretTurn({
         text: text!, state: prev.state, options, topics: true, history, tenantId, ongName: ong.name, dataStep,
-        lastBotBody: history.findLast((l) => l.from === "bot")?.text,
+        lastBotBody: history.findLast((l) => l.from === "bot")?.text, base,
       });
     } catch {
       return null; // cualquier falla = camino de siempre
     }
   };
   const planFor = async (r: InterpretResult | null, options: BotOption[]): Promise<InterpretPlan | null> =>
-    r ? await planInterpretation(r, { prev, options, channel: conv.channel, nowIso: now().toISOString(), isNew: !stored, renderCurrent }) : null;
+    r ? await planInterpretation(conversationalMemo ? r : { ...r, respuesta: undefined }, { prev, options, channel: conv.channel, nowIso: now().toISOString(), isNew: !stored, renderCurrent }) : null;
 
   if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
@@ -347,7 +370,11 @@ async function runBotUnlocked(
             : plan && first?.kind === "option" // solo si lo dijo el intérprete con confianza alta: un «1» suelto sigue dando la bienvenida
               ? advance(prev, first, ctx)
               : welcomeOutcome(conv.channel);
-      if (plan) outcome = withBridge(outcome, plan.bridge);
+      if (plan && "event" in plan) {
+        const merged = plan.respuesta && first?.kind === "topic" && !outcome.handoff ? mergeTemaRespuesta(outcome.out, plan.respuesta) : null;
+        if (merged) outcome = { ...outcome, out: merged };
+        else outcome = withBridge(outcome, plan.bridge ?? plan.respuesta);
+      }
     }
   } else if (isExpired(stored, now())) {
     ctxReset = true;
@@ -418,6 +445,7 @@ async function runBotUnlocked(
         } else if (plan) {
           event = plan.event;
           bridge = plan.event.kind === "intent" ? undefined : plan.bridge;
+          respuestaTema = plan.event.kind === "topic" ? plan.respuesta : undefined;
         } else {
           event = det ?? classifyOffline(text!, options);
         }
@@ -465,7 +493,15 @@ async function runBotUnlocked(
     const askedInStep = event.kind === "topic" && !TOPIC_STATES.has(prev.state);
 
     outcome = interpreted ?? (askedInStep
-      ? { session: prev, out: [{ body: temaMessage((event as { topic: string }).topic, siteBase, faq).body }, ...(await renderCurrent())], effects: [] }
+      ? {
+          session: prev,
+          // Con respuesta conversacional, ella reemplaza el texto fijo del tema (conserva su línea de enlace); el paso actual sigue igual.
+          out: [
+            { body: (() => { const fixed = temaMessage((event as { topic: string }).topic, siteBase, faq).body; return respuestaTema ? respuestaConEnlace(fixed, respuestaTema) : fixed; })() },
+            ...(await renderCurrent()),
+          ],
+          effects: [],
+        }
       : isTurnoState(prev.state)
         ? await advanceTurno(prev, event, await getTurno(), tctx)
         : advance(prev, event, { channel: conv.channel, siteBase, faq }));
@@ -474,6 +510,12 @@ async function runBotUnlocked(
     if (outcome.session.state === "t_medico" && outcome.out.length === 0) {
       const started = await startTurno(outcome.session, await getTurno());
       outcome = { ...started, effects: [...outcome.effects, ...started.effects] };
+    }
+    if (respuestaTema && !askedInStep && !interpreted && event.kind === "topic" && !outcome.handoff) {
+      // Tema conversacional: un solo mensaje (respuesta + los mismos botones/enlace). Si la forma no lo permite, queda la respuesta como puente.
+      const merged = mergeTemaRespuesta(outcome.out, respuestaTema);
+      if (merged) outcome = { ...outcome, out: merged };
+      else bridge = respuestaTema;
     }
     if (bridge) outcome = withBridge(outcome, bridge);
   }

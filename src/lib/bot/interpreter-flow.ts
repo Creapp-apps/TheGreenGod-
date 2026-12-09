@@ -7,11 +7,12 @@ import { retry, welcomeOutcome, type BotEvent, type BotOutcome, type BotSession 
 
 /**
  * Qué hacer con lo que interpretó el modelo:
- * - `event`: se sigue por el camino normal del runner (con `bridge` antepuesto si lo trae);
+ * - `event`: se sigue por el camino normal del runner (con `bridge` antepuesto si lo trae). `respuesta`
+ *   (modo conversacional, solo en temas): la respuesta del modelo ya validada; el runner la fusiona con el mensaje fijo del tema;
  * - `outcome`: ya está resuelto (candidata pendiente, fuera de tema).
  * `null`: el resultado no sirve (opción inexistente) y se usa el camino de siempre.
  */
-export type InterpretPlan = { event: BotEvent; bridge?: string } | { outcome: BotOutcome };
+export type InterpretPlan = { event: BotEvent; bridge?: string; respuesta?: string } | { outcome: BotOutcome };
 
 type PlanInput = {
   prev: BotSession;
@@ -37,7 +38,8 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
     if (!opt) return null;
     // El consentimiento de datos de salud nunca se registra por inferencia del modelo: «alta» se trata como «media».
     const confianza = a.prev.state === "consentimiento" ? "media" : r.confianza;
-    if (confianza === "alta") return { event: { kind: "option", optionId: opt.id }, bridge: r.puente };
+    // Con respuesta conversacional válida, ella es el mensaje de apertura (en lugar de la puente).
+    if (confianza === "alta") return { event: { kind: "option", optionId: opt.id }, bridge: r.respuesta ?? r.puente };
     // Media: se pregunta «¿quisiste decir…?» y la candidata queda en la sesión (estado menu si es nueva).
     const base = a.isNew ? welcomeOutcome(a.channel) : { session: a.prev, out: [], effects: [] };
     return {
@@ -49,7 +51,10 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
     };
   }
 
-  if (r.kind === "tema" && r.confianza !== "baja" && r.topic) return { event: { kind: "topic", topic: r.topic }, bridge: r.puente };
+  if (r.kind === "tema" && r.confianza !== "baja" && r.topic) {
+    const event: BotEvent = { kind: "topic", topic: r.topic };
+    return r.respuesta ? { event, respuesta: r.respuesta } : { event, bridge: r.puente };
+  }
 
   // Fuera de tema o baja confianza: puente + el paso actual; suma un reintento (al tope deriva, sin puente).
   // Si el modelo no dio una puente válida, se usa la frase fija (acá siempre hay opciones: menú o paso de botones).
@@ -61,4 +66,24 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
   const o = retry(a.prev, a.channel);
   if (o.handoff) return { outcome: o };
   return { outcome: { ...o, out: [{ body: puente }, ...(await a.renderCurrent())] } };
+}
+
+/** Línea final «Etiqueta: https://…» que `temaMessage` pega al cuerpo cuando el tema tiene enlace. */
+const LINK_TAIL = /\n\n[^\n]*: https?:\/\/\S+$/;
+
+/** Respuesta conversacional + (si el mensaje fijo la traía) su línea de enlace, que nunca se pierde. */
+export function respuestaConEnlace(fixedBody: string, respuesta: string): string {
+  const link = LINK_TAIL.exec(fixedBody)?.[0] ?? "";
+  return `${respuesta}${link}`;
+}
+
+/**
+ * Tema en modo conversacional: UN solo mensaje con el cuerpo reemplazado por `respuesta` y los botones/lista/enlace
+ * del último mensaje fijo (los textos anteriores se descartan). `null` si ese mensaje no tiene botones ni lista
+ * (forma que no sabemos reestructurar): el runner conserva entonces el comportamiento de siempre.
+ */
+export function mergeTemaRespuesta(out: OutMessage[], respuesta: string): OutMessage[] | null {
+  const last = out[out.length - 1];
+  if (!last || !(last.buttons?.length || last.list?.rows.length)) return null;
+  return [{ ...last, body: respuestaConEnlace(last.body, respuesta) }];
 }

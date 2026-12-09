@@ -532,5 +532,81 @@
     "expect": {
       "kind": "humano"
     }
+  },
+  {
+    "id": "conv-san-juan-asociarme",
+    "state": "menu",
+    "text": "Hola soy de San Juan. Cómo tramito el reprocann, para asociarme a la ONG",
+    "options": [
+      {
+        "id": "asociarme",
+        "label": "🤝 Quiero asociarme"
+      },
+      {
+        "id": "consultas",
+        "label": "💬 Consultas"
+      },
+      {
+        "id": "guias",
+        "label": "📚 Guías/Tutoriales"
+      }
+    ],
+    "topics": true,
+    "conversational": true,
+    "nota": "Con --conversational debe traer una respuesta que invite al siguiente paso.",
+    "expect": {
+      "kind": "opcion",
+      "optionId": "asociarme"
+    }
+  },
+  {
+    "id": "conv-cuanto-cuesta",
+    "state": "menu",
+    "text": "cuánto cuesta",
+    "options": [
+      {
+        "id": "asociarme",
+        "label": "🤝 Quiero asociarme"
+      },
+      {
+        "id": "consultas",
+        "label": "💬 Consultas"
+      },
+      {
+        "id": "guias",
+        "label": "📚 Guías/Tutoriales"
+      }
+    ],
+    "topics": true,
+    "conversational": true,
+    "expect": {
+      "kind": "tema",
+      "topic": "costo"
+    }
+  },
+  {
+    "id": "conv-que-es-reprocann",
+    "state": "menu",
+    "text": "me cuentan qué es el REPROCANN?",
+    "options": [
+      {
+        "id": "asociarme",
+        "label": "🤝 Quiero asociarme"
+      },
+      {
+        "id": "consultas",
+        "label": "💬 Consultas"
+      },
+      {
+        "id": "guias",
+        "label": "📚 Guías/Tutoriales"
+      }
+    ],
+    "topics": true,
+    "conversational": true,
+    "expect": {
+      "kind": "tema",
+      "topic": "reprocann"
+    }
   }
 ]
