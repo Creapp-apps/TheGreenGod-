@@ -57,10 +57,34 @@ const RESPUESTA_MAX_ORACIONES = 3;
 const RE_EMERGENCIA_NORM = /emergencia|urgenci|ambulancia|guardia|\b911\b|telefon|celular|llamad|llamar|llamanos|llamame/;
 const SOFT_NORM: RegExp[] = [RE_PRECIOS_NORM, RE_HORAS_NORM, RE_PLAZOS_NORM, RE_LEGAL_NORM];
 
+// Palabras de relleno conversacional (normalizadas) que no aportan información y no hace falta que estén en la base.
+const STOP = new Set(
+  ("necesitamos podes podemos queres tenes sabes contas cuentas invitamos opciones opcion abajo arriba seguir seguimos avanzar " +
+    "ayudarte ayudar ayudamos ayudo gracias hola perfecto genial entiendo claro cualquier ademas tambien entonces mientras " +
+    "mismo misma estos estas esta este ahora luego despues siguiente paso pasos elegi elegir elegis mirar mira " +
+    "algun alguna algunos algunas cuando donde porque aunque desde hasta sobre sino todo toda todos todas cada otra otro " +
+    "tiene tienen tenemos tengas tengan puede pueden puedo quiero quieres quiere escribi escribinos escribir contanos contar " +
+    "comentar comentame dudas duda ayuda saber sabemos podras vamos veamos").split(" "),
+);
+const RE_DIA_MES_NORM = /\b(lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/g;
+
+type NumTok = { money: boolean; key: string; unit: string };
+// Números con separador de miles («1.500» es uno solo), con su símbolo $ y la palabra que los sigue («3 años»).
+function numTokens(text: string): NumTok[] {
+  const out: NumTok[] = [];
+  for (const m of text.matchAll(/(\$\s*)?(\d+(?:[.,]\d{3})*(?:[.,]\d+)?)([ \t]*)([\p{L}]+)?/gu)) {
+    const unit = normalize(m[4] ?? "");
+    out.push({ money: !!m[1], key: m[2].replace(/[.,]/g, ""), unit: unit.length <= 2 ? "" : unit });
+  }
+  return out;
+}
+const sameUnit = (a: string, b: string) => a === "" || a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
+
 // Valida la respuesta conversacional del modelo contra la BASE aprobada. Devuelve la respuesta recortada o undefined.
 export function validateRespuesta(text: string, base: string): string | undefined {
   const r = text.trim();
   if (!r || r.length > RESPUESTA_MAX_CHARS) return undefined;
+  if (/[?¿]/.test(r)) return undefined; // el prompt prohíbe preguntas: el siguiente paso lo da el flujo fijo
   const oraciones = r.match(/[.!?]+(?=\s|$)/g)?.length ?? 0;
   if (Math.max(1, oraciones) > RESPUESTA_MAX_ORACIONES) return undefined;
   if (/@|https?|www\./i.test(r)) return undefined;
@@ -68,15 +92,27 @@ export function validateRespuesta(text: string, base: string): string | undefine
   const nb = normalize(base);
   // Prohibidas siempre, aunque la palabra figure en la base.
   if ([RE_PROMESAS_NORM, RE_MEDICO_NORM, RE_EMERGENCIA_NORM].some((re) => re.test(nr))) return undefined;
-  // Todo número tiene que figurar igual en la base.
-  const nums = new Set(base.match(/\d+/g) ?? []);
-  if ((r.match(/\d+/g) ?? []).some((n) => !nums.has(n))) return undefined;
+  // Todo número tiene que figurar en la base con la misma cantidad, símbolo y unidad («3 años», «$5000»).
+  const baseNums = numTokens(base);
+  for (const n of numTokens(r)) {
+    if (!baseNums.some((b) => b.key === n.key && b.money === n.money && sameUnit(n.unit, b.unit))) return undefined;
+  }
+  // Días y meses: solo si la base los nombra.
+  for (const m of nr.matchAll(RE_DIA_MES_NORM)) if (!nb.includes(m[0])) return undefined;
   // Familias blandas: cada palabra que matchea tiene que figurar (normalizada) en la base.
   for (const re of SOFT_NORM) {
     const g = new RegExp(re.source, "g");
     for (const m of nr.matchAll(g)) if (!nb.includes(m[0])) return undefined;
   }
   for (const m of r.matchAll(new RegExp(RE_DINERO.source, "gi"))) if (!base.toLowerCase().includes(m[0].toLowerCase())) return undefined;
+  // Fundamento léxico: al menos 75 % de las palabras de contenido (≥5 letras, sin relleno) están en la base (como palabra o raíz de 5).
+  const baseWords = new Set(nb.split(" ").filter((w) => w.length >= 5));
+  const baseStems = new Set([...baseWords].map((w) => w.slice(0, 5)));
+  const content = nr.split(" ").filter((w) => w.length >= 5 && !STOP.has(w) && !/\d/.test(w));
+  if (content.length) {
+    const hit = content.filter((w) => baseWords.has(w) || baseStems.has(w.slice(0, 5))).length;
+    if (hit / content.length < 0.75) return undefined;
+  }
   return r;
 }
 

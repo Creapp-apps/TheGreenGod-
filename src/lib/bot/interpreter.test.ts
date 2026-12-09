@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 
 import { COPY } from "./copy";
+import { buildKnowledgeBase } from "./knowledge-base";
 import { interpretTurn, maskSensitive, validatePuente, validateRespuesta, type InterpretInput } from "./interpreter";
 
 describe("maskSensitive", () => {
@@ -291,47 +292,47 @@ describe("interpretTurn skipUsage", () => {
 
 describe("validateRespuesta", () => {
   const BASE_TXT = "[tema:tiempo]\nEl trámite demora unos 10 días hábiles. Es gratis para socios.\n\n[tema:datos]\nLey 25.326: tus datos son confidenciales.";
-  const ok = "¡Hola! Qué bueno que escribas. Para asociarte primero necesitamos saber si ya tenés el REPROCANN activo, ¿seguimos?";
+  const ok = "¡Hola! El trámite demora unos 10 días hábiles y es gratis para socios. Seguimos 👇";
   it("acepta una respuesta corta y fundada", () => {
     expect(validateRespuesta(ok, BASE_TXT)).toBe(ok);
-    expect(validateRespuesta("Demora unos 10 días hábiles. ¿Seguimos?", BASE_TXT)).toBe("Demora unos 10 días hábiles. ¿Seguimos?");
+    expect(validateRespuesta("Demora unos 10 días hábiles. Seguimos 👇", BASE_TXT)).toBe("Demora unos 10 días hábiles. Seguimos 👇");
   });
   it.each([
     ["vacía", "   "],
     ["más de 400 caracteres", "Hola " + "a".repeat(400)],
     ["más de 3 oraciones", "Hola. Qué tal. Todo bien. Seguimos."],
-    ["número que no está en la base", "Demora 15 días hábiles. ¿Seguimos?"],
+    ["número que no está en la base", "Demora 15 días hábiles. Seguimos 👇"],
     ["link", "Mirá https://ong.example para seguir."],
     ["www", "Entrá a www.ong.example y seguimos."],
     ["arroba", "Escribinos a info@ong.example y seguimos."],
-    ["promesa", "Te garantizamos que sale. ¿Seguimos?"],
-    ["consejo médico", "Con la dosis correcta mejorás. ¿Seguimos?"],
-    ["emergencia", "Ante una urgencia andá a la guardia. ¿Seguimos?"],
+    ["promesa", "Te garantizamos que sale. Seguimos 👇"],
+    ["consejo médico", "Con la dosis correcta mejorás. Seguimos 👇"],
+    ["emergencia", "Ante una urgencia andá a la guardia. Seguimos 👇"],
     ["teléfono", "Llamanos por teléfono y seguimos."],
-    ["precio que la base no dice", "Cuesta unos pesos por mes. ¿Seguimos?"],
-    ["plazo en horas que la base no dice", "Demora pocas horas. ¿Seguimos?"],
-    ["afirmación legal que la base no dice", "Es un derecho tuyo, ¿seguimos?"],
+    ["precio que la base no dice", "Cuesta unos pesos por mes. Seguimos 👇"],
+    ["plazo en horas que la base no dice", "Demora pocas horas. Seguimos 👇"],
+    ["afirmación legal que la base no dice", "Es un derecho tuyo, seguimos 👇"],
   ])("rechaza: %s", (_n, t) => {
     expect(validateRespuesta(t, BASE_TXT)).toBeUndefined();
   });
   it("las palabras blandas pasan solo si la base las dice (normalizadas)", () => {
-    expect(validateRespuesta("Para socios es gratis. ¿Seguimos?", BASE_TXT)).toBeDefined();
-    expect(validateRespuesta("Es GRATIS para socios. ¿Seguimos?", "El alta es gratis.")).toBeDefined();
-    expect(validateRespuesta("Es gratis. ¿Seguimos?", "Hay una cuota mensual.")).toBeUndefined();
-    expect(validateRespuesta("Tus datos son confidenciales por la ley 25.326. ¿Seguimos?", BASE_TXT)).toBeDefined();
+    expect(validateRespuesta("Para socios es gratis. Seguimos 👇", BASE_TXT)).toBeDefined();
+    expect(validateRespuesta("Es GRATIS para socios. Seguimos 👇", "El alta es gratis para socios.")).toBeDefined();
+    expect(validateRespuesta("Es gratis. Seguimos 👇", "Hay una cuota mensual.")).toBeUndefined();
+    expect(validateRespuesta("Tus datos son confidenciales por la ley 25.326. Seguimos 👇", BASE_TXT)).toBeDefined();
   });
   it("promesas, consejo médico y emergencias se rechazan aunque la base los nombre", () => {
     const base = "Garantizamos todo. La dosis la define tu médico. Ante una emergencia, la guardia.";
-    expect(validateRespuesta("Garantizamos todo. ¿Seguimos?", base)).toBeUndefined();
-    expect(validateRespuesta("La dosis la define tu médico. ¿Seguimos?", base)).toBeUndefined();
-    expect(validateRespuesta("Ante una emergencia, la guardia. ¿Seguimos?", base)).toBeUndefined();
+    expect(validateRespuesta("Garantizamos todo. Seguimos 👇", base)).toBeUndefined();
+    expect(validateRespuesta("La dosis la define tu médico. Seguimos 👇", base)).toBeUndefined();
+    expect(validateRespuesta("Ante una emergencia, la guardia. Seguimos 👇", base)).toBeUndefined();
   });
 });
 
 describe("interpretTurn conversacional", () => {
   let info: ReturnType<typeof vi.spyOn>;
   const KB = "[tema:tiempo]\nEl trámite demora unos 10 días hábiles.";
-  const RESP = "Demora unos 10 días hábiles. ¿Seguimos con el alta?";
+  const RESP = "Demora unos 10 días hábiles. Seguimos con el alta 👇";
   beforeEach(() => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "test-key");
     bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
@@ -349,7 +350,7 @@ describe("interpretTurn conversacional", () => {
     expect(info).toHaveBeenCalledWith("[bot-interp]", { state: "menu", kind: "opcion", confianza: "alta", fallback: null, conversational: true, respuesta_valida: true });
   });
   it("con base descarta una respuesta inválida y deja el resto", async () => {
-    const r = await interpretTurn({ ...BASE, base: KB }, { generate: gen({ ...OK, respuesta: "Demora 99 días. ¿Seguimos?" }) });
+    const r = await interpretTurn({ ...BASE, base: KB }, { generate: gen({ ...OK, respuesta: "Demora 99 días. Seguimos 👇" }) });
     expect(r?.respuesta).toBeUndefined();
     expect(r?.puente).toBe(OK.puente);
     expect(info).toHaveBeenCalledWith("[bot-interp]", expect.objectContaining({ fallback: "respuesta_invalida", conversational: true, respuesta_valida: false }));
@@ -373,5 +374,37 @@ describe("interpretTurn conversacional", () => {
     await interpretTurn(BASE, { generate });
     expect(generate.mock.calls[0][0].system).not.toMatch(/respuesta/);
     expect(generate.mock.calls[0][0].prompt).not.toMatch(/BASE/);
+  });
+});
+
+describe("validateRespuesta: fundamento", () => {
+  const REAL = buildKnowledgeBase({}, { name: "ONG", legalName: null, email: null, phone: null, address: null });
+  it.each([
+    ["costo (salida real)", "El trámite ante el Estado es gratuito. El club cobra la consulta médica y la gestión del trámite; te informamos el valor antes de que confirmes tu turno."],
+    ["asociarme", "¡Hola! Para asociarte primero necesitamos saber si ya tenés el REPROCANN activo. Si lo tenés, hacés el alta directa al club; si no, reservás una consulta con un médico y te acompañamos con el trámite."],
+    ["inactivo", "Perfecto, si todavía no lo tenés activo, reservás una consulta con un médico del REFEPS y te acompañamos con el trámite. Elegí una opción abajo 👇"],
+    ["reprocann con cifras de la base", "Es el registro de la Ley 27.350 para personas que usan cannabis medicinal. Permite cultivar hasta 9 plantas y la autorización dura 3 años."],
+  ])("acepta paráfrasis fiel: %s", (_n, t) => {
+    expect(validateRespuesta(t, REAL)).toBe(t);
+  });
+  it.each([
+    ["unidad cambiada", "La autorización tiene una vigencia de 3 días."],
+    ["cantidad cambiada", "Permite el cultivo de hasta 6 plantas."],
+    ["unidad de otra cosa", "Permite hasta 9 aceites."],
+    ["horario inventado", "Atendemos de lunes a viernes en el centro de la ciudad, con turnos por la mañana."],
+    ["documentos inventados", "Tenés que traer fotocopia del pasaporte, certificado de domicilio y partida de nacimiento."],
+    ["dirección inventada", "Estamos en la avenida principal, frente a la plaza central del barrio."],
+    ["mes inventado", "El alta se abre cada marzo para todos los socios."],
+    ["pregunta", "Para asociarte necesitamos saber si ya tenés el REPROCANN activo, ¿lo tenés?"],
+    ["signo de pregunta", "El trámite ante el Estado es gratuito?"],
+  ])("rechaza: %s", (_n, t) => {
+    expect(validateRespuesta(t, REAL)).toBeUndefined();
+  });
+  it("separadores de miles: «1.500» es un solo número y debe coincidir", () => {
+    const b = "La cuota es $1.500 por mes y se paga al inscribirte.";
+    expect(validateRespuesta("La cuota es $1.500 por mes.", b)).toBeDefined();
+    expect(validateRespuesta("La cuota es $1500 por mes.", b)).toBeDefined();
+    expect(validateRespuesta("La cuota es $500 por mes.", b)).toBeUndefined();
+    expect(validateRespuesta("La cuota es 1.500 por mes.", b)).toBeUndefined(); // sin el símbolo $
   });
 });
