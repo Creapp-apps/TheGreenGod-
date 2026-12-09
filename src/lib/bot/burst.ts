@@ -16,7 +16,7 @@ function configuredWaitMs(): number {
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-type Row = { id: string; text: string | null; created_at: string };
+type Row = { id: string; external_id: string | null; text: string | null; created_at: string };
 
 /** Une los textos pendientes: sin vacíos, sin «,»/«.» finales (evita «,.»), tope de largo. */
 export function joinBurst(texts: string[]): string {
@@ -55,7 +55,7 @@ export async function coalesceBurst(
 
     let q = db
       .from("messages")
-      .select("id, text, created_at")
+      .select("id, external_id, text, created_at")
       .eq("conversation_id", conversationId)
       .eq("direction", "in");
     if (lastOut) q = q.gt("created_at", lastOut);
@@ -63,7 +63,7 @@ export async function coalesceBurst(
     if (e2) throw new Error(e2.message);
 
     const rows = ((data as Row[] | null) ?? []).filter((r) => r.text && r.text.trim());
-    const mine = rows.find((r) => r.id === inboundMessageId);
+    const mine = rows.find((r) => r.external_id === inboundMessageId);
     if (mine) {
       const newer = rows.some((r) => r.created_at > mine.created_at || (r.created_at === mine.created_at && r.id > mine.id));
       if (newer) {
