@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isBotStateId } from "../flow.types";
 import cases from "./interpreter-cases.json";
 
-const KINDS = ["opcion", "tema", "humano", "urgencia", "fuera_de_tema"];
+const KINDS = ["opcion", "tema", "humano", "fuera_de_tema"];
 const TOPICS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "confianza", "datos"];
 
 type Case = {

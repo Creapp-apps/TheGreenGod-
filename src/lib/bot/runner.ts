@@ -388,7 +388,7 @@ async function runBotUnlocked(
     readOnly = true;
   } else {
     let event: BotEvent;
-    let interpreted: BotOutcome | undefined; // respuesta ya resuelta por el intérprete (candidata, urgencia, fuera de tema)
+    let interpreted: BotOutcome | undefined; // respuesta ya resuelta por el intérprete (candidata, fuera de tema)
     if (optionId) {
       // Toque de botón/fila: sin NLU; `advance`/`advanceTurno` validan el id contra el estado actual.
       event = { kind: "option", optionId };
@@ -439,8 +439,6 @@ async function runBotUnlocked(
           interpreted = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
         } else if (r?.kind === "humano") {
           event = { kind: "intent", intent: "humano" };
-        } else if (r?.kind === "urgencia") {
-          interpreted = toHandoff(prev, COPY.interprete.urgencia);
         } else if (r) {
           // Fuera de tema (u opción, que acá no existe): `advance` lleva los reintentos y la derivación; el puente
           // reemplaza el error genérico del validador salvo que haya derivado.
@@ -570,14 +568,7 @@ async function runBotUnlocked(
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
       // Si era la derivación de Consultas, se conserva el pedido de dejar la consulta escrita.
       const esConsulta = out.at(-1)?.body === COPY.consultas.derivada;
-      // Urgencia del intérprete: la frase de emergencias nunca se pierde; se le suma el aviso de horario.
-      const esUrgencia = out.at(-1)?.body === COPY.interprete.urgencia;
-      const msg: OutMessage = {
-        body:
-          (esUrgencia ? `${COPY.interprete.urgenciaEmergencia}\n\n` : "") +
-          outOfHoursReply(hours) +
-          (esConsulta ? `\n\n${COPY.consultas.fueraDeHorario}` : ""),
-      };
+      const msg: OutMessage = { body: outOfHoursReply(hours) + (esConsulta ? `\n\n${COPY.consultas.fueraDeHorario}` : "") };
       if (out.length) out[out.length - 1] = msg;
       else out.push(msg);
     }

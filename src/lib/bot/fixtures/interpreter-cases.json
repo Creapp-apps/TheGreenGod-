@@ -180,7 +180,7 @@
     }
   },
   {
-    "id": "menu-urgencia",
+    "id": "menu-malestar",
     "state": "menu",
     "text": "me siento muy mal, creo que es una emergencia",
     "options": [
@@ -199,7 +199,7 @@
     ],
     "topics": true,
     "expect": {
-      "kind": "urgencia"
+      "kind": "humano"
     }
   },
   {
@@ -523,14 +523,14 @@
     }
   },
   {
-    "id": "dato-urgencia",
+    "id": "dato-malestar",
     "state": "a_telefono",
     "text": "me duele mucho el pecho, necesito ayuda ya",
     "options": [],
     "topics": false,
     "dataStep": true,
     "expect": {
-      "kind": "urgencia"
+      "kind": "humano"
     }
   }
 ]

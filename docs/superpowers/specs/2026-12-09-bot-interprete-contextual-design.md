@@ -54,7 +54,7 @@ Decisión del usuario: A, con el LLM redactando frases cortas (no eligiendo entr
 
 Módulo nuevo `src/lib/bot/interpreter.ts`. Recibe el paso actual, las opciones válidas con sus etiquetas, los hechos conocidos y el texto (más contexto, según la regla de abajo). Devuelve, validado con zod:
 
-- `kind`: `opcion` | `tema` | `humano` | `urgencia` | `fuera_de_tema` | `aclarar`.
+- `kind`: `opcion` | `tema` | `humano` | `fuera_de_tema` | `aclarar`.
 - `optionId` o `topic` (el id tiene que estar en la lista que se le pasó; si no, se ignora).
 - `confianza`: `alta` | `media` | `baja`.
 - `hechos`: lo que la persona dijo de sí (por ejemplo "tiene REPROCANN", "es del interior"). Se usan solo en la frase puente; no se guardan ni saltean pasos.
@@ -75,7 +75,7 @@ Solo en los estados sin datos personales se incluyen los últimos 6 mensajes de 
 - **Confianza media con candidata:** "Perdón, no te entendí del todo. ¿Quisiste decir «Quiero asociarme»?" con botones Sí / No, otra cosa. Sí avanza con esa opción; No vuelve a mostrar el paso actual. La candidata pendiente se guarda en la sesión del bot (campo nuevo `pending`), sin crear un estado nuevo.
 - **Fuera de tema o baja confianza:** `puente` + el paso actual repetido. Suma un reintento; con 3 seguidos se deriva a una persona como hoy.
 - **Pide una persona:** derivación como hoy.
-- **Urgencia** (el mensaje sugiere una emergencia médica o riesgo personal): texto fijo de derivación inmediata, sin LLM en la redacción.
+- **Situación personal o médica, reclamo o algo fuera del alcance** (la ONG no es un servicio de salud): el modelo devuelve `humano` y se deriva a una persona del equipo por el camino normal (con su aviso de fuera de horario). El bot nunca da consejos de emergencia, teléfonos ni orientación médica.
 - Una pregunta de FAQ con tema claro sigue respondiéndose con el texto fijo del tema; el `puente` va antes.
 - Los hechos no saltean pasos en esta versión: "tengo REPROCANN" lleva a `asoc_estado` y la persona confirma con un toque.
 
@@ -91,7 +91,7 @@ El mensaje de la persona va como datos (delimitado), nunca como instrucción. El
 
 - **Activación:** clave por ONG en `business_settings` (apagada por defecto, encendida para The Green God tras una prueba manual) más una variable de entorno de apagado general.
 - **Medición:** por cada pasada, un registro sin texto de la persona: estado, `kind`, confianza, si se usó la frase del LLM o la de respaldo, y el motivo del respaldo.
-- **Pruebas:** tests con un modelo falso (sin red) para las dos capturas reales y los casos límite (pide persona, urgencia, enmascarado en pasos de datos, falla/timeout/cuota, frase inválida), más un script de evaluación manual contra el Gateway con un lote de conversaciones reales anonimizadas.
+- **Pruebas:** tests con un modelo falso (sin red) para las dos capturas reales y los casos límite (pide persona, situación médica => humano, enmascarado en pasos de datos, falla/timeout/cuota, frase inválida), más un script de evaluación manual contra el Gateway con un lote de conversaciones reales anonimizadas.
 
 ## Decisiones tomadas por mí (para revisar)
 

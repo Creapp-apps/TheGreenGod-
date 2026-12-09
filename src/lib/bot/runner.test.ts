@@ -1891,15 +1891,6 @@ describe("intérprete", () => {
     });
   });
 
-  test("urgencia => handoff con el texto fijo de urgencia", async () => {
-    seedConv({ bot_state: session() });
-    interpretTurn.mockResolvedValue({ kind: "urgencia", confianza: "alta", puente: PUENTE });
-    await runBot(TID, "c1", "me siento muy mal", null, deps());
-    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.interprete.urgencia]);
-    expect(botState().state).toBe("handoff");
-    expect(db.tables.conversations[0].handled_by).toBe("human");
-  });
-
   test("humano => handoff común, sin puente", async () => {
     seedConv({ bot_state: session() });
     interpretTurn.mockResolvedValue({ kind: "humano", confianza: "alta", puente: PUENTE });
@@ -2127,30 +2118,7 @@ describe("intérprete", () => {
   });
 
   describe("revisión final", () => {
-    const CLOSED = { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } };
     const sinPuente = (kind: string, extra: Record<string, unknown> = {}) => ({ kind, confianza: "alta", ...extra });
-
-    test("C1 menú: urgencia fuera de horario conserva la frase de emergencias y suma el aviso de horario", async () => {
-      seedConv({ bot_state: session() });
-      db.tables.business_settings = [{ key: "business_hours", value: CLOSED }];
-      interpretTurn.mockResolvedValue(sinPuente("urgencia", { puente: PUENTE }));
-      await runBot(TID, "c1", "me siento muy mal", null, deps());
-      const body = sentMsgs().map((m) => m.body).join("\n");
-      expect(body).toContain(COPY.interprete.urgenciaEmergencia);
-      expect(body).toMatch(/horario de atención/);
-      expect(body).not.toMatch(/\d{3}/); // sin teléfonos inventados
-      expect(botState().state).toBe("handoff");
-    });
-
-    test("C1 paso de datos: urgencia fuera de horario conserva la frase de emergencias", async () => {
-      seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
-      db.tables.business_settings = [{ key: "business_hours", value: CLOSED }];
-      interpretTurn.mockResolvedValue(sinPuente("urgencia", { puente: PUENTE }));
-      await runBot(TID, "c1", "me siento muy mal y no puedo", null, deps());
-      const body = sentMsgs().map((m) => m.body).join("\n");
-      expect(body).toContain(COPY.interprete.urgenciaEmergencia);
-      expect(body).toMatch(/horario de atención/);
-    });
 
     test("I2: en consentimiento una opción con confianza alta pasa por «¿Quisiste decir…?» y no registra consentimiento", async () => {
       seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" } }) });
@@ -2323,14 +2291,6 @@ describe("intérprete", () => {
       await runBot(TID, "c1", FUERA_TEXTO, null, deps());
       expect(interpretTurn).not.toHaveBeenCalled();
       expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
-    });
-
-    test("urgencia => handoff con el texto fijo", async () => {
-      seedConv({ bot_state: aSess("a_dni") });
-      interpretTurn.mockResolvedValue({ kind: "urgencia", confianza: "alta", puente: PUENTE });
-      await runBot(TID, "c1", "me siento muy mal", null, deps());
-      expect(sentMsgs().map((m) => m.body)).toEqual([COPY.interprete.urgencia]);
-      expect(botState().state).toBe("handoff");
     });
 
     test("humano => handoff común", async () => {

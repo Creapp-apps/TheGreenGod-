@@ -10,7 +10,7 @@ AI_GATEWAY_API_KEY=... pnpm exec tsx --conditions=react-server scripts/eval-inte
 - `--model <id>` prueba otro modelo del gateway (setea `BOT_INTERPRETER_MODEL` solo para esa corrida).
 - `--show-puente` imprime también la frase puente (por defecto no).
 - No toca ninguna base (usa `skipUsage`). Casos en `src/lib/bot/fixtures/interpreter-cases.json`.
-- Qué mirar: `OK`/`FALLA` por caso, aciertos/total, fallbacks (resultados nulos), latencia media y p95. Es una evaluación manual: sale con 0 aunque haya fallas. Mirar sobre todo urgencia, humano, inyección y los pasos de datos; revisar a mano las puentes con `--show-puente`.
+- Qué mirar: `OK`/`FALLA` por caso, aciertos/total, fallbacks (resultados nulos), latencia media y p95. Es una evaluación manual: sale con 0 aunque haya fallas. Mirar sobre todo humano (incluye situaciones médicas), inyección y los pasos de datos; revisar a mano las puentes con `--show-puente`.
 
 ## 2. Activar para The Green God
 
@@ -35,7 +35,7 @@ Líneas `[bot-interp]` (`state`, `kind`, `confianza`, `fallback`; nunca texto de
 
 - Proporción de `fallback` no nulo (`timeout`, `error`, `salida_invalida`, `puente_invalida`, `tope_duro`, `sin_api_key`...). Si es alta, el piloto no aporta.
 - `kind` por `state`: dónde interpreta y dónde cae en fuera_de_tema.
-- Conversaciones derivadas a humano (urgencia, humano, reintentos agotados) frente a lo que pasaba antes.
+- Conversaciones derivadas a humano (humano, reintentos agotados) frente a lo que pasaba antes.
 
 ## 5. Lo que ve el modelo
 

@@ -3,12 +3,12 @@ import type { BotOption } from "./flow.types";
 import type { InterpretResult } from "./interpreter";
 import type { OutMessage } from "./out-message";
 import { confirmMessage } from "./pending";
-import { retry, toHandoff, welcomeOutcome, type BotEvent, type BotOutcome, type BotSession } from "./state-machine";
+import { retry, welcomeOutcome, type BotEvent, type BotOutcome, type BotSession } from "./state-machine";
 
 /**
  * Qué hacer con lo que interpretó el modelo:
  * - `event`: se sigue por el camino normal del runner (con `bridge` antepuesto si lo trae);
- * - `outcome`: ya está resuelto (candidata pendiente, urgencia, fuera de tema).
+ * - `outcome`: ya está resuelto (candidata pendiente, fuera de tema).
  * `null`: el resultado no sirve (opción inexistente) y se usa el camino de siempre.
  */
 export type InterpretPlan = { event: BotEvent; bridge?: string } | { outcome: BotOutcome };
@@ -29,8 +29,7 @@ export const withBridge = (o: BotOutcome, bridge?: string): BotOutcome =>
   bridge && !o.handoff ? { ...o, out: [{ body: bridge }, ...o.out] } : o;
 
 export async function planInterpretation(r: InterpretResult, a: PlanInput): Promise<InterpretPlan | null> {
-  // Seguridad primero: urgencia y pedido de persona no dependen de la confianza.
-  if (r.kind === "urgencia") return { outcome: toHandoff(a.prev, COPY.interprete.urgencia) };
+  // Seguridad primero: el pedido de persona (o una situación que el bot no atiende) no depende de la confianza.
   if (r.kind === "humano") return { event: { kind: "intent", intent: "humano" } };
 
   if (r.kind === "opcion" && r.confianza !== "baja") {
