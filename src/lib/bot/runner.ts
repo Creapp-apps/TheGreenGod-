@@ -1,4 +1,5 @@
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
+import { withConversationLock } from "./conversation-lock";
 import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
 import { createSigningToken, findExistingApplicant, readDraft, saveDraftField } from "@/lib/asociacion/borrador";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
@@ -181,7 +182,21 @@ function inboxText(m: OutMessage, siteBase: string | null): string {
   return renderPlainText(m);
 }
 
+/** Un mensaje a la vez por conversación: las ráfagas de webhooks no pisan el estado unas de otras. */
 export async function runBot(
+  tenantId: string,
+  conversationId: string,
+  inboundText: string | null,
+  optionId?: string | null,
+  deps: Partial<RunnerDeps> = {},
+  inboundMessageId: string | null = null,
+): Promise<void> {
+  if (deps.db && deps.db.tenantId !== tenantId) throw new Error("runBot: el cliente de datos no es de la ONG indicada");
+  const db = deps.db ?? getTenantDb(tenantId);
+  await withConversationLock(db, conversationId, () => runBotUnlocked(tenantId, conversationId, inboundText, optionId, { ...deps, db }, inboundMessageId));
+}
+
+async function runBotUnlocked(
   tenantId: string,
   conversationId: string,
   inboundText: string | null,

@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   failUpdate: undefined as string | undefined,
   failInsert: undefined as string | undefined,
 }));
+vi.mock("./conversation-lock", () => ({ withConversationLock: (_db: unknown, _id: string, fn: () => Promise<unknown>) => fn() }));
 const sendMessage = vi.hoisted(() => vi.fn());
 const recordOutbound = vi.hoisted(() => vi.fn());
 const classifyReply = vi.hoisted(() => vi.fn());
