@@ -3,7 +3,7 @@ import { requestTenantDb, rethrowTenantDenial } from "@/lib/tenant/request-db";
 import type { Strain } from "./strain";
 
 const COLS =
-  "id,slug,name,type,description,lineage,thc_pct,cbd_pct,terpenes,effects,uses,flavors,image_url,images,profile,published,sort_order";
+  "id,slug,name,type,description,lineage,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,terpenes,effects,uses,flavors,image_url,images,profile,published,sort_order";
 
 // Genéticas publicadas para el catálogo público. Ante cualquier falla (p. ej. la tabla todavía
 // no existe) devuelve lista vacía y el sitio muestra el estado "próximamente".

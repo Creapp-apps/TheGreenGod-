@@ -14,6 +14,9 @@ import { todayInTz } from "@/lib/expedientes/dates";
 import { ArrowLeft, Mail, MapPin, MessageSquare, Phone, Plus } from "lucide-react";
 import { NavVeil } from "@/components/admin/ui/nav-veil";
 import { MemberTabs } from "@/components/admin/socios/member-tabs";
+import { MemberFilesPanel } from "@/components/admin/socios/member-files-panel";
+import { MemberNotesPanel } from "@/components/admin/socios/member-notes-panel";
+import { getMemberExtras } from "../extras-actions";
 import { Bar } from "@/components/admin/ui/skeleton";
 import { initialsOf } from "@/components/admin/socios/members-table";
 import { MemberActions } from "@/components/admin/socios/member-actions";
@@ -80,7 +83,7 @@ export default async function SocioDetallePage({
   const canCreateCase = canProfile(profile, "expedientes.todos");
 
   const canClinical = canProfile(profile, "clinica.leer");
-  const TAB_KEYS = ["reprocann", ...(canClinical ? ["clinica", "documentos"] : []), "turnos", "cuotas", "notas", ...(canEdit ? ["editar"] : [])];
+  const TAB_KEYS = ["reprocann", ...(canClinical ? ["clinica"] : []), "documentos", "turnos", "cuotas", "notas", ...(canEdit ? ["editar"] : [])];
   const tab = TAB_KEYS.find((k) => k === tabParam) ?? (canClinical ? "clinica" : "reprocann");
 
   const age = ageOf(m.birth_date);
@@ -171,7 +174,7 @@ export default async function SocioDetallePage({
 
           <section className="overflow-hidden rounded-2xl border border-neutral-200/70 bg-white p-6 shadow-sm">
             <Suspense key={tab} fallback={<TabSkeleton />}>
-              <TabBody tab={tab} id={id} m={m} canEdit={canEdit} canCreateCase={canCreateCase} tenantId={profile.tenantId} onSubmit={onSubmit} />
+              <TabBody tab={tab} id={id} m={m} canEdit={canEdit} canClinical={canClinical} canCreateCase={canCreateCase} tenantId={profile.tenantId} onSubmit={onSubmit} />
             </Suspense>
           </section>
         </div>
@@ -200,6 +203,7 @@ async function TabBody({
   id,
   m,
   canEdit,
+  canClinical,
   canCreateCase,
   tenantId,
   onSubmit,
@@ -208,6 +212,7 @@ async function TabBody({
   id: string;
   m: MemberDetail;
   canEdit: boolean;
+  canClinical: boolean;
   canCreateCase: boolean;
   tenantId: string;
   onSubmit: (values: MemberInput) => Promise<{ ok: boolean; error?: string }>;
@@ -229,11 +234,14 @@ async function TabBody({
           []) as { id: string; period: string; amount: number; credit_applied: number; paid_on: string }[])
       : [];
 
-  if (tab === "clinica" || tab === "documentos") {
+  const extras = tab === "documentos" || tab === "notas" ? await getMemberExtras(id) : null;
+
+  if (tab === "clinica" || (tab === "documentos" && canClinical)) {
     const file = await getClinicalFile(id);
     if (!file) {
       return (
-        <div className="tgg-tab-in">
+        <div className="tgg-tab-in space-y-6">
+          {tab === "documentos" && extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} />}
           <p className="text-sm italic text-neutral-500">Esta persona todavía no figura entre tus pacientes. Se vincula al asignarle un turno o un trámite con vos.</p>
         </div>
       );
@@ -248,9 +256,16 @@ async function TabBody({
     }
     const vars = file.canWrite ? await getDocumentVars(id) : null;
     return (
-      <div className="tgg-tab-in">
+      <div className="tgg-tab-in space-y-8">
+        {extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} />}
         <DocumentsTab memberId={id} file={file} vars={vars} />
       </div>
+    );
+  }
+
+  if (tab === "documentos") {
+    return (
+      <div className="tgg-tab-in">{extras ? <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} /> : null}</div>
     );
   }
 
@@ -323,11 +338,8 @@ async function TabBody({
               </div>
             )}
 
-            {tab === "notas" && (
-              <div className="space-y-3">
-                <h2 className="text-base font-semibold">Notas</h2>
-                {m.notes ? <p className="whitespace-pre-wrap text-sm">{m.notes}</p> : <p className="text-sm italic text-neutral-500">Sin notas.</p>}
-              </div>
+            {tab === "notas" && extras && (
+              <MemberNotesPanel memberId={id} notes={extras.notes} legacyNote={extras.legacyNote} canWrite={extras.canWrite} />
             )}
 
             {tab === "editar" && canEdit && (

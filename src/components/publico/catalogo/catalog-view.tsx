@@ -7,7 +7,7 @@ import Link from "next/link";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { Leaf, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { collectEffects, filterStrains, STRAIN_TYPES, TYPE_LABEL, type Strain, type StrainType } from "@/lib/catalogo/strain";
+import { collectEffects, filterStrains, formatPct, STRAIN_TYPES, TYPE_LABEL, type Strain, type StrainType } from "@/lib/catalogo/strain";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -18,19 +18,24 @@ const TYPE_TONE: Record<StrainType, string> = {
   hibrida: "from-emerald-800/60 to-pub-night text-pub-lime",
 };
 
-function Meter({ label, value }: { label: string; value: number | null }) {
+function Meter({ label, value, max }: { label: string; value: number | null; max?: number | null }) {
   if (value == null) return null;
+  const hi = max != null && max > value ? max : null;
+  // Rango: la barra pinta solo el tramo entre el mínimo y el máximo; valor exacto: desde cero.
+  const left = hi != null ? (value / 30) * 100 : 0;
+  const width = ((hi ?? value) / 30) * 100 - left;
   return (
     <div>
       <div className="flex justify-between text-xs">
         <span className="text-pub-on-night-dim">{label}</span>
-        <span className="font-semibold tabular-nums text-pub-on-night">{value}%</span>
+        <span className="font-semibold tabular-nums text-pub-on-night">{formatPct(value, hi)}</span>
       </div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-pub-night">
+      <div className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-pub-night">
         <motion.div
-          className="h-full rounded-full bg-pub-lime"
+          className="absolute inset-y-0 rounded-full bg-pub-lime"
+          style={{ left: `${Math.min(100, left)}%` }}
           initial={{ width: 0 }}
-          animate={{ width: `${Math.min(100, (value / 30) * 100)}%` }}
+          animate={{ width: `${Math.max(2, Math.min(100 - left, width))}%` }}
           transition={{ duration: 0.7, ease }}
         />
       </div>
@@ -149,8 +154,8 @@ function Detail({ s, onClose }: { s: Strain; onClose: () => void }) {
           </div>
           {(s.thc_pct != null || s.cbd_pct != null) && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Meter label="THC" value={s.thc_pct} />
-              <Meter label="CBD" value={s.cbd_pct} />
+              <Meter label="THC" value={s.thc_pct} max={s.thc_pct_max} />
+              <Meter label="CBD" value={s.cbd_pct} max={s.cbd_pct_max} />
             </div>
           )}
           {s.profile && <StrainRadar value={s.profile} tone="dark" className="mx-auto w-full max-w-[380px]" />}
@@ -266,8 +271,8 @@ export function CatalogView({ strains }: { strains: Strain[] }) {
                     </div>
                     {(s.thc_pct != null || s.cbd_pct != null) && (
                       <div className="grid w-full grid-cols-2 gap-3">
-                        <Meter label="THC" value={s.thc_pct} />
-                        <Meter label="CBD" value={s.cbd_pct} />
+                        <Meter label="THC" value={s.thc_pct} max={s.thc_pct_max} />
+                        <Meter label="CBD" value={s.cbd_pct} max={s.cbd_pct_max} />
                       </div>
                     )}
                     {s.effects.length > 0 && (

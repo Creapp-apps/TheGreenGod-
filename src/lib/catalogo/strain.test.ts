@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { collectEffects, filterStrains, parseTags, slugify, strainSchema, type Strain } from "./strain";
 
 const mk = (o: Partial<Strain>): Strain => ({
-  id: "1", slug: "a", name: "A", type: "hibrida", description: null, lineage: null, thc_pct: null, cbd_pct: null,
+  id: "1", slug: "a", name: "A", type: "hibrida", description: null, lineage: null, thc_pct: null, thc_pct_max: null, cbd_pct: null, cbd_pct_max: null,
   terpenes: [], effects: [], uses: [], flavors: [], image_url: null, images: [], profile: null, published: true, sort_order: 0, ...o,
 });
 
@@ -47,5 +47,24 @@ describe("filtros", () => {
   });
   it("junta efectos por frecuencia", () => {
     expect(collectEffects([...list, mk({ id: "3", effects: ["Relajante"] })])[0]).toBe("Relajante");
+  });
+});
+
+describe("rangos de THC/CBD", () => {
+  const base = { name: "Blue", type: "hibrida" as const };
+  it("formatPct", async () => {
+    const { formatPct } = await import("./strain");
+    expect(formatPct(18, 25)).toBe("18%–25%");
+    expect(formatPct(18, null)).toBe("18%");
+    expect(formatPct(0.5, 1)).toBe("0,5%–1%");
+    expect(formatPct(null, null)).toBeNull();
+  });
+  it("acepta un rango válido", () => {
+    const r = strainSchema.safeParse({ ...base, thc_pct: "18", thc_pct_max: "25" });
+    expect(r.success).toBe(true);
+  });
+  it("rechaza máximo menor que el mínimo o sin mínimo", () => {
+    expect(strainSchema.safeParse({ ...base, thc_pct: "20", thc_pct_max: "10" }).success).toBe(false);
+    expect(strainSchema.safeParse({ ...base, cbd_pct_max: "5" }).success).toBe(false);
   });
 });

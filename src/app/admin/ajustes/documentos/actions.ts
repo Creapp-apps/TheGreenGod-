@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
-import { DOC_LIMITS, ORG_DOC_KEYS, safeFileName } from "@/lib/org/documents";
+import { DOC_LIMITS, ORG_DOC_KEYS, REPROCANN_PREF_KEY, safeFileName, type ReprocannStatus } from "@/lib/org/documents";
+import { readReprocannStatus } from "@/lib/org/documents-status";
+import { getTenantDb } from "@/lib/tenant/db";
 import { isTenantPath } from "@/lib/tenant/constants";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
@@ -30,6 +32,28 @@ export async function listOrgDocuments(): Promise<OrgDocFile[]> {
     .order("uploaded_at", { ascending: false });
   if (error) console.error("[documentos] listOrgDocuments falló");
   return (data ?? []) as OrgDocFile[];
+}
+
+export async function getReprocannStatus(): Promise<ReprocannStatus> {
+  const { supabase } = await db();
+  return readReprocannStatus(supabase);
+}
+
+/** «TENGO / NO TENGO» la inscripción en el REPROCANN: con NO TENGO se exige el recurso de amparo. */
+export async function setReprocannStatus(status: ReprocannStatus): Promise<Result> {
+  const { tenantId } = await db();
+  if (status !== "tengo" && status !== "no_tengo") return { ok: false, error: "Valor inválido." };
+  // business_settings no admite escritura de usuarios: va por getTenantDb con la ONG de la sesión (como saveOrgSettings).
+  const { error } = await getTenantDb(tenantId)
+    .from("business_settings")
+    .upsert({ tenant_id: tenantId, key: REPROCANN_PREF_KEY, value: status, updated_at: new Date().toISOString() }, { onConflict: "tenant_id,key" });
+  if (error) {
+    console.error("[documentos] setReprocannStatus falló");
+    return { ok: false, error: "No se pudo guardar." };
+  }
+  revalidatePath("/admin/ajustes/documentos");
+  revalidatePath("/admin", "layout");
+  return { ok: true };
 }
 
 /** FormData: doc_key, file (PDF/JPG/PNG/WebP, hasta 10 MB). Hasta 6 archivos por documento. */

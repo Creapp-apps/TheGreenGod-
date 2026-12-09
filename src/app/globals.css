@@ -316,6 +316,53 @@ html[data-splash="out"] .tgg-splash {
   animation: tgg-splash-tag 0.6s ease 0.7s backwards;
 }
 
+/* Barrera +18: el HTML trae la capa y un script previo al primer pintado marca <html data-age="1"> (ver age-gate-boot).
+   Entra deslizándose suave desde abajo; al confirmar se desvanece. */
+.tgg-age {
+  display: none;
+}
+html[data-age] .tgg-age {
+  display: flex;
+  animation: tgg-age-backdrop 0.5s ease backwards;
+}
+html[data-age] body {
+  overflow: hidden;
+}
+html[data-age="out"] .tgg-age {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease-in-out;
+}
+html[data-age="out"] .tgg-age-card {
+  transform: translateY(-24px) scale(0.97);
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes tgg-age-backdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tgg-age-card {
+  from { opacity: 0; transform: translateY(64px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes tgg-age-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes tgg-age-glow {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+.tgg-age-card { animation: tgg-age-card 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.1s backwards; }
+.tgg-age-logo { animation: tgg-age-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.4s backwards; }
+.tgg-age-text { animation: tgg-age-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.5s backwards; }
+.tgg-age-actions { animation: tgg-age-rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.62s backwards; }
+.tgg-age-glow { animation: tgg-age-glow 4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-age] .tgg-age,
+  .tgg-age-card, .tgg-age-logo, .tgg-age-text, .tgg-age-actions, .tgg-age-glow { animation: none; }
+}
+
 @keyframes portal-breathe {
   0%, 100% { opacity: 0.75; transform: scale(1); }
   50% { opacity: 1; transform: scale(1.08); }

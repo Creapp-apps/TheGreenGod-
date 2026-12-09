@@ -18,7 +18,7 @@ describe("pendientes de respuestas automáticas", () => {
   test("bot: faltan los 4 obligatorios; «otros valores» no cuenta", () => {
     expect(countMissingBotFaq(EMPTY_BOT_FAQ)).toBe(4);
     expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, valores: "promo" })).toBe(4);
-    expect(countMissingBotFaq({ consulta: "$1", gestion: "$2", cuota: "$3", valores: "", confianza: "Somos…" })).toBe(0);
+    expect(countMissingBotFaq({ gestion_cobra: true, consulta: "$1", gestion: "$2", cuota: "$3", valores: "", confianza: "Somos…" })).toBe(0);
     expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, consulta: "  " })).toBe(4);
   });
   test("datos legales y contacto: obligatorios por sección", () => {

@@ -1117,14 +1117,14 @@ isOneToOne: false
                   ]
                 },"strains": {
                   Row: {
-                    "cbd_pct": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"images": (string)[],"lineage": string | null,"name": string,"profile": Json | null,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"type": string,"updated_at": string,"uses": (string)[]
+                    "cbd_pct": number | null,"cbd_pct_max": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"images": (string)[],"lineage": string | null,"name": string,"profile": Json | null,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"thc_pct_max": number | null,"type": string,"updated_at": string,"uses": (string)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name": string,"profile"?: Json | null,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type": string,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"cbd_pct_max"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name": string,"profile"?: Json | null,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"thc_pct_max"?: number | null,"type": string,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Update: {
-                    "cbd_pct"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name"?: string,"profile"?: Json | null,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"type"?: string,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"cbd_pct_max"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name"?: string,"profile"?: Json | null,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"thc_pct_max"?: number | null,"type"?: string,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Relationships: [
                     {

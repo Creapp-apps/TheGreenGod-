@@ -149,7 +149,7 @@ export function DetailDrawer({
           <section className="space-y-2">
             <h3 className="text-xs font-medium text-neutral-600">Mensaje con las condiciones</h3>
             {!isPlanConfigured(plan) && (
-              <p className="text-xs text-amber-700">Todavía no cargaste el alta y la expensa: el mensaje dice «a confirmar».</p>
+              <p className="text-xs text-amber-700">Todavía no cargaste el alta y la membresía mensual: el mensaje dice «a confirmar».</p>
             )}
             <pre className="whitespace-pre-wrap rounded-md border border-neutral-200 bg-neutral-50 p-3 font-sans text-sm">{mensaje}</pre>
             <div className="flex flex-wrap gap-2">

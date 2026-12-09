@@ -51,6 +51,8 @@ export function StrainForm({ strain }: { strain?: Strain }) {
     lineage: strain?.lineage ?? "",
     thc_pct: strain?.thc_pct?.toString() ?? "",
     cbd_pct: strain?.cbd_pct?.toString() ?? "",
+    thc_pct_max: strain?.thc_pct_max?.toString() ?? "",
+    cbd_pct_max: strain?.cbd_pct_max?.toString() ?? "",
     effects: strain?.effects ?? [],
     uses: strain?.uses ?? [],
     flavors: strain?.flavors ?? [],
@@ -118,13 +120,22 @@ export function StrainForm({ strain }: { strain?: Strain }) {
         <Field label="Genética / cruce" hint="Por ejemplo: Blueberry × Haze." error={errors.lineage}>
           <input className={input} value={v.lineage} onChange={(e) => set("lineage", e.target.value)} />
         </Field>
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="THC %" error={errors.thc_pct}>
-            <input className={input} inputMode="decimal" value={v.thc_pct} onChange={(e) => set("thc_pct", e.target.value)} />
-          </Field>
-          <Field label="CBD %" error={errors.cbd_pct}>
-            <input className={input} inputMode="decimal" value={v.cbd_pct} onChange={(e) => set("cbd_pct", e.target.value)} />
-          </Field>
+        <div className="space-y-3 sm:col-span-2">
+          <p className="text-xs text-neutral-500">Los porcentajes casi nunca son exactos: cargá el rango (por ejemplo 18 a 25). Si es un valor fijo, dejá «hasta» vacío.</p>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <Field label="THC % desde" error={errors.thc_pct}>
+              <input className={input} inputMode="decimal" placeholder="18" value={v.thc_pct} onChange={(e) => set("thc_pct", e.target.value)} />
+            </Field>
+            <Field label="THC % hasta" error={errors.thc_pct_max}>
+              <input className={input} inputMode="decimal" placeholder="25" value={v.thc_pct_max} onChange={(e) => set("thc_pct_max", e.target.value)} />
+            </Field>
+            <Field label="CBD % desde" error={errors.cbd_pct}>
+              <input className={input} inputMode="decimal" placeholder="0,5" value={v.cbd_pct} onChange={(e) => set("cbd_pct", e.target.value)} />
+            </Field>
+            <Field label="CBD % hasta" error={errors.cbd_pct_max}>
+              <input className={input} inputMode="decimal" placeholder="1" value={v.cbd_pct_max} onChange={(e) => set("cbd_pct_max", e.target.value)} />
+            </Field>
+          </div>
         </div>
       </section>
 

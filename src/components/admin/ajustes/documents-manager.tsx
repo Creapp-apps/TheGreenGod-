@@ -3,9 +3,10 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Trash2 } from "lucide-react";
-import { deleteOrgDocument, getOrgDocumentUrl, uploadOrgDocument, type OrgDocFile } from "@/app/admin/ajustes/documentos/actions";
-import { DOC_LIMITS, ORG_DOCS, formatBytes, missingDocs } from "@/lib/org/documents";
+import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Lock, Trash2 } from "lucide-react";
+import { deleteOrgDocument, getOrgDocumentUrl, setReprocannStatus, uploadOrgDocument, type OrgDocFile } from "@/app/admin/ajustes/documentos/actions";
+import { DOC_LIMITS, ORG_DOCS, formatBytes, missingDocs, requiredDocKeys, type ReprocannStatus } from "@/lib/org/documents";
+import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { cn } from "@/lib/utils";
 import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
 import { useUploadItems } from "@/components/ui/use-upload-items";
@@ -14,17 +15,41 @@ const fmtDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-dig
 const ACCEPT = Object.keys(DOC_LIMITS.types).join(",");
 const MAX_MB = DOC_LIMITS.maxBytes / 1024 / 1024;
 
-export function DocumentsManager({ files }: { files: OrgDocFile[] }) {
+const CASCADE = { duration: 0.55, ease: [0.22, 1, 0.36, 1] } as const;
+
+export function DocumentsManager({ files, reprocann }: { files: OrgDocFile[]; reprocann: ReprocannStatus }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<ReprocannStatus>(reprocann);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [savingStatus, startStatus] = useTransition();
   const byKey = new Map<string, OrgDocFile[]>();
   for (const f of files) byKey.set(f.doc_key, [...(byKey.get(f.doc_key) ?? []), f]);
-  const missing = missingDocs(files.map((f) => f.doc_key));
-  const done = ORG_DOCS.length - missing.length;
+  const required = requiredDocKeys(status);
+  const missing = missingDocs(files.map((f) => f.doc_key), status);
+  const done = required.length - missing.length;
   const complete = missing.length === 0;
+  const noReprocann = status === "no_tengo";
+  const def = (k: string) => ORG_DOCS.find((d) => d.key === k)!;
+
+  function pick(next: ReprocannStatus) {
+    if (next === status || savingStatus) return;
+    const prev = status;
+    setStatus(next); // al instante: la animación no espera al servidor
+    setStatusError(null);
+    startStatus(async () => {
+      const res = await setReprocannStatus(next);
+      if (!res.ok) {
+        setStatus(prev);
+        return setStatusError(res.error ?? "No se pudo guardar.");
+      }
+      router.refresh();
+    });
+  }
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="space-y-4">
-        {/* Estado general: alerta mientras falte algún documento */}
+        {/* Estado general: alerta mientras falte algún obligatorio */}
         <div
           role={complete ? "status" : "alert"}
           className={cn("rounded-xl border p-4", complete ? "border-emerald-200 bg-emerald-50" : "border-red-200 bg-red-50")}
@@ -33,44 +58,99 @@ export function DocumentsManager({ files }: { files: OrgDocFile[] }) {
             {complete ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-700" /> : <AlertTriangle className="tgg-breathe mt-0.5 size-5 shrink-0 text-red-600" />}
             <div className="min-w-0 flex-1">
               <p className={cn("text-sm font-semibold", complete ? "text-emerald-900" : "text-red-800")}>
-                {complete ? "Documentación completa" : `Documentación incompleta: faltan ${missing.length} de ${ORG_DOCS.length} documentos`}
+                {complete ? "Documentación obligatoria completa" : `Documentación incompleta: faltan ${missing.length} de ${required.length} documentos obligatorios`}
               </p>
               <p className={cn("text-sm", complete ? "text-emerald-800" : "text-red-700")}>
                 {complete
-                  ? "Están cargados todos los documentos de la ONG."
-                  : "El panel mantiene esta alerta hasta que estén cargados todos los documentos."}
+                  ? "Están cargados los documentos obligatorios de la ONG."
+                  : "El panel mantiene esta alerta hasta que estén cargados los documentos obligatorios."}
               </p>
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/70" aria-hidden>
                 <motion.div
                   className={cn("h-full rounded-full", complete ? "bg-emerald-600" : "bg-red-500")}
                   initial={{ width: 0 }}
-                  animate={{ width: `${(done / ORG_DOCS.length) * 100}%` }}
+                  animate={{ width: `${(done / required.length) * 100}%` }}
                   transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
                 />
               </div>
-              <p className="mt-1 text-xs tabular-nums text-neutral-600">{done} de {ORG_DOCS.length} cargados</p>
+              <p className="mt-1 text-xs tabular-nums text-neutral-600">{done} de {required.length} cargados</p>
             </div>
           </div>
         </div>
 
         <p className="text-xs text-neutral-500">
-          Lista inicial de documentos: se va a ajustar con la documentación exacta. Formatos: PDF, JPG, PNG o WebP, hasta 10 MB cada uno.
+          Formatos: PDF, JPG, PNG o WebP. Si un archivo pesa más de {MAX_MB} MB se comprime solo antes de subirlo.
           Podés subir hasta {DOC_LIMITS.maxFilesPerDoc} archivos por documento (por ejemplo, frente y dorso).
         </p>
 
         <ul className="space-y-3">
-          {ORG_DOCS.map((d, i) => (
-            <li key={d.key} className="tgg-rise" style={{ "--d": `${Math.min(i, 10) * 0.04}s` } as React.CSSProperties}>
-              <DocCard def={d} files={byKey.get(d.key) ?? []} />
-            </li>
-          ))}
+          <li className="tgg-rise">
+            <DocCard def={def("estatuto")} files={byKey.get("estatuto") ?? []} required />
+          </li>
+
+          <li className="tgg-rise" style={{ "--d": "0.04s" } as React.CSSProperties}>
+            <DocCard
+              def={def("reprocann_ong")}
+              files={byKey.get("reprocann_ong") ?? []}
+              required={!noReprocann}
+              locked={noReprocann}
+              lockedNote="Bloqueado: marcaste que no tenés la inscripción. Cargá el recurso de amparo."
+              header={
+                <ReprocannToggle status={status} onChange={pick} disabled={savingStatus} />
+              }
+            />
+            {statusError ? <p role="alert" className="mt-2 text-sm text-red-600">{statusError}</p> : null}
+          </li>
+
+          {/* Cascada: el amparo se despliega suave debajo de la inscripción cuando NO TENGO */}
+          <AnimatePresence initial={false}>
+            {noReprocann ? (
+              <motion.li
+                key="amparo"
+                initial={{ opacity: 0, height: 0, y: -12 }}
+                animate={{ opacity: 1, height: "auto", y: 0 }}
+                exit={{ opacity: 0, height: 0, y: -12 }}
+                transition={CASCADE}
+                style={{ overflow: "hidden" }}
+              >
+                <DocCard def={def("amparo")} files={byKey.get("amparo") ?? []} required />
+              </motion.li>
+            ) : null}
+          </AnimatePresence>
+
         </ul>
       </div>
     </MotionConfig>
   );
 }
 
-function DocCard({ def, files }: { def: (typeof ORG_DOCS)[number]; files: OrgDocFile[] }) {
+/** «SI TENGO / NO TENGO» la inscripción en el REPROCANN: con NO TENGO se exige el recurso de amparo. */
+function ReprocannToggle({ status, onChange, disabled }: { status: ReprocannStatus; onChange: (s: ReprocannStatus) => void; disabled: boolean }) {
+  const opts: { v: ReprocannStatus; label: string }[] = [
+    { v: "tengo", label: "SI TENGO" },
+    { v: "no_tengo", label: "NO TENGO" },
+  ];
+  return (
+    <div role="radiogroup" aria-label="¿Tenés la inscripción en el REPROCANN?" className="relative mt-3 inline-flex rounded-xl bg-neutral-100 p-1">
+      {opts.map((o) => (
+        <button
+          key={o.v}
+          type="button"
+          role="radio"
+          aria-checked={status === o.v}
+          disabled={disabled}
+          onClick={() => onChange(o.v)}
+          className={cn("relative rounded-lg px-4 py-1.5 text-xs font-semibold tracking-wide transition-colors", status === o.v ? "text-white" : "text-neutral-600 hover:text-neutral-900")}
+        >
+          {status === o.v ? <motion.span layoutId="reprocann-pill" aria-hidden className="absolute inset-0 rounded-lg bg-neutral-900" transition={{ type: "spring", stiffness: 520, damping: 40 }} /> : null}
+          <span className="relative">{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function DocCard({ def, files, required = false, locked = false, lockedNote, header }: { def: (typeof ORG_DOCS)[number]; files: OrgDocFile[]; required?: boolean; locked?: boolean; lockedNote?: string; header?: React.ReactNode }) {
   const router = useRouter();
   const up = useUploadItems();
   const [error, setError] = useState<string | null>(null);
@@ -87,18 +167,25 @@ function DocCard({ def, files }: { def: (typeof ORG_DOCS)[number]; files: OrgDoc
       up.add(file, { status: "error", errorMessage: "Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP." });
       return;
     }
-    if (file.size > DOC_LIMITS.maxBytes) {
-      up.add(file, { status: "error", errorMessage: `El archivo pesa más de ${MAX_MB} MB.` });
-      return;
-    }
-    const id = up.add(file, { progress: 35 });
-    const form = new FormData();
-    form.set("doc_key", def.key);
-    form.set("file", file);
+    const id = up.add(file, { progress: 10 });
     start(async () => {
+      // Si pesa más del límite se comprime en el navegador (sin pérdida visible) antes de subir.
+      let toSend = file;
+      if (file.size > DOC_LIMITS.maxBytes) {
+        up.patch(id, { progress: 20, message: "Comprimiendo para que entre en el límite…" });
+        try {
+          toSend = (await compressForUpload(file, DOC_LIMITS.maxBytes)).file;
+        } catch (e) {
+          return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
+        }
+      }
+      up.patch(id, { progress: 50, message: "Subiendo…" });
+      const form = new FormData();
+      form.set("doc_key", def.key);
+      form.set("file", toSend);
       const res = await uploadOrgDocument(form);
       if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error ?? "No se pudo subir." });
-      up.patch(id, { status: "completed", progress: 100 });
+      up.patch(id, { status: "completed", progress: 100, message: undefined });
       setTimeout(() => up.remove(id), 2000);
       router.refresh();
     });
@@ -124,26 +211,30 @@ function DocCard({ def, files }: { def: (typeof ORG_DOCS)[number]; files: OrgDoc
   }
 
   return (
-    <div className={cn("rounded-xl border bg-white p-4 transition-colors duration-300", has ? "border-neutral-200" : "border-red-200")}>
+    <div className={cn("rounded-xl border p-4 transition-all duration-500", locked ? "border-neutral-200 bg-neutral-50 opacity-70" : "bg-white", !locked && (has || !required ? "border-neutral-200" : "border-red-200"))}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold">{def.title}</h3>
-            <span className={cn("rounded px-2 py-0.5 text-xs font-medium", has ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700")}>
-              {has ? "Cargado" : "Falta"}
+            <span className={cn("rounded px-2 py-0.5 text-xs font-medium", locked ? "bg-neutral-200 text-neutral-600" : has ? "bg-emerald-50 text-emerald-800" : required ? "bg-red-50 text-red-700" : "bg-neutral-100 text-neutral-600")}>
+              {locked ? "Bloqueado" : has ? "Cargado" : required ? "Falta" : "Opcional"}
             </span>
+            {required && !locked ? <span className="text-xs font-medium text-neutral-500">Obligatorio</span> : null}
           </div>
           <p className="mt-0.5 text-sm text-neutral-500">{def.description}</p>
         </div>
       </div>
+      {header}
 
-      {files.length < DOC_LIMITS.maxFilesPerDoc ? (
+      {locked ? (
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-neutral-500"><Lock className="size-3.5" aria-hidden /> {lockedNote}</p>
+      ) : files.length < DOC_LIMITS.maxFilesPerDoc ? (
         <FileUploadCard
           compact
           className="mt-3"
           ariaLabel={`${has ? "Agregar otro archivo" : "Subir archivo"}: ${def.title}`}
           dropLabel={has ? "Elegí otro archivo o arrastralo acá." : "Elegí un archivo o arrastralo acá."}
-          hint={`PDF, JPG, PNG o WebP, hasta ${MAX_MB} MB.`}
+          hint={`PDF, JPG, PNG o WebP. Si pesa más de ${MAX_MB} MB se comprime solo.`}
           accept={ACCEPT}
           disabled={pending}
           files={up.items}

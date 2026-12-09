@@ -20,7 +20,7 @@ const PILL = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 } as const
 
 /** Pestañas de la ficha: ocupan solo lo necesario y la pastilla se desliza entre secciones. */
 export function MemberTabs({ memberId, current, canEdit, clinical = false }: { memberId: string; current: string; canEdit: boolean; clinical?: boolean }) {
-  const tabs = ALL.filter((t) => (canEdit || t.key !== "editar") && (clinical || (t.key !== "clinica" && t.key !== "documentos")));
+  const tabs = ALL.filter((t) => (canEdit || t.key !== "editar") && (clinical || t.key !== "clinica"));
   // Resalta el destino al instante, sin esperar a que cargue la sección.
   const [target, setTarget] = useState<{ key: string; from: string } | null>(null);
   const active = target && target.from === current ? target.key : current;

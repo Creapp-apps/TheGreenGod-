@@ -11,6 +11,8 @@ import { ChatWidget } from "@/components/publico/chat-widget";
 import { SmoothScroll } from "@/components/publico/landing/smooth-scroll";
 import { SiteFooter } from "@/components/publico/site-footer";
 import { SiteHeader } from "@/components/publico/site-header";
+import { AGE_GATE_BOOT_SCRIPT } from "@/components/publico/age-gate-boot";
+import { AgeGate } from "@/components/publico/age-gate";
 import { SPLASH_BOOT_SCRIPT } from "@/components/publico/splash-boot";
 import { SplashScreen } from "@/components/publico/splash-screen";
 
@@ -54,6 +56,8 @@ export default async function PublicLayout({ children }: { children: React.React
       >
         Saltar al contenido
       </a>
+      <script dangerouslySetInnerHTML={{ __html: AGE_GATE_BOOT_SCRIPT }} />
+      <AgeGate />
       <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
       <SplashScreen />
       <SmoothScroll />

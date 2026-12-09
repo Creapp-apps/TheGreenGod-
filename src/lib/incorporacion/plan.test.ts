@@ -22,8 +22,8 @@ describe("parsePlan", () => {
     expect(parsePlan({ mensaje: "a".repeat(601) }).mensaje).toBe(DEFAULT_PLAN.mensaje);
   });
 
-  it("período solo mensual o anual", () => {
-    expect(parsePlan({ expensa_periodo: "anual" }).expensa_periodo).toBe("anual");
+  it("período: siempre mensual", () => {
+    expect(parsePlan({ expensa_periodo: "anual" }).expensa_periodo).toBe("mensual");
     expect(parsePlan({ expensa_periodo: "semanal" }).expensa_periodo).toBe("mensual");
   });
 });
@@ -52,7 +52,7 @@ describe("renderMensaje", () => {
   });
 
   it("incluye el descuento solo si el alta es descontable", () => {
-    expect(renderMensaje({ ...plan, alta_descontable: true }, { nombre: "A" })).toContain("El alta se descuenta de tu primera expensa.");
+    expect(renderMensaje({ ...plan, alta_descontable: true }, { nombre: "A" })).toContain("El alta se descuenta de tu primera membresía mensual.");
     const sin = renderMensaje({ ...plan, alta_descontable: false }, { nombre: "A" });
     expect(sin).not.toContain("descuenta");
     expect(sin).not.toMatch(/\n{3,}/);

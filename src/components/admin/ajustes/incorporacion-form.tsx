@@ -60,22 +60,12 @@ export function IncorporacionForm({ defaultValues }: { defaultValues: Incorporac
 
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2">
         <Field label="Alta de asociación ($)" hint="Se cobra una sola vez. Ej. 40000" error={errors.alta_monto} required>
           <input className={input} inputMode="decimal" value={alta} onChange={(e) => setAlta(e.target.value)} />
         </Field>
-        <Field label="Expensa ($)" hint="Ej. 60000" error={errors.expensa_monto} required>
+        <Field label="Membresía mensual ($)" hint="Se cobra todos los meses. Ej. 60000" error={errors.expensa_monto} required>
           <input className={input} inputMode="decimal" value={expensa} onChange={(e) => setExpensa(e.target.value)} />
-        </Field>
-        <Field label="Período de la expensa">
-          <select
-            className={input}
-            value={v.expensa_periodo}
-            onChange={(e) => setV((c) => ({ ...c, expensa_periodo: e.target.value === "anual" ? "anual" : "mensual" }))}
-          >
-            <option value="mensual">Mensual</option>
-            <option value="anual">Anual</option>
-          </select>
         </Field>
       </section>
 
@@ -87,9 +77,9 @@ export function IncorporacionForm({ defaultValues }: { defaultValues: Incorporac
           onChange={(e) => setV((c) => ({ ...c, alta_descontable: e.target.checked }))}
         />
         <span>
-          El alta se descuenta de la primera expensa
+          El alta se descuenta de la primera membresía
           <span className="block text-xs text-neutral-500">
-            Se avisa en el mensaje de condiciones. En esta versión el descuento se aplica a mano al cobrar la expensa.
+            Se avisa en el mensaje de condiciones. En esta versión el descuento se aplica a mano al cobrar la membresía.
           </span>
         </span>
       </label>
@@ -116,7 +106,7 @@ export function IncorporacionForm({ defaultValues }: { defaultValues: Incorporac
 
       <Field
         label="Mensaje de condiciones"
-        hint="Usá {nombre}, {alta}, {expensa} y {descuento}. Se completa solo con los datos de cada persona."
+        hint="Usá {nombre}, {alta}, {membresia} y {descuento}. Se completa solo con los datos de cada persona."
         error={errors.mensaje}
       >
         <textarea

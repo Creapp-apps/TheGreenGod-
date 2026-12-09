@@ -42,8 +42,6 @@ const SECTIONS: Section[] = [
     entries: [
       { rule: "finanzas", item: { href: "/admin/finanzas", label: "Caja", icon: "caja" } },
       { rule: "finanzas", item: { href: "/admin/finanzas/cuotas", label: "Cuotas", icon: "cuotas" } },
-      { rule: "finanzas", item: { href: "/admin/finanzas/insumos", label: "Insumos", icon: "insumos" } },
-      { rule: "finanzas", item: { href: "/admin/finanzas/compras", label: "Compras", icon: "compras" } },
     ],
   },
   {

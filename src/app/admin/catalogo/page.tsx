@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Leaf, Plus } from "lucide-react";
 import { getSessionProfile, canProfile } from "@/lib/auth/roles";
-import { TYPE_LABEL } from "@/lib/catalogo/strain";
+import { TYPE_LABEL, formatPct } from "@/lib/catalogo/strain";
 import { StrainRowActions } from "@/components/admin/catalogo/strain-row-actions";
 import { listStrains } from "./actions";
 
@@ -61,7 +61,7 @@ export default async function CatalogoAdminPage() {
                   )}
                 </p>
                 <p className="truncate text-sm text-neutral-500">
-                  {[s.thc_pct != null && `THC ${s.thc_pct}%`, s.cbd_pct != null && `CBD ${s.cbd_pct}%`, s.effects.slice(0, 3).join(", ")]
+                  {[s.thc_pct != null && `THC ${formatPct(s.thc_pct, s.thc_pct_max)}`, s.cbd_pct != null && `CBD ${formatPct(s.cbd_pct, s.cbd_pct_max)}`, s.effects.slice(0, 3).join(", ")]
                     .filter(Boolean)
                     .join(" · ") || "Sin datos cargados"}
                 </p>

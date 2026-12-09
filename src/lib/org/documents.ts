@@ -1,26 +1,26 @@
-// Documentación que la ONG tiene que tener cargada. La lista es el punto de partida y se ajusta
-// acá (sin migraciones) cuando se defina la documentación exacta. Mientras falte al menos uno,
-// el panel mantiene la alerta.
+// Documentación de la ONG. Obligatorios: el estatuto y, según la persona tenga o no la inscripción en el REPROCANN,
+// la inscripción (TENGO) o el recurso de amparo (NO TENGO). No hay otros documentos: la lista se
+// ajusta acá (sin migraciones). Mientras falte algún obligatorio, el panel mantiene la alerta.
 
 export type OrgDocDef = { key: string; title: string; description: string };
 
+/** ¿La ONG tiene la inscripción en el REPROCANN? Con "no_tengo" se exige el recurso de amparo en su lugar. */
+export type ReprocannStatus = "tengo" | "no_tengo";
+export const REPROCANN_PREF_KEY = "org_docs_reprocann";
+export const parseReprocannStatus = (v: unknown): ReprocannStatus => (v === "no_tengo" ? "no_tengo" : "tengo");
+
 export const ORG_DOCS: OrgDocDef[] = [
-  { key: "estatuto", title: "Estatuto social", description: "Estatuto de la asociación, con la constancia de su inscripción." },
-  { key: "personeria", title: "Personería jurídica", description: "Resolución que otorga la personería (IGJ o la autoridad de tu provincia)." },
-  { key: "acta_autoridades", title: "Acta de designación de autoridades", description: "Acta vigente con las autoridades actuales de la comisión directiva." },
-  { key: "cuit", title: "Constancia de CUIT", description: "Constancia de inscripción ante ARCA (ex AFIP)." },
-  { key: "exencion", title: "Exención impositiva", description: "Certificado de exención en Ganancias, si corresponde a la ONG." },
+  { key: "estatuto", title: "Estatuto de constitución de la ONG", description: "Estatuto de la asociación, con la constancia de su inscripción." },
   { key: "reprocann_ong", title: "Inscripción en el REPROCANN", description: "Constancia de inscripción de la organización ante el REPROCANN." },
-  { key: "habilitacion", title: "Habilitación municipal", description: "Habilitación del local o sede donde funciona el club." },
-  { key: "domicilio", title: "Comprobante del domicilio", description: "Contrato de alquiler o título de propiedad de la sede." },
-  { key: "dni_autoridades", title: "DNI de las autoridades", description: "Documento de identidad de presidente/a, secretario/a y tesorero/a." },
-  { key: "reglamento", title: "Reglamento interno", description: "Reglamento del club y de sus socios." },
-  { key: "balance", title: "Último balance y memoria", description: "Balance y memoria aprobados por la asamblea." },
-  { key: "datos_personales", title: "Registro de bases de datos", description: "Inscripción ante la AAIP (Ley 25.326), por el tratamiento de datos de salud." },
-  { key: "seguro", title: "Seguro de responsabilidad civil", description: "Póliza vigente de la sede o la actividad." },
+  { key: "amparo", title: "Recurso de amparo", description: "Presentación del recurso de amparo, para la ONG que no tiene la inscripción en el REPROCANN." },
 ];
 
 export const ORG_DOC_KEYS = new Set(ORG_DOCS.map((d) => d.key));
+
+/** Claves obligatorias según el estado del REPROCANN. */
+export function requiredDocKeys(status: ReprocannStatus = "tengo"): string[] {
+  return ["estatuto", status === "no_tengo" ? "amparo" : "reprocann_ong"];
+}
 
 export const DOC_LIMITS = {
   maxBytes: 10 * 1024 * 1024,
@@ -28,10 +28,11 @@ export const DOC_LIMITS = {
   types: { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as Record<string, string>,
 } as const;
 
-/** Documentos requeridos que todavía no tienen ningún archivo cargado. */
-export function missingDocs(uploadedKeys: Iterable<string>): OrgDocDef[] {
+/** Documentos obligatorios que todavía no tienen ningún archivo cargado. */
+export function missingDocs(uploadedKeys: Iterable<string>, status: ReprocannStatus = "tengo"): OrgDocDef[] {
   const have = new Set(uploadedKeys);
-  return ORG_DOCS.filter((d) => !have.has(d.key));
+  const req = new Set(requiredDocKeys(status));
+  return ORG_DOCS.filter((d) => req.has(d.key) && !have.has(d.key));
 }
 
 export function formatBytes(n: number): string {

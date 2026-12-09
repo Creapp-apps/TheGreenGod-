@@ -8,9 +8,11 @@ import { BOT_FAQ_LIMITS, type BotFaqConfig } from "@/lib/bot/faq-config";
 const input =
   "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] hover:border-neutral-400 focus:border-neutral-900 focus:ring-3 focus:ring-neutral-900/10";
 
-function Field({ label, hint, error, required, children }: { label: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode }) {
+function Field({ label, hint, error, required, group, children }: { label: string; hint?: string; error?: string; required?: boolean; group?: boolean; children: React.ReactNode }) {
+  // `group`: el campo tiene botones propios; un <label> los activaría al tocar el texto.
+  const Wrap = group ? "div" : "label";
   return (
-    <label className="block space-y-1">
+    <Wrap className="block space-y-1">
       <span className="flex items-center gap-2 text-xs font-medium text-neutral-600">
         {label}
         {required && <span className="rounded-full bg-red-50 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-red-700">Obligatorio</span>}
@@ -18,7 +20,7 @@ function Field({ label, hint, error, required, children }: { label: string; hint
       {children}
       {hint && !error && <span className="block text-xs text-neutral-500">{hint}</span>}
       {error && <span className="block text-xs text-red-600">{error}</span>}
-    </label>
+    </Wrap>
   );
 }
 
@@ -46,8 +48,37 @@ export function BotFaqForm({ defaultValues }: { defaultValues: BotFaqConfig }) {
         <Field label="Consulta médica" hint="Ej. $60.000" error={errors.consulta} required>
           <input className={input} value={v.consulta} onChange={set("consulta")} maxLength={BOT_FAQ_LIMITS.valor} />
         </Field>
-        <Field label="Gestión del trámite" hint="Ej. $30.000" error={errors.gestion} required>
-          <input className={input} value={v.gestion} onChange={set("gestion")} maxLength={BOT_FAQ_LIMITS.valor} />
+        <Field
+          label="Gestión del trámite"
+          hint={v.gestion_cobra ? "Ej. $30.000" : "El bot aclara que la gestión no tiene costo y que solo se paga la consulta médica."}
+          error={errors.gestion}
+          required={v.gestion_cobra}
+          group
+        >
+          <div className="space-y-2">
+            <div role="radiogroup" aria-label="¿Cobran la gestión del trámite?" className="inline-flex rounded-xl bg-neutral-100 p-1">
+              {([true, false] as const).map((cobra) => (
+                <button
+                  key={String(cobra)}
+                  type="button"
+                  role="radio"
+                  aria-checked={v.gestion_cobra === cobra}
+                  onClick={() => setV((cur) => ({ ...cur, gestion_cobra: cobra, gestion: cobra ? cur.gestion : "" }))}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold tracking-wide transition-colors ${v.gestion_cobra === cobra ? "bg-neutral-900 text-white" : "text-neutral-600 hover:text-neutral-900"}`}
+                >
+                  {cobra ? "SI COBRAMOS" : "NO COBRAMOS"}
+                </button>
+              ))}
+            </div>
+            <input
+              className={`${input} disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-400`}
+              value={v.gestion}
+              onChange={set("gestion")}
+              maxLength={BOT_FAQ_LIMITS.valor}
+              disabled={!v.gestion_cobra}
+              placeholder={v.gestion_cobra ? "" : "Sin costo"}
+            />
+          </div>
         </Field>
         <Field label="Cuota de socio" hint="Ej. $20.000 por mes" error={errors.cuota} required>
           <input className={input} value={v.cuota} onChange={set("cuota")} maxLength={BOT_FAQ_LIMITS.valor} />

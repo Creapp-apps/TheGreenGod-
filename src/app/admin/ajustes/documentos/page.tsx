@@ -1,10 +1,10 @@
 import { DocumentsManager } from "@/components/admin/ajustes/documents-manager";
-import { listOrgDocuments } from "./actions";
+import { getReprocannStatus, listOrgDocuments } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function DocumentosPage() {
-  const files = await listOrgDocuments();
+  const [files, reprocann] = await Promise.all([listOrgDocuments(), getReprocannStatus()]);
   return (
     <div className="max-w-3xl space-y-4">
       <div>
@@ -13,7 +13,7 @@ export default async function DocumentosPage() {
           Toda la documentación de la ONG en un solo lugar. Solo la ven los administradores.
         </p>
       </div>
-      <DocumentsManager files={files} />
+      <DocumentsManager files={files} reprocann={reprocann} />
     </div>
   );
 }

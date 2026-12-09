@@ -12,7 +12,9 @@ export const BOT_FAQ_LIMITS = { valor: 80, texto: 600 } as const;
 export type BotFaqConfig = {
   /** Valor de la consulta médica, tal como se le dice al paciente (ej. «$60.000»). */
   consulta: string;
-  /** Valor de la gestión del trámite. */
+  /** ¿La ONG cobra la gestión del trámite? Con false el bot aclara que la gestión no tiene costo. */
+  gestion_cobra: boolean;
+  /** Valor de la gestión del trámite (solo si la ONG la cobra). */
   gestion: string;
   /** Cuota de socio. */
   cuota: string;
@@ -22,14 +24,24 @@ export type BotFaqConfig = {
   confianza: string;
 };
 
-export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion: "", cuota: "", valores: "", confianza: "" };
+export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "" };
 
 /** Campos que la ONG tiene que completar (el resto es opcional). */
 export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota", "confianza"] as const;
 
+/** Obligatorios según la config: si la gestión no se cobra, su valor no se pide. */
+export function requiredFaqKeys(cfg: Pick<BotFaqConfig, "gestion_cobra">): (typeof BOT_FAQ_REQUIRED)[number][] {
+  return BOT_FAQ_REQUIRED.filter((k) => k !== "gestion" || cfg.gestion_cobra);
+}
+
 /** Cantidad de campos obligatorios sin completar (alimenta el badge del menú). */
 export function countMissingBotFaq(cfg: BotFaqConfig): number {
-  return BOT_FAQ_REQUIRED.filter((k) => !(cfg[k] ?? "").trim()).length;
+  return requiredFaqKeys(cfg).filter((k) => !(cfg[k] ?? "").trim()).length;
+}
+
+/** Respuesta del bot cuando la ONG no cobra la gestión: solo se paga la consulta con el profesional. */
+export function gestionGratisText(consulta: string): string {
+  return `La gestión administrativa del trámite no tiene costo alguno. Solo tiene costo la consulta con el profesional de la salud${consulta ? `: ${consulta}` : ""}.`;
 }
 
 /** Columnas que se leen de `doctors`. Lista blanca: el honorario solo sirve de respaldo del precio y no se muestra por médico. */
@@ -58,9 +70,11 @@ const clean = (v: unknown, max: number): string => {
 export function parseBotFaq(raw: unknown): BotFaqConfig {
   if (!raw || typeof raw !== "object") return EMPTY_BOT_FAQ;
   const o = raw as Record<string, unknown>;
+  const gestion_cobra = o.gestion_cobra !== false;
   return {
     consulta: oneLine(clean(o.consulta, BOT_FAQ_LIMITS.valor)),
-    gestion: oneLine(clean(o.gestion, BOT_FAQ_LIMITS.valor)),
+    gestion_cobra,
+    gestion: gestion_cobra ? oneLine(clean(o.gestion, BOT_FAQ_LIMITS.valor)) : "",
     cuota: oneLine(clean(o.cuota, BOT_FAQ_LIMITS.valor)),
     valores: clean(o.valores, BOT_FAQ_LIMITS.texto),
     confianza: clean(o.confianza, BOT_FAQ_LIMITS.texto),
@@ -88,11 +102,11 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
   const lines: string[] = [];
   let descuento = false;
   if (cfg.consulta) lines.push(`• Consulta médica: ${cfg.consulta}`);
-  if (cfg.gestion) lines.push(`• Gestión del trámite: ${cfg.gestion}`);
+  if (cfg.gestion_cobra && cfg.gestion) lines.push(`• Gestión del trámite: ${cfg.gestion}`);
   if (cfg.cuota) lines.push(`• Cuota de socio: ${cfg.cuota}`);
   else if (plan) {
     if (plan.expensa_monto !== null) {
-      lines.push(`• Cuota de socio: ${formatArs(plan.expensa_monto)}${plan.expensa_periodo === "anual" ? " por año" : " por mes"}`);
+      lines.push(`• Cuota de socio: ${formatArs(plan.expensa_monto)} por mes`);
     }
     if (plan.alta_monto !== null) {
       lines.push(`• Alta de asociación: ${formatArs(plan.alta_monto)}`);
@@ -106,6 +120,7 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
   }
   const out = ["El trámite ante el Estado es gratuito."];
   if (lines.length > 0) out.push(`Valores de {{ong.name}}:\n${lines.join("\n")}`);
+  if (!cfg.gestion_cobra) out.push(gestionGratisText(cfg.consulta));
   if (descuento) out.push(DESCUENTO_TEXTO);
   if (cfg.valores) out.push(...paragraphs(cfg.valores));
   return out;

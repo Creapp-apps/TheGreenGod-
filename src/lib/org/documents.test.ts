@@ -15,12 +15,16 @@ describe("lista de documentos", () => {
 });
 
 describe("missingDocs", () => {
-  it("sin nada cargado faltan todos", () => expect(missingDocs([])).toHaveLength(ORG_DOCS.length));
-  it("descuenta los cargados (aunque haya varios archivos de uno)", () => {
-    expect(missingDocs(["estatuto", "estatuto", "cuit"])).toHaveLength(ORG_DOCS.length - 2);
+  it("sin nada cargado faltan los dos obligatorios", () => expect(missingDocs([]).map((d) => d.key)).toEqual(["estatuto", "reprocann_ong"]));
+  it("con NO TENGO se pide el amparo en lugar de la inscripción", () => {
+    expect(missingDocs([], "no_tengo").map((d) => d.key)).toEqual(["estatuto", "amparo"]);
+    expect(missingDocs(["estatuto", "reprocann_ong"], "no_tengo").map((d) => d.key)).toEqual(["amparo"]);
   });
-  it("con todos cargados no falta ninguno", () => expect(missingDocs(ORG_DOCS.map((d) => d.key))).toEqual([]));
-  it("ignora claves que ya no están en la lista", () => expect(missingDocs(["viejo"])).toHaveLength(ORG_DOCS.length));
+  it("descuenta los cargados (aunque haya varios archivos de uno)", () => {
+    expect(missingDocs(["estatuto", "estatuto", "cuit"]).map((d) => d.key)).toEqual(["reprocann_ong"]);
+  });
+  it("los demás documentos no son obligatorios", () => expect(missingDocs(["estatuto", "reprocann_ong"])).toEqual([]));
+  it("ignora claves que ya no están en la lista", () => expect(missingDocs(["viejo"])).toHaveLength(2));
 });
 
 describe("utilidades", () => {

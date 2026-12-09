@@ -45,7 +45,10 @@ export type Strain = {
   description: string | null;
   lineage: string | null;
   thc_pct: number | null;
+  /** Tope del rango (THC «18%–25%»); null = valor exacto (thc_pct). */
+  thc_pct_max: number | null;
   cbd_pct: number | null;
+  cbd_pct_max: number | null;
   terpenes: string[];
   effects: string[];
   uses: string[];
@@ -99,19 +102,36 @@ const profileSchema = z
   .nullable()
   .default(null);
 
+/** «18%–25%» (rango) o «18%» (valor exacto). Los decimales usan coma. */
+export function formatPct(min: number | null, max: number | null): string | null {
+  if (min == null) return null;
+  const f = (n: number) => String(n).replace(".", ",");
+  return max != null && max !== min ? `${f(min)}%–${f(max)}%` : `${f(min)}%`;
+}
+
 export const strainSchema = z.object({
   name: z.string().trim().min(2, "Ingresá el nombre.").max(80),
   type: z.enum(STRAIN_TYPES, "Elegí el tipo."),
   description: optText(2000),
   lineage: optText(200),
   thc_pct: pct,
+  thc_pct_max: pct,
   cbd_pct: pct,
+  cbd_pct_max: pct,
   effects: tags,
   uses: tags,
   flavors: tags,
   profile: profileSchema,
   published: z.boolean().default(false),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
+}).superRefine((v, ctx) => {
+  for (const k of ["thc", "cbd"] as const) {
+    const min = v[`${k}_pct`];
+    const max = v[`${k}_pct_max`];
+    if (max == null) continue;
+    if (min == null) ctx.addIssue({ code: "custom", path: [`${k}_pct`], message: "Ingresá el valor mínimo del rango." });
+    else if (max < min) ctx.addIssue({ code: "custom", path: [`${k}_pct_max`], message: "El máximo no puede ser menor que el mínimo." });
+  }
 });
 export type StrainInput = z.input<typeof strainSchema>;
 export type StrainOutput = z.output<typeof strainSchema>;

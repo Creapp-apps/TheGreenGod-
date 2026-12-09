@@ -30,7 +30,7 @@ export async function savePlan(input: IncorporacionPlan): Promise<SaveResult> {
 
   // parsePlan descarta en silencio lo inválido: acá se avisa en vez de perder lo que escribió la persona.
   const fieldErrors: Record<string, string> = {};
-  // Alta y expensa son obligatorias: con ellas el bot y el tablero de Incorporación responden el plan.
+  // Alta y membresía mensual son obligatorias: con ellas el bot y el tablero de Incorporación responden el plan.
   if (input.alta_monto == null || montoInvalido(input.alta_monto)) fieldErrors.alta_monto = "Ingresá un monto mayor a cero: es obligatorio.";
   if (input.expensa_monto == null || montoInvalido(input.expensa_monto)) fieldErrors.expensa_monto = "Ingresá un monto mayor a cero: es obligatorio.";
   if ((input.mensaje ?? "").trim().length > PLAN_LIMITS.mensaje) fieldErrors.mensaje = `Hasta ${PLAN_LIMITS.mensaje} caracteres.`;

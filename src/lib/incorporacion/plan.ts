@@ -15,18 +15,19 @@ export type VencimientosDias = {
 export type IncorporacionPlan = {
   alta_monto: number | null;
   expensa_monto: number | null;
-  expensa_periodo: "mensual" | "anual";
+  /** Siempre "mensual": la membresía es mensual (la columna se conserva por compatibilidad). */
+  expensa_periodo: "mensual";
   alta_descontable: boolean;
   vencimientos_dias: VencimientosDias;
   mensaje: string;
 };
 
-export const DESCUENTO_TEXTO = "El alta se descuenta de tu primera expensa.";
+export const DESCUENTO_TEXTO = "El alta se descuenta de tu primera membresía mensual.";
 
 export const DEFAULT_MENSAJE =
   "Hola {nombre}, gracias por completar el formulario. Te cuento cómo es asociarte:\n\n" +
   "• Alta de asociación: {alta}\n" +
-  "• Expensa: {expensa}\n" +
+  "• Membresía mensual: {expensa}\n" +
   "{descuento}\n\n" +
   "Si te parece bien, avanzamos con tu alta. Cualquier duda, escribime.";
 
@@ -60,7 +61,7 @@ export function parsePlan(raw: unknown): IncorporacionPlan {
   return {
     alta_monto: monto(o.alta_monto),
     expensa_monto: monto(o.expensa_monto),
-    expensa_periodo: o.expensa_periodo === "anual" ? "anual" : "mensual",
+    expensa_periodo: "mensual",
     alta_descontable: o.alta_descontable === true,
     vencimientos_dias: {
       por_contactar: dias(v.por_contactar, d.por_contactar),
@@ -72,7 +73,7 @@ export function parsePlan(raw: unknown): IncorporacionPlan {
   };
 }
 
-/** Montos obligatorios sin cargar (alta y expensa): alimenta el badge del menú. */
+/** Montos obligatorios sin cargar (alta y membresía mensual): alimenta el badge del menú. */
 export function countMissingPlan(p: IncorporacionPlan): number {
   return (p.alta_monto === null ? 1 : 0) + (p.expensa_monto === null ? 1 : 0);
 }
@@ -88,14 +89,14 @@ export function formatArs(n: number): string {
 const A_CONFIRMAR = "a confirmar";
 
 export function renderMensaje(p: IncorporacionPlan, vars: { nombre: string }): string {
-  const periodo = p.expensa_periodo === "anual" ? " por año" : " por mes";
   const alta = p.alta_monto !== null ? formatArs(p.alta_monto) : A_CONFIRMAR;
-  const expensa = p.expensa_monto !== null ? formatArs(p.expensa_monto) + periodo : A_CONFIRMAR;
+  const expensa = p.expensa_monto !== null ? formatArs(p.expensa_monto) + " por mes" : A_CONFIRMAR;
   const descuento = p.alta_descontable && p.alta_monto !== null ? DESCUENTO_TEXTO : "";
   return p.mensaje
     .replaceAll("{nombre}", vars.nombre)
     .replaceAll("{alta}", alta)
     .replaceAll("{expensa}", expensa)
+    .replaceAll("{membresia}", expensa)
     .replaceAll("{descuento}", descuento)
     .replace(/\n{3,}/g, "\n\n")
     .trim();

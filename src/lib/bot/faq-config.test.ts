@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLAN, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import {
-  costoAnswer, confianzaAnswer, CONFIANZA_DEFAULT, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, type DoctorRow,
+  costoAnswer, confianzaAnswer, countMissingBotFaq, CONFIANZA_DEFAULT, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, type DoctorRow,
 } from "./faq-config";
 
 const doc = (o: Partial<DoctorRow> = {}): DoctorRow => ({
@@ -70,12 +70,12 @@ describe("costoAnswer con el plan de incorporación", () => {
     expect(txt).toContain("Consulta médica: $30.000");
     expect(txt).toContain("Cuota de socio: $60.000 por mes");
     expect(txt).toContain("Alta de asociación: $40.000");
-    expect(txt).toContain("El alta se descuenta de tu primera expensa.");
+    expect(txt).toContain("El alta se descuenta de tu primera membresía mensual.");
   });
 
-  it("expensa anual se dice «por año»; sin descuento no se promete", () => {
-    const txt = costoAnswer(EMPTY_BOT_FAQ, [], plan({ expensa_periodo: "anual", alta_descontable: false }))!.join("\n");
-    expect(txt).toContain("Cuota de socio: $60.000 por año");
+  it("sin descuento no se promete", () => {
+    const txt = costoAnswer(EMPTY_BOT_FAQ, [], plan({ alta_descontable: false }))!.join("\n");
+    expect(txt).toContain("Cuota de socio: $60.000 por mes");
     expect(txt).not.toContain("se descuenta");
   });
 
@@ -98,3 +98,20 @@ describe("costoAnswer con el plan de incorporación", () => {
   });
 });
 
+
+describe("gestión del trámite opcional", () => {
+  const base = { ...EMPTY_BOT_FAQ, consulta: "$60.000", cuota: "$20.000", confianza: "Somos…" };
+  it("sin cobrar la gestión ya no se exige su valor", () => {
+    expect(countMissingBotFaq({ ...base, gestion_cobra: false })).toBe(0);
+    expect(countMissingBotFaq({ ...base, gestion_cobra: true })).toBe(1);
+  });
+  it("parseBotFaq: por defecto se cobra; con false se descarta el valor", () => {
+    expect(parseBotFaq({ gestion: "$1" }).gestion_cobra).toBe(true);
+    expect(parseBotFaq({ gestion_cobra: false, gestion: "$1" })).toMatchObject({ gestion_cobra: false, gestion: "" });
+  });
+  it("el bot aclara que no tiene costo y levanta el valor de la consulta", () => {
+    const out = costoAnswer({ ...base, gestion_cobra: false }, [])!;
+    expect(out.join("\n")).toContain("La gestión administrativa del trámite no tiene costo alguno. Solo tiene costo la consulta con el profesional de la salud: $60.000.");
+    expect(out.join("\n")).not.toContain("Gestión del trámite:");
+  });
+});

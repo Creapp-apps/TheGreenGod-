@@ -64,7 +64,7 @@ export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = tr
           Pasar a {STEP_LABEL[next].toLowerCase()} <ArrowRight className="size-3.5" aria-hidden />
         </button>
       ) : (
-        card.step === "alta_pagada" && <p className="mt-2 text-xs text-neutral-500">Falta cobrar la primera expensa.</p>
+        card.step === "alta_pagada" && <p className="mt-2 text-xs text-neutral-500">Falta cobrar la primera membresía.</p>
       )}
     </>
   );
