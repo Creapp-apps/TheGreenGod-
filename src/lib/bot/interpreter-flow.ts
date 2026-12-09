@@ -79,11 +79,12 @@ export function respuestaConEnlace(fixedBody: string, respuesta: string): string
 
 /**
  * Tema en modo conversacional: UN solo mensaje con el cuerpo reemplazado por `respuesta` y los botones/lista/enlace
- * del último mensaje fijo (los textos anteriores se descartan). `null` si ese mensaje no tiene botones ni lista
+ * del mensaje fijo. `null` si el resultado no es exactamente un mensaje o si ese mensaje no tiene botones ni lista
  * (forma que no sabemos reestructurar): el runner conserva entonces el comportamiento de siempre.
  */
 export function mergeTemaRespuesta(out: OutMessage[], respuesta: string): OutMessage[] | null {
-  const last = out[out.length - 1];
+  if (out.length !== 1) return null; // forma que no sabemos reestructurar: queda lo de siempre
+  const last = out[0];
   if (!last || !(last.buttons?.length || last.list?.rows.length)) return null;
   return [{ ...last, body: respuestaConEnlace(last.body, respuesta) }];
 }

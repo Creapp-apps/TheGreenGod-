@@ -302,6 +302,10 @@ async function runBotUnlocked(
     }
   }
 
+  // Respuestas por ONG (FAQ): una sola lectura por turno, compartida por la base del intérprete y el render del tema.
+  let faqP: ReturnType<typeof loadBotFaq> | undefined;
+  const getFaq = () => (faqP ??= loadBotFaq(db));
+
   /** Mensaje del estado actual, re-renderizado (los t_* con datos frescos). */
   const renderCurrent = async (): Promise<OutMessage[]> =>
     isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state, conv.channel)];
@@ -327,7 +331,7 @@ async function runBotUnlocked(
       const baseP: Promise<string | undefined> =
         conversationalMemo && !dataStep && CONTEXT_STATES.has(prev.state)
           ? withDeadline(
-              Promise.all([loadBotFaq(db), ongP]).then(([faq, o]) => buildKnowledgeBase(faq, o)).catch(() => undefined),
+              Promise.all([getFaq(), ongP]).then(([faq, o]) => buildKnowledgeBase(faq, o)).catch(() => undefined),
               undefined as string | undefined,
             )
           : Promise.resolve(undefined);
@@ -366,7 +370,7 @@ async function runBotUnlocked(
         first?.kind === "intent" && first.intent === "humano"
           ? advance(prev, first, ctx)
           : first?.kind === "topic"
-            ? advance(prev, first, { ...ctx, faq: await loadBotFaq(db) })
+            ? advance(prev, first, { ...ctx, faq: await getFaq() })
             : plan && first?.kind === "option" // solo si lo dijo el intérprete con confianza alta: un «1» suelto sigue dando la bienvenida
               ? advance(prev, first, ctx)
               : welcomeOutcome(conv.channel);
@@ -392,7 +396,7 @@ async function runBotUnlocked(
     }
   } else if (pendingRes.kind === "confirmed") {
     // «Sí» a la candidata: avanza como si hubiera elegido esa opción (sin puente).
-    const faq = pendingRes.optionId.startsWith(CONSULTA_PREFIX) ? await loadBotFaq(db) : undefined;
+    const faq = pendingRes.optionId.startsWith(CONSULTA_PREFIX) ? await getFaq() : undefined;
     outcome = advance(prev, { kind: "option", optionId: pendingRes.optionId }, { channel: conv.channel, siteBase, faq });
   } else if (pendingRes.kind === "declined") {
     // «No, otra cosa»: se vuelve a mostrar el paso, sin sumar reintento.
@@ -408,7 +412,7 @@ async function runBotUnlocked(
     // Pregunta del FAQ escrita donde se esperaba un dato («Quiero saber precios» en el nombre): se responde y se
     // repite la pregunta pendiente, sin guardarla como dato ni sumar reintento.
     const topic = matchQuestionTopic(text, prev.state)!;
-    const answer = temaMessage(topic, siteBase, await loadBotFaq(db));
+    const answer = temaMessage(topic, siteBase, await getFaq());
     outcome = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
   } else if (!optionId && !text) {
     // Audio, foto, documento, sticker...: se repite la pregunta sin avanzar ni sumar reintento (Review Focus 2).
@@ -464,7 +468,7 @@ async function runBotUnlocked(
         const r = await interpret([], true);
         if (r?.kind === "tema" && r.topic) {
           // Pregunta del FAQ: respuesta fija + el mismo paso, sin reintento (como la rama de matchQuestionTopic).
-          const answer = temaMessage(r.topic, siteBase, await loadBotFaq(db));
+          const answer = temaMessage(r.topic, siteBase, await getFaq());
           interpreted = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
         } else if (r?.kind === "humano") {
           event = { kind: "intent", intent: "humano" };
@@ -486,7 +490,7 @@ async function runBotUnlocked(
 
     // Respuestas por ONG (precios, médicos): solo se leen cuando el paciente elige un tema del FAQ.
     const faq =
-      event.kind === "topic" || (event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX)) ? await loadBotFaq(db) : undefined;
+      event.kind === "topic" || (event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX)) ? await getFaq() : undefined;
 
     // Pregunta del FAQ en un paso de botones (consentimiento, estado del REPROCANN, resumen...): se responde y se
     // repite el paso, sin sumar reintento (antes el segundo intento derivaba a una persona).

@@ -152,7 +152,10 @@ export type InterpretDeps = {
 
 const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
 // Más corto que NLU_TIMEOUT_MS (8 s): si el modelo se traba, el bot cae antes al comportamiento de siempre.
-const INTERPRET_TIMEOUT_MS = 6_000;
+const INTERPRET_TIMEOUT_MS = 4_000;
+// Con la base (modo conversacional) el modelo escribe además la respuesta: se le da un poco más de margen.
+const INTERPRET_TIMEOUT_BASE_MS = 6_000;
+export const interpretTimeoutMs = (conversational: boolean): number => (conversational ? INTERPRET_TIMEOUT_BASE_MS : INTERPRET_TIMEOUT_MS);
 
 export const TOPIC_IDS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "confianza", "datos"] as const;
 
@@ -200,10 +203,18 @@ function buildPrompt(i: InterpretInput): string {
   return parts.join("\n\n");
 }
 
+/**
+ * Gemini 3: sin «pensar» largo (baja los picos de latencia). Solo para ids `gemini-3…` (con o sin prefijo `google/`):
+ * Gemini 2.5 y los demás modelos no admiten `thinkingLevel`, así que no se les manda la opción.
+ */
+export function thinkingOptions(modelId: string): { google: { thinkingConfig: { thinkingLevel: "minimal" } } } | undefined {
+  const id = modelId.startsWith("google/") ? modelId.slice("google/".length) : modelId;
+  return id.startsWith("gemini-3") ? { google: { thinkingConfig: { thinkingLevel: "minimal" } } } : undefined;
+}
+
 async function defaultGenerate(a: { system: string; prompt: string; model: string }): Promise<unknown> {
   const { output } = await generateText({ model: resolveBotModel(a.model), output: Output.object({ schema: outSchema }), system: a.system, prompt: a.prompt,
-    // Gemini: sin "pensar" largo (baja los picos de latencia); otros proveedores ignoran esta opción.
-    providerOptions: { google: { thinkingConfig: { thinkingLevel: "minimal" } } },
+    providerOptions: thinkingOptions(a.model),
   });
   return output;
 }
@@ -230,7 +241,7 @@ export async function interpretTurn(input: InterpretInput, deps: InterpretDeps =
     const raw = await Promise.race([
       generate({ system: buildSystem(input.ongName, !!input.base), prompt: buildPrompt(input), model: process.env.BOT_INTERPRETER_MODEL ?? DEFAULT_MODEL }),
       new Promise<never>((_, rej) => {
-        timer = setTimeout(() => rej(new Error("timeout")), INTERPRET_TIMEOUT_MS);
+        timer = setTimeout(() => rej(new Error("timeout")), interpretTimeoutMs(!!input.base));
       }),
     ]);
     // El modelo respondió: se mide aunque después la salida no sirva.

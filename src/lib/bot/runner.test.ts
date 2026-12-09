@@ -126,6 +126,12 @@ vi.mock("./knowledge-base", async (importOriginal) => {
   buildKnowledgeBase.mockImplementation(real.buildKnowledgeBase);
   return { ...real, buildKnowledgeBase };
 });
+const loadBotFaqSpy = vi.hoisted(() => vi.fn());
+vi.mock("./faq-data", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./faq-data")>();
+  loadBotFaqSpy.mockImplementation(real.loadBotFaq);
+  return { ...real, loadBotFaq: loadBotFaqSpy };
+});
 const coalesceBurst = vi.hoisted(() => vi.fn());
 vi.mock("./burst", () => ({ coalesceBurst }));
 beforeEach(() => {
@@ -135,6 +141,7 @@ beforeEach(() => {
   loadInterpreterSettings.mockReset().mockImplementation(async () => ({ enabled: await loadInterpreterEnabled(), conversational: false }));
   loadRecentContext.mockReset().mockResolvedValue([]);
   buildKnowledgeBase.mockClear();
+  loadBotFaqSpy.mockClear();
 });
 
 const SITE_URL = "https://ong-b.example";
@@ -2476,6 +2483,16 @@ describe("intérprete conversacional", () => {
     expect(interpretTurn.mock.calls[0][0].base).toBeUndefined();
     expect(sentMsgs()[0]).toEqual({ body: "Te ayudo con eso." });
     expect(sentText()).toContain("Ministerio de Salud");
+  });
+
+  test("el FAQ se lee UNA sola vez por turno (base del intérprete + render del tema)", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue(tema("costo", { respuesta: undefined }));
+    await runBot(TID, "c1", "cuanto cuesta esto", null, deps());
+    expect(buildKnowledgeBase).toHaveBeenCalledTimes(1);
+    expect(loadBotFaqSpy).toHaveBeenCalledTimes(1);
+    expect(sentText()).toContain("Te ayudo con eso.");
   });
 
   test("una sola lectura de la config por turno", async () => {

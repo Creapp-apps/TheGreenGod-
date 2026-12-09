@@ -7,7 +7,7 @@ vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 
 import { COPY } from "./copy";
 import { buildKnowledgeBase } from "./knowledge-base";
-import { interpretTurn, maskSensitive, validatePuente, validateRespuesta, type InterpretInput } from "./interpreter";
+import { interpretTimeoutMs, interpretTurn, maskSensitive, thinkingOptions, validatePuente, validateRespuesta, type InterpretInput } from "./interpreter";
 
 describe("maskSensitive", () => {
   it("enmascara dni y mail", () => {
@@ -406,5 +406,47 @@ describe("validateRespuesta: fundamento", () => {
     expect(validateRespuesta("La cuota es $1500 por mes.", b)).toBeDefined();
     expect(validateRespuesta("La cuota es $500 por mes.", b)).toBeUndefined();
     expect(validateRespuesta("La cuota es 1.500 por mes.", b)).toBeUndefined(); // sin el símbolo $
+  });
+});
+
+describe("tope de espera y thinkingConfig", () => {
+  beforeEach(() => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "test-key");
+    bumpUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+    peekUsage.mockReset().mockResolvedValue({ level: "ok", monthTotal: 0, limit: null });
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  it("4 s sin base, 6 s con base", () => {
+    expect(interpretTimeoutMs(false)).toBe(4_000);
+    expect(interpretTimeoutMs(true)).toBe(6_000);
+  });
+  it("sin base corta a los 4 s", async () => {
+    vi.useFakeTimers();
+    const p = interpretTurn(BASE, { generate: () => new Promise(() => {}) });
+    await vi.advanceTimersByTimeAsync(4_001);
+    expect(await p).toBeNull();
+  });
+  it("con base sigue esperando a los 4 s y corta a los 6 s", async () => {
+    vi.useFakeTimers();
+    let done = false;
+    const p = interpretTurn({ ...BASE, base: "x" }, { generate: () => new Promise(() => {}) }).then((r) => ((done = true), r));
+    await vi.advanceTimersByTimeAsync(4_001);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await p).toBeNull();
+  });
+  it.each([
+    ["gemini-3.5-flash-lite", true],
+    ["google/gemini-3-pro", true],
+    ["gemini-2.5-flash", false],
+    ["google/gemini-2.5-flash", false],
+    ["anthropic/claude-haiku-5.5", false],
+  ])("thinkingOptions(%s) => %s", (id, on) => {
+    expect(thinkingOptions(id)).toEqual(on ? { google: { thinkingConfig: { thinkingLevel: "minimal" } } } : undefined);
   });
 });
