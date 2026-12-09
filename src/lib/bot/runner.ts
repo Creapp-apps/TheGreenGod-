@@ -15,6 +15,7 @@ import {
 import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
+import { isStalePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
 import { asocStep, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
@@ -137,7 +138,11 @@ function parseSession(raw: string | null): BotSession | null {
 function toStored(s: BotSession, touchedAt: string): BotSession {
   const answers: Record<string, string> = {};
   for (const k of ANSWER_KEYS) if (typeof s.answers[k] === "string") answers[k] = s.answers[k];
-  return { state: s.state, retries: s.retries, consent: s.consent, answers, touchedAt };
+  const stored: BotSession = { state: s.state, retries: s.retries, consent: s.consent, answers, touchedAt };
+  // La candidata pendiente solo sobrevive si no venció; ctxSince es una marca de tiempo no sensible.
+  if (s.pending && !isStalePending(s, new Date(touchedAt))) stored.pending = s.pending;
+  if (typeof s.ctxSince === "string") stored.ctxSince = s.ctxSince;
+  return stored;
 }
 
 /** La marca de cierre por inactividad vence a las 24 h (un mensaje de días después no es el diagnóstico). */

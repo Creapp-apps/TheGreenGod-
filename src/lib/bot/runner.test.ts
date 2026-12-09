@@ -1717,3 +1717,27 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     });
   });
 });
+
+describe("persistencia de pending y ctxSince", () => {
+  const NOW = new Date("2026-12-09T12:00:00.000Z");
+  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+  const pend = (at: string) => ({ optionId: "asociarme", label: "Quiero asociarme", state: "menu", at });
+
+  test("conserva pending vigente y ctxSince", async () => {
+    const ctxSince = ago(60_000);
+    seedConv({ bot_state: session({ pending: pend(ago(1000)), ctxSince }) });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot(TID, "c1", "blah", null, deps(), "w1");
+    expect(botState().pending).toEqual(pend(ago(1000)));
+    expect(botState().ctxSince).toBe(ctxSince);
+  });
+
+  test("descarta pending vencido; sesión vieja sin ambos campos no falla", async () => {
+    seedConv({ bot_state: session({ pending: pend(ago(700_000)) }) });
+    classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
+    await runBot(TID, "c1", "blah", null, deps(), "w1");
+    expect("pending" in botState()).toBe(false);
+    expect("ctxSince" in botState()).toBe(false);
+  });
+});
