@@ -79,8 +79,8 @@ export type InterpretDeps = {
 };
 
 const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
-// Mismo valor que NLU_TIMEOUT_MS del runner (no se importa para no acoplar módulos).
-const INTERPRET_TIMEOUT_MS = 8_000;
+// Más corto que NLU_TIMEOUT_MS (8 s): si el modelo se traba, el bot cae antes al comportamiento de siempre.
+const INTERPRET_TIMEOUT_MS = 4_000;
 
 const TOPIC_IDS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "confianza", "datos"] as const;
 
