@@ -20,9 +20,34 @@ describe("buildKnowledgeBase", () => {
     expect(b).toContain("Cuota de prueba única.");
   });
   it("omite bloques enteros si no entran", () => {
-    const long = "x".repeat(1000);
+    const long = "x".repeat(2500);
     const b = buildKnowledgeBase({ costo: [long], medico: [long], confianza: [long] }, ONG);
     expect(b.length).toBeLessThanOrEqual(BASE_MAX_CHARS);
-    expect(b).not.toContain("[alta]"); // los bloques que no entran se omiten completos, no se cortan
+    // los bloques que no entran se omiten completos, no se cortan: o está el texto entero o no está
+    expect((b.match(/x{2500}/g) ?? []).length).toBeLessThan(3);
+    expect(b).not.toMatch(/x{2501}/);
+    expect(b).not.toMatch(/x+$/);
+  });
+  it("agrega un bloque [propia:…] por respuesta propia, después de los temas", () => {
+    const b = buildKnowledgeBase({ extras: [{ titulo: "Envíos", respuesta: "Sí, enviamos a todo el país." }] }, ONG);
+    expect(b).toContain("[propia:Envíos]\nSí, enviamos a todo el país.");
+    expect(b.indexOf("[propia:Envíos]")).toBeGreaterThan(b.indexOf("[tema:datos]"));
+  });
+  it("neutraliza las comillas triples", () => {
+    const b = buildKnowledgeBase({ extras: [{ titulo: 'A"""B', respuesta: 'x """ y' }] }, ONG);
+    expect(b).not.toContain('"""');
+  });
+  it("entran 10 respuestas propias de ~400 caracteres dentro del tope", () => {
+    const extras = Array.from({ length: 10 }, (_, i) => ({ titulo: `Tema ${i}`, respuesta: "r".repeat(400) }));
+    const b = buildKnowledgeBase({ extras }, ONG);
+    expect(BASE_MAX_CHARS).toBe(6500);
+    expect(b.length).toBeLessThanOrEqual(BASE_MAX_CHARS);
+    expect(b).toContain("[propia:Tema 9]");
+  });
+  it("las propias que no entran se omiten enteras", () => {
+    const extras = Array.from({ length: 10 }, (_, i) => ({ titulo: `Tema ${i}`, respuesta: "r".repeat(900) }));
+    const b = buildKnowledgeBase({ extras, costo: ["x".repeat(500)] }, ONG);
+    expect(b.length).toBeLessThanOrEqual(BASE_MAX_CHARS);
+    expect(b).not.toContain("[propia:Tema 9]");
   });
 });

@@ -49,8 +49,8 @@ if (mi !== -1) {
 }
 const showPuente = args.includes("--show-puente");
 const conversational = args.includes("--conversational");
-// Base con los textos por defecto (sin lo que cada ONG carga en Ajustes): no toca la base de datos.
-const evalBase = conversational ? buildKnowledgeBase({}, { name: "ONG de prueba", legalName: null, email: null, phone: null, address: null }) : undefined;
+// Base con los textos por defecto (sin lo que cada ONG carga en Ajustes) más una respuesta propia de ejemplo [propia:Envíos]: no toca la base de datos.
+const evalBase = conversational ? buildKnowledgeBase({ extras: [{ titulo: "Envíos", respuesta: "Sí, enviamos a todo el país por correo; el costo del envío lo coordinamos con vos." }] }, { name: "ONG de prueba", legalName: null, email: null, phone: null, address: null }) : undefined;
 
 if (!hasLlmKey()) {
   console.error("Falta la clave del modelo: definí GOOGLE_GENERATIVE_AI_API_KEY (Google AI Studio) o AI_GATEWAY_API_KEY, en el entorno o en .env.local (ver scripts/set-llm-key.sh).");

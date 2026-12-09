@@ -56,6 +56,16 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
     return r.respuesta ? { event, respuesta: r.respuesta } : { event, bridge: r.puente };
   }
 
+  // Respuesta propia de la ONG (bloque [propia:…] de la base): se contesta y sigue el paso actual, sin reintento ni derivación.
+  // `info` sin respuesta válida (validador, modo conversacional apagado, sin base) cae acá abajo, igual que fuera de tema.
+  if (r.kind === "info" && r.confianza !== "baja" && r.respuesta) {
+    if (a.isNew) {
+      const w = welcomeOutcome(a.channel);
+      return { outcome: { ...w, out: [{ body: r.respuesta }, ...w.out] } };
+    }
+    return { outcome: { session: a.prev, out: [{ body: r.respuesta }, ...(await a.renderCurrent())], effects: [] } };
+  }
+
   // Fuera de tema o baja confianza: puente + el paso actual; suma un reintento (al tope deriva, sin puente).
   // Si el modelo no dio una puente válida, se usa la frase fija (acá siempre hay opciones: menú o paso de botones).
   const puente = r.puente ?? COPY.interprete.puenteFijo;

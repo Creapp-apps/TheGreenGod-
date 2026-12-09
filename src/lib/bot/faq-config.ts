@@ -9,6 +9,11 @@ export const BOT_FAQ_KEY = "bot_faq";
 
 export const BOT_FAQ_LIMITS = { valor: 80, texto: 600 } as const;
 
+/** Respuestas propias de la ONG (fuera de los 8 temas fijos): key `bot_faq_extra`, valor `{ items: [{ titulo, respuesta }] }`. */
+export const BOT_FAQ_EXTRA_KEY = "bot_faq_extra";
+export const BOT_FAQ_EXTRA_LIMITS = { max: 10, titulo: 40, respuesta: 600 } as const;
+export type BotFaqExtra = { titulo: string; respuesta: string };
+
 export type BotFaqConfig = {
   /** Valor de la consulta médica, tal como se le dice al paciente (ej. «$60.000»). */
   consulta: string;
@@ -56,7 +61,7 @@ export type DoctorRow = {
 };
 
 /** Respuestas ya resueltas (una lista de párrafos por tema) que pisan las del chat web. */
-export type ResolvedFaq = { costo?: string[]; medico?: string[]; confianza?: string[] };
+export type ResolvedFaq = { costo?: string[]; medico?: string[]; confianza?: string[]; extras?: BotFaqExtra[] };
 
 const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ");
 
@@ -79,6 +84,28 @@ export function parseBotFaq(raw: unknown): BotFaqConfig {
     valores: clean(o.valores, BOT_FAQ_LIMITS.texto),
     confianza: clean(o.confianza, BOT_FAQ_LIMITS.texto),
   };
+}
+
+const stripCtl = (v: unknown): string =>
+  typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim() : "";
+
+/**
+ * Defensivo: acepta `{ items: [...] }` (o directamente la lista); ignora lo que no sea texto, limpia caracteres de control,
+ * descarta entradas con título o respuesta vacíos y recorta a los límites (título en una línea). Máximo 10.
+ */
+export function parseBotFaqExtra(raw: unknown): BotFaqExtra[] {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? (raw as { items?: unknown }).items : null;
+  if (!Array.isArray(list)) return [];
+  const out: BotFaqExtra[] = [];
+  for (const it of list) {
+    if (out.length >= BOT_FAQ_EXTRA_LIMITS.max) break;
+    if (!it || typeof it !== "object") continue;
+    const o = it as Record<string, unknown>;
+    const titulo = oneLine(stripCtl(o.titulo)).slice(0, BOT_FAQ_EXTRA_LIMITS.titulo).trim();
+    const respuesta = stripCtl(o.respuesta).slice(0, BOT_FAQ_EXTRA_LIMITS.respuesta).trim();
+    if (titulo && respuesta) out.push({ titulo, respuesta });
+  }
+  return out;
 }
 
 const paragraphs = (s: string): string[] => s.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
@@ -145,6 +172,6 @@ export function confianzaAnswer(cfg: BotFaqConfig): string[] {
   return cfg.confianza ? paragraphs(cfg.confianza) : CONFIANZA_DEFAULT;
 }
 
-export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan): ResolvedFaq {
-  return { costo: costoAnswer(cfg, doctors, plan), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg) };
+export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[]): ResolvedFaq {
+  return { costo: costoAnswer(cfg, doctors, plan), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg), ...(extras?.length ? { extras } : {}) };
 }

@@ -608,5 +608,55 @@
       "kind": "tema",
       "topic": "reprocann"
     }
+  },
+  {
+    "id": "info-envios-san-juan",
+    "state": "menu",
+    "text": "¿Hacen envíos a San Juan?",
+    "options": [
+      {
+        "id": "asociarme",
+        "label": "🤝 Quiero asociarme"
+      },
+      {
+        "id": "consultas",
+        "label": "💬 Consultas"
+      },
+      {
+        "id": "guias",
+        "label": "📚 Guías/Tutoriales"
+      }
+    ],
+    "topics": true,
+    "conversational": true,
+    "nota": "Requiere --conversational: la base de evaluación trae un bloque [propia:Envíos].",
+    "expect": {
+      "kind": "info"
+    }
+  },
+  {
+    "id": "info-envios-correo",
+    "state": "menu",
+    "text": "Si vivo lejos, ¿me mandan todo por correo?",
+    "options": [
+      {
+        "id": "asociarme",
+        "label": "🤝 Quiero asociarme"
+      },
+      {
+        "id": "consultas",
+        "label": "💬 Consultas"
+      },
+      {
+        "id": "guias",
+        "label": "📚 Guías/Tutoriales"
+      }
+    ],
+    "topics": true,
+    "conversational": true,
+    "nota": "Requiere --conversational: la base de evaluación trae un bloque [propia:Envíos].",
+    "expect": {
+      "kind": "info"
+    }
   }
 ]

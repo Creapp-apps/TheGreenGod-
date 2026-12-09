@@ -290,6 +290,21 @@ describe("interpretTurn skipUsage", () => {
   });
 });
 
+describe("validateRespuesta con respuestas propias", () => {
+  const BASE_EXTRA = buildKnowledgeBase(
+    { extras: [{ titulo: "Envíos", respuesta: "Sí, enviamos a todo el país por correo; el costo del envío lo coordinamos con vos." }] },
+    { name: "ONG", legalName: null, email: null, phone: null, address: null },
+  );
+  it("acepta una paráfrasis fiel", () => {
+    const r = "¡Sí! Enviamos a todo el país por correo y el costo del envío lo coordinamos con vos. Seguimos 👇";
+    expect(validateRespuesta(r, BASE_EXTRA)).toBe(r);
+  });
+  it("rechaza un dato inventado", () => {
+    expect(validateRespuesta("Sí, enviamos por correo y el envío llega en 48 horas.", BASE_EXTRA)).toBeUndefined();
+    expect(validateRespuesta("Sí, enviamos a todo el país por moto con cadetes propios.", BASE_EXTRA)).toBeUndefined();
+  });
+});
+
 describe("validateRespuesta", () => {
   const BASE_TXT = "[tema:tiempo]\nEl trámite demora unos 10 días hábiles. Es gratis para socios.\n\n[tema:datos]\nLey 25.326: tus datos son confidenciales.";
   const ok = "¡Hola! El trámite demora unos 10 días hábiles y es gratis para socios. Seguimos 👇";
