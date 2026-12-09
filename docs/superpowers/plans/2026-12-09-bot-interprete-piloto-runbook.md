@@ -27,7 +27,7 @@ Requiere el código desplegado y `AI_GATEWAY_API_KEY` en Vercel.
 ## 3. Apagar
 
 - Por ONG: mismo upsert con `'{"enabled": false}'`.
-- Global e inmediato: variable `BOT_INTERPRETER=off` en Vercel (y redeploy).
+- Global: variable `BOT_INTERPRETER=off` en Vercel; NO es inmediato, necesita redeploy (el flag por ONG sí lo es).
 
 ## 4. Qué mirar en los logs de runtime de Vercel
 
@@ -39,7 +39,9 @@ Líneas `[bot-interp]` (`state`, `kind`, `confianza`, `fallback`; nunca texto de
 
 ## 5. Lo que ve el modelo
 
-- En pasos de datos el texto se enmascara solo para emails y números de 4+ dígitos. Nombres, domicilios y números cortos escritos en un paso de datos rechazado pueden llegar al proveedor del modelo. Debe revisarlo quien lleve el tema legal de la ONG antes del piloto.
+- El texto libre que la persona escribe en el menú y en los estados de contexto (incluidas las palabras de salud que ponga) llega al proveedor del modelo. DNI, teléfonos, fechas y correos (aun mal escritos) se enmascaran antes de enviarlos, también en el historial. Nombres, domicilios y otras palabras sueltas pueden llegar tal cual. Debe revisarlo quien lleve el tema legal de la ONG antes del piloto.
+- El modelo nunca se llama en `a_diagnostico`, `a_corregir`, `a_firma` ni `a_resumen`. En los demás pasos de datos solo se llama después de que el validador del paso rechaza el texto y siempre que tenga al menos 2 palabras (un DNI, mail o teléfono mal tipeado conserva el error del validador y no sale a ningún proveedor).
+- Apagado: `BOT_INTERPRETER=off` necesita un redeploy para tomar efecto (es una variable de entorno); el flag por ONG se aplica de inmediato.
 - El historial se manda solo en estados de contexto (nunca en pasos de datos) y se corta en `ctxSince`.
 - Criterio de éxito del piloto: en la revisión manual de las primeras ~50 conversaciones, ninguna respuesta con promesas o datos inventados, y una tasa de derivación a humano no peor que la actual.
 

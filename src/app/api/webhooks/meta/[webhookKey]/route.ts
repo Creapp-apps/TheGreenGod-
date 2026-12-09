@@ -1,4 +1,6 @@
 export const runtime = "nodejs"; // usa node:crypto
+// El bot puede llamar al modelo (hasta 8 s + 2 s de contexto) además del envío a Meta: se declara holgura.
+export const maxDuration = 60;
 
 import { findByWebhookKey } from "@/lib/integrations/service";
 import { handleMetaGet, handleMetaPost, toResolvedIntegration } from "@/lib/meta/webhook";
