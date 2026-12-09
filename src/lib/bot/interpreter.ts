@@ -1,4 +1,5 @@
 import { generateText, Output } from "ai";
+import { hasLlmKey, resolveBotModel } from "./llm-model";
 import { z } from "zod";
 import { bumpUsage, peekUsage } from "@/lib/usage/usage";
 import type { BotOption, BotStateId } from "./flow.types";
@@ -121,7 +122,7 @@ function buildPrompt(i: InterpretInput): string {
 }
 
 async function defaultGenerate(a: { system: string; prompt: string; model: string }): Promise<unknown> {
-  const { output } = await generateText({ model: a.model, output: Output.object({ schema: outSchema }), system: a.system, prompt: a.prompt });
+  const { output } = await generateText({ model: resolveBotModel(a.model), output: Output.object({ schema: outSchema }), system: a.system, prompt: a.prompt });
   return output;
 }
 
@@ -135,7 +136,7 @@ export async function interpretTurn(input: InterpretInput, deps: InterpretDeps =
     logTurn(input.state, null, null, reason);
     return null;
   };
-  if (!process.env.AI_GATEWAY_API_KEY) return fail("sin_api_key");
+  if (!hasLlmKey()) return fail("sin_api_key");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     if (!deps.skipUsage) {

@@ -1,4 +1,5 @@
 import { generateText, Output } from "ai";
+import { hasLlmKey, resolveBotModel } from "./llm-model";
 import { z } from "zod";
 import { bumpUsage, peekUsage } from "@/lib/usage/usage";
 import type { BotOption } from "./flow.types";
@@ -197,7 +198,7 @@ async function classifyWithLlm(text: string, options: BotOption[] | undefined, t
     const usage = await peekUsage(tenantId, "nlu_calls");
     if (usage.level === "hard") return NO_ENTENDIDO;
     const { output } = await generateText({
-      model: process.env.BOT_NLU_MODEL ?? DEFAULT_MODEL,
+      model: resolveBotModel(process.env.BOT_NLU_MODEL ?? DEFAULT_MODEL),
       output: Output.object({ schema: llmSchema }),
       system:
         `Clasificás la respuesta de un usuario a un bot de WhatsApp (es-AR) de la ONG "${ongName}" sobre REPROCANN. ` +
@@ -243,7 +244,7 @@ export async function classifyReply(input: {
   }
 
   // Modo simulado: sin API key no se llama al LLM.
-  if (!process.env.AI_GATEWAY_API_KEY) return NO_ENTENDIDO;
+  if (!hasLlmKey()) return NO_ENTENDIDO;
 
   return classifyWithLlm(input.text, input.options, input.tenantId, input.ongName);
 }

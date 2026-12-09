@@ -2,16 +2,21 @@
 // salvo que falte la clave o los argumentos sean inválidos).
 //
 // Uso (con la condición react-server para que `server-only` no corte el script):
-//   AI_GATEWAY_API_KEY=... pnpm exec tsx --conditions=react-server scripts/eval-interpreter.ts [--model <id>] [--show-puente]
+//   pnpm exec tsx --conditions=react-server scripts/eval-interpreter.ts [--model <id>] [--show-puente]
 //
-//   --model <id>     modelo del gateway para esta corrida (setea BOT_INTERPRETER_MODEL; por defecto el de producción).
+// La clave se toma del entorno o de `.env.local` (no pisa lo ya definido): GOOGLE_GENERATIVE_AI_API_KEY (Google AI
+// Studio, directo; gana si está) o AI_GATEWAY_API_KEY (Gateway de Vercel). `scripts/set-llm-key.sh` guarda la de Google.
+//
+//   --model <id>     modelo para esta corrida (setea BOT_INTERPRETER_MODEL). Con Google: `gemini-2.5-flash` (por
+//                    defecto) o `google/gemini-…`; con el Gateway: `proveedor/modelo`.
 //   --show-puente    imprime también la frase puente que devolvió el modelo (por defecto NO se imprime).
 //
 // No toca ninguna base de datos (usa skipUsage). Solo se imprime texto sintético de las fixtures.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ContextLine } from "../src/lib/bot/interpreter";
 import { interpretTurn, type InterpretResult } from "../src/lib/bot/interpreter";
+import { hasLlmKey } from "../src/lib/bot/llm-model";
 import type { BotStateId } from "../src/lib/bot/flow.types";
 
 type Case = {
@@ -26,6 +31,9 @@ type Case = {
   expect: { kind: string; optionId?: string; topic?: string };
 };
 
+// Toma la clave de .env.local si existe (loadEnvFile no pisa variables ya definidas en el entorno).
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+
 const args = process.argv.slice(2);
 const mi = args.indexOf("--model");
 if (mi !== -1) {
@@ -38,8 +46,8 @@ if (mi !== -1) {
 }
 const showPuente = args.includes("--show-puente");
 
-if (!process.env.AI_GATEWAY_API_KEY) {
-  console.error("Falta AI_GATEWAY_API_KEY en el entorno: sin la clave del gateway no se puede evaluar el modelo.");
+if (!hasLlmKey()) {
+  console.error("Falta la clave del modelo: definí GOOGLE_GENERATIVE_AI_API_KEY (Google AI Studio) o AI_GATEWAY_API_KEY, en el entorno o en .env.local (ver scripts/set-llm-key.sh).");
   process.exit(1);
 }
 
