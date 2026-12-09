@@ -206,4 +206,14 @@ export const COPY = {
   inactividadAviso: "¿Estás por ahí? 😊 Si no respondés en los próximos 5 minutos, vamos a cerrar este chat.",
   /** Cierre 5 min después del aviso, si no hubo respuesta. */
   inactividadCierre: "Cerramos el chat por inactividad. Cuando quieras, escribinos de nuevo y empezamos desde el principio 🌿",
+  /** Intérprete contextual: respaldos cuando el modelo no está seguro o hay una urgencia. */
+  interprete: {
+    puenteFijo: "Te entiendo 🙂 Te ayudo con tu REPROCANN y tu asociación. Mirá las opciones 👇",
+    confirmar: (label: string) => `Perdón, no te entendí del todo. ¿Quisiste decir «${label}»?`,
+    si: "Sí",
+    no: "No, otra cosa",
+    urgencia:
+      "Si es una urgencia o sentís que tu salud está en riesgo, comunicate ahora con el servicio de emergencias de tu zona 🚑. " +
+      "Además, una persona del equipo se va a poner en contacto con vos lo antes posible.",
+  },
 } as const;
