@@ -8,10 +8,10 @@ const draft = {
 describe("describeDraft", () => {
   it("lista en el orden del flujo lo cargado y marca lo que falta", () => {
     const d = describeDraft(draft, "instagram");
-    expect(d.filas.slice(0, 3)).toEqual([
-      { label: "Nombre y apellido", value: "Gabriela Pérez" },
-      { label: "Fecha de nacimiento", value: "31/01/1990 (36 años)" },
-      { label: "DNI", value: "12345678" },
+    expect(d.filas.slice(0, 3)).toMatchObject([
+      { label: "Nombre y apellido", value: "Gabriela Pérez", paso: "a_nombre", edit: "Gabriela Pérez" },
+      { label: "Fecha de nacimiento", value: "31/01/1990 (36 años)", paso: "a_nacimiento", edit: "31/01/1990" },
+      { label: "DNI", value: "12345678", paso: "a_dni", edit: "12345678" },
     ]);
     expect(d.filas.find((f) => f.label === "Código de vinculación")?.value).toBeNull();
     expect(d.completos).toBe(5);
@@ -24,7 +24,7 @@ describe("describeDraft", () => {
   });
   it("en WhatsApp el teléfono sale del chat: se muestra pero no cuenta como paso que falte", () => {
     const d = describeDraft(draft, "whatsapp");
-    expect(d.filas.filter((f) => f.label === "Teléfono")).toEqual([{ label: "Teléfono", value: "1167497341" }]);
+    expect(d.filas.filter((f) => f.label === "Teléfono")).toMatchObject([{ label: "Teléfono", value: "1167497341", paso: "a_telefono" }]);
     expect(d.total).toBe(13);
     expect(describeDraft({ nombre: "A", apellido: "B" }, "whatsapp").filas.some((f) => f.label === "Teléfono")).toBe(false);
   });

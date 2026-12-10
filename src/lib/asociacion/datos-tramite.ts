@@ -5,7 +5,8 @@ import type { BotStateId } from "@/lib/bot/flow.types";
 
 type Draft = Record<string, string | undefined>;
 
-export type FilaTramite = { label: string; value: string | null; sensible?: boolean };
+/** `paso`: el paso del bot que carga ese dato (para editarlo con la misma validación). `edit`: valor para precargar el editor. */
+export type FilaTramite = { label: string; value: string | null; sensible?: boolean; paso: BotStateId; edit: string };
 export type DatosTramite = { filas: FilaTramite[]; completos: number; total: number; texto: string };
 
 const LABELS: Partial<Record<BotStateId, string>> = {
@@ -33,6 +34,13 @@ function fecha(iso: string, edad?: string): string {
   return filled(edad) ? `${f} (${edad} años)` : f;
 }
 
+/** Lo que se muestra en el editor: igual a lo que la persona escribiría (fecha como DD/MM/AAAA, sin la edad). */
+function editOf(step: AsocStep, d: Draft): string {
+  if (step.state === "a_nombre") return [d.nombre, d.apellido].filter(filled).join(" ");
+  if (step.state === "a_nacimiento") return filled(d.fecha_nacimiento) ? fecha(d.fecha_nacimiento.trim()) : "";
+  return filled(d[step.field]) ? d[step.field]!.trim() : "";
+}
+
 function valueOf(step: AsocStep, d: Draft): string | null {
   switch (step.state) {
     case "a_nombre":
@@ -48,10 +56,12 @@ export function describeDraft(draft: Draft, channel: string): DatosTramite {
   const filas: FilaTramite[] = asocStepsFor(channel).map((st) => ({
     label: LABELS[st.state] ?? st.state,
     value: valueOf(st, draft),
+    paso: st.state,
+    edit: editOf(st, draft),
     ...(st.state === "a_diagnostico" ? { sensible: true } : {}),
   }));
   // En WhatsApp no se pregunta el teléfono: sale del chat y se guarda igual en el borrador.
-  if (channel === "whatsapp" && filled(draft.telefono)) filas.splice(4, 0, { label: LABELS.a_telefono!, value: draft.telefono.trim() });
+  if (channel === "whatsapp" && filled(draft.telefono)) filas.splice(4, 0, { label: LABELS.a_telefono!, value: draft.telefono.trim(), paso: "a_telefono", edit: draft.telefono.trim() });
   const completos = filas.filter((f) => f.value !== null).length;
   const texto = filas.map((f) => `${f.label}: ${f.value ?? "— falta —"}`).join("\n");
   return { filas, completos, total: filas.length, texto };

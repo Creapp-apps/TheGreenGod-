@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Loader2 } from "lucide-react";
-import { getDatosTramite } from "@/app/admin/conversation-actions";
+import { Check, Copy, FileDown, Loader2, Pencil } from "lucide-react";
+import { getDatosTramite, guardarDatoTramite } from "@/app/admin/conversation-actions";
 import type { DatosTramite } from "@/lib/asociacion/datos-tramite";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 
@@ -11,6 +11,22 @@ export function DatosTramiteDialog({ conversationId, name, onClose }: { conversa
   const [datos, setDatos] = useState<DatosTramite | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Edición de un dato: se valida igual que en el bot (mismo mensaje de error).
+  const [editing, setEditing] = useState<{ paso: string; value: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  async function save() {
+    if (!editing) return;
+    setSaving(true);
+    setEditError(null);
+    const r = await guardarDatoTramite(conversationId, editing.paso, editing.value).catch(() => null);
+    setSaving(false);
+    if (!r) return setEditError("No se pudo guardar el dato.");
+    if (!r.ok) return setEditError(r.error);
+    setDatos(r.datos);
+    setEditing(null);
+  }
 
   useEffect(() => {
     let alive = true;
@@ -66,9 +82,52 @@ export function DatosTramiteDialog({ conversationId, name, onClose }: { conversa
                 {datos.filas.map((f) => (
                   <div key={f.label} className="grid grid-cols-[9rem_1fr] gap-3 px-3 py-2">
                     <dt className="text-neutral-500">{f.label}</dt>
-                    <dd className={f.value ? "break-words text-neutral-900" : "font-medium text-amber-700"}>
-                      {f.value ?? "Falta"}
-                    </dd>
+                    {editing?.paso === f.paso ? (
+                      <dd className="space-y-1">
+                        <input
+                          autoFocus
+                          value={editing.value}
+                          onChange={(e) => setEditing({ paso: f.paso, value: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") save();
+                            if (e.key === "Escape") {
+                              e.stopPropagation();
+                              setEditing(null);
+                              setEditError(null);
+                            }
+                          }}
+                          aria-label={`Editar ${f.label}`}
+                          className="w-full rounded-md border border-neutral-300 px-2 py-1 text-sm"
+                        />
+                        {editError && (
+                          <p role="alert" className="text-xs text-red-700">
+                            {editError}
+                          </p>
+                        )}
+                        <span className="flex gap-2">
+                          <button type="button" onClick={save} disabled={saving} className="flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+                            {saving && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+                            Guardar
+                          </button>
+                          <button type="button" onClick={() => { setEditing(null); setEditError(null); }} disabled={saving} className="rounded px-2 py-0.5 text-xs hover:bg-neutral-100">
+                            Cancelar
+                          </button>
+                        </span>
+                      </dd>
+                    ) : (
+                      <dd className="flex items-start justify-between gap-2">
+                        <span className={f.value ? "break-words text-neutral-900" : "font-medium text-amber-700"}>{f.value ?? "Falta"}</span>
+                        <button
+                          type="button"
+                          onClick={() => { setEditing({ paso: f.paso, value: f.edit }); setEditError(null); }}
+                          aria-label={f.value ? `Editar ${f.label}` : `Completar ${f.label}`}
+                          title={f.value ? "Editar" : "Completar"}
+                          className="shrink-0 rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                        >
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </dd>
+                    )}
                   </div>
                 ))}
               </dl>
@@ -76,6 +135,15 @@ export function DatosTramiteDialog({ conversationId, name, onClose }: { conversa
             </>
           )}
           <div className="flex justify-end gap-2">
+            {datos && (
+              <a
+                href={`/admin/ficha-socio/${conversationId}?descargar=1`}
+                className="flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
+              >
+                <FileDown className="size-4" aria-hidden="true" />
+                Exportar PDF
+              </a>
+            )}
             {datos && (
               <button
                 type="button"

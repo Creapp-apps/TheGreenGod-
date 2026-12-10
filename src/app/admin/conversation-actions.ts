@@ -6,6 +6,9 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { closedConversationPatch } from "@/lib/inbox/close-chat";
 import { buildResume, hasDraftData } from "@/lib/asociacion/retomar";
 import { describeDraft, type DatosTramite } from "@/lib/asociacion/datos-tramite";
+import { saveDraftField } from "@/lib/asociacion/borrador";
+import { asocStep } from "@/lib/bot/flow";
+import type { BotStateId } from "@/lib/bot/flow.types";
 import { VENTANA_MS } from "@/lib/asociacion/confirmacion";
 import { renderPlainText } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
@@ -121,6 +124,35 @@ export async function getDatosTramite(conversationId: string): Promise<{ ok: tru
   const b = await borradorDe(me, conversationId);
   if (!b) return { ok: false, error: SIN_TRAMITE };
   return { ok: true, datos: describeDraft(b.data, b.channel) };
+}
+
+/**
+ * Corrige o completa a mano un dato del trámite. Pasa por la MISMA validación que el bot (DNI, código de 13 caracteres,
+ * fecha…): un valor inválido se rechaza con el mismo mensaje. Solo sobre un borrador sin firmar. Devuelve los datos al día.
+ */
+export async function guardarDatoTramite(
+  conversationId: string,
+  paso: string,
+  valor: string,
+): Promise<{ ok: true; datos: DatosTramite } | { ok: false; error: string }> {
+  const me = await requirePermission("bandeja");
+  const fail = { ok: false as const, error: "No se pudo guardar el dato." };
+  if (!UUID.test(conversationId) || typeof valor !== "string") return fail;
+  const step = asocStep(paso as BotStateId);
+  if (!step) return fail;
+  const b = await borradorDe(me, conversationId);
+  if (!b) return { ok: false, error: SIN_TRAMITE };
+  const r = step.parse(valor.trim());
+  if (!r.ok) return { ok: false, error: r.error };
+  const db = getTenantDb(me.tenantId);
+  try {
+    for (const [field, value] of Object.entries(r.value)) await saveDraftField(db, conversationId, field, value);
+  } catch {
+    console.error("[bandeja] guardar dato del trámite falló");
+    return fail;
+  }
+  const after = await borradorDe(me, conversationId);
+  return after ? { ok: true, datos: describeDraft(after.data, after.channel) } : fail;
 }
 
 /**

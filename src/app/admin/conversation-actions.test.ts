@@ -53,7 +53,7 @@ vi.mock("@/lib/tenant/db", () => ({
 }));
 
 import { requirePermission } from "@/lib/auth/roles";
-import { closeConversation, deleteConversation, getDatosTramite, puedeRetomarTramite, retomarTramite, tieneDatosTramite } from "./conversation-actions";
+import { closeConversation, deleteConversation, getDatosTramite, guardarDatoTramite, puedeRetomarTramite, retomarTramite, tieneDatosTramite } from "./conversation-actions";
 
 /** Conversación tomada por una persona (lectura con la guardia) y su update. */
 function setConv(leadId: string | null) {
@@ -326,6 +326,36 @@ describe("retomarTramite", () => {
     expect(await puedeRetomarTramite(C1)).toBe(false);
     h.results["conversations.select"] = { data: null, error: null };
     expect(await puedeRetomarTramite(C1)).toBe(false);
+  });
+});
+
+describe("guardarDatoTramite", () => {
+  const row = (data: Record<string, string>, used_at: string | null = null) => ({ data: { data, used_at }, error: null });
+  beforeEach(() => {
+    h.results["conversations.select"] = { data: { id: "c1", channel: "instagram" }, error: null };
+    h.results["asociacion_borradores.select"] = row({ nombre: "Ana", apellido: "Gómez" });
+    h.results["asociacion_borradores.update"] = { data: null, error: null };
+  });
+
+  test("valida con las reglas del bot y guarda en el borrador", async () => {
+    const r = await guardarDatoTramite(C1, "a_dni", "12.345.678");
+    expect(r.ok).toBe(true);
+    const [patch] = callsOf(h.calls, "asociacion_borradores.update")[0] as [{ data: Record<string, string> }];
+    expect(patch.data).toMatchObject({ nombre: "Ana", dni: "12345678" });
+  });
+  test("un valor inválido se rechaza con el mensaje del bot y no guarda nada", async () => {
+    const r = await guardarDatoTramite(C1, "a_codigo", "corto");
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error.length).toBeGreaterThan(5);
+    expect(callsOf(h.calls, "asociacion_borradores.update")).toHaveLength(0);
+  });
+  test("un paso que no es de datos, un borrador firmado o un id inválido no guardan", async () => {
+    expect((await guardarDatoTramite(C1, "menu", "x")).ok).toBe(false);
+    expect((await guardarDatoTramite(C1, "a_firma", "x")).ok).toBe(false);
+    expect((await guardarDatoTramite("no-uuid", "a_dni", "12345678")).ok).toBe(false);
+    h.results["asociacion_borradores.select"] = row({ nombre: "Ana" }, "2026-12-01T00:00:00Z");
+    expect((await guardarDatoTramite(C1, "a_dni", "12345678")).ok).toBe(false);
+    expect(callsOf(h.calls, "asociacion_borradores.update")).toHaveLength(0);
   });
 });
 
