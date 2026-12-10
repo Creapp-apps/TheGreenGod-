@@ -13,13 +13,14 @@ let listFails = false;
 let dbCalls = 0;
 let beforeRelease: (() => void) | null = null;
 let failRelease = false;
+let leads: Row[] = [];
 
 // Fake con semántica honesta: el update aplica los filtros y escribe en un solo paso síncrono.
 function makeDb(tid: string = TID_A) {
-  const rows = () => byTenant[tid] ?? table;
+  const rowsOf = (t: string) => (t === "leads" ? leads : byTenant[tid] ?? table);
   return {
     from(t: string) {
-      if (t !== "conversations") throw new Error("tabla inesperada " + t);
+      if (t !== "conversations" && t !== "leads") throw new Error("tabla inesperada " + t);
       dbCalls++;
       const filters: Array<(r: Row) => boolean> = [];
       let patch: Row | null = null;
@@ -33,7 +34,7 @@ function makeDb(tid: string = TID_A) {
         if (failRelease && patch && "bot_nudged_at" in patch && patch.bot_nudged_at === null && !("bot_state" in patch)) {
           return { data: null, error: { message: "boom c1" } };
         }
-        const hit = rows().filter((r) => filters.every((f) => f(r)));
+        const hit = rowsOf(t).filter((r) => filters.every((f) => f(r)));
         if (patch) {
           for (const r of hit) Object.assign(r, patch);
           return { data: hit.map((r) => ({ id: r.id })), error: null };
@@ -125,6 +126,7 @@ function req(auth?: string) {
 const run = () => GET(req("Bearer s3cret"));
 
 beforeEach(() => {
+  leads = [];
   vi.useFakeTimers();
   failRelease = false;
   vi.setSystemTime(NOW);
@@ -448,6 +450,13 @@ describe("GET /api/cron/inactividad", () => {
   });
 
   describe("cierre", () => {
+    it("el lead en handoff pasa a en_seguimiento (deja de figurar como pendiente); otro estado no se toca", async () => {
+      table = [conv({ bot_nudged_at: ago(6), lead_id: "L1" }), conv({ id: "c2", external_id: "5491100000002", bot_nudged_at: ago(6), lead_id: "L2" })];
+      leads = [{ id: "L1", status: "handoff" }, { id: "L2", status: "convertido" }];
+      expect((await (await run()).json()).closed).toBe(2);
+      expect(leads).toEqual([{ id: "L1", status: "en_seguimiento" }, { id: "L2", status: "convertido" }]);
+    });
+
     it("avisada hace 6 min -> cierra: estado fin, nulos y un mensaje", async () => {
       table = [conv({ bot_nudged_at: ago(6) })];
       expect(await (await run()).json()).toEqual({ nudged: 0, closed: 1, failed: 0, skipped: 0 });
