@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteEmail, resetEmail, tenantStatusEmail } from "./templates";
+import { inviteEmail, resetEmail, tenantStatusEmail, welcomeSignedEmail } from "./templates";
 
 const input = { orgName: "Cannabis <Club> & Co", link: "https://x.test/a?b=1&c=2", expiresHours: 48 };
 
@@ -68,5 +68,23 @@ describe("tenantStatusEmail", () => {
     expect(m.html).toContain("&lt;Club&gt;");
     expect(`${m.text}${m.html}`).not.toMatch(/https?:|motivo|\d{4}-\d{2}-\d{2}/i);
     expect(m.text).toContain("Gestionado con MiONG");
+  });
+});
+
+describe("welcomeSignedEmail", () => {
+  const base = { nombre: "Ana", orgName: "The Green God", primary: "#112233", tint: "#eef2f6", ink: "#101820" };
+  it("bienvenida con marca, adjunto mencionado y sin enlaces", () => {
+    const m = welcomeSignedEmail({ ...base, logoUrl: "https://cdn.test/l.png" });
+    expect(m.subject).toBe("¡Bienvenido/a a The Green God! Ya sos parte de la asociación");
+    expect(m.html).toContain("https://cdn.test/l.png");
+    expect(m.html).toContain("#112233");
+    expect(m.text).toContain("Ya sos parte de la asociación");
+    expect(m.html).not.toContain("<a ");
+  });
+  it("escapa HTML, ignora colores y logos inválidos", () => {
+    const m = welcomeSignedEmail({ ...base, nombre: "<b>x</b>", primary: "red;x", logoUrl: "javascript:alert(1)" });
+    expect(m.html).not.toContain("<b>x</b>");
+    expect(m.html).not.toContain("javascript:");
+    expect(m.html).not.toContain("red;x");
   });
 });

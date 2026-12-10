@@ -2,7 +2,8 @@ import "server-only";
 import { isAlias } from "@/lib/identity/alias";
 import { createResendMailer } from "./resend";
 
-export type MailMessage = { to: string; subject: string; html: string; text: string; fromName: string };
+export type MailAttachment = { filename: string; content: Uint8Array; contentType: string };
+export type MailMessage = { to: string; subject: string; html: string; text: string; fromName: string; attachments?: MailAttachment[] };
 export interface Mailer {
   send(m: MailMessage): Promise<{ ok: boolean }>;
 }

@@ -28,6 +28,14 @@ describe("getMailer", () => {
     expect(body).toMatchObject({ to: "a@b.com", from: "The Green God <no-reply@x.test>", subject: "Hola" });
   });
 
+  it("Resend lleva los adjuntos en base64", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_123");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await getMailer().send({ ...msg, attachments: [{ filename: "a.pdf", content: new Uint8Array([1, 2, 3]), contentType: "application/pdf" }] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).attachments).toEqual([{ filename: "a.pdf", content: "AQID", content_type: "application/pdf" }]);
+  });
+
   it("Resend con error HTTP o red caída devuelve ok:false sin lanzar", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_123");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 422 }));

@@ -5,6 +5,7 @@ import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { buildDeclaracionJurada, djPlainText, type DjPatient } from "@/lib/asociacion/declaracion-jurada";
 import { resolveContactId } from "@/lib/socios/contacts";
 import type { AsociacionDatosInput } from "@/lib/publico/schemas";
+import type { CopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { TenantDb } from "@/lib/tenant/db";
 
 /** Cliente de datos de UNA ONG (getTenantDb): solo `from`. */
@@ -29,7 +30,7 @@ export async function createAsociacionLead(
   v: AsociacionDatosInput,
   firma: string,
   signedAt: Date,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada }> {
   // El texto firmado se vuelve a armar en el servidor: es lo que queda como evidencia.
   const built = buildDeclaracionJurada(toPatient(v), await loadOrg(db), signedAt);
   if (!built.ok) {
@@ -50,6 +51,7 @@ export async function createAsociacionLead(
     accepted_at: signedAt.toISOString(),
   });
   if (ce) return { ok: false, error: "error" };
+  const dj_hash = createHash("sha256").update(texto).update(firma).digest("hex");
   const { error: le } = await db
     .from("leads")
     .insert({
@@ -69,10 +71,13 @@ export async function createAsociacionLead(
       dj_firmada_at: signedAt.toISOString(),
       dj_version: built.doc.version,
       dj_texto: texto,
-      dj_hash: createHash("sha256").update(texto).update(firma).digest("hex"),
+      dj_hash,
     })
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };
-  return { ok: true };
+  return {
+    ok: true,
+    copia: { email: v.email, nombre: v.nombre, texto, firma, firmadaAt: signedAt.toISOString(), version: built.doc.version, hash: dj_hash },
+  };
 }

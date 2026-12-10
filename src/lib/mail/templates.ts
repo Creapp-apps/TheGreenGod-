@@ -67,3 +67,61 @@ export function tenantStatusEmail(i: { orgName: string; status: "suspended" | "c
     html: `<p>${esc(intro)}</p><p>${esc(next)}</p><p>— ${esc(orgName)}</p>${footer ? `<p style="color:#666;font-size:12px">${PLATFORM_FOOTER}</p>` : ""}`,
   };
 }
+
+export type WelcomeSignedInput = {
+  nombre: string;
+  orgName: string;
+  tagline?: string | null;
+  /** URL pública del logo de la ONG (http/https); sin ella el encabezado lleva el nombre. */
+  logoUrl?: string | null;
+  primary: string;
+  tint: string;
+  ink: string;
+  platformFooter?: boolean;
+};
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** Bienvenida al socio al firmar la declaración jurada. La copia firmada va como PDF adjunto (la arma quien envía). */
+export function welcomeSignedEmail(i: WelcomeSignedInput): EmailContent {
+  const orgName = safeOrgName(i.orgName);
+  const nombre = sanitizeMetaText(i.nombre, 60) || "";
+  const footer = i.platformFooter ?? true;
+  const color = (c: string, d: string) => (HEX.test(c) ? c : d);
+  const primary = color(i.primary, "#2f5d46");
+  const tint = color(i.tint, "#f3f7f4");
+  const ink = color(i.ink, "#1f2a24");
+  const logo = i.logoUrl && /^https?:\/\//i.test(i.logoUrl) ? i.logoUrl : null;
+  const tagline = i.tagline ? sanitizeMetaText(i.tagline, 120) : "";
+
+  const subject = `¡Bienvenido/a a ${orgName}! Ya sos parte de la asociación`;
+  const saludo = nombre ? `¡Hola, ${nombre}!` : "¡Hola!";
+  const titulo = `¡Bienvenido/a a ${orgName}!`;
+  const parrafos = [
+    "Ya sos parte de la asociación. Recibimos tu solicitud y tu declaración jurada firmada.",
+    "Te adjuntamos una copia en PDF: podés abrirla desde acá mismo, descargarla y guardarla. Es tu comprobante.",
+    "Nuestro equipo va a revisar tu solicitud y te vamos a acompañar en los próximos pasos de tu trámite. Si tenés dudas, respondé este correo o escribinos por WhatsApp.",
+  ];
+  const cierre = "Gracias por confiar en nosotros.";
+
+  const header = logo
+    ? `<img src="${esc(logo)}" alt="${esc(orgName)}" height="48" style="display:block;margin:0 auto;max-height:48px;width:auto;border:0">`
+    : `<span style="font-size:22px;font-weight:700;color:#ffffff">${esc(orgName)}</span>`;
+  const html =
+    `<!doctype html><html lang="es"><body style="margin:0;padding:24px 12px;background:${tint};font-family:Arial,Helvetica,sans-serif;color:${ink}">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden">` +
+    `<tr><td align="center" style="background:${primary};padding:24px 20px">${header}</td></tr>` +
+    `<tr><td style="padding:28px 28px 8px">` +
+    `<h1 style="margin:0 0 4px;font-size:22px;line-height:1.3;color:${primary}">${esc(titulo)}</h1>` +
+    (tagline ? `<p style="margin:0 0 16px;font-size:13px;color:#666">${esc(tagline)}</p>` : `<div style="height:12px"></div>`) +
+    `<p style="margin:0 0 14px;font-size:16px;line-height:1.5">${esc(saludo)}</p>` +
+    parrafos.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.6">${esc(p)}</p>`).join("") +
+    `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:18px 0"><tr><td style="background:${tint};border-left:4px solid ${primary};padding:12px 16px;font-size:14px;line-height:1.5">` +
+    `📎 <strong>declaracion-jurada-firmada.pdf</strong><br><span style="color:#666">Adjunto a este correo</span></td></tr></table>` +
+    `<p style="margin:0 0 20px;font-size:15px">${esc(cierre)}</p>` +
+    `<p style="margin:0 0 4px;font-size:15px">— Equipo de ${esc(orgName)}</p>` +
+    `</td></tr>` +
+    `<tr><td style="padding:16px 28px 24px;font-size:12px;color:#888">Tu información se trata con confidencialidad y respeto.${footer ? `<br>${PLATFORM_FOOTER}` : ""}</td></tr>` +
+    `</table></body></html>`;
+  const text = `${titulo}\n\n${saludo}\n\n${parrafos.join("\n\n")}\n\n${cierre}\n— Equipo de ${orgName}\n\nTu información se trata con confidencialidad y respeto.${footer ? `\n${PLATFORM_FOOTER}` : ""}`;
+  return { subject, html, text };
+}

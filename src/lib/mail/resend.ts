@@ -32,6 +32,9 @@ export function createResendMailer(apiKey: string): Mailer {
             subject: m.subject,
             html: m.html,
             text: m.text,
+            ...(m.attachments?.length
+              ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString("base64"), content_type: a.contentType })) }
+              : {}),
           }),
         });
         if (!res.ok) {

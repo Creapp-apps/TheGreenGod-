@@ -9,6 +9,7 @@ import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declar
 import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
+import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
 import { bookAppointmentCore, listBookableDoctors, listSlotsInRange } from "@/lib/turnos/public-booking";
 
@@ -100,7 +101,10 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
     return { ok: false, error: "demasiados_intentos" };
   }
 
-  return createAsociacionLead(await requestTenantDb(), v, v.firma, new Date());
+  const db = await requestTenantDb();
+  const res = await createAsociacionLead(db, v, v.firma, new Date());
+  if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
+  return { ok: res.ok, error: res.error };
 }
 
 export async function publicBookAppointment(input: unknown): Promise<{ ok: boolean; error?: string }> {

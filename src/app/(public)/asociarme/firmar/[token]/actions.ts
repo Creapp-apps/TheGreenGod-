@@ -9,6 +9,7 @@ import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft } from "@/lib/asociacion/borrador";
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
+import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 
 // Nunca se loguea el token, el borrador ni el diagnóstico.
@@ -60,7 +61,7 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
     await release(db, claim.conversationId);
     return { ok: false, error: "datos_invalidos" };
   }
-  let res: { ok: boolean; error?: string };
+  let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
     res = await createAsociacionLead(db, datos, f.data, new Date());
   } catch {
@@ -83,6 +84,7 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
   } catch {
     console.error("[asociacion] no se pudo enviar la confirmación de firma");
   }
+  if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
   return { ok: true };
 }
 
