@@ -53,7 +53,7 @@ vi.mock("@/lib/tenant/db", () => ({
 }));
 
 import { requirePermission } from "@/lib/auth/roles";
-import { closeConversation, deleteConversation, puedeRetomarTramite, retomarTramite } from "./conversation-actions";
+import { closeConversation, deleteConversation, getDatosTramite, puedeRetomarTramite, retomarTramite, tieneDatosTramite } from "./conversation-actions";
 
 /** Conversación tomada por una persona (lectura con la guardia) y su update. */
 function setConv(leadId: string | null) {
@@ -326,5 +326,30 @@ describe("retomarTramite", () => {
     expect(await puedeRetomarTramite(C1)).toBe(false);
     h.results["conversations.select"] = { data: null, error: null };
     expect(await puedeRetomarTramite(C1)).toBe(false);
+  });
+});
+
+describe("datos del trámite", () => {
+  const row = (data: Record<string, string>, used_at: string | null = null) => ({ data: { data, used_at }, error: null });
+  test("devuelve lo cargado y lo que falta (cualquier chat con borrador sin firmar)", async () => {
+    h.results["conversations.select"] = { data: { id: "c1", channel: "instagram" }, error: null };
+    h.results["asociacion_borradores.select"] = row({ nombre: "Ana", apellido: "Gómez", dni: "12345678" });
+    expect(requirePermission).not.toHaveBeenCalled();
+    const r = await getDatosTramite(C1);
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
+    expect(r.ok && r.datos.completos).toBe(2);
+    expect(r.ok && r.datos.texto).toContain("Código de vinculación: — falta —");
+    expect(await tieneDatosTramite(C1)).toBe(true);
+  });
+  test("sin borrador, firmado, de otra ONG o id inválido: no devuelve nada", async () => {
+    h.results["conversations.select"] = { data: { id: "c1", channel: "instagram" }, error: null };
+    h.results["asociacion_borradores.select"] = row({ nombre: "Ana" }, "2026-12-01T00:00:00Z");
+    expect((await getDatosTramite(C1)).ok).toBe(false);
+    h.results["asociacion_borradores.select"] = { data: null, error: null };
+    expect(await tieneDatosTramite(C1)).toBe(false);
+    h.results["conversations.select"] = { data: null, error: null };
+    h.results["asociacion_borradores.select"] = row({ nombre: "Ana" });
+    expect((await getDatosTramite(C1)).ok).toBe(false);
+    expect((await getDatosTramite("no-uuid")).ok).toBe(false);
   });
 });

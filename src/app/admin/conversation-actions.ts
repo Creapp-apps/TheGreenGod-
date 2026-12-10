@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { closedConversationPatch } from "@/lib/inbox/close-chat";
 import { buildResume, hasDraftData } from "@/lib/asociacion/retomar";
+import { describeDraft, type DatosTramite } from "@/lib/asociacion/datos-tramite";
 import { VENTANA_MS } from "@/lib/asociacion/confirmacion";
 import { renderPlainText } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
@@ -91,6 +92,35 @@ export async function puedeRetomarTramite(conversationId: string): Promise<boole
   const { data: row } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", conversationId).maybeSingle();
   const r = row as { data: Record<string, string> | null; used_at: string | null } | null;
   return !!r && !r.used_at && hasDraftData(r.data);
+}
+
+/** Borrador de asociación de la conversación (sin firmar) o null. Solo lectura; el permiso ya se validó. */
+async function borradorDe(me: { tenantId: string }, conversationId: string) {
+  const db = getTenantDb(me.tenantId);
+  const { data: conv } = await db.from("conversations").select("id,channel").eq("id", conversationId).maybeSingle();
+  const c = conv as { id: string; channel: string } | null;
+  if (!c) return null;
+  const { data: row } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", conversationId).maybeSingle();
+  const r = row as { data: Record<string, string> | null; used_at: string | null } | null;
+  return r && !r.used_at && hasDraftData(r.data) ? { channel: c.channel, data: r.data ?? {} } : null;
+}
+
+/** ¿Esta conversación tiene datos de un trámite de asociación cargados por el bot? (para mostrar el botón) */
+export async function tieneDatosTramite(conversationId: string): Promise<boolean> {
+  const me = await requirePermission("bandeja");
+  return UUID.test(conversationId) && !!(await borradorDe(me, conversationId));
+}
+
+/**
+ * Lo que la persona ya cargó en el bot y lo que falta, para escribirle por privado o iniciar un alta manual.
+ * Incluye datos de salud: solo staff con acceso a la bandeja (misma que ya lee el chat). No se loguea nada.
+ */
+export async function getDatosTramite(conversationId: string): Promise<{ ok: true; datos: DatosTramite } | { ok: false; error: string }> {
+  const me = await requirePermission("bandeja");
+  if (!UUID.test(conversationId)) return { ok: false, error: "No se pudieron leer los datos." };
+  const b = await borradorDe(me, conversationId);
+  if (!b) return { ok: false, error: SIN_TRAMITE };
+  return { ok: true, datos: describeDraft(b.data, b.channel) };
 }
 
 /**

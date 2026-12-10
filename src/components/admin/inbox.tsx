@@ -25,7 +25,8 @@ import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
-import { closeConversation, puedeRetomarTramite, retomarTramite } from "@/app/admin/conversation-actions";
+import { closeConversation, puedeRetomarTramite, retomarTramite, tieneDatosTramite } from "@/app/admin/conversation-actions";
+import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
 import {
@@ -650,6 +651,17 @@ function Thread({
   const [canResume, setCanResume] = useState(false);
   const [resuming, startResume] = useTransition();
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
+  // «Datos del trámite»: lo que la persona ya cargó en el bot (en cualquier chat que tenga un borrador sin firmar).
+  const [hasDatos, setHasDatos] = useState(false);
+  const [datosOpen, setDatosOpen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setHasDatos(false);
+    tieneDatosTramite(conversation.id).then((ok) => alive && setHasDatos(ok)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [conversation.id, conversation.last_message_at]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   // Cuántos mensajes trajo la carga inicial: fija qué escalona y qué entra después.
@@ -874,6 +886,16 @@ function Thread({
             ]}
           />
         ) : null}
+        {hasDatos ? (
+          <button
+            type="button"
+            onClick={() => setDatosOpen(true)}
+            title="Ver lo que la persona ya cargó en el bot y lo que falta."
+            className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
+          >
+            Ver datos del trámite
+          </button>
+        ) : null}
         {canResume && !confirmClose ? (
           <button
             type="button"
@@ -942,6 +964,14 @@ function Thread({
         >
           Cerraste el chat: el bot vuelve a atender y el próximo mensaje recibe la bienvenida.
         </div>
+      ) : null}
+
+      {datosOpen ? (
+        <DatosTramiteDialog
+          conversationId={conversation.id}
+          name={conversation.contact_name || conversation.contact_handle || "la persona"}
+          onClose={() => setDatosOpen(false)}
+        />
       ) : null}
 
       {resumeNotice && !assignedTo ? (

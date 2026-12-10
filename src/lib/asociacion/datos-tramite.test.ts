@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { describeDraft } from "./datos-tramite";
+
+const draft = {
+  nombre: "Gabriela", apellido: "Pérez", fecha_nacimiento: "1990-01-31", edad: "36", dni: "12345678", email: "g@x.com", telefono: "1167497341",
+};
+
+describe("describeDraft", () => {
+  it("lista en el orden del flujo lo cargado y marca lo que falta", () => {
+    const d = describeDraft(draft, "instagram");
+    expect(d.filas.slice(0, 3)).toEqual([
+      { label: "Nombre y apellido", value: "Gabriela Pérez" },
+      { label: "Fecha de nacimiento", value: "31/01/1990 (36 años)" },
+      { label: "DNI", value: "12345678" },
+    ]);
+    expect(d.filas.find((f) => f.label === "Código de vinculación")?.value).toBeNull();
+    expect(d.completos).toBe(5);
+    expect(d.total).toBe(13);
+    expect(d.texto).toContain("Código de vinculación: — falta —");
+    expect(d.texto).toContain("DNI: 12345678");
+  });
+  it("el diagnóstico va marcado como dato sensible", () => {
+    expect(describeDraft({ diagnostico: "x" }, "instagram").filas.find((f) => f.label === "Diagnóstico")).toMatchObject({ sensible: true, value: "x" });
+  });
+  it("en WhatsApp el teléfono sale del chat: se muestra pero no cuenta como paso que falte", () => {
+    const d = describeDraft(draft, "whatsapp");
+    expect(d.filas.filter((f) => f.label === "Teléfono")).toEqual([{ label: "Teléfono", value: "1167497341" }]);
+    expect(d.total).toBe(13);
+    expect(describeDraft({ nombre: "A", apellido: "B" }, "whatsapp").filas.some((f) => f.label === "Teléfono")).toBe(false);
+  });
+  it("nombre sin apellido y valores en blanco cuentan como faltantes", () => {
+    const d = describeDraft({ nombre: "Ana", dni: "  " }, "instagram");
+    expect(d.filas[0].value).toBeNull();
+    expect(d.filas.find((f) => f.label === "DNI")?.value).toBeNull();
+  });
+});
