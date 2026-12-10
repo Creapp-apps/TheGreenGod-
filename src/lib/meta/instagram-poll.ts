@@ -10,8 +10,12 @@ import { getTenantDb } from "@/lib/tenant/db";
 // que manda el webhook y entra por handleEvent (bandeja + bot); recordInbound
 // deduplica por id, así que reprocesar la misma ventana es inocuo.
 
-/** Solo mensajes de los últimos minutos: no rellenamos historial viejo. */
-export const POLL_WINDOW_MS = 10 * 60_000;
+/** Solo mensajes de los últimos minutos: no rellenamos historial viejo. 30 min: aguanta una falla del cron sin perder mensajes
+ *  (reprocesar la ventana es inocuo: recordInbound deduplica por id). */
+export const POLL_WINDOW_MS = 30 * 60_000;
+/** Conversaciones y mensajes por conversación que se piden a Meta en cada corrida. */
+export const POLL_CONVERSATIONS = 30;
+export const POLL_MESSAGES = 10;
 
 export type IgApiMessage = {
   id: string;
@@ -25,14 +29,14 @@ export function parseGraphTime(s: string): number {
   return new Date(s.replace(/([+-]\d{2})(\d{2})$/, "$1:$2")).getTime();
 }
 
-/** Mensajes entrantes (no nuestros), recientes y con texto, del más viejo al más nuevo. */
+/** Mensajes entrantes (no nuestros) y recientes, del más viejo al más nuevo. Sin texto = adjunto (foto, audio, historia…). */
 export function pickInbound(
   messages: IgApiMessage[],
   selfId: string,
   now: number,
 ): IgApiMessage[] {
   return messages
-    .filter((m) => m.from?.id && m.from.id !== selfId && m.message)
+    .filter((m) => m.from?.id && m.from.id !== selfId)
     .filter((m) => {
       const t = parseGraphTime(m.created_time);
       return Number.isFinite(t) && now - t <= POLL_WINDOW_MS;
@@ -51,7 +55,8 @@ export function toWebhookPayload(selfId: string, m: IgApiMessage) {
             sender: { id: m.from!.id },
             recipient: { id: selfId },
             timestamp: parseGraphTime(m.created_time),
-            message: { mid: m.id, text: m.message },
+            // Sin texto: llega como adjunto genérico (la bandeja muestra «[adjunto]»), igual que un adjunto del webhook.
+            message: m.message ? { mid: m.id, text: m.message } : { mid: m.id, attachments: [{ type: "adjunto" }] },
           },
         ],
       },
@@ -70,8 +75,8 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
   if (!creds.graphToken || !igUserId) return 0;
   const url = new URL(`${GRAPH_BASE}/${igUserId}/conversations`);
   url.searchParams.set("platform", "instagram");
-  url.searchParams.set("limit", "15");
-  url.searchParams.set("fields", "messages.limit(8){id,created_time,from,message}");
+  url.searchParams.set("limit", String(POLL_CONVERSATIONS));
+  url.searchParams.set("fields", `messages.limit(${POLL_MESSAGES}){id,created_time,from,message}`);
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${creds.graphToken}` },
     signal,
@@ -83,13 +88,22 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
     throw Object.assign(new Error(json.error?.message ?? `HTTP ${res.status}`), { status: res.status, ...(typeof code === "number" ? { graphCode: code } : {}) });
   }
 
-  const all = (json.data ?? []).flatMap((c) => c.messages?.data ?? []);
+  const convs = json.data ?? [];
+  const all = convs.flatMap((c) => c.messages?.data ?? []);
   const fresh = pickInbound(all, igUserId, now);
   // Fase 1: registrar TODO lo nuevo (sin bot). Fase 2: un solo run del bot por conversación, sobre el último mensaje,
   // sin espera (la ráfaga ya está guardada y coalesceBurst junta los textos). Así la persona recibe UNA respuesta.
   const deferred: DeferredBot[] = [];
   for (const m of fresh) {
     deferred.push(...(await handleEvent(tenantId, creds, toWebhookPayload(igUserId, m), { deferBot: true })));
+  }
+  // Diagnóstico sin datos de nadie: solo conteos, y solo si hubo algo (o si Meta devolvió el tope: puede haber más sin ver).
+  const topeConversaciones = convs.length >= POLL_CONVERSATIONS;
+  if (fresh.length > 0 || topeConversaciones) {
+    const sinTexto = fresh.filter((m) => !m.message).length;
+    console.log(
+      `[instagram-sync] conversaciones: ${convs.length}${topeConversaciones ? " (tope: puede haber más)" : ""}, mensajes: ${all.length}, entrantes en ventana: ${fresh.length}, nuevos: ${deferred.length}, sin texto: ${sinTexto}`,
+    );
   }
   const lastByConv = new Map<string, DeferredBot>();
   for (const d of deferred) lastByConv.set(`${d.channel}:${d.externalId}`, d); // el último pisa a los anteriores

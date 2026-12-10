@@ -34,8 +34,9 @@ describe("instagram-poll", () => {
       SELF,
       NOW,
     );
-    expect(out.map((m) => m.id)).toEqual(["a", "b"]);
-    expect(POLL_WINDOW_MS).toBe(600_000);
+    // «media» (sin texto: foto, audio…) también entra: se registra como adjunto.
+    expect(out.map((m) => m.id)).toEqual(["a", "b", "media"]);
+    expect(POLL_WINDOW_MS).toBe(1_800_000);
   });
 
   it("arma el mismo payload que el webhook", () => {
@@ -44,6 +45,11 @@ describe("instagram-poll", () => {
     expect(p.object).toBe("instagram");
     expect(ev.sender.id).toBe("99");
     expect(ev.message).toEqual({ mid: "m1", text: "Hola" });
+  });
+
+  it("un mensaje sin texto sale como adjunto, como el del webhook", () => {
+    const p = toWebhookPayload(SELF, { id: "m2", from: { id: "99" }, created_time: "2026-12-02T00:04:00+0000" });
+    expect(p.entry[0].messaging[0].message).toEqual({ mid: "m2", attachments: [{ type: "adjunto" }] });
   });
 });
 
@@ -104,6 +110,28 @@ describe("pollInstagram: un solo run del bot por conversación", () => {
     await expect(poll("t1", CREDS)).resolves.toBe(2);
     expect(maybeRunBot).toHaveBeenCalledTimes(2);
     err.mockRestore();
+  });
+
+  it("pide 30 conversaciones y 10 mensajes, y loguea solo conteos (sin texto ni ids)", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const poll = await setup([msg("m1", "1", nowIso(1), "secreto"), { id: "m2", from: { id: "2" }, created_time: nowIso(2) } as ReturnType<typeof msg>]);
+    await poll("t1", CREDS);
+    const url = String(vi.mocked(fetch).mock.calls[0][0]);
+    expect(url).toContain("limit=30");
+    expect(decodeURIComponent(url)).toContain("messages.limit(10)");
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0][0]);
+    expect(line).toBe("[instagram-sync] conversaciones: 1, mensajes: 2, entrantes en ventana: 2, nuevos: 2, sin texto: 1");
+    expect(line).not.toContain("secreto");
+    log.mockRestore();
+  });
+
+  it("sin novedades no loguea", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const poll = await setup([]);
+    await poll("t1", CREDS);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("abortada la señal no arranca runs del bot", async () => {
