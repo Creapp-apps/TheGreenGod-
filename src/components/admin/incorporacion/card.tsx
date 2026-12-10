@@ -43,6 +43,20 @@ export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = tr
         </button>
       </div>
 
+      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+        <span className={cn("rounded-full px-2 py-0.5", card.dj_firmada ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>
+          {card.dj_firmada ? "DJ firmada" : "DJ sin firmar"}
+        </span>
+        {!card.dj_firmada && card.datos_total > 0 && (
+          <span
+            title={card.faltan.length ? `Falta: ${card.faltan.join(", ")}` : "Datos completos"}
+            className={cn("rounded-full px-2 py-0.5", card.faltan.length ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800")}
+          >
+            {card.faltan.length ? `Faltan ${card.faltan.length} datos` : "Datos completos"}
+          </span>
+        )}
+      </div>
+
       {card.overdue && (
         <p className="mt-2 flex items-center gap-1 text-xs font-medium text-amber-700">
           <AlertTriangle className="size-3.5" aria-hidden /> Vencida

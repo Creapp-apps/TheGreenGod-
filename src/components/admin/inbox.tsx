@@ -30,6 +30,7 @@ import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { closeConversation, puedeRetomarTramite, retomarTramite, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
+import { PerfilContactoDialog } from "@/components/admin/perfil-contacto-dialog";
 import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
 import {
@@ -749,6 +750,7 @@ function Thread({
   // «Datos del trámite»: lo que la persona ya cargó en el bot (en cualquier chat que tenga un borrador sin firmar).
   const [hasDatos, setHasDatos] = useState(false);
   const [datosOpen, setDatosOpen] = useState(false);
+  const [perfilOpen, setPerfilOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     setHasDatos(false);
@@ -1027,6 +1029,14 @@ function Thread({
           </p>
         </div>
         <HandledBadge c={conversation} />
+        <button
+          type="button"
+          onClick={() => setPerfilOpen(true)}
+          title="Teléfono, mail y datos de la persona."
+          className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
+        >
+          Perfil
+        </button>
         {cta.kind === "convert" ? (
           <SendToOnboardingButton leadId={cta.leadId} />
         ) : cta.kind === "view" ? (
@@ -1160,6 +1170,9 @@ function Thread({
         </div>
       ) : null}
 
+      {perfilOpen ? (
+        <PerfilContactoDialog conversationId={conversation.id} name={nameOf(conversation)} onClose={() => setPerfilOpen(false)} />
+      ) : null}
       {datosOpen ? (
         <DatosTramiteDialog
           conversationId={conversation.id}

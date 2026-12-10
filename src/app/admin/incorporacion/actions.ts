@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { INCORPORACION_PLAN_KEY, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { countOverdue } from "@/lib/incorporacion/overdue";
+import { describeDraft } from "@/lib/asociacion/datos-tramite";
 import { BOARD_STEPS, CLOSED_STEPS, canMove, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
 
 // Tablero de incorporación de socios. Todo va por getTenantDb con la ONG de la sesión; el permiso se pide ANTES de
@@ -27,7 +28,22 @@ export type BoardCard = {
   overdue: boolean;
   assigned_to: string | null;
   notes: string | null;
+  /** Chat desde donde llegó (para abrir los datos del trámite y escribirle). */
+  conversation_id: string | null;
+  channel: string | null;
+  handle: string | null;
+  email: string | null;
+  /** ¿Firmó la Declaración Jurada? */
+  dj_firmada: boolean;
+  /** Datos del trámite cargados en el bot y los que faltan (solo rótulos: nunca valores sensibles). */
+  datos_completos: number;
+  datos_total: number;
+  faltan: string[];
 };
+
+const SIN_NOMBRE = new Set(["", "contacto", "sin nombre"]);
+// El médico y la matrícula los asigna el equipo: no se le piden a la persona.
+const NO_PEDIR = new Set(["Médico/a tratante", "Matrícula del médico"]);
 
 type MoveResult = { ok: boolean; error?: string; needs?: "convertir" };
 
@@ -63,19 +79,64 @@ export async function listBoard(): Promise<BoardCard[]> {
     ...((closed.data ?? []) as unknown as Row[]).filter((r) => CLOSED_STEPS.includes(r.step)),
   ];
   const now = new Date();
-  return rows.map((r) => ({
+
+  // Chat, borrador del bot y firma de cada persona: la ficha tiene que mostrar el estado real del trámite.
+  const leadIds = [...new Set(rows.map((r) => r.lead_id))];
+  type Conv = { id: string; lead_id: string; channel: string; external_id: string; contact_name: string | null; contact_handle: string | null };
+  const convByLead = new Map<string, Conv>();
+  const leadInfo = new Map<string, { dj: boolean; email: string | null }>();
+  const drafts = new Map<string, Record<string, string>>();
+  if (leadIds.length) {
+    const [convs, leads] = await Promise.all([
+      db.from("conversations").select("id,lead_id,channel,external_id,contact_name,contact_handle").in("lead_id", leadIds).order("last_message_at", { ascending: false }),
+      db.from("leads").select("id,dj_firmada_at,contacts(email)").in("id", leadIds),
+    ]);
+    for (const c of (convs.data ?? []) as unknown as Conv[]) if (!convByLead.has(c.lead_id)) convByLead.set(c.lead_id, c);
+    for (const l of (leads.data ?? []) as unknown as { id: string; dj_firmada_at: string | null; contacts: { email: string | null } | null }[]) {
+      leadInfo.set(l.id, { dj: !!l.dj_firmada_at, email: l.contacts?.email ?? null });
+    }
+    const convIds = [...convByLead.values()].map((c) => c.id);
+    if (convIds.length) {
+      const { data } = await db.from("asociacion_borradores").select("conversation_id,data,used_at").in("conversation_id", convIds);
+      for (const d of (data ?? []) as unknown as { conversation_id: string; data: Record<string, string> | null; used_at: string | null }[]) {
+        if (!d.used_at && d.data) drafts.set(d.conversation_id, d.data);
+      }
+    }
+  }
+
+  return rows.map((r) => {
+    const conv = convByLead.get(r.lead_id) ?? null;
+    const draft = conv ? (drafts.get(conv.id) ?? null) : null;
+    const info = leadInfo.get(r.lead_id);
+    const dj = info?.dj ?? false;
+    const tramite = draft && conv && !dj ? describeDraft(draft, conv.channel) : null;
+    const fromDraft = draft ? [draft.nombre, draft.apellido].map((x) => x?.trim()).filter(Boolean).join(" ") : "";
+    const contactName = r.lead?.contacts?.display_name?.trim() ?? "";
+    const name =
+      fromDraft || (!SIN_NOMBRE.has(contactName.toLowerCase()) ? contactName : "") || conv?.contact_name?.trim() || conv?.contact_handle?.trim() || "Sin nombre";
+    const phone = draft?.telefono?.trim() || r.lead?.contacts?.phone || (conv?.channel === "whatsapp" ? `+${conv.external_id}` : null);
+    return {
     id: r.id,
     step: r.step,
     lead_id: r.lead_id,
     member_id: r.member_id,
-    name: r.lead?.contacts?.display_name?.trim() || "Sin nombre",
-    phone: r.lead?.contacts?.phone ?? null,
+    name,
+    phone,
     due_at: r.due_at,
     step_changed_at: r.step_changed_at,
     overdue: isOverdue(r, now),
     assigned_to: r.assigned_to,
     notes: r.notes,
-  }));
+    conversation_id: conv?.id ?? null,
+    channel: conv?.channel ?? null,
+    handle: conv?.contact_handle ?? null,
+    email: draft?.email?.trim() || info?.email || null,
+    dj_firmada: dj,
+    datos_completos: tramite ? tramite.filas.filter((f) => f.value !== null && !NO_PEDIR.has(f.label)).length : 0,
+    datos_total: tramite ? tramite.filas.filter((f) => !NO_PEDIR.has(f.label)).length : 0,
+    faltan: tramite ? tramite.filas.filter((f) => f.value === null && !NO_PEDIR.has(f.label)).map((f) => f.label) : [],
+    };
+  });
 }
 
 export async function moveCard(id: string, to: OnboardingStep, note?: string): Promise<MoveResult> {

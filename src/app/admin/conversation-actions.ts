@@ -314,3 +314,48 @@ export async function getDeleteChatInfo(conversationId: string): Promise<DeleteC
   }
   return { ok: true, pendingSigningLink: (data ?? []).length > 0 };
 }
+
+export type PerfilContacto = {
+  nombre: string | null;
+  canal: string;
+  handle: string | null;
+  telefono: string | null;
+  email: string | null;
+  estado: string | null;
+  djFirmada: boolean;
+  leadId: string | null;
+};
+
+/** Perfil de la persona que escribe: lo que se sabe de ella (teléfono, mail, nombre, estado). Solo lectura, sin datos de salud. */
+export async function getPerfilContacto(conversationId: string): Promise<{ ok: true; perfil: PerfilContacto } | { ok: false }> {
+  const me = await requirePermission("bandeja");
+  if (!UUID.test(conversationId)) return { ok: false };
+  const db = getTenantDb(me.tenantId);
+  const { data: conv } = await db
+    .from("conversations")
+    .select("id,channel,external_id,contact_name,contact_handle,lead_id")
+    .eq("id", conversationId)
+    .maybeSingle();
+  const c = conv as { id: string; channel: string; external_id: string; contact_name: string | null; contact_handle: string | null; lead_id: string | null } | null;
+  if (!c) return { ok: false };
+  const { data: lead } = c.lead_id
+    ? await db.from("leads").select("status,dj_firmada_at,contacts(display_name,phone,email)").eq("id", c.lead_id).maybeSingle()
+    : { data: null };
+  const l = lead as { status: string | null; dj_firmada_at: string | null; contacts: { display_name: string | null; phone: string | null; email: string | null } | null } | null;
+  const { data: draft } = await db.from("asociacion_borradores").select("data").eq("conversation_id", conversationId).maybeSingle();
+  const d = (draft as { data: Record<string, string> | null } | null)?.data ?? {};
+  const nombreBot = [d.nombre, d.apellido].map((x) => x?.trim()).filter(Boolean).join(" ");
+  return {
+    ok: true,
+    perfil: {
+      nombre: nombreBot || c.contact_name || l?.contacts?.display_name || null,
+      canal: c.channel,
+      handle: c.contact_handle,
+      telefono: d.telefono?.trim() || l?.contacts?.phone || (c.channel === "whatsapp" ? `+${c.external_id}` : null),
+      email: d.email?.trim() || l?.contacts?.email || null,
+      estado: l?.status ?? null,
+      djFirmada: !!l?.dj_firmada_at,
+      leadId: c.lead_id,
+    },
+  };
+}

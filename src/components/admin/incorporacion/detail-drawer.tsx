@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, Copy, MessageCircle, Phone, X } from "lucide-react";
+import { Check, ClipboardList, Copy, MessageCircle, Phone, X } from "lucide-react";
+import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
+import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { assignCard, moveCard, updateNotes, type BoardCard } from "@/app/admin/incorporacion/actions";
 import { moveErrorMessage } from "@/lib/incorporacion/messages";
@@ -39,6 +41,7 @@ export function DetailDrawer({
   const [discarding, setDiscarding] = useState(false);
   const [reason, setReason] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const [datosOpen, setDatosOpen] = useState(false);
   const [pending, start] = useTransition();
   const [now] = useState(() => Date.now());
 
@@ -103,6 +106,46 @@ export function DetailDrawer({
               <X className="size-4" />
             </button>
           </div>
+
+          <section className="space-y-3 rounded-xl border border-neutral-200 p-3 text-sm" aria-label="Estado del trámite">
+            <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5">
+              <dt className="text-neutral-500">Canal</dt>
+              <dd>{card.channel === "whatsapp" ? "WhatsApp" : card.channel === "instagram" ? `Instagram${card.handle ? ` · ${card.handle}` : ""}` : "Sin chat asociado"}</dd>
+              <dt className="text-neutral-500">Teléfono</dt>
+              <dd>{card.phone ?? <span className="text-neutral-500">Sin cargar: pedíselo por el chat</span>}</dd>
+              <dt className="text-neutral-500">Email</dt>
+              <dd className="break-all">{card.email ?? <span className="text-neutral-500">Sin cargar</span>}</dd>
+              <dt className="text-neutral-500">Declaración Jurada</dt>
+              <dd className={card.dj_firmada ? "font-medium text-emerald-700" : "font-medium text-amber-700"}>
+                {card.dj_firmada ? "Firmada" : "Todavía no la firmó"}
+              </dd>
+              {!card.dj_firmada && card.datos_total > 0 && (
+                <>
+                  <dt className="text-neutral-500">Datos</dt>
+                  <dd>
+                    {card.datos_completos} de {card.datos_total} cargados
+                    {card.faltan.length > 0 && <span className="block text-xs text-amber-700">Falta: {card.faltan.join(", ")}</span>}
+                  </dd>
+                </>
+              )}
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              <WhatsappButton phone={card.phone} text={mensaje} label="Escribirle por WhatsApp" />
+              {card.conversation_id && !card.dj_firmada && (
+                <button
+                  type="button"
+                  onClick={() => setDatosOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50"
+                >
+                  <ClipboardList className="size-4" aria-hidden /> Ver datos del trámite
+                </button>
+              )}
+            </div>
+          </section>
+
+          {datosOpen && card.conversation_id && (
+            <DatosTramiteDialog conversationId={card.conversation_id} name={card.name} onClose={() => setDatosOpen(false)} />
+          )}
 
           <ol className="space-y-1.5" aria-label="Pasos de la incorporación">
             {TIMELINE.map((s, i) => {
