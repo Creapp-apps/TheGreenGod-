@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { getTenantDb } from "@/lib/tenant/db";
-import { sendTextForTenant } from "@/lib/meta/send-for-tenant";
+import { sendReactionForTenant, sendTextForTenant } from "@/lib/meta/send-for-tenant";
+import { REACTIONS, type Reaction } from "@/lib/meta/send";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { requirePermission } from "@/lib/auth/roles";
 import { can, normalizeRole } from "@/lib/auth/permissions";
@@ -17,6 +18,12 @@ export type Message = {
   media_type: string | null;
   status: string | null;
   created_at: string;
+  /** Reacción de la persona a este mensaje (nuestro). */
+  reaction_in?: string | null;
+  /** Reacción nuestra a este mensaje (de la persona). */
+  reaction_out?: string | null;
+  /** Se le puede reaccionar: es entrante y tiene el ID de Meta. */
+  reactable?: boolean;
 };
 
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -32,10 +39,14 @@ export async function getConversationMessages(
   // getTenantDb acota la lectura a la ONG de la sesión: una conversación ajena devuelve vacío.
   const { data } = await getTenantDb(me.tenantId)
     .from("messages")
-    .select("id,direction,text,media_url,media_type,status,created_at")
+    .select("id,direction,text,media_url,media_type,status,created_at,external_id,reaction_in,reaction_out")
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true });
-  return (data ?? []) as Message[];
+  // El ID de Meta no sale al navegador: solo se avisa si el mensaje admite reacción.
+  return ((data ?? []) as (Message & { external_id?: string | null })[]).map(({ external_id, ...m }) => ({
+    ...m,
+    reactable: m.direction === "in" && !!external_id,
+  }));
 }
 
 export async function markConversationRead(
@@ -113,6 +124,44 @@ export async function sendReply(
   }
 
   revalidatePath("/admin/leads");
+  return { ok: true };
+}
+
+/** Reacciona con 👍/❤️ a un mensaje de la persona, o quita la reacción (emoji null). Misma regla de 24 h que responder. */
+export async function reactToMessage(
+  messageId: string,
+  emoji: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const me = await requirePermission("bandeja");
+  if (!isUuid(messageId)) return { ok: false, error: "no_encontrado" };
+  if (emoji !== null && !(REACTIONS as readonly string[]).includes(emoji)) return { ok: false, error: "Reacción no disponible." };
+
+  const admin = getTenantDb(me.tenantId);
+  const { data: msg } = await admin
+    .from("messages")
+    .select("id,conversation_id,direction,external_id")
+    .eq("id", messageId)
+    .maybeSingle();
+  if (!msg || msg.direction !== "in" || !msg.external_id) return { ok: false, error: "no_encontrado" };
+  const { data: conv } = await admin
+    .from("conversations")
+    .select("id,channel,external_id,last_inbound_at")
+    .eq("id", msg.conversation_id)
+    .maybeSingle();
+  if (!conv || !CHANNELS.includes(conv.channel as Channel)) return { ok: false, error: "no_encontrado" };
+
+  if (conv.channel === "whatsapp") {
+    const last = conv.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : NaN;
+    if (!(Date.now() - last <= WHATSAPP_WINDOW_MS)) return { ok: false, error: "ventana_24h" };
+  }
+
+  const sent = await sendReactionForTenant(me.tenantId, conv.channel as Channel, conv.external_id, msg.external_id, emoji as Reaction | null);
+  if (!sent.ok) {
+    if (sent.error === "integration_missing") return { ok: false, error: "Esta organización no tiene Meta conectado. Conectalo en Ajustes → Integraciones." };
+    if (sent.error === "limit_reached") return { ok: false, error: "Se alcanzó el tope mensual de mensajes de tu plan." };
+    return { ok: false, error: "No se pudo enviar la reacción. Probá de nuevo." };
+  }
+  await admin.from("messages").update({ reaction_out: emoji }).eq("id", messageId);
   return { ok: true };
 }
 

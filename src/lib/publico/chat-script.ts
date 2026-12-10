@@ -14,7 +14,7 @@ export type ChatNode = {
 /** Saludo con {{ong.name}}: el widget lo completa con el nombre de la ONG (fillOng). */
 export const GREETING = ["¡Hola! 👋 Soy {{ong.name}}!", "¿En qué te puedo ayudar?"];
 
-export const ROOT: string[] = ["asociarme", "reprocann", "costo", "tiempo", "turno", "medico", "confianza", "datos", "persona"];
+export const ROOT: string[] = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos", "persona"];
 
 // Las respuestas sobre trámite, costo, REPROCANN, médicos y datos reutilizan el texto de la FAQ del sitio.
 export const NODES: ChatNode[] = [
@@ -44,7 +44,7 @@ export const NODES: ChatNode[] = [
       "El trámite ante el Estado es gratuito.",
       "El club cobra la consulta médica y la gestión del trámite; te informamos el valor antes de que confirmes tu turno.",
     ],
-    next: ["turno", "tiempo", "medico"],
+    next: ["cuota", "turno", "tiempo"],
   },
   {
     id: "tiempo",
@@ -62,23 +62,17 @@ export const NODES: ChatNode[] = [
       "Elegís profesional y horario, y nos dejás tus datos.",
       "La reserva queda pendiente: una persona de nuestro equipo te contacta para confirmarla y coordinar el pago. Hasta entonces el turno no está confirmado ni abonado.",
     ],
-    next: ["medico", "costo", "datos"],
+    next: ["cuota", "costo", "datos"],
     action: { label: "Reservar mi turno", href: "/turnos" },
   },
   {
-    id: "medico",
-    label: "¿Quién me atiende?",
-    answer: ["Profesionales médicos inscriptos en el REFEPS (Registro Federal de Profesionales de la Salud)."],
-    next: ["turno", "costo", "datos"],
-  },
-  {
-    id: "confianza",
-    label: "¿Son de fiar?",
+    id: "cuota",
+    label: "¿Cómo funciona la cuota mensual y la dispensa?",
     answer: [
-      "Somos {{ong.name}}, una organización sin fines de lucro. Los profesionales que te atienden están inscriptos en el REFEPS.",
-      "Si querés verificar algo antes de avanzar, escribinos y te responde una persona del equipo.",
+      "La cuota mensual de la asociación corresponde a una dispensa mínima.",
+      "Te informamos el valor y cómo se aplica antes de que confirmes tu asociación.",
     ],
-    next: ["medico", "turno", "asociarme"],
+    next: ["costo", "turno", "asociarme"],
   },
   {
     id: "datos",

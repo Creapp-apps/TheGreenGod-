@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const recordInbound = vi.hoisted(() => vi.fn());
-vi.mock("./inbox", () => ({ recordInbound }));
+const recordReaction = vi.hoisted(() => vi.fn());
+vi.mock("./inbox", () => ({ recordInbound, recordReaction }));
 vi.mock("@/lib/bot/runner", () => ({ maybeRunBot: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: vi.fn() }));
@@ -203,5 +204,40 @@ describe("handleEvent: deferBot", () => {
     recordInbound.mockResolvedValue(true);
     expect(await handleEvent(TA, CREDS, waPayload("wamid.d3"))).toEqual([]);
     expect(maybeRunBot).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("handleEvent: reacciones de la persona", () => {
+  beforeEach(() => {
+    recordInbound.mockReset().mockResolvedValue(true);
+    recordReaction.mockReset();
+    vi.mocked(maybeRunBot).mockReset();
+  });
+
+  const waReaction = (reaction: Record<string, unknown>) => ({
+    object: "whatsapp_business_account",
+    entry: [{ changes: [{ field: "messages", value: { messages: [{ from: "5491155550000", id: "wamid.R", timestamp: "1700000000", type: "reaction", reaction }] } }] }],
+  });
+
+  test("WhatsApp: se anota en el mensaje reaccionado; no es un mensaje nuevo ni lo ve el bot", async () => {
+    await handleEvent(TA, CREDS, waReaction({ message_id: "wamid.OUT", emoji: "👍" }));
+    expect(recordReaction).toHaveBeenCalledWith(TA, "wamid.OUT", "👍");
+    expect(recordInbound).not.toHaveBeenCalled();
+    expect(maybeRunBot).not.toHaveBeenCalled();
+  });
+
+  test("WhatsApp: sin emoji es que la quitó", async () => {
+    await handleEvent(TA, CREDS, waReaction({ message_id: "wamid.OUT" }));
+    expect(recordReaction).toHaveBeenCalledWith(TA, "wamid.OUT", null);
+  });
+
+  test("Instagram: react con emoji, react solo con nombre y unreact", async () => {
+    const ev = (reaction: Record<string, unknown>) => ({ object: "instagram", entry: [{ messaging: [{ sender: { id: "ig1" }, reaction }] }] });
+    await handleEvent(TA, CREDS, ev({ mid: "m1", action: "react", reaction: "love", emoji: "❤️" }));
+    await handleEvent(TA, CREDS, ev({ mid: "m2", action: "react", reaction: "like" }));
+    await handleEvent(TA, CREDS, ev({ mid: "m3", action: "unreact" }));
+    expect(recordReaction.mock.calls).toEqual([[TA, "m1", "❤️"], [TA, "m2", "👍"], [TA, "m3", null]]);
+    expect(recordInbound).not.toHaveBeenCalled();
+    expect(maybeRunBot).not.toHaveBeenCalled();
   });
 });

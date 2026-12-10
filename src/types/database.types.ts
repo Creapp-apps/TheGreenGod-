@@ -773,14 +773,14 @@ isOneToOne: false
                   ]
                 },"messages": {
                   Row: {
-                    "conversation_id": string,"created_at": string,"direction": string,"external_id": string | null,"id": string,"media_type": string | null,"media_url": string | null,"status": string | null,"tenant_id": string,"text": string | null
+                    "conversation_id": string,"created_at": string,"direction": string,"external_id": string | null,"id": string,"media_type": string | null,"media_url": string | null,"reaction_in": string | null,"reaction_out": string | null,"status": string | null,"tenant_id": string,"text": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"created_at"?: string,"direction": string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"status"?: string | null,"tenant_id"?: string,"text"?: string | null
+                    "conversation_id": string,"created_at"?: string,"direction": string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"reaction_in"?: string | null,"reaction_out"?: string | null,"status"?: string | null,"tenant_id"?: string,"text"?: string | null
                   }
                   Update: {
-                    "conversation_id"?: string,"created_at"?: string,"direction"?: string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"status"?: string | null,"tenant_id"?: string,"text"?: string | null
+                    "conversation_id"?: string,"created_at"?: string,"direction"?: string,"external_id"?: string | null,"id"?: string,"media_type"?: string | null,"media_url"?: string | null,"reaction_in"?: string | null,"reaction_out"?: string | null,"status"?: string | null,"tenant_id"?: string,"text"?: string | null
                   }
                   Relationships: [
                     {

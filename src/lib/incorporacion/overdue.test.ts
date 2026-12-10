@@ -30,14 +30,14 @@ beforeEach(() => {
 describe("countOverdue", () => {
   test("cuenta las tarjetas abiertas con vencimiento pasado, de la ONG que se le pasa", async () => {
     rows = [
-      { step: "contactada", due_at: "2020-01-01T00:00:00Z" },
-      { step: "por_contactar", due_at: "2999-01-01T00:00:00Z" },
-      { step: "alta_pagada", due_at: null },
-      { step: "contactada", due_at: "2021-01-01T00:00:00Z" },
+      { step: "en_proceso", due_at: "2020-01-01T00:00:00Z" },
+      { step: "en_revision_medica", due_at: "2999-01-01T00:00:00Z" },
+      { step: "reprocann_tramite", due_at: null },
+      { step: "en_proceso", due_at: "2021-01-01T00:00:00Z" },
     ];
     expect(await countOverdue("T1")).toBe(2);
     expect(calls[0].filters).toContainEqual(["tenant", "T1"]);
-    expect(calls[0].filters).toContainEqual(["in", "step", ["por_contactar", "contactada", "condiciones_aceptadas", "alta_pagada"]]);
+    expect(calls[0].filters).toContainEqual(["in", "step", ["en_proceso", "en_revision_medica", "reprocann_tramite"]]);
   });
   test("si la consulta falla devuelve 0 (el menú no se rompe)", async () => {
     rows = undefined as never;

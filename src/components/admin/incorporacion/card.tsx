@@ -8,11 +8,10 @@ import { nextStep, type OnboardingStep } from "@/lib/incorporacion/steps";
 import type { BoardCard } from "@/app/admin/incorporacion/actions";
 
 export const STEP_LABEL: Record<OnboardingStep, string> = {
-  por_contactar: "Por contactar",
-  contactada: "Contactada",
-  condiciones_aceptadas: "Condiciones aceptadas",
-  alta_pagada: "Alta pagada",
-  activa: "Socio activo",
+  en_proceso: "En proceso",
+  en_revision_medica: "En revisión médica",
+  reprocann_tramite: "REPROCANN en trámite",
+  activa: "Socio",
   descartada: "Descartada",
 };
 
@@ -34,7 +33,7 @@ type CardProps = {
 export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = true }: CardProps & { grip?: boolean }) {
   const days = daysIn(card, now);
   const next = nextStep(card.step);
-  const canAdvance = next !== null && next !== "activa";
+  const canAdvance = next !== null;
 
   return (
     <>
@@ -63,9 +62,7 @@ export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = tr
         >
           Pasar a {STEP_LABEL[next].toLowerCase()} <ArrowRight className="size-3.5" aria-hidden />
         </button>
-      ) : (
-        card.step === "alta_pagada" && <p className="mt-2 text-xs text-neutral-500">Falta cobrar la primera membresía.</p>
-      )}
+      ) : null}
     </>
   );
 }

@@ -22,17 +22,15 @@ export function DetailDrawer({
   card,
   plan,
   assignees,
-  canRegisterAlta,
   onClose,
-  onRegisterAlta,
+  onConvert,
   onChanged,
 }: {
   card: BoardCard;
   plan: IncorporacionPlan;
   assignees: { id: string; full_name: string | null }[];
-  canRegisterAlta: boolean;
   onClose: () => void;
-  onRegisterAlta: (card: BoardCard) => void;
+  onConvert: (card: BoardCard) => void;
   onChanged: () => void;
 }) {
   const [notes, setNotes] = useState(card.notes ?? "");
@@ -48,8 +46,7 @@ export function DetailDrawer({
   const mensaje = renderMensaje(plan, { nombre: firstName });
   const wa = whatsappUrl(card.phone, mensaje);
   const current = TIMELINE.indexOf(card.step);
-  // mismo criterio que canMove: se descarta hasta antes de cobrar el alta
-  const canDiscard = card.step === "por_contactar" || card.step === "contactada" || card.step === "condiciones_aceptadas";
+  const open = BOARD_STEPS.includes(card.step);
 
   async function copy() {
     try {
@@ -130,24 +127,21 @@ export function DetailDrawer({
             {card.step === "descartada" && <li className="text-sm text-neutral-500">Descartada.</li>}
           </ol>
 
-          {card.step === "condiciones_aceptadas" && (
-            <div className="rounded-xl bg-neutral-50 p-3 text-sm">
-              {canRegisterAlta ? (
-                <button
-                  type="button"
-                  onClick={() => onRegisterAlta(card)}
-                  className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white"
-                >
-                  Registrar el pago del alta
-                </button>
-              ) : (
-                <p className="text-neutral-600">Solo Presidencia puede registrar el alta.</p>
-              )}
+          {open && !card.member_id && (
+            <div className="space-y-1 rounded-xl bg-neutral-50 p-3 text-sm">
+              <button
+                type="button"
+                onClick={() => onConvert(card)}
+                className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white"
+              >
+                Convertir a socio
+              </button>
+              <p className="text-xs text-neutral-500">Cuando termina el trámite: la persona pasa a socio y la tarjeta se cierra.</p>
             </div>
           )}
 
           <section className="space-y-2">
-            <h3 className="text-xs font-medium text-neutral-600">Mensaje con las condiciones</h3>
+            <h3 className="text-xs font-medium text-neutral-600">Mensaje con las condiciones (para enviarle)</h3>
             {!isPlanConfigured(plan) && (
               <p className="text-xs text-amber-700">Todavía no cargaste el alta y la membresía mensual: el mensaje dice «a confirmar».</p>
             )}
@@ -213,7 +207,7 @@ export function DetailDrawer({
             </p>
           )}
 
-          {canDiscard && (
+          {open && (
             <section className="space-y-2 border-t border-neutral-100 pt-4">
               {!discarding ? (
                 <button type="button" onClick={() => setDiscarding(true)} className="text-sm text-neutral-500 underline hover:text-neutral-900">
@@ -222,7 +216,7 @@ export function DetailDrawer({
               ) : (
                 <div className="space-y-2">
                   <p className="text-sm text-neutral-600">
-                    La tarjeta pasa a «Cerradas» y deja de figurar como vencida.
+                    La tarjeta pasa a «Cerradas».
                     {card.member_id ? " El socio queda como está: si no va a continuar, marcalo como inactivo desde su ficha." : ""}
                   </p>
                   <input

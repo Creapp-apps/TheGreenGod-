@@ -61,6 +61,6 @@ describe("loadBotFaq", () => {
     } as unknown as TenantDb;
     const faq = await loadBotFaq(db);
     expect(faq.extras).toBeUndefined();
-    expect(faq.confianza).toBeDefined();
+    expect(faq.plazo).toBeUndefined();
   });
 });

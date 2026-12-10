@@ -172,10 +172,9 @@ describe("matchTopic / matchQuestionTopic / isPing", () => {
     ["Hacen reprocann", "asociarme"],
     ["Quiero hacer reprocann", "asociarme"],
     ["vi que tiene cupos para la ONG", "asociarme"],
-    ["hay muchas estafas por ahí", "confianza"],
     ["¿Cuánto demora?", "tiempo"],
     ["quiero un turno", "turno"],
-    ["quien me atiende", "medico"],
+    ["como funciona la cuota mensual", "cuota"],
   ] as const)("%s -> %s", (text, topic) => expect(matchTopic(text)).toBe(topic));
 
   test("lo que no es del FAQ no matchea", () => {
@@ -213,10 +212,8 @@ describe("matchTopic: vocabulario ampliado (rioplatense, tipeos, frases largas)"
     ["cuanto tarda", "tiempo"], ["cuantos dias demora", "tiempo"], ["cuando me aprueban", "tiempo"], ["es urgente", "tiempo"], ["cuantas semanas", "tiempo"], ["cuanto falta para que salga", "tiempo"],
     // turno
     ["quiero sacar turno", "turno"], ["necesito una cita", "turno"], ["quiero agendar", "turno"], ["hay videollamada", "turno"], ["atienden sabado", "turno"], ["quiero cancelar mi turno", "turno"], ["tienen disponibilidad", "turno"],
-    // medico
-    ["quien atiende", "medico"], ["con que doctor", "medico"], ["son medicos matriculados", "medico"], ["tienen psiquiatra", "medico"], ["la dra tiene matricula", "medico"], ["necesito receta", "medico"],
-    // confianza
-    ["son de fiar", "confianza"], ["hay muchos chantas", "confianza"], ["no quiero que me estafen, son confiables", "confianza"], ["es trucho", "confianza"], ["son serios?", "confianza"], ["tienen personería jurídica", "confianza"], ["como se que son reales", "confianza"], ["tienen referencias", "confianza"],
+    // cuota y dispensa
+    ["que es la dispensa", "cuota"], ["como funciona la cuota mensual y la dispensa", "cuota"], ["cual es la metodologia", "cuota"], ["que incluye la cuota", "cuota"],
     // datos
     ["que hacen con mis datos", "datos"], ["es seguro dar mi dni", "datos"], ["politica de privacidad", "datos"], ["proteccion de datos", "datos"],
     // asociarme
@@ -235,12 +232,10 @@ describe("matchTopic: vocabulario ampliado (rioplatense, tipeos, frases largas)"
     for (const t of NEG) expect(matchTopic(t), t).toBeNull();
   });
 
-  test("en pasos de datos: preguntas se desvían; el médico tratante y los datos no", () => {
+  test("en pasos de datos: preguntas se desvían; los datos no", () => {
     expect(matchQuestionTopic("quiero saber cuanto cuesta", "a_nombre")).toBe("costo");
-    expect(matchQuestionTopic("¿son de fiar?", "a_dni")).toBe("confianza");
+    expect(matchQuestionTopic("¿cómo funciona la cuota mensual y la dispensa?", "a_dni")).toBe("cuota");
     expect(matchQuestionTopic("tengo una duda con los precios", "a_email")).toBe("costo");
-    expect(matchQuestionTopic("es la doctora Pérez", "a_medico")).toBeNull();
-    expect(matchQuestionTopic("es la matricula 1234", "a_matricula")).toBeNull();
     for (const t of ["Dra. Ana Pérez", "Av. Libertador 123", "Juan Valor", "María Cuota", "Socios Unidos 55"]) expect(matchQuestionTopic(t, "a_nombre"), t).toBeNull();
   });
 });

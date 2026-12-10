@@ -141,3 +141,16 @@ export async function recordOutbound(tenantId: string, params: {
     })
     .eq("id", params.conversationId);
 }
+
+/**
+ * La persona reaccionó (o quitó la reacción) a un mensaje nuestro: se guarda en ese mensaje, sin crear otro mensaje ni
+ * correr el bot. `emoji` null = quitó la reacción. Si el mensaje no es de esta ONG, no pasa nada.
+ */
+export async function recordReaction(tenantId: string, targetMessageId: string, emoji: string | null): Promise<void> {
+  if (!targetMessageId) return;
+  await getTenantDb(tenantId)
+    .from("messages")
+    .update({ reaction_in: emoji ? emoji.slice(0, 16) : null })
+    .eq("external_id", targetMessageId)
+    .eq("direction", "out");
+}

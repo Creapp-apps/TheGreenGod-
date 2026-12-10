@@ -17,11 +17,10 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { cn } from "@/lib/utils";
-import { BOARD_STEPS, CLOSED_STEPS, canMove, nextStep, pathTo, type OnboardingStep } from "@/lib/incorporacion/steps";
+import { BOARD_STEPS, CLOSED_STEPS, canMove, nextStep, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { moveErrorMessage } from "@/lib/incorporacion/messages";
 import { moveCard, type BoardCard } from "@/app/admin/incorporacion/actions";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
-import { AltaDialog } from "@/components/admin/incorporacion/alta-dialog";
 import { Card, STEP_LABEL } from "@/components/admin/incorporacion/card";
 import { DetailDrawer } from "@/components/admin/incorporacion/detail-drawer";
 import { DragGhost, type Grab } from "@/components/admin/incorporacion/drag-ghost";
@@ -66,16 +65,10 @@ function Column({ step, count, children }: { step: OnboardingStep; count: number
 export function Board({
   initialCards,
   assignees,
-  planConfigured,
-  canRegisterAlta,
-  altaDefault,
   plan,
 }: {
   initialCards: BoardCard[];
   assignees: Assignee[];
-  planConfigured: boolean;
-  canRegisterAlta: boolean;
-  altaDefault: number | null;
   plan: IncorporacionPlan;
 }) {
   const router = useRouter();
@@ -84,7 +77,6 @@ export function Board({
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState<string | null>(null);
   const [convertFor, setConvertFor] = useState<BoardCard | null>(null);
-  const [altaFor, setAltaFor] = useState<BoardCard | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [who, setWho] = useState("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
@@ -108,30 +100,14 @@ export function Board({
   const inStep = (s: OnboardingStep) => visible.filter((c) => c.step === s);
   const closed = visible.filter((c) => CLOSED_STEPS.includes(c.step));
 
-  /** Un paso. Devuelve la tarjeta ya movida, o null si hay que frenar (error, o un diálogo que completar). */
-  async function moveOne(card: BoardCard, to: OnboardingStep): Promise<BoardCard | null> {
-    const verdict = canMove(card.step, to, planConfigured);
+  /** Mueve la tarjeta a `to` (se ve al instante; si el servidor lo rechaza, vuelve atrás). */
+  async function move(card: BoardCard, to: OnboardingStep) {
+    setMessage(null);
+    const verdict = canMove(card.step, to);
     if (!verdict.ok) {
       setMessage(moveErrorMessage(verdict.reason));
-      return null;
+      return;
     }
-    if (verdict.needs === "pago_alta" && !canRegisterAlta) {
-      setMessage("Solo Presidencia puede registrar el alta, desde la ficha de la tarjeta.");
-      return null;
-    }
-
-    // convertir y cobrar tienen su propio diálogo: el servidor confirma que se puede y la tarjeta no se mueve todavía
-    if (verdict.needs) {
-      const res = await moveCard(card.id, to);
-      if (!res.ok) {
-        setMessage(moveErrorMessage(res.error));
-        return null;
-      }
-      if (res.needs === "convertir") setConvertFor(card);
-      if (res.needs === "pago_alta") setAltaFor(card);
-      return null;
-    }
-
     const moved = { ...card, step: to, step_changed_at: new Date().toISOString(), overdue: false };
     setCards((cs) => cs.map((c) => (c.id === card.id ? moved : c)));
     const res = await moveCard(card.id, to);
@@ -139,28 +115,14 @@ export function Board({
       setCards((cs) => cs.map((c) => (c.id === card.id ? card : c)));
       setMessage(moveErrorMessage(res.error));
       if (res.error === "cambio_concurrente" || res.error === "no_encontrada") router.refresh();
-      return null;
+      return;
     }
-    return moved;
-  }
-
-  /** Mueve la tarjeta hasta `to`. Soltarla lejos recorre los pasos del medio; se frena en el que pide convertir o cobrar. */
-  async function move(card: BoardCard, to: OnboardingStep) {
-    setMessage(null);
-    let current = card;
-    let moved = false;
-    for (const step of pathTo(card.step, to)) {
-      const next = await moveOne(current, step);
-      if (!next) break;
-      current = next;
-      moved = true;
-    }
-    if (moved) router.refresh();
+    router.refresh();
   }
 
   function advance(card: BoardCard) {
     const to = nextStep(card.step);
-    if (to && to !== "activa") void move(card, to);
+    if (to) void move(card, to);
   }
 
   function onDragStart(e: DragStartEvent) {
@@ -181,7 +143,6 @@ export function Board({
 
   function done() {
     setConvertFor(null);
-    setAltaFor(null);
     setOpenId(null);
     router.refresh();
   }
@@ -220,7 +181,7 @@ export function Board({
       )}
 
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-        <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-4 md:overflow-visible md:px-0">
+        <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0">
           {BOARD_STEPS.map((step) => {
             const list = inStep(step);
             return (
@@ -271,22 +232,18 @@ export function Board({
         </ul>
       </details>
 
-      {open && !altaFor && (
+      {open && !convertFor && (
         <DetailDrawer
           key={open.id}
           card={open}
           plan={plan}
           assignees={assignees}
-          canRegisterAlta={canRegisterAlta}
           onClose={() => setOpenId(null)}
-          onRegisterAlta={(c) => setAltaFor(c)}
+          onConvert={(c) => setConvertFor(c)}
           onChanged={() => router.refresh()}
         />
       )}
       {convertFor && <ConvertDialog leadId={convertFor.lead_id} onClose={() => setConvertFor(null)} onDone={done} />}
-      {altaFor && (
-        <AltaDialog cardId={altaFor.id} name={altaFor.name} defaultAmount={altaDefault} onClose={() => setAltaFor(null)} onDone={done} />
-      )}
     </div>
   );
 }

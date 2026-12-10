@@ -21,7 +21,7 @@ import { AnimatePresence, LayoutGroup, MotionConfig, motion, type Transition } f
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { convertCta } from "@/lib/socios/convert-cta";
-import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
+import { SendToOnboardingButton } from "@/components/admin/incorporacion/send-button";
 import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
@@ -40,6 +40,7 @@ import {
 import {
   getConversationMessages,
   markConversationRead,
+  reactToMessage,
   sendReply,
   type Message,
 } from "@/app/admin/actions";
@@ -92,6 +93,13 @@ function chan(c: string) {
 }
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Cada cuánto se buscan mensajes nuevos en el chat abierto (solo con la pestaña visible). */
+const MESSAGES_POLL_MS = 5_000;
+
+/** Huella del hilo: cambia con un mensaje nuevo o con una reacción de la persona. */
+const threadSignature = (m: Message[]): string => `${m.at(-1)?.id ?? ""}|${m.map((x) => x.reaction_in ?? "").join("")}`;
+
+const REACTION_CHOICES = ["❤️", "👍"] as const;
 const fmtTime = new Intl.DateTimeFormat("es-AR", {
   hour: "2-digit",
   minute: "2-digit",
@@ -706,7 +714,6 @@ function Thread({
   }
   const [error, setError] = useState<string | null>(null);
   const [assignedTo, setAssignedTo] = useState(conversation.assigned_to ?? "");
-  const [convertOpen, setConvertOpen] = useState(false);
   const cta = convertCta(conversation);
   const [sending, startSend] = useTransition();
   const [claiming, startAssign] = useTransition();
@@ -730,6 +737,7 @@ function Thread({
     });
   }
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<Message[]>([]);
 
   const meta = chan(conversation.channel);
   const Icon = meta.icon;
@@ -742,22 +750,61 @@ function Thread({
           WINDOW_MS),
   );
 
+  // Último mensaje conocido del hilo abierto (para detectar los que llegan mientras está abierto).
+  const lastKnown = useRef<string | null>(null);
+  // ¿La persona estaba mirando el final del chat? Si subió a leer algo anterior, un mensaje nuevo no la arrastra.
+  const stickToBottom = useRef(true);
+
   useEffect(() => {
     let alive = true;
+    lastKnown.current = null;
     getConversationMessages(conversation.id).then((m) => {
       if (!alive) return;
       setMessages(m);
       setInitialCount(m.length);
       setLoading(false);
+      lastKnown.current = threadSignature(m);
     });
     markConversationRead(conversation.id);
+
+    // Tiempo casi real: mientras el hilo está abierto y la pestaña visible, se revisan los mensajes nuevos cada pocos
+    // segundos. Antes solo se leían al abrir: el badge subía pero el chat quedaba viejo hasta recargar.
+    async function refreshMessages() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const m = await getConversationMessages(conversation.id);
+        if (!alive || lastKnown.current === null) return; // todavía no terminó la carga inicial
+        const last = threadSignature(m);
+        if (last === lastKnown.current) return;
+        const nuevosEntrantes = m.some((x) => x.direction === "in" && !messagesRef.current.some((y) => y.id === x.id));
+        lastKnown.current = last;
+        setMessages(m);
+        if (nuevosEntrantes) {
+          void markConversationRead(conversation.id); // lo está viendo: no queda como «sin leer»
+          router.refresh(); // vista previa y orden de la lista
+        }
+      } catch {
+        // Sin red o sesión vencida: se reintenta en el próximo ciclo.
+      }
+    }
+    const t = setInterval(refreshMessages, MESSAGES_POLL_MS);
+    const onVisible = () => void refreshMessages();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversation.id]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // Al llegar mensajes (o enviar uno) baja al final, salvo que la persona haya subido a leer algo anterior.
+  useEffect(() => {
+    if (loading || stickToBottom.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, loading]);
 
   function send() {
@@ -776,6 +823,7 @@ function Thread({
         );
         return;
       }
+      stickToBottom.current = true; // al enviar siempre se baja al final
       setMessages((prev) => [
         ...prev,
         {
@@ -789,6 +837,24 @@ function Thread({
         },
       ]);
       setText("");
+    });
+  }
+
+  /** 👍/❤️ a un mensaje de la persona (tocar la misma reacción otra vez la quita). Se ve al instante; si falla, vuelve atrás. */
+  function react(m: Message, emoji: string) {
+    const next = m.reaction_out === emoji ? null : emoji;
+    const set = (value: string | null | undefined) =>
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, reaction_out: value } : x)));
+    setError(null);
+    set(next);
+    void reactToMessage(m.id, next).then((res) => {
+      if (res.ok) return;
+      set(m.reaction_out ?? null);
+      setError(
+        res.error === "ventana_24h"
+          ? "Pasaron más de 24 h desde el último mensaje del contacto: ya no se puede reaccionar en WhatsApp."
+          : (res.error ?? "No se pudo enviar la reacción."),
+      );
     });
   }
 
@@ -901,13 +967,7 @@ function Thread({
         </div>
         <HandledBadge c={conversation} />
         {cta.kind === "convert" ? (
-          <button
-            type="button"
-            onClick={() => setConvertOpen(true)}
-            className="ml-auto rounded-md border border-neutral-300 px-2 py-1 text-xs"
-          >
-            Convertir a socio
-          </button>
+          <SendToOnboardingButton leadId={cta.leadId} />
         ) : cta.kind === "view" ? (
           <Link
             href={`/admin/socios/${cta.memberId}`}
@@ -1068,7 +1128,14 @@ function Thread({
         </div>
       ) : null}
 
-      <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-4">
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+        }}
+        className="flex-1 space-y-2 overflow-y-auto p-4"
+      >
         {loading ? (
           <ChatSkeleton />
         ) : messages.length === 0 ? (
@@ -1078,6 +1145,7 @@ function Thread({
         ) : (
           messages.map((m, idx) => {
             const out = m.direction === "out";
+            const chip = out ? m.reaction_in : m.reaction_out;
             // Solo animan los del final al abrir y los que llegan después; nunca se re-animan.
             const stagger = messageStagger(idx, initialCount);
             return (
@@ -1090,10 +1158,31 @@ function Thread({
                   stagger !== null && (out ? "tgg-bubble-in-out" : "tgg-bubble-in"),
                 )}
               >
+                <div className={cn("group/msg relative flex max-w-[75%] items-center gap-1", out ? "flex-row" : "flex-row-reverse")}>
+                {!out && m.reactable ? (
+                  <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100">
+                    {REACTION_CHOICES.map((e) => (
+                      <button
+                        key={e}
+                        type="button"
+                        onClick={() => react(m, e)}
+                        aria-label={m.reaction_out === e ? `Quitar ${e}` : `Reaccionar con ${e}`}
+                        aria-pressed={m.reaction_out === e}
+                        className={cn(
+                          "grid size-6 place-items-center rounded-full text-xs hover:bg-neutral-200",
+                          m.reaction_out === e && "bg-neutral-200",
+                        )}
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <div
                   className={cn(
-                    "max-w-[75%] rounded-2xl px-3 py-2 text-sm",
+                    "relative rounded-2xl px-3 py-2 text-sm",
                     out ? "bg-neutral-900 text-white" : "bg-neutral-100",
+                    chip && "mb-2",
                   )}
                 >
                   {m.text ? (
@@ -1109,6 +1198,18 @@ function Thread({
                   >
                     {fmtTime.format(new Date(m.created_at))}
                   </span>
+                  {chip ? (
+                    <span
+                      title={out ? "Reacción de la persona" : "Tu reacción"}
+                      className={cn(
+                        "absolute -bottom-3 rounded-full border border-neutral-200 bg-white px-1.5 text-xs leading-5 shadow-sm",
+                        out ? "left-2" : "right-2",
+                      )}
+                    >
+                      {chip}
+                    </span>
+                  ) : null}
+                </div>
                 </div>
               </div>
             );
@@ -1180,9 +1281,6 @@ function Thread({
             onDeleted();
           }}
         />
-      ) : null}
-      {convertOpen && cta.kind === "convert" ? (
-        <ConvertDialog leadId={cta.leadId} onClose={() => setConvertOpen(false)} />
       ) : null}
     </div>
   );

@@ -123,3 +123,39 @@ export async function sendMessage(
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+/** Reacciones que ofrece la bandeja. En Instagram el corazón es el nombre `love`; el resto se manda como emoji. */
+export const REACTIONS = ["❤️", "👍"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+// Reacciona (emoji) o quita la reacción (emoji null) a un mensaje que la persona nos mandó.
+// WhatsApp: solo dentro de las 24 h. Messenger ya no se usa.
+export async function sendReaction(
+  creds: MetaCreds,
+  channel: Channel,
+  recipientExternalId: string,
+  targetMessageId: string,
+  emoji: Reaction | null,
+  signal?: AbortSignal,
+): Promise<SendResult> {
+  if (channel === "whatsapp") {
+    if (!creds.phoneNumberId) return { ok: false, error: "Falta el número de WhatsApp de la integración" };
+    return graph(creds, `${creds.phoneNumberId}/messages`, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: normalizeWaRecipient(recipientExternalId),
+      type: "reaction",
+      // emoji vacío = quitar la reacción
+      reaction: { message_id: targetMessageId, emoji: emoji ?? "" },
+    }, signal);
+  }
+  if (channel === "instagram") {
+    if (!creds.igUserId) return { ok: false, error: "Falta la cuenta de Instagram de la integración" };
+    return graph(creds, `${creds.igUserId}/messages`, {
+      recipient: { id: recipientExternalId },
+      sender_action: emoji ? "react" : "unreact",
+      payload: emoji ? { message_id: targetMessageId, reaction: emoji === "❤️" ? "love" : emoji } : { message_id: targetMessageId },
+    }, signal);
+  }
+  return { ok: false, error: "Canal no soportado." };
+}

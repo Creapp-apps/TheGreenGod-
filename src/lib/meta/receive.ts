@@ -1,4 +1,4 @@
-import { recordInbound } from "./inbox";
+import { recordInbound, recordReaction } from "./inbox";
 import { fetchIgProfile } from "./ig-profile";
 import { getTenantDb } from "@/lib/tenant/db";
 import { parseWhatsAppMessage } from "./whatsapp-inbound";
@@ -60,11 +60,21 @@ export async function handleEvent(tenantId: string, creds: MetaCreds, payload: a
   return [];
 }
 
+// Nombres de reacción de Instagram cuando el evento no trae el emoji.
+const IG_REACTION_EMOJI: Record<string, string> = { love: "❤️", like: "👍", haha: "😆", wow: "😮", sad: "😢", angry: "😡" };
+
 // Instagram + Messenger comparten el array entry[].messaging[].
 async function handleMessaging(tenantId: string, creds: MetaCreds, payload: any, channel: Channel, opts?: HandleEventOpts): Promise<DeferredBot[]> {
   const deferred: DeferredBot[] = [];
   for (const entry of payload.entry ?? []) {
     for (const ev of entry.messaging ?? []) {
+      // Reacción de la persona a un mensaje nuestro: se anota en ese mensaje y no se trata como un mensaje nuevo.
+      if (ev.reaction && !ev.message) {
+        const r = ev.reaction;
+        const emoji = r.action === "unreact" ? null : (r.emoji ?? IG_REACTION_EMOJI[r.reaction as string] ?? null);
+        await recordReaction(tenantId, String(r.mid ?? ""), emoji);
+        continue;
+      }
       const m = ev.message;
       if (!m || m.is_echo) continue; // ignorar nuestros propios ecos
       const senderId = ev.sender?.id;
@@ -119,6 +129,12 @@ async function handleWhatsApp(tenantId: string, payload: any, opts?: HandleEvent
         const at = msg.timestamp
           ? new Date(Number(msg.timestamp) * 1000)
           : new Date();
+
+        // Reacción de la persona a un mensaje nuestro: se anota en ese mensaje; no es un mensaje nuevo ni lo ve el bot.
+        if (msg.type === "reaction") {
+          await recordReaction(tenantId, String(msg.reaction?.message_id ?? ""), msg.reaction?.emoji || null);
+          continue;
+        }
 
         const { text, interactiveId, mediaType } = parseWhatsAppMessage(msg);
 

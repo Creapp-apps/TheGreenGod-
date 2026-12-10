@@ -81,7 +81,7 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   return null;
 }
 
-export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "medico" | "confianza" | "datos";
+export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos";
 
 /**
  * Temas del FAQ por palabras clave (sobre texto normalizado: sin tildes, minúsculas, sin puntuación; sin LLM).
@@ -95,8 +95,9 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
     /\b(mis datos|datos personales|datos sensibles|privacidad|confidencial\w*|proteccion de datos|ley 25326|25 326|25326|que (hacen|hacen ustedes) con mis datos|mi informacion|seguridad de mis datos|dar mi dni|compartir mi dni|politica de privacidad|consentimiento)\b/,
   ],
   [
-    "confianza",
-    /\b(estafa\w*|estafador\w*|chanta\w*|trucho\w*|fraude\w*|fraudulent\w*|enga(n|ñ)\w*|timo|truchada|apocrif\w*|son (de fiar|reales|serios|legitimos|confiables|seguros)|es (de fiar|real|serio|legitimo|confiable|seguro)|de fiar|fiable\w*|confiable\w*|confianza|legitim\w*|seriedad|garantia\w*|respaldo|personeria|inscripta|inscripto|existen? de verdad|en serio|verificar|comprobar|referencias|opiniones|reputacion|recomiendan|como se que|como (puedo )?saber que (son|es)|tienen (pagina|web|redes)|quienes son|quienes sois|quien esta atras|quien los maneja|a nombre de quien|cuit)\b/,
+    // Cómo funciona la cuota/dispensa (metodología de la ONG). «Cuánto cuesta / cuánto es la cuota» sigue siendo costo.
+    "cuota",
+    /\b(dispensa\w*|metodologia|como (funciona|es|se maneja|se calcula|se aplica) (la |el |lo de la |lo de )?(cuota\w*|membresia\w*|mensualidad\w*|abono)|que (incluye|cubre|comprende) (la |el )?(cuota\w*|membresia\w*|mensualidad\w*)|cuota\w* mensual\w* y)\b/,
   ],
   [
     "costo",
@@ -109,10 +110,6 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   [
     "turno",
     /\b(turno\w*|agendar\w*|agenda|reservar|reserva|reservas|cita|citas|pedir hora|sacar hora|horario\w* disponible\w*|disponibilidad|cuando puedo ir|videollamada|consulta online|consulta virtual|teleconsulta|presencial|atienden (hoy|manana|sabado|domingo)|dias y horarios|dias de atencion|reprogramar\w*|cancelar (el |mi )?turno|cambiar (el |mi )?turno)\b/,
-  ],
-  [
-    "medico",
-    /\b(medico\w*|doctor\w*|dr|dra|drs|profesional\w*|especialista\w*|matricula\w*|refeps|quien (me )?atiende\w*|quienes atienden|quien atiende|con quien|psiquiatra|clinico|neurologo|prescri\w*|receta\w*|indicacion medica|certificado medico|historia clinica)\b/,
   ],
   [
     // Pedidos de alta/trámite explícitos: antes que la explicación del REPROCANN.
@@ -141,9 +138,6 @@ export function matchTopic(text: string): TopicId | null {
 const QUESTION_START =
   /^(quiero|queria|quisiera|quisiese|necesito|necesitaba|necesitaria|me gustaria|me encantaria|antes (de|que)|primero|me interesa|busco|puedo|podes|podria|podrian|pueden|me (podes|podrias|pueden|podrian|dicen|decis|pasas|pasan|explicas|explican|interesa|gustaria)|pasame|pasenme|decime|decime|avisame|cuanto|cuanta|cuantos|cuantas|como|que|cual|cuales|cuando|donde|adonde|hay|tienen|tiene|hacen|hace|es|son|era|saber|info|informacion|consulta|consultar|una pregunta|una consulta|tengo (una )?(duda|pregunta|consulta)|disculpa|disculpen|perdon|perdone|alguien|ustedes|aceptan|trabajan|atienden)\b/;
 
-/** Pasos donde un tema «médico» es un dato legítimo (nombre y matrícula del médico tratante): no se desvía. */
-const MEDICO_DATA_STEPS = new Set<string>(["a_medico", "a_matricula"]);
-
 /**
  * ¿El texto es una pregunta sobre un tema del FAQ, escrita donde el bot esperaba un dato (nombre, DNI...)?
  * Exige forma de pregunta (signo o arranque típico) y un tema que no sea la asociación: «socio»/«inscribir»
@@ -157,7 +151,6 @@ export function matchQuestionTopic(text: string, state?: string): TopicId | null
   // «Antes de enviar mis datos, ¿hay cuota?»: en la lista de datos «mis datos» es parte de la frase, no el tema.
   if (t === "datos" && state === "a_datos") t = matchTopic(text.replace(/\b(mis )?datos\b/gi, " ")) ?? t;
   if (!t || t === "asociarme") return null;
-  if (t === "medico" && state && MEDICO_DATA_STEPS.has(state)) return null;
   return t;
 }
 

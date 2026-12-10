@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const sendText = vi.hoisted(() => vi.fn());
 const recordOutbound = vi.hoisted(() => vi.fn());
+const sendReaction = vi.hoisted(() => vi.fn());
 const updates = vi.hoisted(() => [] as Record<string, unknown>[]);
 const state = vi.hoisted(() => ({
   conv: null as Record<string, unknown> | null,
@@ -15,7 +16,7 @@ const CB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
 const scoped = vi.hoisted(() => ({ fake: null as unknown, ids: [] as string[] }));
 const requirePermission = vi.hoisted(() => vi.fn(async () => ({ tenantId: "11111111-1111-4111-8111-111111111111" })));
 vi.mock("@/lib/auth/roles", () => ({ requirePermission }));
-vi.mock("@/lib/meta/send-for-tenant", () => ({ sendTextForTenant: sendText }));
+vi.mock("@/lib/meta/send-for-tenant", () => ({ sendTextForTenant: sendText, sendReactionForTenant: sendReaction }));
 vi.mock("@/lib/meta/inbox", () => ({ recordOutbound }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("server-only", () => ({}));
@@ -40,7 +41,7 @@ const memDb = () => ({
 
 import { assertAllScoped } from "@/lib/tenant/testing/instrumented";
 import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
-import { assignConversation, sendReply, getConversationMessages, markConversationRead } from "./actions";
+import { assignConversation, sendReply, getConversationMessages, markConversationRead, reactToMessage } from "./actions";
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -225,5 +226,62 @@ describe("aislamiento por ONG (getTenantDb real sobre fetch simulado)", () => {
     expect(f.requests.map((r) => r.method)).toEqual(["GET", "PATCH"]);
     assertAllScoped(f.requests, A);
     expect(JSON.stringify(f.requests)).not.toContain(B);
+  });
+});
+
+describe("reactToMessage", () => {
+  const M1 = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+  const setup = (msg: Record<string, unknown> | null, conv: Record<string, unknown> | null) => {
+    const f = fakeRestTenantDb(A, (table, method) => {
+      if (method !== "GET") return [];
+      if (table === "messages") return msg ? [msg] : [];
+      if (table === "conversations") return conv ? [conv] : [];
+      return [];
+    });
+    scoped.fake = f.db;
+    return f;
+  };
+  const inMsg = { id: M1, conversation_id: C1, direction: "in", external_id: "wamid.IN" };
+  const waConv = (h: number) => ({ id: C1, channel: "whatsapp", external_id: "549115", last_inbound_at: hoursAgo(h) });
+
+  beforeEach(() => sendReaction.mockReset().mockResolvedValue({ ok: true, messageId: "r1" }));
+
+  test("reacciona con el ID de Meta del mensaje y guarda la reacción", async () => {
+    const f = setup(inMsg, waConv(1));
+    expect(await reactToMessage(M1, "👍")).toEqual({ ok: true });
+    expect(sendReaction).toHaveBeenCalledWith(A, "whatsapp", "549115", "wamid.IN", "👍");
+    expect(f.requests.some((r) => r.method === "PATCH")).toBe(true);
+    assertAllScoped(f.requests, A);
+  });
+
+  test("emoji null quita la reacción", async () => {
+    setup(inMsg, waConv(1));
+    expect(await reactToMessage(M1, null)).toEqual({ ok: true });
+    expect(sendReaction).toHaveBeenCalledWith(A, "whatsapp", "549115", "wamid.IN", null);
+  });
+
+  test("WhatsApp fuera de 24 h: no se manda nada", async () => {
+    setup(inMsg, waConv(25));
+    expect(await reactToMessage(M1, "❤️")).toEqual({ ok: false, error: "ventana_24h" });
+    expect(sendReaction).not.toHaveBeenCalled();
+  });
+
+  test("emoji no ofrecido, mensaje nuestro o inexistente: no_encontrado / rechazo sin enviar", async () => {
+    setup(inMsg, waConv(1));
+    expect((await reactToMessage(M1, "💩")).ok).toBe(false);
+    setup({ ...inMsg, direction: "out" }, waConv(1));
+    expect(await reactToMessage(M1, "👍")).toEqual({ ok: false, error: "no_encontrado" });
+    setup(null, null);
+    expect(await reactToMessage(M1, "👍")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(await reactToMessage("no-uuid", "👍")).toEqual({ ok: false, error: "no_encontrado" });
+    expect(sendReaction).not.toHaveBeenCalled();
+  });
+
+  test("si Meta rechaza, devuelve error y no guarda la reacción", async () => {
+    sendReaction.mockResolvedValue({ ok: false, error: "x" });
+    const f = setup(inMsg, { id: C1, channel: "instagram", external_id: "ig", last_inbound_at: null });
+    const res = await reactToMessage(M1, "👍");
+    expect(res.ok).toBe(false);
+    expect(f.requests.some((r) => r.method === "PATCH")).toBe(false);
   });
 });

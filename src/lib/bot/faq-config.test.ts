@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLAN, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import {
-  costoAnswer, confianzaAnswer, countMissingBotFaq, CONFIANZA_DEFAULT, BOT_FAQ_EXTRA_LIMITS, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, medicoAnswer, parseBotFaq, parseBotFaqExtra, validateBotFaqExtra, type DoctorRow,
+  costoAnswer, cuotaAnswer, countMissingBotFaq, BOT_FAQ_EXTRA_LIMITS, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, parseBotFaq, parseBotFaqExtra, validateBotFaqExtra, type DoctorRow,
 } from "./faq-config";
 
 const doc = (o: Partial<DoctorRow> = {}): DoctorRow => ({
@@ -48,23 +48,26 @@ describe("costoAnswer", () => {
   });
 });
 
-describe("medicoAnswer", () => {
-  it("muestra solo nombre, especialidad, matrícula y REFEPS", () => {
-    const a = medicoAnswer([doc({ fee_amount: 90000, ...({ dni: "123", phone: "5555", email: "a@b.c" } as object) })])!.join("\n");
-    expect(a).toContain("Dra. Ana Pérez — Clínica médica · Mat. MN 123 · REFEPS R-77");
-    for (const leak of ["90000", "5555", "dni", "a@b.c"]) expect(a).not.toContain(leak);
-  });
-  it("sin médicos: undefined", () => expect(medicoAnswer([])).toBeUndefined());
+describe("DOCTOR_PUBLIC_COLUMNS", () => {
   it("la lectura de doctors es una lista blanca sin datos personales", () => {
     const cols = DOCTOR_PUBLIC_COLUMNS.split(",");
     for (const bad of ["dni", "cuit", "email", "phone", "birth_date", "address", "documents", "bio", "notes"]) expect(cols).not.toContain(bad);
   });
 });
 
-describe("confianzaAnswer", () => {
-  it("texto de la ONG o el genérico", () => {
-    expect(confianzaAnswer({ ...EMPTY_BOT_FAQ, confianza: "Uno.\n\nDos." })).toEqual(["Uno.", "Dos."]);
-    expect(confianzaAnswer(EMPTY_BOT_FAQ)).toBe(CONFIANZA_DEFAULT);
+describe("cuotaAnswer (¿Cómo funciona la cuota mensual y la dispensa?)", () => {
+  const costo = ["El trámite ante el Estado es gratuito."];
+  it("usa el texto de «Cuota y dispensa» y reemplaza {{cuota}} por el valor cargado", () => {
+    const cfg = { ...EMPTY_BOT_FAQ, cuota: "$40.000", dispensa: "La cuota es de {{cuota}}.\n\nEsos {{cuota}} cubren 4 gramos." };
+    expect(cuotaAnswer(cfg, undefined, costo)).toEqual(["La cuota es de $40.000.", "Esos $40.000 cubren 4 gramos."]);
+  });
+  it("sin cuota cargada usa la expensa del plan; sin ninguna, «la cuota»", () => {
+    const cfg = { ...EMPTY_BOT_FAQ, dispensa: "Son {{cuota}}." };
+    expect(cuotaAnswer(cfg, { expensa_monto: 25000 } as never, costo)![0]).toMatch(/25\.000/);
+    expect(cuotaAnswer(cfg, undefined, costo)).toEqual(["Son la cuota."]);
+  });
+  it("sin texto cargado responde como «¿Cuánto cuesta?»", () => {
+    expect(cuotaAnswer(EMPTY_BOT_FAQ, undefined, costo)).toBe(costo);
   });
 });
 

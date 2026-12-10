@@ -1032,7 +1032,7 @@ describe("consultas: flujo del paciente", () => {
   test("Consultas -> tema -> Ver más temas -> Otra consulta termina en handoff con el equipo a cargo", async () => {
     await runBot(TID, "c1", null, "consultas");
     expect(botState().state).toBe("consultas");
-    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(10);
+    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(9);
     await runBot(TID, "c1", null, "tema:costo");
     expect(botState().state).toBe("consulta_tema");
     await runBot(TID, "c1", null, "mas_temas");
@@ -1067,13 +1067,11 @@ describe("consultas: flujo del paciente", () => {
     expect(sentText()).toContain("Consulta médica: $70.000");
   });
 
-  test("¿Quién me atiende? lista solo nombre, especialidad, matrícula y REFEPS", async () => {
+  test("Cuota mensual y dispensa: responde el texto cargado en Ajustes con {{cuota}} reemplazado", async () => {
     enConsultas();
-    db.tables.doctors = [ana];
-    await runBot(TID, "c1", null, "tema:medico");
-    const txt = sentText();
-    expect(txt).toContain("Dra. Ana — Clínica · Mat. MN 1 · REFEPS R-1");
-    for (const leak of ["999", "1155", "x@y.z", "70.000"]) expect(txt).not.toContain(leak);
+    db.tables.business_settings = [{ key: "bot_faq", value: { cuota: "$40.000", dispensa: "La cuota mensual es de {{cuota}} y corresponde a una dispensa mínima de 10 gramos." } }];
+    await runBot(TID, "c1", null, "tema:cuota");
+    expect(sentText()).toContain("La cuota mensual es de $40.000 y corresponde a una dispensa mínima de 10 gramos.");
   });
 
   test("botón viejo otra_consulta de la bienvenida abre la lista de temas (no deriva)", async () => {
@@ -1135,8 +1133,8 @@ describe("consultas: flujo del paciente", () => {
 
   test("texto libre en la lista pasa por el NLU acotado con las filas como opciones", async () => {
     seedConv({ bot_state: session({ state: "consultas" }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "tema:medico" });
-    await runBot(TID, "c1", "quien me atiende");
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tema:cuota" });
+    await runBot(TID, "c1", "como funciona la cuota");
     expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toContain("tema:costo");
     expect(botState().state).toBe("consulta_tema");
   });

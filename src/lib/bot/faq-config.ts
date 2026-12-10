@@ -68,7 +68,7 @@ export type DoctorRow = {
 };
 
 /** Respuestas ya resueltas (una lista de párrafos por tema) que pisan las del chat web. */
-export type ResolvedFaq = { costo?: string[]; medico?: string[]; confianza?: string[]; extras?: BotFaqExtra[]; plazo?: string };
+export type ResolvedFaq = { costo?: string[]; cuota?: string[]; extras?: BotFaqExtra[]; plazo?: string };
 
 const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ");
 
@@ -181,33 +181,26 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
   if (lines.length > 0) out.push(`Valores de {{ong.name}}:\n${lines.join("\n")}`);
   if (!cfg.gestion_cobra) out.push(gestionGratisText(cfg.consulta));
   if (descuento) out.push(DESCUENTO_TEXTO);
-  if (cfg.dispensa) {
-    const cuota = cfg.cuota || (plan?.expensa_monto != null ? formatArs(plan.expensa_monto) : "");
-    out.push(...paragraphs(cfg.dispensa.replace(/\{\{\s*cuota\s*\}\}/gi, cuota || "la cuota")));
-  }
+  if (cfg.dispensa) out.push(...dispensaParagraphs(cfg, plan));
   if (cfg.valores) out.push(...paragraphs(cfg.valores));
   return out;
 }
 
-/** «¿Quién me atiende?»: solo nombre, matrícula, especialidad y REFEPS. */
-export function medicoAnswer(doctors: DoctorRow[]): string[] | undefined {
-  if (doctors.length === 0) return undefined;
-  const rows = doctors.slice(0, 8).map((d) => {
-    const bits = [d.especialidad, d.matricula ? `Mat. ${d.matricula}` : null, d.refeps ? `REFEPS ${d.refeps}` : null].filter(Boolean);
-    return `• ${d.full_name}${bits.length ? ` — ${bits.join(" · ")}` : ""}`;
-  });
-  return ["Te atienden profesionales médicos inscriptos en el REFEPS (Registro Federal de Profesionales de la Salud):", rows.join("\n")];
+/** Texto de «Cuota y dispensa» con {{cuota}} reemplazado por el valor cargado (o el de la expensa del plan). */
+function dispensaParagraphs(cfg: BotFaqConfig, plan: IncorporacionPlan | undefined): string[] {
+  const cuota = cfg.cuota || (plan?.expensa_monto != null ? formatArs(plan.expensa_monto) : "");
+  return paragraphs(cfg.dispensa!.replace(/\{\{\s*cuota\s*\}\}/gi, cuota || "la cuota"));
 }
 
-export const CONFIANZA_DEFAULT: string[] = [
-  "Somos {{ong.name}}, una organización sin fines de lucro. Los profesionales que te atienden están inscriptos en el REFEPS.",
-  "Si querés verificar algo antes de avanzar, tocá ✍️ Otra consulta y te responde una persona del equipo.",
-];
-
-export function confianzaAnswer(cfg: BotFaqConfig): string[] {
-  return cfg.confianza ? paragraphs(cfg.confianza) : CONFIANZA_DEFAULT;
+/**
+ * «¿Cómo funciona la cuota mensual y la dispensa?»: el texto que la ONG cargó en «Cuota y dispensa»
+ * (con {{cuota}} reemplazado por el valor de la cuota). Sin texto cargado, responde como «¿Cuánto cuesta?».
+ */
+export function cuotaAnswer(cfg: BotFaqConfig, plan: IncorporacionPlan | undefined, costo: string[] | undefined): string[] | undefined {
+  return cfg.dispensa ? dispensaParagraphs(cfg, plan) : costo;
 }
 
 export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[]): ResolvedFaq {
-  return { costo: costoAnswer(cfg, doctors, plan), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
+  const costo = costoAnswer(cfg, doctors, plan);
+  return { costo, cuota: cuotaAnswer(cfg, plan, costo), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
 }

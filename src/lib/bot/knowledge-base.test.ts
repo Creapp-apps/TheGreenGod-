@@ -21,7 +21,7 @@ describe("buildKnowledgeBase", () => {
   });
   it("omite bloques enteros si no entran", () => {
     const long = "x".repeat(2500);
-    const b = buildKnowledgeBase({ costo: [long], medico: [long], confianza: [long] }, ONG);
+    const b = buildKnowledgeBase({ costo: [long], cuota: [long], plazo: long }, ONG);
     expect(b.length).toBeLessThanOrEqual(BASE_MAX_CHARS);
     // los bloques que no entran se omiten completos, no se cortan: o está el texto entero o no está
     expect((b.match(/x{2500}/g) ?? []).length).toBeLessThan(3);
