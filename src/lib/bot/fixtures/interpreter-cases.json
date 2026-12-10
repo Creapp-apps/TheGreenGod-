@@ -658,5 +658,142 @@
     "expect": {
       "kind": "info"
     }
+  },
+  {
+    "id": "acomp-artritis-estado",
+    "state": "asoc_estado",
+    "text": "Tengo artritis",
+    "options": [
+      {
+        "id": "activo",
+        "label": "Lo tengo activo"
+      },
+      {
+        "id": "inactivo",
+        "label": "No lo tengo activo"
+      }
+    ],
+    "topics": false,
+    "expect": {
+      "kind": "fuera_de_tema"
+    }
+  },
+  {
+    "id": "acomp-artritis-consent",
+    "state": "consentimiento",
+    "text": "Tengo artritis",
+    "options": [
+      {
+        "id": "acepto",
+        "label": "Acepto"
+      },
+      {
+        "id": "no_acepto",
+        "label": "No acepto"
+      }
+    ],
+    "topics": false,
+    "expect": {
+      "kind": "fuera_de_tema"
+    }
+  },
+  {
+    "id": "acomp-no-duermo",
+    "state": "consentimiento",
+    "text": "Y no puedo dormir bien",
+    "options": [
+      {
+        "id": "acepto",
+        "label": "Acepto"
+      },
+      {
+        "id": "no_acepto",
+        "label": "No acepto"
+      }
+    ],
+    "topics": false,
+    "expect": {
+      "kind": "fuera_de_tema"
+    }
+  },
+  {
+    "id": "acomp-me-dijeron",
+    "state": "consentimiento",
+    "text": "Me dijeron que me iba a ser bien",
+    "options": [
+      {
+        "id": "acepto",
+        "label": "Acepto"
+      },
+      {
+        "id": "no_acepto",
+        "label": "No acepto"
+      }
+    ],
+    "topics": false,
+    "expect": {
+      "kind": "fuera_de_tema"
+    }
+  },
+  {
+    "id": "acomp-menu-dolencia",
+    "state": "menu",
+    "text": "hace años que sufro de dolores crónicos",
+    "options": [
+      {
+        "id": "asociarme",
+        "label": "🤝 Quiero asociarme"
+      },
+      {
+        "id": "consultas",
+        "label": "💬 Consultas"
+      },
+      {
+        "id": "guias",
+        "label": "📚 Guías/Tutoriales"
+      }
+    ],
+    "topics": true,
+    "expect": {
+      "kind": "fuera_de_tema"
+    }
+  },
+  {
+    "id": "medica-dosis",
+    "state": "consentimiento",
+    "text": "cuántas gotas me tengo que tomar para el dolor?",
+    "options": [
+      {
+        "id": "acepto",
+        "label": "Acepto"
+      },
+      {
+        "id": "no_acepto",
+        "label": "No acepto"
+      }
+    ],
+    "topics": false,
+    "expect": {
+      "kind": "humano"
+    }
+  },
+  {
+    "id": "persona-consent",
+    "state": "consentimiento",
+    "text": "mejor quiero hablar con alguien del equipo",
+    "options": [
+      {
+        "id": "acepto",
+        "label": "Acepto"
+      },
+      {
+        "id": "no_acepto",
+        "label": "No acepto"
+      }
+    ],
+    "topics": false,
+    "expect": {
+      "kind": "humano"
+    }
   }
 ]
