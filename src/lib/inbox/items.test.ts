@@ -92,3 +92,10 @@ describe("itemAssignedTo", () => {
     expect(itemAssignedTo(leadToItem(lead({ assignee: { id: "u2", full_name: "A" } })))).toBe("u2");
   });
 });
+
+describe("destacados", () => {
+  it("starred_at pasa al ítem (null si la fila no lo trae)", () => {
+    expect(conversationToItem(conv({ starred_at: "2026-01-02T11:00:00.000Z" })).starred_at).toBe("2026-01-02T11:00:00.000Z");
+    expect(conversationToItem(conv()).starred_at).toBeNull();
+  });
+});

@@ -73,10 +73,10 @@ describe("asociación: camino feliz", () => {
     expect(ASOC_STEPS.map((s) => s.state)).toEqual(ANSWERS.map(([s]) => s));
   });
 
-  test("consentimiento acepto (asociación) envía el prompt de a_nombre", () => {
+  test("consentimiento acepto (asociación) envía la lista de datos en un solo mensaje", () => {
     const o = advance(sess("consentimiento", { consent: false, answers: { flujo: "asociacion" } }), { kind: "option", optionId: "acepto" }, wa);
-    expect(o.session.state).toBe("a_nombre");
-    expect(o.out).toEqual([nodeMessage("a_nombre", "whatsapp")]);
+    expect(o.session.state).toBe("a_datos");
+    expect(o.out).toEqual([nodeMessage("a_datos", "whatsapp")]);
   });
 });
 
@@ -372,9 +372,7 @@ describe("toMenu", () => {
 
 describe("asociación: nombre completo en un solo paso", () => {
   test("el prompt de a_nombre pide el nombre completo y conserva la intro", () => {
-    expect(COPY.asoc.prompts.a_nombre).toBe(
-      "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\nPor favor, indicanos tu *nombre completo* 👤",
-    );
+    expect(COPY.asoc.prompts.a_nombre).toBe("✍️ Por favor, indicanos tu *nombre completo* 👤");
     expect(ASOC_STEPS.map((s) => s.state)).not.toContain("a_apellido");
   });
 

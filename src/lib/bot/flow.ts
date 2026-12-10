@@ -1,6 +1,7 @@
 import { NODES } from "@/lib/publico/chat-script";
 import { GUIAS, type Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
+import { plantilla } from "./datos-lista";
 import type { ResolvedFaq } from "./faq-config";
 import type { AsocStepId, BotNode, BotOption, BotStateId, StaticStateId } from "./flow.types";
 import { corregirMessage } from "./flows/asociacion";
@@ -206,6 +207,7 @@ const FIRMA_NODE: OutMessage = {
  */
 export function nodeMessage(id: BotStateId, channel: string): OutMessage {
   if (isStaticState(id)) return BOT_FLOW[id].message;
+  if (id === "a_datos") return { body: COPY.asoc.datos.intro + plantilla(asocStepsFor(channel)) + COPY.asoc.datos.pie };
   const step = asocStep(id);
   if (step) return { body: step.prompt };
   if (id === "a_resumen") return RESUMEN_NODE;

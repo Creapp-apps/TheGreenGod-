@@ -23,7 +23,9 @@ import { buildKnowledgeBase } from "./knowledge-base";
 import { mergeTemaRespuesta, planInterpretation, respuestaConEnlace, withBridge, type InterpretPlan } from "./interpreter-flow";
 import { confirmMessage, isStalePending, resolvePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
-import { asocStep, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
+import { asocStep, asocStepsFor, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
+import { aTextoConRotulos, plantilla, tieneRotulos } from "./datos-lista";
+import { extraerDatos } from "./datos-extractor";
 import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
@@ -36,6 +38,7 @@ import {
   freshSession,
   isMidFlow,
   esperaRespuesta,
+  pasosPendientes,
   toHandoff,
   welcomeOutcome,
   type BotEvent,
@@ -109,10 +112,11 @@ const BUTTON_STATES = new Set<BotStateId>([
 const TOPIC_STATES = new Set<BotStateId>(["menu", "consultas", "consulta_tema", "guias"]);
 
 /** Pasos donde el bot espera un dato libre: una pregunta del FAQ se responde sin perder el paso. El diagnóstico queda afuera (dato de salud). */
-const isDataStep = (s: BotStateId): boolean => (s.startsWith("a_") && asocStep(s) !== undefined && s !== "a_diagnostico") || ["t_nombre", "t_dni", "t_email", "t_telefono"].includes(s);
+const isDataStep = (s: BotStateId): boolean => ((s.startsWith("a_") && asocStep(s) !== undefined && s !== "a_diagnostico") || s === "a_datos") || ["t_nombre", "t_dni", "t_email", "t_telefono"].includes(s);
 
 /** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */
-const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", ...TURNO_KEYS];
+// `faltan`: ids de los pasos que aún faltan en la lista de datos (no sensible).
+const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", ...TURNO_KEYS];
 
 type Conv = {
   id: string;
@@ -411,7 +415,7 @@ async function runBotUnlocked(
       outcome = advance(freshSession(), g, { channel: conv.channel, siteBase });
     } else {
       // El diagnóstico no se persiste aunque la sesión haya vencido (misma regla que el camino normal).
-      healthText = stored.state === "a_diagnostico" && !!text && !optionId && !g;
+      healthText = (stored.state === "a_diagnostico" || stored.state === "a_datos") && !!text && !optionId && !g;
       const fresh = welcomeOutcome(conv.channel);
       outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
     }
@@ -439,7 +443,10 @@ async function runBotUnlocked(
   } else if (!optionId && text && prev.state === "menu" && isPing(text)) {
     // «Hola» o «ahora sí?» con el menú ya mostrado: no es una opción inválida ni suma reintento.
     outcome = { session: prev, out: [{ ...nodeMessage("menu", conv.channel), body: COPY.menuDeNuevo }], effects: [] };
-  } else if (!optionId && text && isDataStep(prev.state) && matchQuestionTopic(text, prev.state) && !detectGlobalIntent(text)) {
+  } else if (
+    !optionId && text && isDataStep(prev.state) && !(prev.state === "a_datos" && tieneRotulos(text, asocStepsFor(conv.channel))) &&
+    matchQuestionTopic(text, prev.state) && !detectGlobalIntent(text)
+  ) {
     // Pregunta del FAQ escrita donde se esperaba un dato («Quiero saber precios» en el nombre): se responde y se
     // repite la pregunta pendiente, sin guardarla como dato ni sumar reintento.
     const topic = matchQuestionTopic(text, prev.state)!;
@@ -492,6 +499,16 @@ async function runBotUnlocked(
       // consulta al intérprete, con dígitos/correos enmascarados, sin historial y nunca en salud ni confirmaciones.
       const global = detectGlobalIntent(text!);
       event = global ?? { kind: "text", text: text! };
+      // Lista de datos en texto libre (sin «Campo: valor»): el extractor la ordena; después pasa por los mismos validadores.
+      if (!global && prev.state === "a_datos" && !tieneRotulos(text!, asocStepsFor(conv.channel)) && (await interpOn())) {
+        const pend = pasosPendientes(prev, conv.channel);
+        const lineas = text!.split(/\r?\n/).filter((l) => l.trim()).length;
+        // Un dato suelto («2kWK…») o tantas líneas como pendientes se leen por orden sin IA.
+        if (pend.length > 1 && lineas !== pend.length && (text!.match(/\p{L}{2,}/gu)?.length ?? 0) >= 3) {
+          const campos = await extraerDatos(text!, asocStepsFor(conv.channel), tenantId);
+          if (campos) event = { kind: "text", text: aTextoConRotulos(campos) };
+        }
+      }
       const step = asocStep(prev.state);
       // Solo con al menos 2 palabras (texto enmascarado): un DNI/mail/teléfono mal tipeado conserva el error del validador.
       const palabras = maskSensitive(text!).match(/\p{L}{2,}/gu)?.length ?? 0;
@@ -516,7 +533,7 @@ async function runBotUnlocked(
     // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
     // Tras un cierre por inactividad desde el diagnóstico (estado fin), el primer texto libre es ese diagnóstico.
     healthText =
-      (prev.state === "a_diagnostico" || (prev.state === "fin" && closedFromFresh(prev, now()) === "a_diagnostico")) &&
+      (prev.state === "a_diagnostico" || prev.state === "a_datos" || (prev.state === "fin" && ["a_diagnostico", "a_datos"].includes(closedFromFresh(prev, now()) ?? ""))) &&
       event.kind === "text";
 
     // Respuestas por ONG (precios, médicos): solo se leen cuando el paciente elige un tema del FAQ.
@@ -575,8 +592,10 @@ async function runBotUnlocked(
   };
   const restartAsoc = async () => {
     if (conv.channel === "whatsapp") await saveDraftField(db, conv.id, "telefono", conv.external_id);
-    session = { ...session, state: "a_nombre", retries: 0 };
-    out.push({ body: COPY.asoc.reiniciar });
+    const answers = { ...session.answers };
+    delete answers.faltan;
+    session = { ...session, state: "a_datos", retries: 0, answers };
+    out.push({ body: `${COPY.asoc.reiniciar}\n\n${COPY.asoc.datos.faltan}${plantilla(asocStepsFor(conv.channel))}` });
   };
 
   // Privacidad: el diagnóstico queda solo en el borrador, fuera del historial del chat. Va antes de enviar y

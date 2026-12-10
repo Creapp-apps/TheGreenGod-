@@ -2,7 +2,8 @@
 // en el borrador (los ya cargados no se vuelven a pedir). El paso se reconstruye del borrador: al derivar, el estado pasa
 // a `handoff` y el paso en que estaba no se guarda.
 import { COPY } from "@/lib/bot/copy";
-import { asocStepsFor, nodeMessage, type AsocStep } from "@/lib/bot/flow";
+import { plantilla } from "@/lib/bot/datos-lista";
+import { asocStepsFor, type AsocStep } from "@/lib/bot/flow";
 import type { BotStateId } from "@/lib/bot/flow.types";
 import { buildResumen } from "@/lib/bot/flows/asociacion";
 import type { OutMessage } from "@/lib/bot/out-message";
@@ -15,24 +16,26 @@ const filled = (v: string | undefined) => typeof v === "string" && v.trim() !== 
 const stepDone = (step: AsocStep, draft: Draft): boolean =>
   step.state === "a_nombre" ? filled(draft.nombre) && filled(draft.apellido) : filled(draft[step.field]);
 
-/** Primer paso con datos faltantes; si no falta ninguno, el resumen. */
-export function resumeStep(draft: Draft, channel: string): BotStateId {
-  return asocStepsFor(channel).find((st) => !stepDone(st, draft))?.state ?? "a_resumen";
-}
+/** Pasos que todavía no tienen dato en el borrador. */
+export const pasosFaltantes = (draft: Draft, channel: string): AsocStep[] => asocStepsFor(channel).filter((st) => !stepDone(st, draft));
 
 /** Hay algo cargado que retomar. */
 export const hasDraftData = (draft: Draft | null | undefined): boolean => !!draft && Object.values(draft).some(filled);
 
 export type Resume = { state: BotStateId; messages: OutMessage[]; session: string };
 
-/** Sesión del bot y mensajes para retomar: «Bueno, retomando…» + la pregunta pendiente (o el resumen si ya está todo). */
+/**
+ * Sesión del bot y mensajes para retomar: «Bueno, retomando…» + la lista con SOLO lo que falta en un mensaje
+ * (o el resumen si ya está todo). `answers.faltan` guarda qué pasos faltan, para leer la respuesta.
+ */
 export function buildResume(draft: Draft, channel: string, nowIso: string): Resume {
-  const state = resumeStep(draft, channel);
-  const messages: OutMessage[] =
-    state === "a_resumen"
-      ? [{ body: COPY.asoc.retomando }, buildResumen(draft as Record<string, string>, channel)]
-      : [{ body: `${COPY.asoc.retomando}\n\n${nodeMessage(state, channel).body}` }];
+  const faltan = pasosFaltantes(draft, channel);
+  const state: BotStateId = faltan.length ? "a_datos" : "a_resumen";
+  const messages: OutMessage[] = faltan.length
+    ? [{ body: `${COPY.asoc.retomando}\n\n${COPY.asoc.datos.faltan}${plantilla(faltan)}` }]
+    : [{ body: COPY.asoc.retomando }, buildResumen(draft as Record<string, string>, channel)];
   // Misma forma que guarda el runner (toStored): el consentimiento ya se dio para llegar a cargar datos.
-  const session = JSON.stringify({ state, retries: 0, consent: true, answers: { flujo: "asociacion" }, touchedAt: nowIso });
+  const answers: Record<string, string> = { flujo: "asociacion", ...(faltan.length ? { faltan: faltan.map((s) => s.state).join(",") } : {}) };
+  const session = JSON.stringify({ state, retries: 0, consent: true, answers, touchedAt: nowIso });
   return { state, messages, session };
 }

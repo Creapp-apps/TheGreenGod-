@@ -13,7 +13,7 @@ import {
 import type { LeadFilters } from "@/lib/leads/filters";
 
 const CONV_SELECT =
-  "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,lead_id,lead:leads(status,classification,converted_member_id,channel_source)";
+  "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,starred_at,lead_id,lead:leads(status,classification,converted_member_id,channel_source)";
 const WEB_SOURCES = ["web", "asociacion"];
 const LEAD_CAP = 200;
 

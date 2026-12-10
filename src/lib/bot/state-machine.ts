@@ -2,6 +2,7 @@ import type { LeadStatus } from "@/lib/crm/types";
 import type { Channel } from "@/lib/meta/types";
 import type { Guide } from "@/lib/publico/guias";
 import { COPY } from "./copy";
+import { NOMBRE_CORTO, parseLista, plantilla } from "./datos-lista";
 import type { ResolvedFaq } from "./faq-config";
 import type { TopicId } from "./nlu";
 import {
@@ -178,6 +179,66 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
   };
 }
 
+/** Pasos de la lista que faltan: los de `answers.faltan` (ids, no sensibles) o todos los del canal. */
+export function pasosPendientes(session: BotSession, channel: string) {
+  const todos = asocStepsFor(channel);
+  const ids = (session.answers.faltan ?? "").split(",").filter(Boolean);
+  const pend = todos.filter((st) => ids.includes(st.state));
+  return pend.length ? pend : todos;
+}
+
+/**
+ * Todos los datos en un solo mensaje. Lo válido se guarda; lo inválido o faltante se vuelve a pedir (solo eso).
+ * Con todo completo pasa al resumen «¿es correcta tu información?» (Confirmar / Corregir).
+ */
+function asocDatos(session: BotSession, event: BotEvent, ctx: BotContext): BotOutcome {
+  if (event.kind === "option") return resend(session, ctx.channel); // botón viejo: se reenvía la lista, sin reintento
+  const steps = asocStepsFor(ctx.channel);
+  const pendientes = pasosPendientes(session, ctx.channel);
+  const leido = event.kind === "text" ? parseLista(event.text, steps, pendientes) : null;
+  if (!leido || leido.reconocidos === 0) {
+    const retries = session.retries + 1;
+    if (retries >= ASOC_MAX_INVALID) return toHandoff({ ...session, retries });
+    return {
+      session: { ...session, retries },
+      out: [{ body: COPY.asoc.datos.sinEntender + plantilla(pendientes) }],
+      effects: [],
+    };
+  }
+  const effects: Effect[] = Object.values(leido.ok).flatMap((campos) =>
+    Object.entries(campos!).map(([field, value]) => ({ type: "draft" as const, field, value })),
+  );
+  const guardados = steps.filter((st) => leido.ok[st.state]);
+  const quedan = pendientes.filter((st) => !leido.ok[st.state]);
+  if (quedan.length === 0) {
+    const answers = { ...session.answers };
+    delete answers.faltan;
+    return {
+      session: { ...session, state: "a_resumen", retries: 0, answers },
+      out: [],
+      effects: [...effects, { type: "draft_summary" }],
+    };
+  }
+  const errores = quedan.filter((st) => leido.errores[st.state]);
+  const partes: string[] = [];
+  if (guardados.length) partes.push(COPY.asoc.datos.anotado(guardados.map((st) => NOMBRE_CORTO[st.state] ?? st.state)));
+  if (errores.length) {
+    partes.push([COPY.asoc.datos.revisar, ...errores.map((st) => `• *${NOMBRE_CORTO[st.state] ?? st.state}*: ${leido.errores[st.state]}`)].join("\n"));
+  }
+  partes.push(COPY.asoc.datos.faltan + plantilla(quedan));
+  if (!guardados.length && session.retries + 1 >= ASOC_MAX_INVALID) return toHandoff({ ...session, retries: session.retries + 1 });
+  return {
+    // Sin avance real (todo inválido) cuenta reintento; con algo guardado se reinicia.
+    session: {
+      ...session,
+      retries: guardados.length ? 0 : session.retries + 1,
+      answers: { ...session.answers, faltan: quedan.map((st) => st.state).join(",") },
+    },
+    out: [{ body: partes.join("\n\n") }],
+    effects,
+  };
+}
+
 /** Vuelve al resumen (el runner lo arma desde el borrador) y limpia la corrección en curso. */
 function backToResumen(session: BotSession, effects: Effect[] = []): BotOutcome {
   const answers = { ...session.answers };
@@ -236,6 +297,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
   // Conversación cerrada: escribir de nuevo retoma desde la bienvenida.
   if (session.state === "fin") return toMenu(session, ctx.channel);
 
+  if (session.state === "a_datos") return asocDatos(session, event, ctx);
   if (asocStep(session.state)) return asocTextStep(session, event, ctx);
   if (session.state === "a_resumen") return asocResumen(session, event, ctx);
   if (session.state === "a_corregir") return asocCorregir(session, event, ctx);
@@ -293,11 +355,11 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
       if (id === "no_acepto") return go(session, "fin", ctx.channel, { consent: false });
       const flujo = session.answers.flujo as Flujo | undefined;
       if (flujo !== "asociacion" && flujo !== "turno") return toMenu(session, ctx.channel);
-      const next: BotStateId = flujo === "asociacion" ? "a_nombre" : "t_medico";
+      const next: BotStateId = flujo === "asociacion" ? "a_datos" : "t_medico";
       return {
         session: { ...session, consent: true, state: next, retries: 0 },
         // Primer mensaje del flujo de asociación; el de turno lo renderiza la Tarea 10 (t_*).
-        out: flujo === "asociacion" ? [nodeMessage("a_nombre", ctx.channel)] : [],
+        out: flujo === "asociacion" ? [nodeMessage("a_datos", ctx.channel)] : [],
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };
     }

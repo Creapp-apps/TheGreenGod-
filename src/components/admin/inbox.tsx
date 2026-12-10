@@ -12,6 +12,7 @@ import {
   MessageCircle,
   MessageSquare,
   Send,
+  Star,
   Trash2,
   User,
 } from "lucide-react";
@@ -25,7 +26,7 @@ import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
-import { closeConversation, puedeRetomarTramite, retomarTramite, tieneDatosTramite } from "@/app/admin/conversation-actions";
+import { closeConversation, puedeRetomarTramite, retomarTramite, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
@@ -69,6 +70,7 @@ export type Conversation = {
   bot_active: boolean;
   handled_by: "bot" | "human";
   assigned_to: string | null;
+  starred_at?: string | null;
   lead_id: string | null;
   lead_status: string | null;
   converted_member_id: string | null;
@@ -184,6 +186,7 @@ export function Inbox({
   const [tab, setTab] = useState<InboxTab>("todos");
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
+  const [onlyStarred, setOnlyStarred] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Fila que se está descartando (slide-out) antes de refrescar la lista.
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -209,18 +212,20 @@ export function Inbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  const list = useMemo(
-    () =>
-      items.filter((i) => {
+  const list = useMemo(() => {
+    const visibles = items.filter((i) => {
         if (hiddenIds.has(i.id)) return false;
         if (!matchesTab(i, tab)) return false;
-        if (i.kind === "lead") return !onlyUnread && !onlyPending; // toggles son de chat
+        if (i.kind === "lead") return !onlyUnread && !onlyPending && !onlyStarred; // toggles son de chat
         if (onlyUnread && i.unread <= 0) return false;
         if (onlyPending && !i.needs_attention) return false;
+        if (onlyStarred && !i.starred_at) return false;
         return convMatchesFilters(i, filters, userId);
-      }),
-    [items, hiddenIds, tab, onlyUnread, onlyPending, filters, userId],
-  );
+    });
+    // Los destacados van arriba (el resto conserva su orden por fecha): no se pierden entre los chats nuevos.
+    const fijados = visibles.filter((i) => i.kind === "conversation" && i.starred_at);
+    return fijados.length ? [...fijados, ...visibles.filter((i) => !(i.kind === "conversation" && i.starred_at))] : visibles;
+  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, filters, userId]);
 
   // Cascada solo al montar y al cambiar pestaña/toggle; un router.refresh() que reordena
   // filas existentes no la repite (React reinserta los nodos y el CSS reiniciaría la animación).
@@ -242,6 +247,7 @@ export function Inbox({
   const selectedConv = selected?.kind === "conversation" ? selected : null;
   const selectedLead = selected?.kind === "lead" ? selected : null;
   const pending = items.filter((i) => i.kind === "conversation" && i.needs_attention).length;
+  const starredCount = items.filter((i) => i.kind === "conversation" && i.starred_at).length;
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
   const capped = webTotal > loadedWeb;
 
@@ -331,6 +337,23 @@ export function Inbox({
                   )}
                 >
                   Pendientes{pending > 0 ? ` (${pending})` : ""}
+                </ToggleChip>
+                <ToggleChip
+                  pressed={onlyStarred}
+                  onToggle={() => setOnlyStarred((v) => !v)}
+                  pillClass="bg-yellow-600"
+                  className={cn(
+                    onlyStarred
+                      ? "text-white"
+                      : starredCount > 0
+                        ? "bg-yellow-100 text-yellow-900 hover:bg-yellow-200/70"
+                        : "text-neutral-600 hover:bg-neutral-100",
+                  )}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Star className="size-3" aria-hidden="true" />
+                    Destacados{starredCount > 0 ? ` (${starredCount})` : ""}
+                  </span>
                 </ToggleChip>
                 <ToggleChip
                   pressed={onlyUnread}
@@ -540,6 +563,7 @@ function ConversationRow({
         "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left transition-colors duration-150 hover:bg-neutral-50",
         cascade && "tgg-cascade",
         active && "bg-neutral-100",
+        c.starred_at && !active && "bg-yellow-50/70",
         removing && "tgg-row-out",
       )}
     >
@@ -548,6 +572,7 @@ function ConversationRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
+          {c.starred_at ? <Star className="size-3.5 shrink-0 fill-yellow-500 text-yellow-500" aria-label="Destacado" /> : null}
           <span className="truncate font-medium">{c.name}</span>
           <HandledBadge c={c} />
           {c.needs_attention ? (
@@ -683,7 +708,26 @@ function Thread({
   const [convertOpen, setConvertOpen] = useState(false);
   const cta = convertCta(conversation);
   const [sending, startSend] = useTransition();
-  const [, startAssign] = useTransition();
+  const [claiming, startAssign] = useTransition();
+  const [claimNotice, setClaimNotice] = useState<string | null>(null);
+  // Destacado: toda la ONG ve la marca; acá se refleja al instante y el servidor confirma.
+  const [starred, setStarred] = useState(!!conversation.starred_at);
+  const [starring, startStar] = useTransition();
+  useEffect(() => setStarred(!!conversation.starred_at), [conversation.starred_at]);
+  function toggleStar() {
+    const next = !starred;
+    setStarred(next);
+    setError(null);
+    startStar(async () => {
+      const res = await setConversationStar(conversation.id, next);
+      if (!res.ok) {
+        setStarred(!next);
+        setError(res.error ?? "No se pudo actualizar el destacado.");
+        return;
+      }
+      router.refresh();
+    });
+  }
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const meta = chan(conversation.channel);
@@ -756,8 +800,16 @@ function Thread({
     startAssign(async () => {
       setClosedNotice(false);
       setSawBotOn(false);
+      setError(null);
       const res = await claimConversation(conversation.id);
-      if (!res.ok) setError(res.error ?? "No se pudo tomar la conversación.");
+      if (!res.ok) {
+        setError(res.error ?? "No se pudo tomar la conversación.");
+        return;
+      }
+      // Feedback visible: queda asignado a vos, el bot deja de responder y la lista se actualiza.
+      setAssignedTo(userId);
+      setClaimNotice("Tomaste este chat: quedó asignado a vos y el bot ya no responde.");
+      router.refresh();
     });
   }
 
@@ -865,14 +917,34 @@ function Thread({
         ) : null}
         <button
           type="button"
-          onClick={claim}
+          onClick={toggleStar}
+          disabled={starring}
+          aria-pressed={starred}
+          title={starred ? "Quitar de destacados" : "Destacar este chat para no perderlo de vista"}
           className={cn(
-            "rounded-md bg-neutral-900 px-2 py-1 text-xs text-white",
+            "flex items-center gap-1 rounded-md border px-2 py-1 text-xs",
+            starred ? "border-yellow-400 bg-yellow-50 text-yellow-900" : "border-neutral-300 hover:bg-neutral-100",
             cta.kind === "none" && "ml-auto",
           )}
         >
-          Tomar
+          <Star className={cn("size-3.5", starred && "fill-yellow-500 text-yellow-500")} aria-hidden="true" />
+          {starred ? "Destacado" : "Destacar"}
         </button>
+        {taken && assignedTo === userId ? (
+          <span className="flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">
+            Lo atendés vos
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={claim}
+            disabled={claiming}
+            className="flex items-center gap-1 rounded-md bg-neutral-900 px-2 py-1 text-xs text-white disabled:opacity-60"
+          >
+            {claiming ? <Loader2 className="size-3 animate-spin" aria-hidden="true" /> : null}
+            Tomar
+          </button>
+        )}
         {staff.length > 0 ? (
           <Select
             size="sm"
@@ -972,6 +1044,12 @@ function Thread({
           name={conversation.contact_name || conversation.contact_handle || "la persona"}
           onClose={() => setDatosOpen(false)}
         />
+      ) : null}
+
+      {claimNotice && assignedTo === userId ? (
+        <p role="status" className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900">
+          {claimNotice}
+        </p>
       ) : null}
 
       {resumeNotice && !assignedTo ? (

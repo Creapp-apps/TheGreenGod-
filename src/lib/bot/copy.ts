@@ -84,8 +84,20 @@ export const COPY = {
   asoc: {
     /** «Retomar trámite» desde la bandeja: va antes de la pregunta que quedó pendiente. */
     retomando: "Bueno, retomando desde donde habíamos dejado… 😊",
+    /** Carga de todos los datos en un solo mensaje. `{{lista}}` es la lista a completar. */
+    datos: {
+      intro:
+        "✍️ ¡Gracias por tu conformidad! Para ir más rápido, mandanos *todos tus datos juntos en un solo mensaje*: copiá la lista de abajo, completala y enviala.\n\n",
+      pie:
+        "\n\n🔒 El diagnóstico es un dato sensible: lo guardamos con confidencialidad y no queda en el historial del chat. Si algo no lo tenés a mano, dejalo en blanco y te lo pedimos después.",
+      anotado: (nombres: string[]) => `✅ Anoté: ${nombres.join(", ")}.`,
+      revisar: "⚠️ Revisá estos datos:",
+      faltan: "📝 Para terminar necesito que me mandes esto (en un solo mensaje, copiando la lista):\n\n",
+      sinEntender:
+        "No pude leer tus datos 😅 Copiá la lista, completá cada línea con tu dato (\"Campo: dato\") y mandala en un solo mensaje.\n\n",
+    },
     prompts: {
-      a_nombre: "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\nPor favor, indicanos tu *nombre completo* 👤",
+      a_nombre: "✍️ Por favor, indicanos tu *nombre completo* 👤",
       a_nacimiento: "🎂 ¿Cuál es tu *fecha de nacimiento*? Escribila como DD/MM/AAAA.",
       a_dni: "🪪 ¿Cuál es tu *número de DNI*? Escribilo solo con números.",
       a_email: "📧 ¿Cuál es tu *email*? Por ejemplo, nombre@ejemplo.com",
@@ -143,8 +155,7 @@ export const COPY = {
     linkLabel: "Revisar y firmar",
     /** Borrador vencido o con un dato que la web no acepta: se vuelve a cargar desde el nombre. */
     reiniciar:
-      "🙏 Tus datos vencieron o hay alguno que revisar, así que empecemos de nuevo. Te los pedimos de a uno.\n\n" +
-      "Por favor, indicanos tu *nombre completo* 👤",
+      "🙏 Tus datos vencieron o hay alguno que revisar, así que empecemos de nuevo.",
     sinEnlace:
       "No pudimos generar el enlace en este momento. Escribí «persona» y te ayuda alguien del equipo.",
     demasiadosLinks:

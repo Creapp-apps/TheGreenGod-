@@ -2,6 +2,8 @@ import type { OutMessage } from "./out-message";
 
 /** Pasos de datos de la asociación (handlers en la Tarea 8). */
 export const ASOC_STEP_IDS = [
+  /** Todos los datos juntos, en un solo mensaje (lista «Campo: valor»). Los pasos a_nombre… quedan para corregir de a uno. */
+  "a_datos",
   "a_nombre",
   "a_nacimiento",
   "a_dni",

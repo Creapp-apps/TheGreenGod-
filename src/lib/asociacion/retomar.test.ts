@@ -1,33 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { COPY } from "@/lib/bot/copy";
-import { buildResume, hasDraftData, resumeStep } from "./retomar";
+import { buildResume, hasDraftData, pasosFaltantes } from "./retomar";
 
 const base = {
   nombre: "Ana", apellido: "Gómez", fecha_nacimiento: "1990-01-01", edad: "36", dni: "12345678", email: "a@b.com", telefono: "1167497341",
 };
 
-describe("resumeStep", () => {
-  it("sigue desde el primer dato que falta (en tu caso: el código de vinculación)", () => {
-    expect(resumeStep(base, "instagram")).toBe("a_codigo");
+describe("pasosFaltantes", () => {
+  const ids = (d: Record<string, string>, ch: string) => pasosFaltantes(d, ch).map((s) => s.state);
+  it("lista lo que falta, en orden (en tu caso: del código de vinculación en adelante)", () => {
+    expect(ids(base, "instagram")).toEqual(["a_codigo", "a_tramite", "a_domicilio", "a_localidad", "a_provincia", "a_medico", "a_matricula", "a_diagnostico"]);
   });
-  it("sin nada cargado arranca por el nombre; con solo el nombre sin apellido, también", () => {
-    expect(resumeStep({}, "instagram")).toBe("a_nombre");
-    expect(resumeStep({ nombre: "Ana" }, "instagram")).toBe("a_nombre");
+  it("sin nada cargado, o con nombre sin apellido, falta el nombre", () => {
+    expect(ids({}, "instagram")[0]).toBe("a_nombre");
+    expect(ids({ nombre: "Ana" }, "instagram")[0]).toBe("a_nombre");
   });
   it("en WhatsApp no pide el teléfono (sale del wa_id)", () => {
     const { telefono: _t, ...sinTel } = base;
-    expect(resumeStep(sinTel, "whatsapp")).toBe("a_codigo");
-    expect(resumeStep(sinTel, "instagram")).toBe("a_telefono");
+    expect(ids(sinTel, "whatsapp")).not.toContain("a_telefono");
+    expect(ids(sinTel, "instagram")).toContain("a_telefono");
   });
   it("un valor vacío o con solo espacios cuenta como faltante", () => {
-    expect(resumeStep({ ...base, dni: "  " }, "instagram")).toBe("a_dni");
-  });
-  it("con todo completo va al resumen", () => {
-    const full = {
-      ...base, codigo_vinculacion: "2kWKqXo618302", numero_tramite: "123456", domicilio: "Calle 1", localidad: "X", provincia: "Y",
-      medico_tratante: "Dr. Z", medico_matricula: "123", diagnostico: "dolor",
-    };
-    expect(resumeStep(full, "instagram")).toBe("a_resumen");
+    expect(ids({ ...base, dni: "  " }, "instagram")).toContain("a_dni");
   });
 });
 
@@ -42,13 +36,19 @@ describe("hasDraftData", () => {
 
 describe("buildResume", () => {
   const NOW = "2026-12-10T20:00:00.000Z";
-  it("un solo mensaje: «Bueno, retomando…» + la pregunta pendiente; sesión con consentimiento y flujo asociación", () => {
+  it("un solo mensaje: «Bueno, retomando…» + la lista con SOLO lo que falta; la sesión recuerda qué pasos faltan", () => {
     const r = buildResume(base, "instagram", NOW);
-    expect(r.state).toBe("a_codigo");
+    expect(r.state).toBe("a_datos");
     expect(r.messages).toHaveLength(1);
-    expect(r.messages[0].body.startsWith(COPY.asoc.retomando)).toBe(true);
-    expect(r.messages[0].body).toContain("código de vinculación");
-    expect(JSON.parse(r.session)).toEqual({ state: "a_codigo", retries: 0, consent: true, answers: { flujo: "asociacion" }, touchedAt: NOW });
+    const body = r.messages[0].body;
+    expect(body.startsWith(COPY.asoc.retomando)).toBe(true);
+    expect(body).toContain("Código de vinculación REPROCANN (13 caracteres): ");
+    expect(body).toContain("Diagnóstico o motivo de consulta: ");
+    expect(body).not.toContain("DNI");
+    expect(JSON.parse(r.session)).toEqual({
+      state: "a_datos", retries: 0, consent: true, touchedAt: NOW,
+      answers: { flujo: "asociacion", faltan: "a_codigo,a_tramite,a_domicilio,a_localidad,a_provincia,a_medico,a_matricula,a_diagnostico" },
+    });
   });
   it("con todo cargado manda el aviso y el resumen con sus botones", () => {
     const full = {

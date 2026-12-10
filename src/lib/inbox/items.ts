@@ -21,6 +21,7 @@ export type ConvRow = {
   bot_active: boolean;
   handled_by: "bot" | "human";
   assigned_to: string | null;
+  starred_at?: string | null;
   lead_id: string | null;
   lead: LeadJoin | LeadJoin[] | null;
 };
@@ -52,6 +53,8 @@ export type ConversationItem = {
   bot_active: boolean;
   handled_by: "bot" | "human";
   assigned_to: string | null;
+  /** Fecha en que el equipo destacó el chat (null = sin destacar). */
+  starred_at: string | null;
   lead_id: string | null;
   lead_status: string | null;
   lead_channel_source: string | null;
@@ -112,6 +115,7 @@ export function conversationToItem(raw: ConvRow): ConversationItem {
     bot_active: raw.bot_active,
     handled_by: raw.handled_by,
     assigned_to: raw.assigned_to,
+    starred_at: raw.starred_at ?? null,
     lead_id: raw.lead_id,
     lead_status: l?.status ?? null,
     lead_channel_source: l?.channel_source ?? null,

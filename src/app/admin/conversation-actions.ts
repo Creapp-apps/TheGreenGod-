@@ -83,6 +83,25 @@ export async function closeConversation(conversationId: string): Promise<Result>
   return { ok: true };
 }
 
+/**
+ * Destacar / quitar el destacado de un chat (para no perderlo de vista en la lista). Cualquiera con acceso a la bandeja
+ * puede hacerlo; es de toda la ONG, no personal. Solo cambia la marca: no toca el bot ni al paciente.
+ */
+export async function setConversationStar(conversationId: string, starred: boolean): Promise<Result> {
+  const me = await requirePermission("bandeja");
+  const failed = { ok: false, error: "No se pudo actualizar el destacado." };
+  if (!UUID.test(conversationId)) return failed;
+  const db = getTenantDb(me.tenantId);
+  const { data, error } = await db
+    .from("conversations")
+    .update({ starred_at: starred ? new Date().toISOString() : null })
+    .eq("id", conversationId)
+    .select("id");
+  if (error || !data || data.length === 0) return failed;
+  revalidatePath("/admin/leads");
+  return { ok: true };
+}
+
 const SIN_TRAMITE = "No hay un trámite guardado para retomar (los borradores sin actividad se borran a las 48 h).";
 
 /** ¿Este chat tomado por una persona tiene un trámite de asociación a medias para retomar? Solo lectura. */

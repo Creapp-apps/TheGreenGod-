@@ -138,10 +138,10 @@ describe("advance", () => {
     expect(advance(s("asoc_estado"), { kind: "option", optionId: "activo" }, ctx).out).toHaveLength(1);
   });
 
-  test("consentimiento acepto con flujo asociacion -> consent datos_personales_salud, a_nombre", () => {
+  test("consentimiento acepto con flujo asociacion -> consent datos_personales_salud, a_datos", () => {
     const o = advance(s("consentimiento", { answers: { flujo: "asociacion" } }), { kind: "option", optionId: "acepto" }, ctx);
     expect(o.effects).toEqual([{ type: "consent", kind: "datos_personales_salud" }]);
-    expect(o.session.state).toBe("a_nombre");
+    expect(o.session.state).toBe("a_datos");
     expect(o.session.consent).toBe(true);
   });
 

@@ -53,7 +53,7 @@ vi.mock("@/lib/tenant/db", () => ({
 }));
 
 import { requirePermission } from "@/lib/auth/roles";
-import { closeConversation, deleteConversation, getDatosTramite, guardarDatoTramite, puedeRetomarTramite, retomarTramite, tieneDatosTramite } from "./conversation-actions";
+import { closeConversation, deleteConversation, getDatosTramite, guardarDatoTramite, puedeRetomarTramite, setConversationStar, retomarTramite, tieneDatosTramite } from "./conversation-actions";
 
 /** Conversación tomada por una persona (lectura con la guardia) y su update. */
 function setConv(leadId: string | null) {
@@ -264,16 +264,16 @@ describe("retomarTramite", () => {
     h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
   });
 
-  test("devuelve el chat al bot en el primer dato que falta y le escribe «Bueno, retomando…» + la pregunta", async () => {
+  test("devuelve el chat al bot y le manda la lista con lo que falta: «Bueno, retomando…»", async () => {
     h.results["conversations.select"] = conv();
     h.results["asociacion_borradores.select"] = draftRow(DATA);
     expect(await retomarTramite(C1)).toEqual({ ok: true, sent: true });
     const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
     expect(patch).toMatchObject({ handled_by: "bot", bot_active: true, assigned_to: null, bot_nudged_at: null });
-    expect(JSON.parse(patch.bot_state as string)).toMatchObject({ state: "a_codigo", consent: true, answers: { flujo: "asociacion" } });
+    expect(JSON.parse(patch.bot_state as string)).toMatchObject({ state: "a_datos", consent: true, answers: { flujo: "asociacion" } });
     const m = sendMsg.mock.calls[0][3] as { body: string };
     expect(m.body).toContain("Bueno, retomando desde donde habíamos dejado");
-    expect(m.body).toContain("código de vinculación");
+    expect(m.body).toContain("Código de vinculación REPROCANN");
     expect(sendMsg.mock.calls[0].slice(0, 3)).toEqual([A, "instagram", "ig1"]);
     expect(recordOut).toHaveBeenCalledTimes(1);
     expect(callsOf(h.calls, "leads.update")).toEqual([[{ status: "en_seguimiento" }]]);
@@ -356,6 +356,26 @@ describe("guardarDatoTramite", () => {
     h.results["asociacion_borradores.select"] = row({ nombre: "Ana" }, "2026-12-01T00:00:00Z");
     expect((await guardarDatoTramite(C1, "a_dni", "12345678")).ok).toBe(false);
     expect(callsOf(h.calls, "asociacion_borradores.update")).toHaveLength(0);
+  });
+});
+
+describe("setConversationStar", () => {
+  test("destaca con la fecha y quita con null; pide permiso de bandeja", async () => {
+    h.results["conversations.update"] = { data: [{ id: "c1" }], error: null };
+    expect(await setConversationStar(C1, true)).toEqual({ ok: true });
+    expect(requirePermission).toHaveBeenCalledWith("bandeja");
+    const [on] = callsOf(h.calls, "conversations.update")[0] as [{ starred_at: string | null }];
+    expect(typeof on.starred_at).toBe("string");
+    expect(await setConversationStar(C1, false)).toEqual({ ok: true });
+    const [off] = callsOf(h.calls, "conversations.update")[1] as [{ starred_at: string | null }];
+    expect(off.starred_at).toBeNull();
+  });
+  test("chat inexistente o de otra ONG (0 filas), error o id inválido: falla sin romper", async () => {
+    h.results["conversations.update"] = { data: [], error: null };
+    expect((await setConversationStar(C1, true)).ok).toBe(false);
+    h.results["conversations.update"] = { data: null, error: { message: "x" } };
+    expect((await setConversationStar(C1, true)).ok).toBe(false);
+    expect((await setConversationStar("no-uuid", true)).ok).toBe(false);
   });
 });
 

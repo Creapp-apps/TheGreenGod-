@@ -119,6 +119,8 @@ vi.mock("./interpreter", async (importOriginal) => ({ ...(await importOriginal<t
 // Modo conversacional: por defecto apagado; el flag `enabled` sigue saliendo de loadInterpreterEnabled (una sola lectura por turno).
 const loadInterpreterSettings = vi.hoisted(() => vi.fn());
 vi.mock("./interpreter-config", () => ({ loadInterpreterEnabled, loadInterpreterSettings }));
+const extraerDatos = vi.hoisted(() => vi.fn());
+vi.mock("./datos-extractor", () => ({ extraerDatos }));
 vi.mock("./context", async (importOriginal) => ({ ...(await importOriginal<typeof import("./context")>()), loadRecentContext }));
 const buildKnowledgeBase = vi.hoisted(() => vi.fn());
 vi.mock("./knowledge-base", async (importOriginal) => {
@@ -400,7 +402,7 @@ describe("runBot", () => {
     const conv = db.tables.conversations[0];
     expect(conv.contact_id).toBe(db.tables.consents[0].contact_id);
     expect(db.tables.leads).toHaveLength(0);
-    expect(botState().state).toBe("a_nombre");
+    expect(botState().state).toBe("a_datos");
     expect(db.tables[BORRADORES][0].data).toEqual({ telefono: "5491100000000" });
   });
 
@@ -784,12 +786,14 @@ describe("reserva confirmada: vínculo con la bandeja", () => {
 });
 
 describe("borrador inválido o vencido", () => {
-  test("resumen con borrador incompleto (cron lo limpió): reinicia en a_nombre, sin resumen", async () => {
+  test("resumen con borrador incompleto (cron lo limpió): reinicia en a_datos, sin resumen", async () => {
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
     await runBot(TID, "c1", "Dolor crónico");
-    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.asoc.reiniciar]);
-    expect(botState()).toMatchObject({ state: "a_nombre", retries: 0 });
+    expect(sentMsgs()).toHaveLength(1);
+    expect(sentMsgs()[0].body).toContain(COPY.asoc.reiniciar);
+    expect(sentMsgs()[0].body).toContain("Nombre y apellido: ");
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
     // En WhatsApp el teléfono no se vuelve a preguntar: se re-guarda del wa_id.
     expect(db.tables[BORRADORES][0].data).toMatchObject({ telefono: "5491100000000" });
     expect(db.tables.conversations[0].handled_by).toBe("bot");
@@ -798,9 +802,11 @@ describe("borrador inválido o vencido", () => {
   test("confirmar con el borrador borrado: reinicia, sin link ni token", async () => {
     seedConv({ bot_state: session({ state: "a_resumen", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot(TID, "c1", null, "confirmar");
-    expect(sentMsgs().map((m) => m.body)).toEqual([COPY.asoc.reiniciar]);
+    expect(sentMsgs()).toHaveLength(1);
+    expect(sentMsgs()[0].body).toContain(COPY.asoc.reiniciar);
+    expect(sentMsgs()[0].body).toContain("Nombre y apellido: ");
     expect(sentMsgs().some((m) => m.link)).toBe(false);
-    expect(botState().state).toBe("a_nombre");
+    expect(botState().state).toBe("a_datos");
     expect(db.tables[BORRADORES].some((r) => r.token_hash)).toBe(false);
   });
 
@@ -810,7 +816,7 @@ describe("borrador inválido o vencido", () => {
     await runBot(TID, "c1", null, "confirmar");
     expect(sentMsgs().some((m) => m.link)).toBe(false);
     expect(db.tables[BORRADORES][0].token_hash).toBeUndefined();
-    expect(botState().state).toBe("a_nombre");
+    expect(botState().state).toBe("a_datos");
   });
 });
 
@@ -2111,7 +2117,7 @@ describe("intérprete", () => {
     test("al salir a un paso de datos ctxSince no se guarda", async () => {
       seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "asociacion" }, ctxSince: ago(60_000) }) });
       await runBot(TID, "c1", null, "acepto", deps());
-      expect(botState().state).toBe("a_nombre");
+      expect(botState().state).toBe("a_datos");
       expect("ctxSince" in botState()).toBe(false);
     });
   });
@@ -2568,5 +2574,79 @@ describe("números sueltos: viejos y decisiones apuradas", () => {
     seedConv({ bot_state: consent(ago(1_000)) });
     await runBot(TID, "c1", "2", null, deps());
     expect(botState().state).toBe("fin");
+  });
+});
+
+describe("a_datos: todos los datos en un solo mensaje", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const aDatos = (over: Record<string, unknown> = {}) => session({ state: "a_datos", consent: true, answers: { flujo: "asociacion" }, ...over });
+  const TODO = [
+    "Nombre y apellido: Ana Pérez", "Fecha de nacimiento: 15/03/1990", "DNI: 30123456", "Email: ana@mail.com",
+    "Código de vinculación: ABC123DEF4567", "N° de trámite: 123456", "Domicilio: Av. Siempre Viva 742", "Localidad: Rosario",
+    "Provincia: Santa Fe", "Médico/a tratante: Dra. Gómez", "Matrícula: MN 1234", "Diagnóstico: insomnio crónico",
+  ].join("\n");
+
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+    extraerDatos.mockReset();
+  });
+
+  test("un solo mensaje completo: se guarda todo, va al resumen y el mensaje se omite del historial (trae el diagnóstico)", async () => {
+    seedConv({ bot_state: aDatos() });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }]; // lo guarda el consentimiento en WhatsApp
+    db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: TODO }];
+    await runBot(TID, "c1", TODO, null, deps(), "w1");
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ nombre: "Ana", apellido: "Pérez", dni: "30123456", diagnostico: "insomnio crónico" });
+    expect(botState().state).toBe("a_resumen");
+    expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["confirmar", "corregir"]);
+    expect(sentText()).not.toContain("insomnio");
+    expect(db.tables.messages.map((m) => m.text)).toEqual(["[dato de salud omitido]"]);
+    expect(extraerDatos).not.toHaveBeenCalled();
+  });
+
+  test("incompleto: guarda lo válido y pide solo lo que falta; `faltan` queda en la sesión", async () => {
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "Nombre: Ana Pérez\nDNI: 12", null, deps());
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ nombre: "Ana", apellido: "Pérez" });
+    expect((db.tables[BORRADORES][0].data as Record<string, string>).dni).toBeUndefined();
+    expect(sentText()).toContain("Anoté: Nombre y apellido");
+    expect(botState().state).toBe("a_datos");
+    const faltan = (botState().answers as Record<string, string>).faltan;
+    expect(faltan).toContain("a_dni");
+    expect(faltan).not.toContain("a_nombre");
+  });
+
+  test("texto libre con la IA apagada: no se manda nada a ningún modelo", async () => {
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "Hola, me llamo Ana Pérez y mi DNI es 30123456, vivo en Rosario", null, deps());
+    expect(extraerDatos).not.toHaveBeenCalled();
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 1 });
+  });
+
+  test("texto libre con la IA prendida: el extractor ordena, pero igual se valida", async () => {
+    loadInterpreterEnabled.mockResolvedValue(true);
+    extraerDatos.mockResolvedValue({ a_nombre: "Ana Pérez", a_dni: "30.123.456", a_email: "esto-no-es-un-mail" });
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "Hola, me llamo Ana Pérez, mi DNI es 30.123.456 y mi mail es esto-no-es-un-mail", null, deps());
+    expect(extraerDatos).toHaveBeenCalledTimes(1);
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ nombre: "Ana", dni: "30123456" });
+    expect((db.tables[BORRADORES][0].data as Record<string, string>).email).toBeUndefined(); // el validador rechaza lo que el modelo devolvió
+    expect(sentText()).toContain("*Email*");
+  });
+
+  test("con rótulos no se llama al extractor aunque la IA esté prendida", async () => {
+    loadInterpreterEnabled.mockResolvedValue(true);
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "DNI: 30123456", null, deps());
+    expect(extraerDatos).not.toHaveBeenCalled();
+  });
+
+  test("una pregunta («cuánto cuesta») se responde y se repite el paso, sin reintento", async () => {
+    seedConv({ bot_state: aDatos() });
+    db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+    await runBot(TID, "c1", "cuánto cuesta", null, deps());
+    expect(sentText()).toContain("Consulta médica: $60.000");
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
   });
 });
