@@ -441,7 +441,7 @@ describe("GET /api/cron/inactividad", () => {
     });
   });
 
-  it("a_firma nunca se avisa ni se cierra por el reloj (sin bot_waiting_since)", async () => {
+  it("sin bot_waiting_since (derivada o ya cerrada) no se avisa ni se cierra", async () => {
     table = [
       conv({ bot_state: JSON.stringify({ state: "a_firma", retries: 0, consent: true, answers: {} }), bot_waiting_since: null }),
     ];

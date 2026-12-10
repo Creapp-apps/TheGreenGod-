@@ -1471,7 +1471,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     expect(sentMsgs()).toHaveLength(2);
     expect(botState()).toMatchObject({ state: "menu", answers: {} });
     expect(db.tables[BORRADORES][0].data).toEqual({ nombre: "Ana" });
-    expect(conv().bot_waiting_since).toBeNull();
+    expect(conv().bot_waiting_since).toBe(NOW.toISOString()); // queda en el menú: también espera respuesta
     expect(conv().bot_nudged_at).toBeNull();
   });
 
@@ -1644,9 +1644,9 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       ["asoc_estado (a medias)", session(), "asociarme", true],
       ["a_nombre (a medias)", session({ state: "consentimiento", answers: { flujo: "asociacion" } }), "acepto", true],
       ["t_medico (a medias)", session({ state: "consentimiento", answers: { flujo: "turno" } }), "acepto", true],
-      ["guias", session(), "guias", false],
+      ["guias (también espera)", session(), "guias", true],
       ["fin", session({ state: "consentimiento", answers: { flujo: "asociacion" } }), "no_acepto", false],
-      ["menu", session({ state: "guias" }), null, false],
+      ["menu (también espera)", session({ state: "guias" }), null, true],
     ])("%s", async (_n, st, optionId, waiting) => {
       seedConv({ bot_state: st, bot_nudged_at: ago(0.5), bot_waiting_since: ago(1) });
       if (optionId === null) classifyReply.mockResolvedValue({ kind: "intent", intent: "menu" });
@@ -1669,7 +1669,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(sentText()).not.toContain(COPY.sesionVencida);
       expect(sentMsgs()[0].link?.url.startsWith(`${SITE_URL}/asociarme/firmar/`)).toBe(true);
       expect(botState().state).toBe("a_firma");
-      expect(conv().bot_waiting_since).toBeNull();
+      expect(conv().bot_waiting_since).toBe(NOW.toISOString());
       expect(conv().bot_nudged_at).toBeNull();
     });
 

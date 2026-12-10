@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { advance, freshSession, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
+import { advance, freshSession, esperaRespuesta, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
 import { nodeMessage, temaMessage } from "./flow";
 import { NODES } from "@/lib/publico/chat-script";
 import { isBotStateId, type BotStateId } from "./flow.types";
@@ -355,4 +355,10 @@ describe("enlaces del bot por ONG", () => {
     expect(g.out[0].link).toBeUndefined();
     expect(temaMessage("asociarme").body).not.toContain("http");
   });
+});
+
+describe("esperaRespuesta", () => {
+  test.each<BotStateId>(["menu", "guias", "consultas", "consulta_tema", "asoc_estado", "a_nombre", "a_firma", "t_hora"])("%s tiene reloj", (st) =>
+    expect(esperaRespuesta(st)).toBe(true));
+  test.each<BotStateId>(["handoff", "fin"])("%s no tiene reloj", (st) => expect(esperaRespuesta(st)).toBe(false));
 });

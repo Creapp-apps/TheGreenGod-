@@ -35,6 +35,7 @@ import {
   advance,
   freshSession,
   isMidFlow,
+  esperaRespuesta,
   toHandoff,
   welcomeOutcome,
   type BotEvent,
@@ -693,7 +694,7 @@ async function runBotUnlocked(
     bot_state: JSON.stringify(toStored(finalSession, nowIso)),
     bot_active: !handoff,
     // Espera de respuesta (para el aviso de inactividad); toda persistencia limpia el aviso enviado.
-    bot_waiting_since: !handoff && isMidFlow(session.state) ? nowIso : null,
+    bot_waiting_since: !handoff && esperaRespuesta(session.state) ? nowIso : null,
     bot_nudged_at: null,
   };
 

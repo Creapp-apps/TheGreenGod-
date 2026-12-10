@@ -202,10 +202,10 @@ export const COPY = {
   seguimos: "¡Genial, seguimos! 😊",
   /** Saludo o tanteo («hola», «ahora sí?») con el menú ya mostrado: se repiten solo las opciones. */
   menuDeNuevo: "¡Hola de nuevo! 😊 Acá estamos. Elegí una opción 👇",
-  /** Aviso a los 30 min sin respuesta en un flujo a medias. */
-  inactividadAviso: "¿Estás por ahí? 😊 Si no respondés en los próximos 5 minutos, vamos a cerrar este chat.",
+  /** Aviso a los 30 min sin respuesta, en cualquier estado del bot. */
+  inactividadAviso: "¿Estás por ahí? 😊 Dejaste la conversación colgada y sin respuesta. Si no respondés en los próximos 5 minutos, vamos a cerrar este chat.",
   /** Cierre 5 min después del aviso, si no hubo respuesta. */
-  inactividadCierre: "Cerramos el chat por inactividad. Cuando quieras, escribinos de nuevo y empezamos desde el principio 🌿",
+  inactividadCierre: "Cerramos el chat por inactividad: quedó sin respuesta. Cuando quieras, escribinos de nuevo y empezamos desde el principio 🌿",
   /** Intérprete contextual: respaldos cuando el modelo no está seguro. */
   interprete: {
     puenteFijo: "Te entiendo 🙂 Te ayudo con tu REPROCANN y tu asociación. Mirá las opciones 👇",

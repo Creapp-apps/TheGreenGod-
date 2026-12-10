@@ -70,6 +70,12 @@ export function isMidFlow(state: BotStateId): boolean {
   );
 }
 
+/** Estados con reloj de inactividad (aviso a los 30 min, cierre 5 min después): cualquiera donde el bot espera respuesta.
+ *  Quedan fuera handoff (atiende una persona) y fin (ya cerrado). A diferencia de isMidFlow, incluye menús, consultas y a_firma. */
+export function esperaRespuesta(state: BotStateId): boolean {
+  return state !== "handoff" && state !== "fin";
+}
+
 export const freshSession = (): BotSession => ({ state: "menu", retries: 0, consent: false, answers: {} });
 
 /** Sesión nueva: estado menu + bienvenida, sin procesar evento. */
