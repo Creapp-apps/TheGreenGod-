@@ -20,6 +20,7 @@ import Link from "next/link";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, type Transition } from "motion/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { SEMAFORO_COLORS, SEMAFORO_LABEL, semaforo, type Semaforo, type SemaforoColor } from "@/lib/inbox/semaforo";
 import { convertCta } from "@/lib/socios/convert-cta";
 import { SendToOnboardingButton } from "@/components/admin/incorporacion/send-button";
 import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
@@ -98,6 +99,13 @@ const MESSAGES_POLL_MS = 5_000;
 
 /** Huella del hilo: cambia con un mensaje nuevo o con una reacción de la persona. */
 const threadSignature = (m: Message[]): string => `${m.at(-1)?.id ?? ""}|${m.map((x) => x.reaction_in ?? "").join("")}`;
+
+const SEMAFORO_DOT: Record<SemaforoColor, string> = {
+  rojo: "bg-red-500",
+  amarillo: "bg-amber-400",
+  verde: "bg-emerald-500",
+  gris: "bg-neutral-300",
+};
 
 const REACTION_CHOICES = ["❤️", "👍"] as const;
 const fmtTime = new Intl.DateTimeFormat("es-AR", {
@@ -196,6 +204,18 @@ export function Inbox({
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
   const [onlyStarred, setOnlyStarred] = useState(false);
+  // Semáforo: filtro por color y reloj (se recalcula cada minuto: «hace 3 h», frío a las 24 h).
+  const [sem, setSem] = useState<SemaforoColor | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const semaforos = useMemo(() => {
+    const m = new Map<string, Semaforo>();
+    for (const i of items) if (i.kind === "conversation") m.set(i.id, semaforo(i, nowTick));
+    return m;
+  }, [items, nowTick]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Fila que se está descartando (slide-out) antes de refrescar la lista.
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -225,16 +245,22 @@ export function Inbox({
     const visibles = items.filter((i) => {
         if (hiddenIds.has(i.id)) return false;
         if (!matchesTab(i, tab)) return false;
-        if (i.kind === "lead") return !onlyUnread && !onlyPending && !onlyStarred; // toggles son de chat
+        if (i.kind === "lead") return !onlyUnread && !onlyPending && !onlyStarred && !sem; // toggles son de chat
         if (onlyUnread && i.unread <= 0) return false;
         if (onlyPending && !i.needs_attention) return false;
         if (onlyStarred && !i.starred_at) return false;
+        if (sem && semaforos.get(i.id)?.color !== sem) return false;
         return convMatchesFilters(i, filters, userId);
     });
     // Los destacados van arriba (el resto conserva su orden por fecha): no se pierden entre los chats nuevos.
+    // En rojo, el que espera hace más tiempo va primero.
+    if (sem === "rojo") {
+      const waiting = (i: InboxItem) => (i.kind === "conversation" && i.last_inbound_at ? new Date(i.last_inbound_at).getTime() : Infinity);
+      visibles.sort((a, b) => waiting(a) - waiting(b));
+    }
     const fijados = visibles.filter((i) => i.kind === "conversation" && i.starred_at);
     return fijados.length ? [...fijados, ...visibles.filter((i) => !(i.kind === "conversation" && i.starred_at))] : visibles;
-  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, filters, userId]);
+  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, sem, semaforos, filters, userId]);
 
   // Cascada solo al montar y al cambiar pestaña/toggle; un router.refresh() que reordena
   // filas existentes no la repite (React reinserta los nodos y el CSS reiniciaría la animación).
@@ -256,6 +282,11 @@ export function Inbox({
   const selectedConv = selected?.kind === "conversation" ? selected : null;
   const selectedLead = selected?.kind === "lead" ? selected : null;
   const pending = items.filter((i) => i.kind === "conversation" && i.needs_attention).length;
+  const semCounts = useMemo(() => {
+    const n: Record<SemaforoColor, number> = { rojo: 0, amarillo: 0, verde: 0, gris: 0 };
+    for (const i of items) if (i.kind === "conversation" && !hiddenIds.has(i.id) && matchesTab(i, tab)) n[semaforos.get(i.id)!.color]++;
+    return n;
+  }, [items, hiddenIds, tab, semaforos]);
   const starredCount = items.filter((i) => i.kind === "conversation" && i.starred_at).length;
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
   const capped = webTotal > loadedWeb;
@@ -375,6 +406,25 @@ export function Inbox({
               </div>
             </LayoutGroup>
 
+            <div role="group" aria-label="Estado de los chats" className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 px-2 py-1.5">
+              {SEMAFORO_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={sem === c}
+                  title={SEMAFORO_LABEL[c]}
+                  onClick={() => setSem((cur) => (cur === c ? null : c))}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-colors",
+                    sem === c ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-700 hover:bg-neutral-100",
+                  )}
+                >
+                  <span className={cn("size-2.5 rounded-full", SEMAFORO_DOT[c])} aria-hidden="true" />
+                  {SEMAFORO_LABEL[c]} <span className="tabular-nums opacity-70">{semCounts[c]}</span>
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2">
               <input
                 type="search"
@@ -442,6 +492,7 @@ export function Inbox({
                       index={idx}
                       cascade={cascade}
                       c={i}
+                      sem={semaforos.get(i.id) ?? null}
                       active={selectedId === i.id}
                       removing={removingId === i.id}
                       onClick={() => setSelectedId(i.id)}
@@ -548,6 +599,7 @@ function ToggleChip({
 
 function ConversationRow({
   c,
+  sem,
   index,
   cascade,
   active,
@@ -555,6 +607,7 @@ function ConversationRow({
   onClick,
 }: {
   c: ConversationItem;
+  sem: Semaforo | null;
   index: number;
   cascade: boolean;
   active: boolean;
@@ -576,6 +629,14 @@ function ConversationRow({
         removing && "tgg-row-out",
       )}
     >
+      {sem ? (
+        <span
+          role="img"
+          aria-label={`${SEMAFORO_LABEL[sem.color]}: ${sem.reason}`}
+          title={`${SEMAFORO_LABEL[sem.color]}: ${sem.reason}`}
+          className={cn("mt-3.5 size-2.5 shrink-0 rounded-full", SEMAFORO_DOT[sem.color])}
+        />
+      ) : null}
       <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
         <Icon className={cn("size-4", meta.color)} />
       </span>

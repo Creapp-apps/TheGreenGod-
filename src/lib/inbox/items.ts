@@ -66,6 +66,8 @@ export type ConversationItem = {
   at: string;
   classification: string | null;
   needs_attention: boolean;
+  /** Columna del tablero de Incorporación en la que está (null = no está). Lo completa getInbox. */
+  onboarding_step: string | null;
 };
 
 export type LeadItem = {
@@ -126,6 +128,7 @@ export function conversationToItem(raw: ConvRow): ConversationItem {
     at: raw.last_message_at ?? raw.last_inbound_at ?? "",
     classification: l?.classification ?? null,
     needs_attention: l?.status === "handoff" && !raw.assigned_to,
+    onboarding_step: null,
   };
 }
 

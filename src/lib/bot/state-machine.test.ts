@@ -283,8 +283,38 @@ describe("consultas", () => {
     expect(o.out[0].body.startsWith(n.answer.join("\n\n"))).toBe(true);
     if (n.action) expect(o.out[0].body).toContain(`${n.action.label}: ${SITE_URL}${n.action.href}`);
     else expect(o.out[0].body).toBe(n.answer.join("\n\n"));
-    expect(o.out[0].buttons?.map((b) => b.id)).toEqual(["mas_temas", "otra_consulta", "inicio"]);
+    // «¿Cómo me asocio?» suma «Quiero asociarme» como primera opción (cuatro: va en lista); el resto, tres botones
+    if (t === "asociarme") expect(o.out[0].list?.rows.map((b) => b.id)).toEqual(["asociarme", "mas_temas", "otra_consulta", "inicio"]);
+    else expect(o.out[0].buttons?.map((b) => b.id)).toEqual(["mas_temas", "otra_consulta", "inicio"]);
     expect(o.handoff).toBeFalsy();
+  });
+
+  test("tras «¿Cómo me asocio?», «Quiero asociarme» arranca la asociación igual que desde el menú", () => {
+    const shown = advance(s("consultas"), opt("tema:asociarme"), ctx);
+    expect(shown.session.answers.tema).toBe("asociarme");
+    const o = advance(shown.session, opt("asociarme"), ctx);
+    expect(o.session.state).toBe("asoc_estado");
+    expect(o.session.answers.tema).toBeUndefined();
+    expect(o.effects).toEqual([{ type: "check_applicant" }]);
+    expect(o.out).toEqual([nodeMessage("asoc_estado", "whatsapp")]);
+  });
+
+  test("«asociarme» solo vale si el tema mostrado fue «¿Cómo me asocio?» (un botón viejo no avanza)", () => {
+    const other = advance(s("consultas"), opt("tema:costo"), ctx);
+    expect(other.session.answers.tema).toBeUndefined();
+    const o = advance(other.session, opt("asociarme"), ctx);
+    expect(o.session.state).toBe("consulta_tema");
+  });
+
+  test("el tema pedido en texto libre también ofrece «Quiero asociarme»", () => {
+    const o = advance(s("menu"), { kind: "topic", topic: "asociarme" }, ctx);
+    expect(o.session).toMatchObject({ state: "consulta_tema", answers: { tema: "asociarme" } });
+    expect(o.out[0].list?.rows[0]).toMatchObject({ id: "asociarme" });
+  });
+
+  test("otra_consulta / mas_temas desde ahí no dejan el tema pegado", () => {
+    const shown = advance(s("consultas"), opt("tema:asociarme"), ctx);
+    expect(advance(shown.session, opt("mas_temas"), ctx).session.answers.tema).toBeUndefined();
   });
 
   test("mas_temas vuelve a la lista; inicio vuelve a la bienvenida", () => {

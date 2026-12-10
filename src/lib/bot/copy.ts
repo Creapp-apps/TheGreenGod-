@@ -19,6 +19,8 @@ export const COPY = {
   consultas: {
     body: "💬 ¿Sobre qué querés consultar? Elegí un tema 👇\n\nPara volver al inicio, escribí «menú».",
     cta: "Ver temas",
+    /** Botón de la lista que acompaña la respuesta de «¿Cómo me asocio?» (suma «Quiero asociarme»). */
+    ctaOpciones: "Ver opciones",
     /** Títulos de fila por tema del chat web (≤ 24). */
     temas: {
       asociarme: "¿Cómo me asocio?",
@@ -221,6 +223,8 @@ export const COPY = {
   seguimos: "¡Genial, seguimos! 😊",
   /** Saludo o tanteo («hola», «ahora sí?») con el menú ya mostrado: se repiten solo las opciones. */
   menuDeNuevo: "¡Hola de nuevo! 😊 Acá estamos. Elegí una opción 👇",
+  /** Saludo o charla suelta cuando el menú se mostró hace un instante: no se repite el menú entero. */
+  menuVisible: "¡Todo bien, gracias! 😊 Elegí una de las opciones de arriba 👆",
   /** Aviso a los 30 min sin respuesta, en cualquier estado del bot. */
   inactividadAviso: "¿Estás por ahí? 😊 Dejaste la conversación colgada y sin respuesta. Si no respondés en los próximos 5 minutos, vamos a cerrar este chat.",
   /** Cierre 5 min después del aviso, si no hubo respuesta. */

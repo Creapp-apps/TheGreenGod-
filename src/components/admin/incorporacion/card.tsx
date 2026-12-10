@@ -5,15 +5,10 @@ import { motion, useReducedMotion } from "motion/react";
 import { AlertTriangle, ArrowRight, GripVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { nextStep, type OnboardingStep } from "@/lib/incorporacion/steps";
+import { STEP_LABEL as LABELS } from "@/lib/incorporacion/labels";
 import type { BoardCard } from "@/app/admin/incorporacion/actions";
 
-export const STEP_LABEL: Record<OnboardingStep, string> = {
-  en_proceso: "En proceso",
-  en_revision_medica: "En revisión médica",
-  reprocann_tramite: "REPROCANN en trámite",
-  activa: "Socio",
-  descartada: "Descartada",
-};
+export const STEP_LABEL = LABELS as Record<OnboardingStep, string>;
 
 const DAY = 86_400_000;
 

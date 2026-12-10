@@ -6,7 +6,7 @@ import { NOMBRE_CORTO, parseLista, plantilla } from "./datos-lista";
 import type { ResolvedFaq } from "./faq-config";
 import type { TopicId } from "./nlu";
 import {
-  ASOC_STEPS, asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
+  ASOCIARME_ID, ASOC_STEPS, asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
 import type { BotStateId } from "./flow.types";
 import { CORRECCION_GRUPOS, gruposFor, GRUPO_PREFIX, VOLVER_RESUMEN } from "./flows/asociacion";
@@ -282,10 +282,18 @@ function asocFirma(session: BotSession, event: BotEvent, ctx: BotContext): BotOu
   return { session: { ...session, retries: 0 }, out: [], effects: [{ type: "signing_link" }] };
 }
 
+/** Anota el tema mostrado solo si ofrece «Quiero asociarme» (cambia las opciones que ve la persona); si no, lo limpia. */
+function withTema(answers: Record<string, string>, tema: string): Record<string, string> {
+  const next = { ...answers };
+  if (tema === ASOCIARME_ID) next.tema = tema;
+  else delete next.tema;
+  return next;
+}
+
 /** Responde un tema del FAQ pedido en texto libre y deja la conversación en `consulta_tema` (con sus tres botones). */
 export function topicOutcome(session: BotSession, topic: TopicId, ctx: BotContext): BotOutcome {
   return {
-    session: { ...session, state: "consulta_tema", retries: 0 },
+    session: { ...session, state: "consulta_tema", retries: 0, answers: withTema(session.answers, topic) },
     out: [temaMessage(topic, ctx.siteBase ?? null, ctx.faq)],
     effects: [],
   };
@@ -325,7 +333,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
   // En consulta_tema la lista anterior sigue tocable en WhatsApp: sus ids también valen.
   const valid = optionIds(nodeMessage(session.state, ctx.channel)).concat(
     session.state === "consulta_tema" ? optionIds(nodeMessage("consultas", ctx.channel)) : [],
-  );
+  ).concat(session.state === "consulta_tema" && session.answers.tema === ASOCIARME_ID ? [ASOCIARME_ID] : []);
   if (!valid.includes(event.optionId)) return resend(session, ctx.channel);
 
   const id = event.optionId;
@@ -340,10 +348,12 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
     case "consulta_tema": {
       if (id === OTRA_CONSULTA) return toHandoff(session, COPY.consultas.derivada);
       if (id === INICIO) return toMenu(session, ctx.channel);
-      if (id === MAS_TEMAS) return go(session, "consultas", ctx.channel);
+      if (id === MAS_TEMAS) return go(session, "consultas", ctx.channel, { answers: withTema(session.answers, "") });
+      // «Quiero asociarme» tras «¿Cómo me asocio?»: arranca la asociación acá mismo, igual que desde el menú.
+      if (id === ASOCIARME_ID) return go(session, "asoc_estado", ctx.channel, { answers: withTema(session.answers, "") }, { effects: [{ type: "check_applicant" }] });
       // Tema elegido (solo desde la lista): una sola respuesta, con los tres botones.
       return {
-        session: { ...session, state: "consulta_tema", retries: 0 },
+        session: { ...session, state: "consulta_tema", retries: 0, answers: withTema(session.answers, id.slice(CONSULTA_PREFIX.length)) },
         out: [temaMessage(id.slice(CONSULTA_PREFIX.length), ctx.siteBase ?? null, ctx.faq)],
         effects: [],
       };

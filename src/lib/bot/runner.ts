@@ -23,14 +23,14 @@ import { buildKnowledgeBase } from "./knowledge-base";
 import { mergeTemaRespuesta, planInterpretation, respuestaConEnlace, withBridge, type InterpretPlan } from "./interpreter-flow";
 import { confirmMessage, isStalePending, resolvePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
-import { asocStep, asocStepsFor, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
+import { ASOCIARME_ID, asocStep, asocStepsFor, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import { aTextoConRotulos, plantilla, tieneRotulos } from "./datos-lista";
 import { extraerDatos } from "./datos-extractor";
 import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize, splitQuestion, type TopicId } from "./nlu";
 import { redactInboundText } from "./redaccion";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
@@ -116,7 +116,10 @@ const isDataStep = (s: BotStateId): boolean => ((s.startsWith("a_") && asocStep(
 
 /** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */
 // `faltan`: ids de los pasos que aún faltan en la lista de datos (no sensible).
-const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", ...TURNO_KEYS];
+/** Si el menú se mostró hace menos que esto, un saludo suelto no lo repite. */
+const MENU_RECIENTE_MS = 2 * 60_000;
+
+const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", "tema", ...TURNO_KEYS];
 
 type Conv = {
   id: string;
@@ -267,9 +270,20 @@ async function runBotUnlocked(
   if (!conv.bot_active || conv.handled_by === "human") return;
 
   const tctx: TurnoCtx = { channel: conv.channel, phone: conv.channel === "whatsapp" ? conv.external_id : null };
-  const text = inboundText?.trim() ? inboundText : null;
+  let text = inboundText?.trim() ? inboundText : null;
   const stored = parseSession(conv.bot_state);
   const base = stored ?? freshSession();
+
+  // Lista de datos con una pregunta mezclada al final («…Buenos Aires / Me gustaría saber el costo mensual»): los datos se
+  // procesan como siempre y la pregunta se responde aparte. Sin esto, la pregunta tapaba la lista y se perdían los datos.
+  let preguntaMixta: TopicId | null = null;
+  if (stored?.state === "a_datos" && text && !optionId) {
+    const split = splitQuestion(text);
+    if (split) {
+      text = split.datos;
+      preguntaMixta = split.topic;
+    }
+  }
 
   // Intérprete contextual: el flag se lee una sola vez por mensaje y solo con texto libre (los toques de botón no lo miran).
   let interpOnMemo: boolean | undefined;
@@ -441,10 +455,16 @@ async function runBotUnlocked(
     // Sí persiste: limpia el aviso y renueva la espera.
     outcome = { session: prev, out: [{ body: COPY.seguimos }, ...(await renderCurrent())], effects: [] };
   } else if (!optionId && text && prev.state === "menu" && isPing(text)) {
-    // «Hola» o «ahora sí?» con el menú ya mostrado: no es una opción inválida ni suma reintento.
-    outcome = { session: prev, out: [{ ...nodeMessage("menu", conv.channel), body: COPY.menuDeNuevo }], effects: [] };
+    // «Hola» o «ahora sí?» con el menú ya mostrado: no es una opción inválida ni suma reintento. Si el menú se mostró
+    // hace un instante («Hola» + «¿Cómo están?» seguidos) no se repite entero: alcanza con un aviso corto.
+    const menuReciente = Number.isFinite(turnoMs) && Date.parse(nowIso0) - turnoMs < MENU_RECIENTE_MS;
+    outcome = {
+      session: prev,
+      out: menuReciente ? [{ body: COPY.menuVisible }] : [{ ...nodeMessage("menu", conv.channel), body: COPY.menuDeNuevo }],
+      effects: [],
+    };
   } else if (
-    !optionId && text && isDataStep(prev.state) && !(prev.state === "a_datos" && tieneRotulos(text, asocStepsFor(conv.channel))) &&
+    !optionId && text && isDataStep(prev.state) && !(prev.state === "a_datos" && (tieneRotulos(text, asocStepsFor(conv.channel)) || text.split(/\r?\n/).filter((l) => l.trim()).length >= 3)) &&
     matchQuestionTopic(text, prev.state) && !detectGlobalIntent(text)
   ) {
     // Pregunta del FAQ escrita donde se esperaba un dato («Quiero saber precios» en el nombre): se responde y se
@@ -463,8 +483,13 @@ async function runBotUnlocked(
       // Toque de botón/fila: sin NLU; `advance`/`advanceTurno` validan el id contra el estado actual.
       event = { kind: "option", optionId };
     } else if (BUTTON_STATES.has(prev.state)) {
+      // consulta_tema tras «¿Cómo me asocio?»: la persona ve cuatro opciones (la primera es «Quiero asociarme»).
       const current =
-        prev.state === "t_confirmar" ? (await renderTurnoState(prev, await getTurno(), tctx))[0] : nodeMessage(prev.state, conv.channel);
+        prev.state === "t_confirmar"
+          ? (await renderTurnoState(prev, await getTurno(), tctx))[0]
+          : prev.state === "consulta_tema" && prev.answers.tema === ASOCIARME_ID
+            ? temaMessage(ASOCIARME_ID, siteBase, await getFaq())
+            : nodeMessage(prev.state, conv.channel);
       // Primero los intents globales deterministas («persona», «menú»): no dependen del LLM.
       let options = toOptions(current);
       // consulta_tema: la lista de temas anterior sigue tocable, así que por etiqueta también vale. Los números
@@ -584,6 +609,8 @@ async function runBotUnlocked(
 
   // ------------------------------------------------------------------ efectos previos al envío
   const out: OutMessage[] = [...outcome.out];
+  // La pregunta que venía mezclada con los datos se responde primero; después, lo de siempre (anotado / qué falta / resumen).
+  if (preguntaMixta) out.unshift({ body: temaMessage(preguntaMixta, siteBase, await getFaq()).body });
   let session = outcome.session;
   let handoff = !!outcome.handoff;
   let leadUpdate: { status?: LeadStatus } = { ...outcome.leadUpdate };

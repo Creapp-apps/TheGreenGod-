@@ -36,6 +36,8 @@ export const CONSULTA_PREFIX = "tema:";
 export const OTRA_CONSULTA = "otra_consulta";
 export const MAS_TEMAS = "mas_temas";
 export const INICIO = "inicio";
+/** Opción «Quiero asociarme»: mismo id en el menú y tras la respuesta de «¿Cómo me asocio?». */
+export const ASOCIARME_ID = "asociarme";
 /** Alias del botón de bienvenida viejo (mensajes ya enviados antes del cambio). */
 export const CONSULTAS_BTN = "consultas";
 
@@ -68,7 +70,23 @@ export function temaMessage(temaId: string, siteBase: string | null = null, faq:
   // Se recorta solo la respuesta: la línea del enlace nunca se corta.
   // Sin base de la ONG no hay enlace (falla cerrado): nunca la URL de otra ONG.
   const link = n.action && siteBase ? `\n\n${n.action.label}: ${siteBase}${n.action.href}` : "";
-  return { body: clip(answer, 1024 - link.length) + link, buttons: CONSULTA_BUTTONS };
+  const body = clip(answer, 1024 - link.length) + link;
+  // «¿Cómo me asocio?» trae el enlace a la web: además se ofrece asociarse acá mismo (cuatro opciones: va en lista).
+  if (temaId === ASOCIARME_ID) {
+    return {
+      body,
+      list: {
+        cta: COPY.consultas.ctaOpciones,
+        rows: [
+          { id: ASOCIARME_ID, title: COPY.welcome.asociarme },
+          { id: MAS_TEMAS, title: COPY.consultas.masTemas },
+          { id: OTRA_CONSULTA, title: COPY.consultas.otra },
+          { id: INICIO, title: COPY.consultas.inicio },
+        ],
+      },
+    };
+  }
+  return { body, buttons: CONSULTA_BUTTONS };
 }
 
 export const BOT_FLOW: Record<StaticStateId, BotNode> = {

@@ -128,7 +128,10 @@ export function parseLista(text: string, steps: AsocStep[], pendientes: AsocStep
   if (leido.rotulos === 0) {
     const lineas = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (pendientes.length === 1 && text.trim()) valores = new Map([[pendientes[0].state, text.trim()]]);
-    else if (pendientes.length > 1 && lineas.length === pendientes.length) valores = new Map(pendientes.map((p, i) => [p.state, lineas[i]]));
+    // En el orden de la lista. Si falta solo el último (típico: el diagnóstico, que se puede dejar en blanco), los demás se leen igual;
+    // cada valor igual pasa por su validador y lo dudoso se pregunta en el resumen.
+    else if (pendientes.length > 1 && (lineas.length === pendientes.length || (lineas.length >= 4 && lineas.length === pendientes.length - 1)))
+      valores = new Map(lineas.map((l, i) => [pendientes[i].state, l]));
   }
   const ok: ListaLeida["ok"] = {};
   const errores: ListaLeida["errores"] = {};

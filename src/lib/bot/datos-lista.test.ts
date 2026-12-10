@@ -65,6 +65,19 @@ describe("parseLista", () => {
     const codigo = steps.filter((s) => s.state === "a_codigo");
     expect(read("2kWKqXo618302", codigo).ok.a_codigo).toEqual({ codigo_vinculacion: "2kWKqXo618302" });
   });
+  it("sin rótulos y sin la última línea (el diagnóstico en blanco): las demás se leen en orden", () => {
+    const nueve = ["Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "489269", "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires"];
+    const r = read(nueve.join("\n"));
+    expect(r.ok.a_dni).toEqual({ dni: "40241910" });
+    expect(r.ok.a_domicilio).toEqual({ domicilio: "Felipe Lavallol 105" });
+    expect(r.ok.a_provincia).toEqual({ provincia: "Buenos Aires" });
+    expect(r.reconocidos).toBe(9);
+  });
+
+  it("con menos líneas que eso no se adivina nada", () => {
+    expect(read(["Ana Pérez", "30123456", "ana@mail.com"].join("\n")).reconocidos).toBe(0);
+  });
+
   it("sin rótulos: tantas líneas como pendientes se leen en orden", () => {
     const dos = steps.filter((s) => ["a_dni", "a_email"].includes(s.state));
     expect(read("23902712\nana@mail.com", dos).ok).toEqual({ a_dni: { dni: "23902712" }, a_email: { email: "ana@mail.com" } });

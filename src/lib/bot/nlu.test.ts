@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchQuestionTopic, matchTopic } from "./nlu";
+import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchQuestionTopic, matchTopic, splitQuestion } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -237,5 +237,27 @@ describe("matchTopic: vocabulario ampliado (rioplatense, tipeos, frases largas)"
     expect(matchQuestionTopic("¿cómo funciona la cuota mensual y la dispensa?", "a_dni")).toBe("cuota");
     expect(matchQuestionTopic("tengo una duda con los precios", "a_email")).toBe("costo");
     for (const t of ["Dra. Ana Pérez", "Av. Libertador 123", "Juan Valor", "María Cuota", "Socios Unidos 55"]) expect(matchQuestionTopic(t, "a_nombre"), t).toBeNull();
+  });
+});
+
+describe("splitQuestion (datos + pregunta en un mismo mensaje)", () => {
+  const datos = ["Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "Felipe Lavallol 105"];
+
+  test("separa la pregunta de costo del final y deja los datos", () => {
+    const r = splitQuestion([...datos, "Me gustaría saber el costo mensual y que incluye"].join("\n"));
+    expect(r?.topic).toBe("costo");
+    expect(r?.datos).toBe(datos.join("\n"));
+  });
+
+  test("también con la pregunta al principio o con rótulos", () => {
+    expect(splitQuestion(["¿Cuánto cuesta la cuota mensual?", ...datos].join("\n"))?.datos).toBe(datos.join("\n"));
+    const lab = ["Nombre: Ana Pérez", "DNI: 30123456", "Quiero saber cuanto cuesta todo"];
+    expect(splitQuestion(lab.join("\n"))).toEqual({ datos: "Nombre: Ana Pérez\nDNI: 30123456", topic: "costo" });
+  });
+
+  test("sin pregunta, de una sola línea o con direcciones que nombran un tema: null", () => {
+    expect(splitQuestion(datos.join("\n"))).toBeNull();
+    expect(splitQuestion("Me gustaría saber el costo mensual y que incluye")).toBeNull();
+    expect(splitQuestion(["Ana Pérez", "30123456", "Av. del Valor 123", "Rosario"].join("\n"))).toBeNull();
   });
 });

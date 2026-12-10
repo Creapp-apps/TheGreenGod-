@@ -1205,6 +1205,24 @@ describe("sesión fresca", () => {
     expect(botState().state).toBe("menu");
   });
 
+  test("«Hola» y enseguida «¿Cómo están?»: el segundo no repite el menú entero", async () => {
+    seedConv({ bot_state: session({ state: "menu", touchedAt: new Date().toISOString() }) });
+    await runBot(TID, "c1", "Como estan?");
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const m = sentMsgs()[0];
+    expect(m.body).toContain("Elegí una de las opciones de arriba");
+    expect(m.buttons).toBeUndefined();
+    expect(sentText()).not.toContain("¿En qué podemos ayudarte hoy?");
+    expect(botState().state).toBe("menu");
+    expect(classifyReply).not.toHaveBeenCalled();
+  });
+
+  test("el mismo saludo con el menú mostrado hace rato sí lo vuelve a mostrar", async () => {
+    seedConv({ bot_state: session({ state: "menu", touchedAt: new Date(Date.now() - 10 * 60_000).toISOString() }) });
+    await runBot(TID, "c1", "como estan");
+    expect(sentMsgs()[0].buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
+  });
+
   test("sesión fresca: manda la bienvenida con los 3 botones y no procesa el evento", async () => {
     seedConv({ bot_state: null });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
@@ -2415,7 +2433,8 @@ describe("intérprete conversacional", () => {
     expect(m).toHaveLength(1);
     expect(m[0].body.startsWith(RESP)).toBe(true);
     expect(m[0].body).toContain(SITE_URL);
-    expect(m[0].buttons).toBeDefined();
+    // además del enlace, se ofrece asociarse acá mismo: cuatro opciones, en lista
+    expect(m[0].list?.rows.map((r) => r.id)).toEqual(["asociarme", "mas_temas", "otra_consulta", "inicio"]);
   });
 
   test("conversacional apagado => exactamente lo de siempre (puente + respuesta fija) y sin base", async () => {
@@ -2601,6 +2620,26 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     expect(sentText()).not.toContain("insomnio");
     expect(db.tables.messages.map((m) => m.text)).toEqual(["[dato de salud omitido]"]);
     expect(extraerDatos).not.toHaveBeenCalled();
+  });
+
+  test("los datos con una pregunta de costo al final: se guardan los datos Y se responde el costo (no se pierde la lista)", async () => {
+    seedConv({ bot_state: aDatos() });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }];
+    db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
+    const msg = [
+      "Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "489269",
+      "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires", "Me gustaría saber el costo mensual y que incluye",
+    ].join("\n");
+    await runBot(TID, "c1", msg, null, deps());
+    const data = db.tables[BORRADORES][0].data as Record<string, string>;
+    expect(data).toMatchObject({ nombre: "Nicolás", apellido: "Albarracín", dni: "40241910", domicilio: "Felipe Lavallol 105", provincia: "Buenos Aires" });
+    // la pregunta no se tomó como diagnóstico
+    expect(data.diagnostico).toBeUndefined();
+    const txt = sentText();
+    expect(txt).toContain("Consulta médica: $60.000");
+    expect(txt).toContain("Anoté");
+    expect(botState().state).toBe("a_datos");
+    expect((botState().answers as Record<string, string>).faltan).toBe("a_diagnostico");
   });
 
   test("incompleto: guarda lo válido y pide solo lo que falta; `faltan` queda en la sesión", async () => {

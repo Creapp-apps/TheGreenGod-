@@ -1,5 +1,6 @@
 "use server";
 
+import { BOARD_STEPS } from "@/lib/incorporacion/steps";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import {
@@ -84,6 +85,13 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
   const convItems = ((convs ?? []) as unknown as ConvRow[])
     .filter((c) => c.channel !== "messenger")
     .map(conversationToItem);
+  // Chats cuya persona ya está en el tablero de Incorporación (para el semáforo: verde).
+  const leadIds = convItems.map((c) => c.lead_id).filter((id): id is string => !!id);
+  if (leadIds.length > 0) {
+    const { data: onb } = await supabase.from("member_onboarding").select("lead_id,step").in("lead_id", leadIds).in("step", [...BOARD_STEPS]);
+    const stepByLead = new Map(((onb ?? []) as { lead_id: string; step: string }[]).map((r) => [r.lead_id, r.step]));
+    for (const c of convItems) if (c.lead_id && stepByLead.has(c.lead_id)) c.onboarding_step = stepByLead.get(c.lead_id)!;
+  }
   type RawLead = Omit<LeadRowLike, "contact"> & { contacts: LeadRowLike["contact"] };
   const leadItems = ((leads ?? []) as unknown as RawLead[]).map((r) =>
     leadToItem({ ...r, contact: r.contacts ?? null }),

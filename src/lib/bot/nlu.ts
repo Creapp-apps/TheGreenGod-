@@ -154,9 +154,27 @@ export function matchQuestionTopic(text: string, state?: string): TopicId | null
   return t;
 }
 
+/**
+ * Mensaje con los datos de la lista Y una pregunta al final («Me gustaría saber el costo mensual y qué incluye»):
+ * separa la pregunta (a responder) de los datos (a procesar). Solo en mensajes de varias líneas: la pregunta tiene que
+ * ser una línea de 3+ palabras que toque un tema; el resto (2 líneas o más) son los datos. Si no, null.
+ */
+export function splitQuestion(text: string): { datos: string; topic: TopicId } | null {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 3) return null;
+  let topic: TopicId | null = null;
+  const rest: string[] = [];
+  for (const l of lines) {
+    const t = l.split(/\s+/).length >= 3 ? matchQuestionTopic(l) : null;
+    if (t && t !== "datos") topic ??= t;
+    else rest.push(l);
+  }
+  return topic && rest.length >= 2 ? { datos: rest.join("\n"), topic } : null;
+}
+
 /** Saludos y tanteos («hola», «ahora sí?») cuando ya se mostró el menú: no son una opción inválida. */
 const PING_PATTERN =
-  /^(hola+|holaa+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|alo|ahora si|ya|ahi|estan|hay alguien|todo bien|que tal)( \w+){0,2}$/;
+  /^(hola+|holaa+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|alo|ahora si|ya|ahi|estan|hay alguien|todo bien|que tal|que onda|como (estas|estan|andas|andan|va|les va|te va|anda|andamos))( \w+){0,2}$/;
 export const isPing = (text: string): boolean => PING_PATTERN.test(normalize(text)) && matchTopic(text) === null;
 
 function matchOption(norm: string, options: BotOption[]): BotEvent | null {
