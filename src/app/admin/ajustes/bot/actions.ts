@@ -3,7 +3,9 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
 import { getTenantDb } from "@/lib/tenant/db";
-import { BOT_FAQ_KEY, BOT_FAQ_LIMITS, parseBotFaq, requiredFaqKeys, type BotFaqConfig } from "@/lib/bot/faq-config";
+import {
+  BOT_FAQ_EXTRA_KEY, BOT_FAQ_KEY, BOT_FAQ_LIMITS, parseBotFaq, parseBotFaqExtra, requiredFaqKeys, validateBotFaqExtra, type BotFaqConfig, type BotFaqExtra,
+} from "@/lib/bot/faq-config";
 
 export async function getBotFaq(): Promise<BotFaqConfig> {
   await requirePermission("ajustes");
@@ -35,6 +37,30 @@ export async function saveBotFaq(input: BotFaqConfig): Promise<{ ok: boolean; er
     .upsert({ tenant_id: tenantId, key: BOT_FAQ_KEY, value, updated_at: new Date().toISOString() }, { onConflict: "tenant_id,key" });
   if (error) {
     console.error("[ajustes] saveBotFaq falló", error);
+    return { ok: false, error: "error_guardar" };
+  }
+  return { ok: true };
+}
+
+export async function getBotFaqExtra(): Promise<BotFaqExtra[]> {
+  await requirePermission("ajustes");
+  const supabase = await createServerClient();
+  const { data, error } = await supabase.from("business_settings").select("value").eq("key", BOT_FAQ_EXTRA_KEY).maybeSingle();
+  if (error) console.error("[ajustes] getBotFaqExtra falló", error);
+  return parseBotFaqExtra(data?.value);
+}
+
+/** Respuestas propias del bot: opcionales; las filas vacías se ignoran y guardar una lista vacía las borra todas. */
+export async function saveBotFaqExtra(input: BotFaqExtra[]): Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }> {
+  const { tenantId } = await requirePermission("ajustes");
+  const { items, fieldErrors } = validateBotFaqExtra(input);
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, error: "datos_invalidos", fieldErrors };
+
+  const { error } = await getTenantDb(tenantId)
+    .from("business_settings")
+    .upsert({ tenant_id: tenantId, key: BOT_FAQ_EXTRA_KEY, value: { items }, updated_at: new Date().toISOString() }, { onConflict: "tenant_id,key" });
+  if (error) {
+    console.error("[ajustes] saveBotFaqExtra falló", error);
     return { ok: false, error: "error_guardar" };
   }
   return { ok: true };

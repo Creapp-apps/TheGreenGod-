@@ -2463,6 +2463,24 @@ describe("intérprete conversacional", () => {
     expect(sentText()).not.toContain(RESP);
   });
 
+  test("info con conversacional: respuesta propia + el paso actual, sin derivar", async () => {
+    conv(true);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "info", confianza: "alta", puente: "Te entiendo 🙂", respuesta: RESP });
+    await runBot(TID, "c1", "hacen envíos a San Juan", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: RESP });
+    expect(sentMsgs().length).toBeGreaterThan(1);
+  });
+
+  test("info con conversacional apagado: se trata como fuera de tema (puente + paso actual)", async () => {
+    conv(false);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "info", confianza: "alta", puente: "Te entiendo 🙂", respuesta: RESP });
+    await runBot(TID, "c1", "hacen envíos a San Juan", null, deps());
+    expect(sentMsgs()[0]).toEqual({ body: "Te entiendo 🙂" });
+    expect(sentText()).not.toContain(RESP);
+  });
+
   test("paso de datos: no se arma ni se pide base aunque el modo esté activo", async () => {
     conv(true);
     seedConv({ bot_state: session({ state: "a_dni", answers: { flujo: "asociacion" } }) });

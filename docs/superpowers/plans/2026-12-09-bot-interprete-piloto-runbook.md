@@ -88,3 +88,17 @@ Reglas de fundamento (se validan por código, no por confianza en el modelo; si 
 - Precios (gratis, costo, cobrar...), plazos (horas, «una semana»...) y afirmaciones legales (ley, derecho, amparo...) solo pasan si la misma palabra figura en la base.
 - Log `[bot-interp]`: campos `conversational` y `respuesta_valida`; `fallback: "respuesta_invalida"` cuando el modelo dio una respuesta que no pasó. Nunca se loguea el texto.
 - Evaluación manual: `scripts/eval-interpreter.ts --conversational --show-puente` (base con los textos por defecto, sin base de datos).
+
+## 9. Respuestas propias
+
+Qué hace: cada ONG le enseña al bot sus propias respuestas a preguntas que no están en los 8 temas fijos (envíos, horarios, dirección, medios de pago...). Hoy una pregunta así se deriva a una persona; con una respuesta propia cargada, el bot contesta en la conversación.
+
+Dónde se cargan: Ajustes → Bot → «Respuestas propias del bot» (`/admin/ajustes/bot`). Hasta 10 entradas, cada una con título (máx. 40 caracteres, solo para ubicarse) y respuesta (máx. 600). Se guardan en `business_settings` con la key `bot_faq_extra` (`{"items":[{"titulo":"...","respuesta":"..."}]}`).
+
+Requisitos: el intérprete y el modo conversacional activos (§8). Con el modo conversacional apagado las respuestas propias no se usan y el bot deriva como siempre.
+
+Qué llega al modelo: cada entrada se suma a la BASE como un bloque `[propia:<título>]` + su respuesta (la base sube a 8500 caracteres). Es texto que escribe la ONG: no cargar datos personales de nadie ni precios/plazos que cambian seguido. Si la pregunta se contesta con un bloque `[propia:…]`, el modelo devuelve `kind=info` + `respuesta`; pasa por la misma validación de fundamento (§8). La persona recibe la respuesta y el paso actual (menú o botones), sin sumar reintentos ni derivar. Si ningún bloque cubre la pregunta, o la respuesta no pasa la validación, el bot hace lo de siempre (puente + derivación).
+
+Ejemplo: título `Envíos`, respuesta `Sí, enviamos a todo el país por correo; el costo del envío lo coordinamos con vos.` Pregunta: «¿Hacen envíos a San Juan?» → «¡Sí! Enviamos a todo el país por correo y el costo del envío lo coordinamos con vos.» + el menú.
+
+Evaluación: `scripts/eval-interpreter.ts --conversational` incluye un `[propia:Envíos]` de ejemplo (casos `info-*`).

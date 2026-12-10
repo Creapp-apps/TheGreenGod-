@@ -33,4 +33,34 @@ describe("loadBotFaq", () => {
   it("sin plan ni datos cargados no hay respuesta de costos propia", async () => {
     expect((await loadBotFaq(fakeDb({}))).costo).toBeUndefined();
   });
+
+  it("devuelve las respuestas propias cargadas en bot_faq_extra", async () => {
+    const faq = await loadBotFaq(fakeDb({ bot_faq_extra: { items: [{ titulo: "Envíos", respuesta: "Sí, enviamos." }, { titulo: "", respuesta: "x" }] } }));
+    expect(faq.extras).toEqual([{ titulo: "Envíos", respuesta: "Sí, enviamos." }]);
+  });
+
+  it("sin la key o con falla al leerla no hay extras (y el resto se resuelve igual)", async () => {
+    expect((await loadBotFaq(fakeDb({}))).extras).toBeUndefined();
+    const db = {
+      from: (table: string) => ({
+        select: () => {
+          let key = "";
+          const b: Record<string, unknown> = {
+            eq: (_c: string, v: string) => ((key = v), b),
+            order: () => b,
+            limit: () => b,
+            maybeSingle: async () => {
+              if (key === "bot_faq_extra") throw new Error("boom");
+              return { data: null };
+            },
+            then: (res: (v: unknown) => unknown) => Promise.resolve({ data: table === "doctors" ? [] : null }).then(res),
+          };
+          return b;
+        },
+      }),
+    } as unknown as TenantDb;
+    const faq = await loadBotFaq(db);
+    expect(faq.extras).toBeUndefined();
+    expect(faq.confianza).toBeDefined();
+  });
 });
