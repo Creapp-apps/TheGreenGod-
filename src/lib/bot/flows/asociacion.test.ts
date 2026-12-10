@@ -34,6 +34,7 @@ function run(ctx: BotContext) {
   const visited: BotStateId[] = [session.state];
   for (const [state, answer] of ANSWERS) {
     if (state === "a_telefono" && ctx.channel === "whatsapp") continue;
+    if (state === "a_medico" || state === "a_matricula") continue; // los carga el equipo, no se piden
     const o = advance(session, text(answer), ctx);
     effects.push(...o.effects);
     session = o.session;
@@ -49,7 +50,7 @@ describe("asociación: camino feliz", () => {
     expect(visited).not.toContain("a_telefono");
     expect(effects.map((e) => (e.type === "draft" ? e.field : e.type))).toEqual([
       "nombre", "apellido", "fecha_nacimiento", "edad", "dni", "email", "codigo_vinculacion", "numero_tramite",
-      "domicilio", "localidad", "provincia", "medico_tratante", "medico_matricula", "diagnostico", "draft_summary",
+      "domicilio", "localidad", "provincia", "diagnostico", "draft_summary",
     ]);
     expect(effects.find((e) => e.type === "draft" && e.field === "fecha_nacimiento")).toEqual({
       type: "draft", field: "fecha_nacimiento", value: "1990-03-15",
@@ -120,10 +121,12 @@ describe("asociación: resumen y firma", () => {
 
   test("buildResumen incluye los datos, no el diagnóstico, y trae los botones", () => {
     const m = buildResumen(data, "whatsapp");
-    for (const v of ["Ana Pérez", "30123456", "15/03/1990", "ana@mail.com", "ABC123DEF4567", "123456", "Av. Siempre Viva 742", "Rosario", "Santa Fe", "Dra. Gómez", "MN 1234"]) {
+    for (const v of ["Ana Pérez", "30123456", "15/03/1990", "ana@mail.com", "ABC123DEF4567", "123456", "Av. Siempre Viva 742", "Rosario", "Santa Fe"]) {
       expect(m.body).toContain(v);
     }
     expect(m.body).not.toContain("ZZ-DIAG-SECRETO-ZZ");
+    expect(m.body).not.toContain("Dra. Gómez"); // el médico y la matrícula los asigna el equipo: no se muestran ni se piden
+    expect(m.body).not.toContain("Matrícula");
     expect(m.body).toContain("Diagnóstico: cargado ✔");
     expect(m.buttons).toEqual([
       { id: "confirmar", title: "Confirmar" },
@@ -166,7 +169,7 @@ describe("asociación: resumen y firma", () => {
     }
   });
 
-  test("corregir -> a_corregir con la lista de 9 filas (títulos <= 24)", () => {
+  test("corregir -> a_corregir con la lista de 8 filas (títulos <= 24)", () => {
     const o = advance(sess("a_resumen"), { kind: "option", optionId: "corregir" }, wa);
     expect(o.session.state).toBe("a_corregir");
     expect(o.out).toEqual([nodeMessage("a_corregir", "whatsapp")]);
@@ -174,11 +177,11 @@ describe("asociación: resumen y firma", () => {
     expect(list.cta).toBe("Elegir dato");
     expect(list.rows.map((r) => r.title)).toEqual([
       "Nombre completo", "Fecha de nacimiento", "DNI", "Email", "Código y trámite",
-      "Domicilio", "Médico y matrícula", "Diagnóstico", "Volver al resumen",
+      "Domicilio", "Diagnóstico", "Volver al resumen",
     ]);
     expect(list.rows.map((r) => r.id)).toEqual([
       "grupo:nombre", "grupo:nacimiento", "grupo:dni", "grupo:email", "grupo:codigo",
-      "grupo:domicilio", "grupo:medico", "grupo:diagnostico", "volver_resumen",
+      "grupo:domicilio", "grupo:diagnostico", "volver_resumen",
     ]);
     for (const r of list.rows) expect(r.title.length).toBeLessThanOrEqual(24);
   });
@@ -293,10 +296,10 @@ describe("asociación: corregir un dato", () => {
     const pickIg = (id: string, session = sess("a_corregir"), ctx: BotContext = ig) =>
       advance(session, { kind: "option", optionId: id }, ctx);
 
-    test.each(["instagram", "messenger"] as const)("%s: la lista tiene 10 filas con Teléfono, títulos <= 24", (channel) => {
+    test.each(["instagram", "messenger"] as const)("%s: la lista tiene 9 filas con Teléfono, títulos <= 24", (channel) => {
       const o = advance(sess("a_resumen"), { kind: "option", optionId: "corregir" }, { channel });
       const list = o.out[0].list!;
-      expect(list.rows).toHaveLength(10);
+      expect(list.rows).toHaveLength(9);
       expect(list.rows.map((r) => r.title).slice(-2)).toEqual(["Teléfono", "Volver al resumen"]);
       expect(list.rows.map((r) => r.id)).toContain("grupo:telefono");
       expect(list.cta.length).toBeLessThanOrEqual(20);
@@ -304,9 +307,9 @@ describe("asociación: corregir un dato", () => {
       expect(o.out).toEqual([nodeMessage("a_corregir", channel)]);
     });
 
-    test("whatsapp: 9 filas, sin Teléfono", () => {
+    test("whatsapp: 8 filas, sin Teléfono", () => {
       const rows = nodeMessage("a_corregir", "whatsapp").list!.rows;
-      expect(rows).toHaveLength(9);
+      expect(rows).toHaveLength(8);
       expect(rows.map((r) => r.title)).not.toContain("Teléfono");
     });
 
@@ -339,14 +342,14 @@ describe("asociación: corregir un dato", () => {
       expect(o.session).toMatchObject({ state: "a_corregir", retries: 1 });
       expect(o.session.answers.corrigiendo).toBeUndefined();
       expect(o.out).toEqual([nodeMessage("a_corregir", "whatsapp")]);
-      expect(o.out[0].list!.rows).toHaveLength(9);
+      expect(o.out[0].list!.rows).toHaveLength(8);
       expect(o.effects).toEqual([]);
     });
 
-    test("instagram: texto en la lista cuenta reintento y reenvía la lista de 10 filas", () => {
+    test("instagram: texto en la lista cuenta reintento y reenvía la lista de 9 filas", () => {
       const o = advance(sess("a_corregir"), text("hola"), ig);
       expect(o.session.retries).toBe(1);
-      expect(o.out.at(-1)!.list!.rows).toHaveLength(10);
+      expect(o.out.at(-1)!.list!.rows).toHaveLength(9);
     });
   });
 

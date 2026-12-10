@@ -14,8 +14,6 @@ Trámite: 123456
 Domicilio: Av. Siempre Viva 742
 Localidad: Rosario
 Provincia: Santa Fe
-Médico: Dra. Gómez
-Matrícula: MN 1234
 Diagnóstico: insomnio`;
 
 describe("a_datos: todos los datos en un solo mensaje", () => {
@@ -23,7 +21,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     const o = advance(sess(), text(TODO), ctx);
     expect(o.session.state).toBe("a_resumen");
     expect(o.out).toEqual([]);
-    expect(o.effects.filter((e) => e.type === "draft")).toHaveLength(14);
+    expect(o.effects.filter((e) => e.type === "draft")).toHaveLength(12);
     expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
     expect(o.session.answers.faltan).toBeUndefined();
   });
@@ -45,12 +43,12 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
   });
 
   it("el segundo mensaje completa lo que faltaba (aun sin rótulos si queda un solo dato)", () => {
-    const sin = TODO.split("\n").filter((l) => !l.startsWith("Matrícula")).join("\n");
+    const sin = TODO.split("\n").filter((l) => !l.startsWith("Provincia")).join("\n");
     let o = advance(sess(), text(sin), ctx);
-    expect(o.session.answers.faltan).toBe("a_matricula");
-    o = advance(o.session, text("MN 1234"), ctx);
+    expect(o.session.answers.faltan).toBe("a_provincia");
+    o = advance(o.session, text("Santa Fe"), ctx);
     expect(o.session.state).toBe("a_resumen");
-    expect(o.effects).toContainEqual({ type: "draft", field: "medico_matricula", value: "MN 1234" });
+    expect(o.effects).toContainEqual({ type: "draft", field: "provincia", value: "Santa Fe" });
   });
 
   it("no entiende nada: reintenta con la lista y a la tercera deriva a una persona", () => {
@@ -83,5 +81,14 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     const o = advance(sess({ answers: { flujo: "asociacion", faltan: "a_codigo" } }), text("Código: ABC123DEF4567\nDNI: 30123456"), ctx);
     expect(o.effects).toContainEqual({ type: "draft", field: "dni", value: "30123456" });
     expect(o.session.state).toBe("a_resumen");
+  });
+});
+
+describe("médico y matrícula los carga el equipo", () => {
+  it("una sesión que quedó en a_medico (antes del cambio) sigue con el próximo paso que sí se pide, no vuelve al nombre", () => {
+    const o = advance(sess({ state: "a_medico" }), text("Dra. Gómez"), ctx);
+    expect(o.session.state).toBe("a_diagnostico");
+    const o2 = advance(sess({ state: "a_matricula" }), text("MN 1234"), ctx);
+    expect(o2.session.state).toBe("a_diagnostico");
   });
 });

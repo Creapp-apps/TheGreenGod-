@@ -57,11 +57,16 @@ export function buildDeclaracionJurada(
     ? ` (inscripción N° ${org.reprocann_registration})`
     : "";
   const { day, month, year } = dateParts(signedAt);
+  // Sin médico cargado (el chat no lo pide: lo asigna el equipo al revisar), el texto remite al legajo en vez de dejar espacios en blanco.
+  const sinMedico = !clean(patient.medico_tratante) || !clean(patient.medico_matricula);
+  const profesional = sinMedico
+    ? `un/a profesional médico/a, cuyo nombre y Matrícula Profesional serán consignados por la ONG ${ong} en mi legajo`
+    : `${clean(patient.medico_tratante)}, Matrícula Profesional N° ${clean(patient.medico_matricula)}`;
 
   const paragraphs = [
     `Yo, ${full}, DNI N° ${clean(patient.dni)}, con domicilio en ${where}, declaro bajo juramento lo siguiente:`,
 
-    `Que me encuentro bajo tratamiento médico supervisado por ${clean(patient.medico_tratante)}, Matrícula Profesional N° ${clean(patient.medico_matricula)}, quien ha prescripto el uso de cannabis medicinal con fines terapéuticos y/o paliativos del dolor, en virtud de un diagnóstico fundado que acredita la existencia de ${clean(patient.diagnostico)}, conforme a lo previsto por la Ley N° 27.350 y su normativa reglamentaria.`,
+    `Que me encuentro bajo tratamiento médico supervisado por ${profesional}, quien ha prescripto el uso de cannabis medicinal con fines terapéuticos y/o paliativos del dolor, en virtud de un diagnóstico fundado que acredita la existencia de ${clean(patient.diagnostico)}, conforme a lo previsto por la Ley N° 27.350 y su normativa reglamentaria.`,
 
     `Que he otorgado al referido profesional mi consentimiento informado, habiendo sido debidamente asesorado respecto de los alcances, beneficios, limitaciones y riesgos del tratamiento prescripto, en cumplimiento de los principios de autonomía y acceso informado a terapias no convencionales reguladas por el Estado Nacional.`,
 
@@ -82,7 +87,7 @@ export function buildDeclaracionJurada(
       paragraphs,
       closing: `En prueba de conformidad, firmo la presente declaración jurada en la ciudad de ${clean(patient.localidad)}, a los ${day} días del mes de ${month} del año ${year}.`,
       signature: { label: "Firma del paciente", aclaracion: full, dni: clean(patient.dni) },
-      version: DJ_VERSION,
+      version: sinMedico ? `${DJ_VERSION}-medico-a-designar` : DJ_VERSION,
     },
   };
 }

@@ -1,6 +1,6 @@
 // «Datos del trámite»: lo que la persona ya cargó en el bot (borrador de asociación), en el orden del flujo, y qué falta.
 // Sirve para escribirle por privado y pedirle solo lo que falta, o para iniciar un alta manual sin juntar los datos del chat.
-import { asocStepsFor, type AsocStep } from "@/lib/bot/flow";
+import { asocStepsAdmin, type AsocStep } from "@/lib/bot/flow";
 import type { BotStateId } from "@/lib/bot/flow.types";
 
 type Draft = Record<string, string | undefined>;
@@ -53,7 +53,7 @@ function valueOf(step: AsocStep, d: Draft): string | null {
 }
 
 export function describeDraft(draft: Draft, channel: string): DatosTramite {
-  const filas: FilaTramite[] = asocStepsFor(channel).map((st) => ({
+  const filas: FilaTramite[] = asocStepsAdmin(channel).map((st) => ({
     label: LABELS[st.state] ?? st.state,
     value: valueOf(st, draft),
     paso: st.state,

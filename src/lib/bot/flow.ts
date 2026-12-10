@@ -182,8 +182,18 @@ export const ASOC_STEPS: AsocStep[] = [
 
 export const asocStep = (id: BotStateId): AsocStep | undefined => ASOC_STEPS.find((st) => st.state === id);
 
-/** Pasos que aplican al canal: en WhatsApp el teléfono sale del wa_id y no se pregunta. */
+/**
+ * Datos que carga el EQUIPO y no se le piden a la persona: el profesional tratante y su matrícula se asignan al revisar
+ * el trámite, según los profesionales cargados en la ONG. Siguen siendo pasos válidos (se editan desde la bandeja).
+ */
+const SOLO_EQUIPO: ReadonlySet<string> = new Set(["a_medico", "a_matricula"]);
+
+/** Pasos que se le piden a la persona en el canal: en WhatsApp el teléfono sale del wa_id; el médico y la matrícula los carga el equipo. */
 export const asocStepsFor = (channel: string): AsocStep[] =>
+  ASOC_STEPS.filter((st) => !SOLO_EQUIPO.has(st.state) && (st.state !== "a_telefono" || channel !== "whatsapp"));
+
+/** Todos los datos del trámite en el canal, incluidos los que completa el equipo (para la bandeja y la ficha). */
+export const asocStepsAdmin = (channel: string): AsocStep[] =>
   ASOC_STEPS.filter((st) => st.state !== "a_telefono" || channel !== "whatsapp");
 
 const RESUMEN_NODE: OutMessage = {

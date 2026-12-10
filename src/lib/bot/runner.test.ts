@@ -936,11 +936,11 @@ describe("corregir un dato", () => {
     expect(botState()).toMatchObject({ state: "a_domicilio", answers: { flujo: "asociacion", corrigiendo: "domicilio" } });
   });
 
-  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 10 filas", async () => {
+  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 9 filas", async () => {
     seedConv({ channel: "instagram", external_id: "ig-1", bot_state: session({ state: "a_corregir", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot(TID, "c1", null, "grupo:inexistente");
     expect(botState()).toMatchObject({ state: "a_corregir", retries: 0 });
-    expect(sentMsgs()[0].list?.rows).toHaveLength(10);
+    expect(sentMsgs()[0].list?.rows).toHaveLength(9);
     await runBot(TID, "c1", null, "grupo:telefono");
     expect(botState()).toMatchObject({ state: "a_telefono", answers: { corrigiendo: "telefono" } });
   });
@@ -2647,6 +2647,46 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
     await runBot(TID, "c1", "cuánto cuesta", null, deps());
     expect(sentText()).toContain("Consulta médica: $60.000");
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
+  });
+});
+
+describe("preguntas de costo en cualquier paso", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const FAQ = { cuota: "$40.000", dispensa: "La cuota mensual es de {{cuota}} y corresponde a una dispensa mínima de 10 gramos." };
+
+  // seedConv reinicia las tablas: la config del bot se carga después.
+  const seed = (state: string, consent = false) => {
+    seedConv({ bot_state: session({ state, consent, answers: { flujo: "asociacion" } }) });
+    db.tables.business_settings = [{ key: "bot_faq", value: FAQ }];
+  };
+
+  test.each([
+    ["consentimiento, con el intérprete prendido (no deriva)", "consentimiento", true, "Quería saber costos de las florcitas xfa"],
+    ["consentimiento, sin signo de pregunta", "consentimiento", true, "Me encantaría asociarme pero primero saber cuánto en va a salir $ xfaa"],
+    ["consentimiento, intérprete apagado", "consentimiento", false, "Quería saber costos xfa"],
+  ])("%s: responde con la cuota cargada y repite el consentimiento, sin derivar", async (_n, state, interp, texto) => {
+    loadInterpreterEnabled.mockResolvedValue(interp);
+    interpretTurn.mockResolvedValue({ kind: "fuera_de_tema", confianza: "alta", puente: "Te entiendo perfectamente." });
+    seed(state);
+    await runBot(TID, "c1", texto, null, deps());
+    expect(sentText()).toContain("La cuota mensual es de $40.000 y corresponde a una dispensa mínima de 10 gramos.");
+    expect(sentText()).not.toContain("Te entiendo perfectamente");
+    expect(botState()).toMatchObject({ state: "consentimiento", retries: 0 });
+    expect(db.tables.conversations[0].handled_by).toBe("bot");
+  });
+
+  test("en la lista de datos: «Antes de enviar mis datos… cuota mensual» se responde sin perder el paso", async () => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+    seed("a_datos", true);
+    await runBot(
+      TID, "c1",
+      "Antes de enviar mis datos, es posible saber cómo se maneja la ONG acerca de la dispensa de la medicina, si cuenta con una cuota mensual o hay algún tipo de manejo específico con ese tema",
+      null, deps(),
+    );
+    expect(sentText()).toContain("La cuota mensual es de $40.000");
+    expect(sentText()).toContain("Nombre y apellido: "); // se vuelve a mostrar la lista
     expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
   });
 });

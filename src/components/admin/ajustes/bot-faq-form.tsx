@@ -92,6 +92,13 @@ export function BotFaqForm({ defaultValues }: { defaultValues: BotFaqConfig }) {
         <input className={input} value={v.plazo ?? ""} onChange={set("plazo")} maxLength={BOT_FAQ_LIMITS.valor} />
       </Field>
       <Field
+        label="Cuota y dispensa (opcional)"
+        hint="Cómo le explicás a quien pregunta cuánto cuesta asociarse y cómo funciona la dispensa. Escribí {{cuota}} donde va la cuota mensual cargada arriba. Una línea en blanco separa los mensajes."
+        error={errors.dispensa}
+      >
+        <textarea className={input} rows={5} value={v.dispensa ?? ""} onChange={set("dispensa")} maxLength={BOT_FAQ_LIMITS.texto} />
+      </Field>
+      <Field
         label="Otros valores y modalidades"
         hint="Texto libre: promociones, formas de pago, autocultivo, etc. Una línea en blanco separa los mensajes."
         error={errors.valores}

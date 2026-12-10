@@ -3,6 +3,7 @@ import type { MemberRow } from "@/app/admin/socios/actions";
 import { cn } from "@/lib/utils";
 import { NavVeil } from "@/components/admin/ui/nav-veil";
 import { Mail, Phone } from "lucide-react";
+import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { MemberActions } from "@/components/admin/socios/member-actions";
 import { CaseStatusBadge } from "@/components/admin/expedientes/cases-table";
 import type { CaseStatus } from "@/lib/expedientes/types";
@@ -98,6 +99,7 @@ export function MembersTable({
               {m.phone && (
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Phone className="size-3.5 text-neutral-400" aria-hidden="true" /> {m.phone}
+                  <WhatsappButton phone={m.phone} compact label={`Escribir por WhatsApp a ${m.first_name}`} />
                 </span>
               )}
               {m.email && (

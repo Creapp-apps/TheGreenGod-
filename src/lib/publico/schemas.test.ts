@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asociacionDatosSchema, asociacionSchema } from "./schemas";
+import { asociacionDatosSchema, asociacionSchema, asociacionWebDatosSchema } from "./schemas";
 
 const base = {
   nombre: "Ana",
@@ -50,13 +50,25 @@ describe("asociacionDatosSchema", () => {
   });
 });
 
+describe("médico y matrícula", () => {
+  it("el chat no los pide (los asigna el equipo): sin ellos el borrador es válido y quedan vacíos", () => {
+    const { medico_tratante: _m, medico_matricula: _n, ...sinMedico } = base;
+    const res = asociacionDatosSchema.safeParse(sinMedico);
+    expect(res.success).toBe(true);
+    expect(res.success && res.data.medico_tratante).toBe("");
+  });
+  it.each(["medico_tratante", "medico_matricula"] as const)("el formulario web sigue exigiendo %s", (campo) => {
+    const web = { ...base, telefono: "+5491122334455" };
+    expect(asociacionWebDatosSchema.safeParse(web).success).toBe(true); // con todo, el control es válido
+    expect(asociacionWebDatosSchema.safeParse({ ...web, [campo]: "   " }).success).toBe(false);
+  });
+});
+
 describe("asociacionDatosSchema: datos de la declaración jurada", () => {
   it.each([
     "domicilio",
     "localidad",
     "provincia",
-    "medico_tratante",
-    "medico_matricula",
     "diagnostico",
   ] as const)("exige %s", (campo) => {
     const res = asociacionDatosSchema.safeParse({ ...base, [campo]: "   " });

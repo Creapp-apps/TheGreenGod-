@@ -15,13 +15,12 @@ N° de trámite (6 dígitos): 123456
 Domicilio: Av. Siempre Viva 742
 Localidad: Rosario
 Provincia: Santa Fe
-Médico/a tratante: Dra. Laura Gómez
-Matrícula del médico/a: MN 1234
 Diagnóstico o motivo de consulta: dolor crónico`;
 
 describe("plantilla", () => {
   it("una línea «Rótulo: » por dato del canal (en WhatsApp sin teléfono)", () => {
-    expect(plantilla(steps).split("\n")).toHaveLength(12);
+    expect(plantilla(steps).split("\n")).toHaveLength(10);
+    expect(plantilla(steps)).not.toMatch(/Médico|Matrícula/); // los asigna el equipo
     expect(plantilla(steps)).not.toContain("Teléfono");
     expect(plantilla(ig)).toContain("Teléfono (con código de área, solo números): ");
   });
@@ -30,7 +29,7 @@ describe("plantilla", () => {
 describe("parseLista", () => {
   it("lee la lista completa copiada y completada: todo válido", () => {
     const r = read(COMPLETO);
-    expect(r.reconocidos).toBe(12);
+    expect(r.reconocidos).toBe(10);
     expect(r.errores).toEqual({});
     expect(r.ok.a_dni).toEqual({ dni: "23902712" });
     expect(r.ok.a_nombre).toEqual({ nombre: expect.any(String), apellido: expect.any(String) });
@@ -72,6 +71,14 @@ describe("parseLista", () => {
   });
   it("sin rótulos y sin coincidencia de cantidad: no entiende nada", () => {
     expect(read("hola, ¿cuánto sale?").reconocidos).toBe(0);
+  });
+});
+
+describe("médico y matrícula", () => {
+  it("si la persona los escribe igual, se ignoran (los carga el equipo)", () => {
+    const r = read("Médico/a tratante: Dra. Gómez\nMatrícula: MN 1234\nDNI: 23902712");
+    expect(Object.keys(r.ok)).toEqual(["a_dni"]);
+    expect(r.reconocidos).toBe(1);
   });
 });
 

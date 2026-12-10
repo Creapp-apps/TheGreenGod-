@@ -10,7 +10,6 @@ export const CORRECCION_GRUPOS: { id: string; titulo: string; pasos: BotStateId[
   { id: "email", titulo: COPY.asoc.corregir.grupos.email, pasos: ["a_email"] },
   { id: "codigo", titulo: COPY.asoc.corregir.grupos.codigo, pasos: ["a_codigo", "a_tramite"] },
   { id: "domicilio", titulo: COPY.asoc.corregir.grupos.domicilio, pasos: ["a_domicilio", "a_localidad", "a_provincia"] },
-  { id: "medico", titulo: COPY.asoc.corregir.grupos.medico, pasos: ["a_medico", "a_matricula"] },
   { id: "diagnostico", titulo: COPY.asoc.corregir.grupos.diagnostico, pasos: ["a_diagnostico"] },
   // En WhatsApp el teléfono es el wa_id: solo se corrige en canales donde se pregunta.
   { id: "telefono", titulo: COPY.asoc.corregir.grupos.telefono, pasos: ["a_telefono"], soloSinWhatsapp: true },
@@ -61,8 +60,6 @@ export function buildResumen(data: Record<string, string>, channel: string): Out
     `🔑 Código de vinculación: ${clip(data.codigo_vinculacion, 20)}`,
     `📄 N.º de trámite: ${clip(data.numero_tramite, 20)}`,
     `🏠 Domicilio: ${clip(data.domicilio, 40)}, ${clip(data.localidad, 40)}, ${clip(data.provincia, 40)}`,
-    `🩺 Médico/a: ${clip(data.medico_tratante, 40)}`,
-    `🏥 Matrícula: ${clip(data.medico_matricula, 40)}`,
     // En WhatsApp el teléfono es el wa_id; en otros canales el paciente lo carga y puede corregirlo.
     ...(channel !== "whatsapp" ? [`📞 Teléfono: ${clip(data.telefono, 30)}`] : []),
     "📋 Diagnóstico: cargado ✔",

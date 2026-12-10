@@ -100,7 +100,7 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   ],
   [
     "costo",
-    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar)|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
+    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar|(\w+ )?(va|van|iria|irian) a (salir|costar|cobrar))|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
   ],
   [
     "tiempo",
@@ -139,7 +139,7 @@ export function matchTopic(text: string): TopicId | null {
 
 /** Arranque de una pregunta o pedido (sobre texto normalizado): distingue «Quiero saber precios» de un dato. */
 const QUESTION_START =
-  /^(quiero|queria|quisiera|quisiese|necesito|necesitaba|necesitaria|me gustaria|me interesa|busco|puedo|podes|podria|podrian|pueden|me (podes|podrias|pueden|podrian|dicen|decis|pasas|pasan|explicas|explican|interesa|gustaria)|pasame|pasenme|decime|decime|avisame|cuanto|cuanta|cuantos|cuantas|como|que|cual|cuales|cuando|donde|adonde|hay|tienen|tiene|hacen|hace|es|son|era|saber|info|informacion|consulta|consultar|una pregunta|una consulta|tengo (una )?(duda|pregunta|consulta)|disculpa|disculpen|perdon|perdone|alguien|ustedes|aceptan|trabajan|atienden)\b/;
+  /^(quiero|queria|quisiera|quisiese|necesito|necesitaba|necesitaria|me gustaria|me encantaria|antes (de|que)|primero|me interesa|busco|puedo|podes|podria|podrian|pueden|me (podes|podrias|pueden|podrian|dicen|decis|pasas|pasan|explicas|explican|interesa|gustaria)|pasame|pasenme|decime|decime|avisame|cuanto|cuanta|cuantos|cuantas|como|que|cual|cuales|cuando|donde|adonde|hay|tienen|tiene|hacen|hace|es|son|era|saber|info|informacion|consulta|consultar|una pregunta|una consulta|tengo (una )?(duda|pregunta|consulta)|disculpa|disculpen|perdon|perdone|alguien|ustedes|aceptan|trabajan|atienden)\b/;
 
 /** Pasos donde un tema «médico» es un dato legítimo (nombre y matrícula del médico tratante): no se desvía. */
 const MEDICO_DATA_STEPS = new Set<string>(["a_medico", "a_matricula"]);
@@ -151,8 +151,11 @@ const MEDICO_DATA_STEPS = new Set<string>(["a_medico", "a_matricula"]);
  */
 export function matchQuestionTopic(text: string, state?: string): TopicId | null {
   const norm = normalize(text);
-  if (!(/[?¿]/.test(text) || QUESTION_START.test(norm))) return null;
-  const t = matchTopic(text);
+  // En la lista de datos, un texto sin «Campo: valor» que toca un tema es casi seguro una pregunta («antes de enviar mis datos, ¿hay cuota?»).
+  if (!(state === "a_datos" || /[?¿]/.test(text) || QUESTION_START.test(norm))) return null;
+  let t = matchTopic(text);
+  // «Antes de enviar mis datos, ¿hay cuota?»: en la lista de datos «mis datos» es parte de la frase, no el tema.
+  if (t === "datos" && state === "a_datos") t = matchTopic(text.replace(/\b(mis )?datos\b/gi, " ")) ?? t;
   if (!t || t === "asociarme") return null;
   if (t === "medico" && state && MEDICO_DATA_STEPS.has(state)) return null;
   return t;

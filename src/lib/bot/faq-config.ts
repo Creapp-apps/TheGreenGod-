@@ -29,9 +29,14 @@ export type BotFaqConfig = {
   confianza: string;
   /** Opcional: cuánto suele demorar el trámite del REPROCANN, tal como se le dice al paciente (ej. «generalmente demora entre 24 y 48 hs»). */
   plazo?: string;
+  /**
+   * Opcional: cómo funcionan la cuota y la dispensa, tal como se le explica a quien pregunta cuánto cuesta asociarse.
+   * `{{cuota}}` se reemplaza por la cuota cargada arriba (o la del plan de incorporación).
+   */
+  dispensa?: string;
 };
 
-export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "", plazo: "" };
+export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "", plazo: "", dispensa: "" };
 
 /** Campos que la ONG tiene que completar (el resto es opcional). */
 export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota", "confianza"] as const;
@@ -86,6 +91,7 @@ export function parseBotFaq(raw: unknown): BotFaqConfig {
     valores: clean(o.valores, BOT_FAQ_LIMITS.texto),
     confianza: clean(o.confianza, BOT_FAQ_LIMITS.texto),
     plazo: oneLine(clean(o.plazo, BOT_FAQ_LIMITS.valor)),
+    dispensa: clean(o.dispensa, BOT_FAQ_LIMITS.texto),
   };
 }
 
@@ -166,7 +172,7 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
       descuento = plan.alta_descontable;
     }
   }
-  if (lines.length === 0 && cfg.valores === "") {
+  if (lines.length === 0 && cfg.valores === "" && !cfg.dispensa) {
     const fee = fallbackFee(doctors);
     if (!fee) return undefined;
     lines.push(`• Consulta médica: ${fee}`);
@@ -175,6 +181,10 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
   if (lines.length > 0) out.push(`Valores de {{ong.name}}:\n${lines.join("\n")}`);
   if (!cfg.gestion_cobra) out.push(gestionGratisText(cfg.consulta));
   if (descuento) out.push(DESCUENTO_TEXTO);
+  if (cfg.dispensa) {
+    const cuota = cfg.cuota || (plan?.expensa_monto != null ? formatArs(plan.expensa_monto) : "");
+    out.push(...paragraphs(cfg.dispensa.replace(/\{\{\s*cuota\s*\}\}/gi, cuota || "la cuota")));
+  }
   if (cfg.valores) out.push(...paragraphs(cfg.valores));
   return out;
 }

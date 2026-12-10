@@ -474,8 +474,15 @@ async function runBotUnlocked(
         options = [...options, ...extra];
       }
       const global = detectGlobalIntent(text!);
+      // Pregunta del FAQ escrita en un paso de botones (consentimiento, estado del REPROCANN...): por palabras clave, antes del
+      // intérprete, que la daba por «fuera de tema» y derivaba a una persona («cuánto me va a salir»). Se responde y se repite el paso.
+      // «datos» queda para el intérprete: en el consentimiento «dale, ¿qué hacen con mis datos?» mezcla aceptar y preguntar.
+      const tema = !TOPIC_STATES.has(prev.state) && prev.state !== "t_confirmar" ? matchQuestionTopic(text!, prev.state) : null;
+      const preguntaFaq = tema === "datos" ? null : tema;
       if (global) {
         event = global;
+      } else if (preguntaFaq && classifyDeterministic(text!, options) === null) {
+        event = { kind: "topic", topic: preguntaFaq };
       } else if (CONTEXT_STATES.has(prev.state) && (await interpOn())) {
         // Capa determinista primero (número/etiqueta); lo que no resuelve lo interpreta el modelo y, si no hay
         // resultado, queda el NLU de siempre (palabras clave de FAQ incluidas).

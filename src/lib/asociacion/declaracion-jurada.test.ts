@@ -37,6 +37,16 @@ describe("buildDeclaracionJurada", () => {
     expect(text).toContain("“Asociación de Prueba”, CUIT N° 20-12345678-6");
   });
 
+  test("sin médico cargado (lo asigna el equipo): remite al legajo, sin espacios en blanco, y la versión lo distingue", () => {
+    const r = buildDeclaracionJurada({ ...patient, medico_tratante: "", medico_matricula: "" }, org, signedAt);
+    if (!r.ok) throw new Error("debía armarse");
+    const text = r.doc.paragraphs.join("\n");
+    expect(text).toContain("supervisado por un/a profesional médico/a, cuyo nombre y Matrícula Profesional serán consignados por la ONG “Asociación de Prueba” en mi legajo, quien ha prescripto");
+    expect(text).not.toContain("Matrícula Profesional N°");
+    expect(r.doc.version).toBe("2026-12-01-medico-a-designar");
+    expect(build().version).toBe("2026-12-01");
+  });
+
   test("la ONG figura inscripta y no 'en proceso de inscripción'", () => {
     const text = build().paragraphs.join("\n");
     expect(text).toContain("se encuentra inscripta ante el Registro del Programa de Cannabis (REPROCANN)");

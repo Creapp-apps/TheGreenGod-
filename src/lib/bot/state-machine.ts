@@ -6,7 +6,7 @@ import { NOMBRE_CORTO, parseLista, plantilla } from "./datos-lista";
 import type { ResolvedFaq } from "./faq-config";
 import type { TopicId } from "./nlu";
 import {
-  asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
+  ASOC_STEPS, asocStep, asocStepsFor, CONSULTA_PREFIX, CONSULTAS_BTN, GUIDE_PREFIX, INICIO, MAS_TEMAS, OTRA_CONSULTA, temaMessage, GUIDE_ROWS, guideMessage, isStaticState, nodeMessage, NUEVO_ENLACE,
 } from "./flow";
 import type { BotStateId } from "./flow.types";
 import { CORRECCION_GRUPOS, gruposFor, GRUPO_PREFIX, VOLVER_RESUMEN } from "./flows/asociacion";
@@ -163,7 +163,12 @@ function asocTextStep(session: BotSession, event: BotEvent, ctx: BotContext): Bo
     return backToResumen(session, effects);
   }
   const steps = asocStepsFor(ctx.channel);
-  const nextStep = steps[steps.findIndex((st) => st.state === step.state) + 1];
+  // Sesión que quedó en un paso que ya no se pide (médico, matrícula): sigue con el próximo que sí se pide.
+  const idx = steps.findIndex((st) => st.state === step.state);
+  const nextStep =
+    idx >= 0
+      ? steps[idx + 1]
+      : ASOC_STEPS.slice(ASOC_STEPS.findIndex((st) => st.state === step.state) + 1).find((st) => steps.some((s) => s.state === st.state));
   if (nextStep) {
     return {
       session: { ...session, state: nextStep.state, retries: 0 },

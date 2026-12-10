@@ -81,8 +81,9 @@ export const asociacionDatosSchema = z.object({
   domicilio: reqStr("Ingresá tu domicilio (calle y número).").max(160),
   localidad: reqStr("Ingresá tu localidad.").max(80),
   provincia: reqStr("Ingresá tu provincia.").max(80),
-  medico_tratante: reqStr("Ingresá el nombre de tu médico tratante.").max(120),
-  medico_matricula: reqStr("Ingresá la matrícula de tu médico.").max(40),
+  // Opcionales acá: en el chat los asigna el equipo al revisar el trámite. El formulario web los sigue exigiendo (asociacionWebDatosSchema).
+  medico_tratante: z.string().trim().max(120).default(""),
+  medico_matricula: z.string().trim().max(40).default(""),
   diagnostico: reqStr("Ingresá tu diagnóstico.").max(600),
   consentimiento,
   website: honeypot,
@@ -100,6 +101,8 @@ export const asociacionSchema = asociacionDatosSchema.extend({
 /** Formulario web de asociación: teléfono estricto (+549…). El schema base queda permisivo porque lo comparten los borradores del bot. */
 export const asociacionWebDatosSchema = asociacionDatosSchema.extend({
   telefono: z.string().trim().min(1, "Ingresá tu teléfono.").refine(isValidArPhone, strictPhoneMsg),
+  medico_tratante: reqStr("Ingresá el nombre de tu médico tratante.").max(120),
+  medico_matricula: reqStr("Ingresá la matrícula de tu médico.").max(40),
 });
 export const asociacionWebSchema = asociacionWebDatosSchema.extend({ firma: asociacionSchema.shape.firma });
 

@@ -27,6 +27,7 @@ import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { closeConversation, puedeRetomarTramite, retomarTramite, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
+import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
@@ -1123,6 +1124,9 @@ function Thread({
           <Clock className="size-3.5 shrink-0" />
           {error ??
             "Pasaron más de 24 h desde el último mensaje del contacto. En WhatsApp solo podés enviar plantillas aprobadas."}
+          {waExpired && !error ? (
+            <WhatsappButton phone={`+${conversation.external_id}`} className="ml-auto shrink-0" />
+          ) : null}
         </div>
       ) : null}
 
