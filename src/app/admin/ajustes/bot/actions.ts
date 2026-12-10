@@ -26,7 +26,7 @@ export async function saveBotFaq(input: BotFaqConfig): Promise<{ ok: boolean; er
   for (const k of ["consulta", "gestion", "cuota", "plazo"] as const) {
     if (!fieldErrors[k] && (input[k] ?? "").trim().length > BOT_FAQ_LIMITS.valor) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.valor} caracteres.`;
   }
-  for (const k of ["valores", "confianza", "dispensa"] as const) {
+  for (const k of ["valores", "dispensa"] as const) {
     if (!fieldErrors[k] && (input[k] ?? "").trim().length > BOT_FAQ_LIMITS.texto) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.texto} caracteres.`;
   }
   if (Object.keys(fieldErrors).length > 0) return { ok: false, error: "datos_invalidos", fieldErrors };

@@ -39,7 +39,7 @@ export type BotFaqConfig = {
 export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "", plazo: "", dispensa: "" };
 
 /** Campos que la ONG tiene que completar (el resto es opcional). */
-export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota", "confianza"] as const;
+export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota"] as const;
 
 /** Obligatorios según la config: si la gestión no se cobra, su valor no se pide. */
 export function requiredFaqKeys(cfg: Pick<BotFaqConfig, "gestion_cobra">): (typeof BOT_FAQ_REQUIRED)[number][] {

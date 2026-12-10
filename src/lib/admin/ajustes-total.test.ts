@@ -15,11 +15,11 @@ describe("sumAjustesPending", () => {
 });
 
 describe("pendientes de respuestas automáticas", () => {
-  test("bot: faltan los 4 obligatorios; «otros valores» no cuenta", () => {
-    expect(countMissingBotFaq(EMPTY_BOT_FAQ)).toBe(4);
-    expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, valores: "promo" })).toBe(4);
-    expect(countMissingBotFaq({ gestion_cobra: true, consulta: "$1", gestion: "$2", cuota: "$3", valores: "", confianza: "Somos…" })).toBe(0);
-    expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, consulta: "  " })).toBe(4);
+  test("bot: faltan los 3 obligatorios (consulta, gestión y cuota); «otros valores» no cuenta", () => {
+    expect(countMissingBotFaq(EMPTY_BOT_FAQ)).toBe(3);
+    expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, valores: "promo" })).toBe(3);
+    expect(countMissingBotFaq({ gestion_cobra: true, consulta: "$1", gestion: "$2", cuota: "$3", valores: "", confianza: "" })).toBe(0);
+    expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, consulta: "  " })).toBe(3);
   });
   test("datos legales y contacto: obligatorios por sección", () => {
     expect(countMissingOrg(EMPTY_ORG, "legal")).toBe(3);

@@ -105,14 +105,6 @@ export function BotFaqForm({ defaultValues }: { defaultValues: BotFaqConfig }) {
       >
         <textarea className={input} rows={4} value={v.valores} onChange={set("valores")} maxLength={BOT_FAQ_LIMITS.texto} />
       </Field>
-      <Field
-        label="¿Son de fiar? (quiénes somos)"
-        hint="Cómo respondés a quien duda: personería, registros, cómo verificar."
-        error={errors.confianza}
-        required
-      >
-        <textarea className={input} rows={4} value={v.confianza} onChange={set("confianza")} maxLength={BOT_FAQ_LIMITS.texto} />
-      </Field>
       <div className="flex items-center gap-3">
         <button
           type="submit"
