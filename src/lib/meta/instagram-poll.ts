@@ -107,14 +107,20 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
   }
   const lastByConv = new Map<string, DeferredBot>();
   for (const d of deferred) lastByConv.set(`${d.channel}:${d.externalId}`, d); // el último pisa a los anteriores
+  let sinCorrer = 0;
   for (const d of lastByConv.values()) {
-    if (signal?.aborted) break; // pasó el plazo de la corrida: la ráfaga queda guardada, no se reprocesa
+    if (signal?.aborted) {
+      // Pasó el plazo de la corrida: el mensaje ya quedó registrado (no es «nuevo» la próxima vez), así que el bot no lo responde.
+      sinCorrer++;
+      continue;
+    }
     try {
       await maybeRunBot(tenantId, d.channel, d.externalId, d.text, d.interactiveId, d.messageExternalId, { burstWaitMs: 0 });
     } catch (e) {
       console.error("[bot] error en runner", e);
     }
   }
+  if (sinCorrer > 0) console.error(`[instagram-sync] se cortó por tiempo: ${sinCorrer} conversación(es) sin respuesta del bot`);
   await backfillIgNames(tenantId, creds);
   return fresh.length;
 }

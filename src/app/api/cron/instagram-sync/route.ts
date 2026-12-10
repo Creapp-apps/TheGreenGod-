@@ -14,7 +14,9 @@ import { pollInstagram } from "@/lib/meta/instagram-poll";
 // da listActiveMetaTenants) y las sondea aisladas, con las credenciales de cada una. La respuesta lleva solo conteos.
 export const IG_SYNC_BATCH = 40;
 const BUDGET_MS = 50_000;
-const PER_TENANT_MS = 12_000;
+// 40 s: el bot (LLM + envío) corre dentro del sondeo; con 12 s se cortaba a mitad y el mensaje, ya registrado como
+// «no nuevo», nunca recibía respuesta. Las ONG corren en paralelo (CONCURRENCY), así que una lenta no frena a las demás.
+const PER_TENANT_MS = 40_000;
 const CONCURRENCY = 4;
 const HARD_DEADLINE_MS = 55_000; // maxDuration 60 con margen
 

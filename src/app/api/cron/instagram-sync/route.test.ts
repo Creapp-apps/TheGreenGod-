@@ -57,12 +57,12 @@ describe("GET /api/cron/instagram-sync", () => {
     expect(markPolled).toHaveBeenCalledWith(A, "meta");
   });
 
-  it("una ONG que cuelga se corta a 12 s, se marca sondeada y B se procesa", async () => {
+  it("una ONG que cuelga se corta a 40 s, se marca sondeada y B se procesa", async () => {
     vi.useFakeTimers();
     list.mockResolvedValue(tenants(A, B));
     pollInstagram.mockImplementation((id: string) => (id === A ? new Promise(() => {}) : Promise.resolve(1)));
     const p = run();
-    await vi.advanceTimersByTimeAsync(12_000);
+    await vi.advanceTimersByTimeAsync(40_000);
     const res = await p;
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ polled: 1, failed: 1, skipped: 0 });
