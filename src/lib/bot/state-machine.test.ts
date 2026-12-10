@@ -126,6 +126,18 @@ describe("advance", () => {
     expect(i.session.answers.flujo).toBe("turno");
   });
 
+  test("asoc_estado inactivo: explica la consulta médica ANTES del consentimiento; el plazo es de la ONG y opcional", () => {
+    const sin = advance(s("asoc_estado"), { kind: "option", optionId: "inactivo" }, ctx);
+    expect(sin.out).toHaveLength(2);
+    expect(sin.out[0].body).toBe(COPY.sinReprocann());
+    expect(sin.out[0].body).not.toContain("(");
+    expect(sin.out[1].body).toContain("Ley 25.326");
+    const con = advance(s("asoc_estado"), { kind: "option", optionId: "inactivo" }, { ...ctx, faq: { plazo: "generalmente demora entre 24 y 48 hs" } });
+    expect(con.out[0].body).toContain("(generalmente demora entre 24 y 48 hs)");
+    // Con REPROCANN activo no se explica nada: va directo al consentimiento.
+    expect(advance(s("asoc_estado"), { kind: "option", optionId: "activo" }, ctx).out).toHaveLength(1);
+  });
+
   test("consentimiento acepto con flujo asociacion -> consent datos_personales_salud, a_nombre", () => {
     const o = advance(s("consentimiento", { answers: { flujo: "asociacion" } }), { kind: "option", optionId: "acepto" }, ctx);
     expect(o.effects).toEqual([{ type: "consent", kind: "datos_personales_salud" }]);

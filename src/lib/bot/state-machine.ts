@@ -284,7 +284,9 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
     case "asoc_estado": {
       const flujo: Flujo = id === "activo" ? "asociacion" : "turno";
-      return go(session, "consentimiento", ctx.channel, { answers: { ...session.answers, flujo } });
+      const o = go(session, "consentimiento", ctx.channel, { answers: { ...session.answers, flujo } });
+      // Sin REPROCANN: se explica el próximo paso (consulta médica) antes de pedir el consentimiento.
+      return flujo === "turno" ? { ...o, out: [{ body: COPY.sinReprocann(ctx.faq?.plazo) }, ...o.out] } : o;
     }
 
     case "consentimiento": {

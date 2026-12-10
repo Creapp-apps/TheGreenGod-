@@ -27,9 +27,11 @@ export type BotFaqConfig = {
   valores: string;
   /** Texto libre: quiénes somos y cómo verificar que no es una estafa. */
   confianza: string;
+  /** Opcional: cuánto suele demorar el trámite del REPROCANN, tal como se le dice al paciente (ej. «generalmente demora entre 24 y 48 hs»). */
+  plazo?: string;
 };
 
-export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "" };
+export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "", plazo: "" };
 
 /** Campos que la ONG tiene que completar (el resto es opcional). */
 export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota", "confianza"] as const;
@@ -61,7 +63,7 @@ export type DoctorRow = {
 };
 
 /** Respuestas ya resueltas (una lista de párrafos por tema) que pisan las del chat web. */
-export type ResolvedFaq = { costo?: string[]; medico?: string[]; confianza?: string[]; extras?: BotFaqExtra[] };
+export type ResolvedFaq = { costo?: string[]; medico?: string[]; confianza?: string[]; extras?: BotFaqExtra[]; plazo?: string };
 
 const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ");
 
@@ -83,6 +85,7 @@ export function parseBotFaq(raw: unknown): BotFaqConfig {
     cuota: oneLine(clean(o.cuota, BOT_FAQ_LIMITS.valor)),
     valores: clean(o.valores, BOT_FAQ_LIMITS.texto),
     confianza: clean(o.confianza, BOT_FAQ_LIMITS.texto),
+    plazo: oneLine(clean(o.plazo, BOT_FAQ_LIMITS.valor)),
   };
 }
 
@@ -196,5 +199,5 @@ export function confianzaAnswer(cfg: BotFaqConfig): string[] {
 }
 
 export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[]): ResolvedFaq {
-  return { costo: costoAnswer(cfg, doctors, plan), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg), ...(extras?.length ? { extras } : {}) };
+  return { costo: costoAnswer(cfg, doctors, plan), medico: medicoAnswer(doctors), confianza: confianzaAnswer(cfg), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
 }

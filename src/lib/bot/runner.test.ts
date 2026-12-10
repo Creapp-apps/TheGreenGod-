@@ -2521,3 +2521,52 @@ describe("intérprete conversacional", () => {
     expect(loadInterpreterSettings).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("números sueltos: viejos y decisiones apuradas", () => {
+  const NOW = new Date("2026-12-09T12:00:00.000Z");
+  const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+  const at = (ms: number) => new Date(NOW.getTime() + ms);
+  const deps = (receivedAt?: Date) => ({ now: () => NOW, turno: fakeTurno(), ...(receivedAt ? { receivedAt } : {}) });
+  const consent = (touched: string) => session({ state: "consentimiento", answers: { flujo: "asociacion" }, touchedAt: touched });
+
+  test("número que llegó ANTES de la pregunta actual: no se toma, se repite la pregunta, sin reintento", async () => {
+    seedConv({ bot_state: consent(ago(1_000)) });
+    await runBot(TID, "c1", "2", null, deps(at(-3_000)));
+    expect(sentText()).toContain(COPY.numeroViejo);
+    expect(sentText()).toContain("¿Aceptás que tratemos tus datos?");
+    expect(botState()).toMatchObject({ state: "consentimiento", retries: 0 });
+  });
+
+  test("número a segundos del consentimiento: pide confirmar (botones) y no registra nada", async () => {
+    seedConv({ bot_state: consent(ago(3_000)) });
+    await runBot(TID, "c1", "2", null, deps(NOW));
+    const m = sentMsgs()[0];
+    expect(m.body).toBe(COPY.confirmarApurado("2", "No acepto"));
+    expect(m.buttons?.map((b) => b.id)).toEqual(["pend_si", "pend_no"]);
+    expect(botState()).toMatchObject({ state: "consentimiento", pending: { optionId: "no_acepto" } });
+  });
+
+  test("confirmar con el botón aplica la decisión; «No, otra cosa» repite el consentimiento", async () => {
+    seedConv({ bot_state: consent(ago(3_000)) });
+    await runBot(TID, "c1", "2", null, deps(NOW));
+    sendMessage.mockClear();
+    await runBot(TID, "c1", null, "pend_no", deps(at(1_000)));
+    expect(sentText()).toContain("¿Aceptás que tratemos tus datos?");
+    expect(botState().state).toBe("consentimiento");
+  });
+
+  test("número con tiempo de leer (30 s): avanza como siempre", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "no_acepto" });
+    seedConv({ bot_state: consent(ago(30_000)) });
+    await runBot(TID, "c1", "2", null, deps(NOW));
+    expect(sentText()).not.toContain(COPY.numeroViejo);
+    expect(botState().state).toBe("fin");
+  });
+
+  test("sin receivedAt (otros llamadores) no se aplica ninguna regla nueva", async () => {
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "no_acepto" });
+    seedConv({ bot_state: consent(ago(1_000)) });
+    await runBot(TID, "c1", "2", null, deps());
+    expect(botState().state).toBe("fin");
+  });
+});

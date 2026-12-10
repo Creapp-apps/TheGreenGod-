@@ -21,7 +21,7 @@ import { interpretTurn, maskSensitive, type ContextLine, type InterpretResult } 
 import { loadInterpreterSettings } from "./interpreter-config";
 import { buildKnowledgeBase } from "./knowledge-base";
 import { mergeTemaRespuesta, planInterpretation, respuestaConEnlace, withBridge, type InterpretPlan } from "./interpreter-flow";
-import { isStalePending, resolvePending } from "./pending";
+import { confirmMessage, isStalePending, resolvePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
 import { asocStep, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import type { BotOption, BotStateId } from "./flow.types";
@@ -52,7 +52,13 @@ export type RunnerDeps = {
   now: () => Date;
   /** Base https://<host de la ONG> para los enlaces; null = sin enlaces. Sin inyectar se resuelve por tenantId. */
   siteBase: string | null;
+  /** Cuándo llegó el mensaje al webhook (antes de esperar ráfaga o lock). Sin él no se detectan números viejos. */
+  receivedAt: Date;
 };
+
+/** Un número suelto a menos de esto de mostrar el consentimiento se confirma antes de registrar la decisión. */
+const CONFIRM_FAST_MS = 8_000;
+const NUMERO_SUELTO = /^\s*(\d{1,2})[.)]?\s*$/;
 
 const WINDOW_MS = 24 * 3600_000;
 const NLU_TIMEOUT_MS = 8_000;
@@ -311,6 +317,20 @@ async function runBotUnlocked(
   const renderCurrent = async (): Promise<OutMessage[]> =>
     isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state, conv.channel)];
 
+  // Números sueltos en pasos con botones: «2» solo vale para la pregunta que el paciente tenía a la vista.
+  // - Si llegó ANTES de que el bot mostrara la pregunta actual (touchedAt), respondía a la anterior: no se toma.
+  // - Si llegó a segundos del consentimiento (no alcanza a leerlo), se confirma antes de registrar la decisión.
+  const nowIso0 = now().toISOString();
+  const soloNumero = !optionId && text && BUTTON_STATES.has(prev.state) ? NUMERO_SUELTO.exec(text)?.[1] : undefined;
+  const recibidoMs = deps.receivedAt?.getTime();
+  const turnoMs = prev.touchedAt ? Date.parse(prev.touchedAt) : NaN;
+  const hayTiempos = soloNumero !== undefined && recibidoMs !== undefined && Number.isFinite(turnoMs);
+  const numeroViejo = hayTiempos && recibidoMs! < turnoMs;
+  const opcionApurada =
+    hayTiempos && !numeroViejo && prev.state === "consentimiento" && !stored?.pending && recibidoMs! - turnoMs < CONFIRM_FAST_MS
+      ? toOptions(nodeMessage("consentimiento", conv.channel))[Number(soloNumero) - 1]
+      : undefined;
+
   // ------------------------------------------------------------------ evento -> outcome
   let outcome: BotOutcome;
   let readOnly = false; // respuesta sin cambios de estado (mensaje sin texto)
@@ -397,11 +417,21 @@ async function runBotUnlocked(
     }
   } else if (pendingRes.kind === "confirmed") {
     // «Sí» a la candidata: avanza como si hubiera elegido esa opción (sin puente).
-    const faq = pendingRes.optionId.startsWith(CONSULTA_PREFIX) ? await getFaq() : undefined;
+    const faq = pendingRes.optionId.startsWith(CONSULTA_PREFIX) || (prev.state === "asoc_estado" && pendingRes.optionId === "inactivo") ? await getFaq() : undefined;
     outcome = advance(prev, { kind: "option", optionId: pendingRes.optionId }, { channel: conv.channel, siteBase, faq });
   } else if (pendingRes.kind === "declined") {
     // «No, otra cosa»: se vuelve a mostrar el paso, sin sumar reintento.
     outcome = { session: prev, out: await renderCurrent(), effects: [] };
+  } else if (numeroViejo) {
+    // El número se mandó antes de que el bot mostrara la pregunta actual: respondía a la anterior. No avanza ni suma reintento.
+    outcome = { session: prev, out: [{ body: COPY.numeroViejo }, ...(await renderCurrent())], effects: [] };
+  } else if (opcionApurada) {
+    // Número suelto a segundos del consentimiento: se confirma con botones antes de registrar la decisión.
+    outcome = {
+      session: { ...prev, pending: { optionId: opcionApurada.id, label: opcionApurada.label, state: prev.state, at: nowIso0 } },
+      out: [confirmMessage(opcionApurada.label, COPY.confirmarApurado(soloNumero!, opcionApurada.label))],
+      effects: [],
+    };
   } else if (nudged && !optionId && text && AFIRMACIONES.has(normalize(text))) {
     // Respuesta al aviso de inactividad: se repite la pregunta sin avanzar ni tocar reintentos (Review Focus 2).
     // Sí persiste: limpia el aviso y renueva la espera.
@@ -491,7 +521,10 @@ async function runBotUnlocked(
 
     // Respuestas por ONG (precios, médicos): solo se leen cuando el paciente elige un tema del FAQ.
     const faq =
-      event.kind === "topic" || (event.kind === "option" && event.optionId.startsWith(CONSULTA_PREFIX)) ? await getFaq() : undefined;
+      event.kind === "topic" ||
+      (event.kind === "option" && (event.optionId.startsWith(CONSULTA_PREFIX) || (prev.state === "asoc_estado" && event.optionId === "inactivo")))
+        ? await getFaq()
+        : undefined;
 
     // Pregunta del FAQ en un paso de botones (consentimiento, estado del REPROCANN, resumen...): se responde y se
     // repite el paso, sin sumar reintento (antes el segundo intento derivaba a una persona).
@@ -767,6 +800,7 @@ export async function maybeRunBot(
   // burstWaitMs 0: no espera (los mensajes de la ráfaga ya están guardados, p. ej. sondeo de Instagram) pero igual los junta.
   opts?: { burstWaitMs?: number },
 ): Promise<void> {
+  const receivedAt = new Date();
   const db = getTenantDb(tenantId);
   const { data } = await db
     .from("conversations")
@@ -792,5 +826,5 @@ export async function maybeRunBot(
       text = r.text;
     }
   }
-  await runBot(tenantId, conv.id, text, optionId, {}, inboundMessageId ?? null);
+  await runBot(tenantId, conv.id, text, optionId, { receivedAt }, inboundMessageId ?? null);
 }

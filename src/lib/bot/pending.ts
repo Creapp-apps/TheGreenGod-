@@ -12,9 +12,9 @@ const YES_TEXTS = new Set(["si", "sii", "dale", "ok", "1"]);
 const NO_TEXTS = new Set(["no", "2"]);
 
 /** Mensaje de confirmación con los botones sí/no. */
-export function confirmMessage(label: string): OutMessage {
+export function confirmMessage(label: string, body?: string): OutMessage {
   return {
-    body: COPY.interprete.confirmar(label),
+    body: body ?? COPY.interprete.confirmar(label),
     buttons: [
       { id: PENDING_YES, title: COPY.interprete.si },
       { id: PENDING_NO, title: COPY.interprete.no },

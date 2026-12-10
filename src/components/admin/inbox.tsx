@@ -25,7 +25,7 @@ import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
-import { closeConversation } from "@/app/admin/conversation-actions";
+import { closeConversation, puedeRetomarTramite, retomarTramite } from "@/app/admin/conversation-actions";
 import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
 import {
@@ -646,6 +646,10 @@ function Thread({
   const [closing, startClose] = useTransition();
   const [closedNotice, setClosedNotice] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // «Retomar trámite»: solo si una persona tiene el chat y quedó una asociación a medias en el borrador.
+  const [canResume, setCanResume] = useState(false);
+  const [resuming, startResume] = useTransition();
+  const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   // Cuántos mensajes trajo la carga inicial: fija qué escalona y qué entra después.
@@ -745,6 +749,35 @@ function Thread({
     });
   }
 
+  const taken = !(conversation.bot_active && conversation.handled_by === "bot");
+  useEffect(() => {
+    let alive = true;
+    setCanResume(false);
+    if (taken) puedeRetomarTramite(conversation.id).then((ok) => alive && setCanResume(ok)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [conversation.id, taken]);
+
+  function resumeTramite() {
+    setError(null);
+    startResume(async () => {
+      const res = await retomarTramite(conversation.id);
+      if (!res.ok) {
+        setError(res.error ?? "No se pudo retomar el trámite.");
+        return;
+      }
+      setCanResume(false);
+      setAssignedTo("");
+      setResumeNotice(
+        res.sent
+          ? "Trámite retomado: el bot le escribió la pregunta que quedó pendiente."
+          : "Trámite retomado: el bot sigue desde ese paso apenas la persona escriba (la ventana de mensajes ya venció).",
+      );
+      router.refresh();
+    });
+  }
+
   function closeChat() {
     setError(null);
     startClose(async () => {
@@ -841,6 +874,18 @@ function Thread({
             ]}
           />
         ) : null}
+        {canResume && !confirmClose ? (
+          <button
+            type="button"
+            onClick={resumeTramite}
+            disabled={resuming}
+            title="El bot sigue con el trámite desde el primer dato que falta, sin pedir de nuevo lo ya cargado."
+            className="flex items-center gap-1 rounded-md bg-emerald-700 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+          >
+            {resuming && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+            Retomar trámite
+          </button>
+        ) : null}
         {botOn ? null : confirmClose ? (
           <span
             role="group"
@@ -896,6 +941,12 @@ function Thread({
           className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"
         >
           Cerraste el chat: el bot vuelve a atender y el próximo mensaje recibe la bienvenida.
+        </div>
+      ) : null}
+
+      {resumeNotice && !assignedTo ? (
+        <div role="status" className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900">
+          {resumeNotice}
         </div>
       ) : null}
 

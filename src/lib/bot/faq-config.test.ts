@@ -8,6 +8,14 @@ const doc = (o: Partial<DoctorRow> = {}): DoctorRow => ({
   full_name: "Dra. Ana Pérez", matricula: "MN 123", especialidad: "Clínica médica", refeps: "R-77", fee_amount: null, ...o,
 });
 
+describe("parseBotFaq plazo", () => {
+  it("opcional: se limpia, va en una línea y lo pasado de largo se ignora", () => {
+    expect(parseBotFaq({ plazo: " entre 24 y\n48 hs " }).plazo).toBe("entre 24 y 48 hs");
+    expect(parseBotFaq({ plazo: "x".repeat(81) }).plazo).toBe("");
+    expect(parseBotFaq({}).plazo).toBe("");
+  });
+});
+
 describe("parseBotFaq", () => {
   it("tolera basura", () => {
     expect(parseBotFaq(null)).toEqual(EMPTY_BOT_FAQ);

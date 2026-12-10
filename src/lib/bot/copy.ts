@@ -82,6 +82,8 @@ export const COPY = {
   fin: "🌿 Quedamos a disposición. Cuando quieras retomar la gestión, escribinos nuevamente.",
   /** Pasos de la asociación por chat (Tarea 8). */
   asoc: {
+    /** «Retomar trámite» desde la bandeja: va antes de la pregunta que quedó pendiente. */
+    retomando: "Bueno, retomando desde donde habíamos dejado… 😊",
     prompts: {
       a_nombre: "✍️ ¡Gracias por tu conformidad! Vamos a cargar tus datos, de a una pregunta por vez.\n\nPor favor, indicanos tu *nombre completo* 👤",
       a_nacimiento: "🎂 ¿Cuál es tu *fecha de nacimiento*? Escribila como DD/MM/AAAA.",
@@ -198,6 +200,13 @@ export const COPY = {
   soloTexto: "Por ahora solo puedo leer mensajes de texto 😊. Escribime tu respuesta o tocá una de las opciones.",
   /** Sesión a medias de más de 4 h: se reinicia y sigue la bienvenida. */
   sesionVencida: "⏰ Pasó un tiempo desde tu último mensaje, así que empezamos de nuevo 😊",
+  /** «No lo tengo activo»: qué va a pasar, antes de pedir el consentimiento. `plazo` (opcional) lo carga cada ONG. */
+  sinReprocann: (plazo?: string) =>
+    `Si todavía no tenés REPROCANN, el primer paso es una consulta médica con uno de nuestros profesionales para iniciar el trámite${plazo ? ` (${plazo})` : ""}. Te ayudamos a reservarla 🌿`,
+  /** Un número suelto llegó ANTES de que el bot mostrara la pregunta actual: respondía a la anterior, no se toma. */
+  numeroViejo: "Ese número era de una pregunta anterior, así que no lo tomé 🙈 Respondé esta 👇",
+  /** Número suelto a segundos de mostrar el consentimiento: se pide confirmación antes de registrar la decisión. */
+  confirmarApurado: (n: string, label: string) => `Escribiste ${n}: «${label}». Es una decisión importante, ¿la confirmamos?`,
   /** Respuesta afirmativa al aviso de inactividad: sigue la pregunta actual. */
   seguimos: "¡Genial, seguimos! 😊",
   /** Saludo o tanteo («hola», «ahora sí?») con el menú ya mostrado: se repiten solo las opciones. */

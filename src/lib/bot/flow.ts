@@ -63,7 +63,7 @@ export function temaMessage(temaId: string, siteBase: string | null = null, faq:
   const n = consultaNode(temaId);
   if (!n) return BOT_FLOW.consulta_tema.message;
   // Lo cargado por la ONG (precios, médicos, confianza) pisa el texto genérico del chat web.
-  const answer = (faq[temaId as keyof ResolvedFaq] ?? n.answer).join("\n\n");
+  const answer = (faq[temaId as "costo" | "medico" | "confianza"] ?? n.answer).join("\n\n");
   // Se recorta solo la respuesta: la línea del enlace nunca se corta.
   // Sin base de la ONG no hay enlace (falla cerrado): nunca la URL de otra ONG.
   const link = n.action && siteBase ? `\n\n${n.action.label}: ${siteBase}${n.action.href}` : "";

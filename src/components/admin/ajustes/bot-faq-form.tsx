@@ -85,6 +85,13 @@ export function BotFaqForm({ defaultValues }: { defaultValues: BotFaqConfig }) {
         </Field>
       </section>
       <Field
+        label="Plazo del trámite (opcional)"
+        hint="Se le cuenta a quien aún no tiene REPROCANN. Ej. generalmente demora entre 24 y 48 hs"
+        error={errors.plazo}
+      >
+        <input className={input} value={v.plazo ?? ""} onChange={set("plazo")} maxLength={BOT_FAQ_LIMITS.valor} />
+      </Field>
+      <Field
         label="Otros valores y modalidades"
         hint="Texto libre: promociones, formas de pago, autocultivo, etc. Una línea en blanco separa los mensajes."
         error={errors.valores}

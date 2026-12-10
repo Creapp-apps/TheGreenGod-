@@ -23,7 +23,7 @@ export async function saveBotFaq(input: BotFaqConfig): Promise<{ ok: boolean; er
   for (const k of requiredFaqKeys({ gestion_cobra: input.gestion_cobra !== false })) {
     if (!(input[k] ?? "").trim()) fieldErrors[k] = "Este dato es obligatorio: el bot lo usa para responder.";
   }
-  for (const k of ["consulta", "gestion", "cuota"] as const) {
+  for (const k of ["consulta", "gestion", "cuota", "plazo"] as const) {
     if (!fieldErrors[k] && (input[k] ?? "").trim().length > BOT_FAQ_LIMITS.valor) fieldErrors[k] = `Hasta ${BOT_FAQ_LIMITS.valor} caracteres.`;
   }
   for (const k of ["valores", "confianza"] as const) {

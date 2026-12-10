@@ -29,6 +29,10 @@ function builder(table: string, sink: Call[], resolve: (mode: string) => unknown
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => h.revalidate.push(p) }));
+const sendMsg = vi.hoisted(() => vi.fn());
+const recordOut = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/meta/send-for-tenant", () => ({ sendMessageForTenant: sendMsg }));
+vi.mock("@/lib/meta/inbox", () => ({ recordOutbound: recordOut }));
 vi.mock("@/lib/auth/roles", () => ({
   // Jerárquico como el real: admin cumple "agente"; sin permiso redirige (tira).
   requirePermission: vi.fn(async (needed: string) => {
@@ -49,7 +53,7 @@ vi.mock("@/lib/tenant/db", () => ({
 }));
 
 import { requirePermission } from "@/lib/auth/roles";
-import { closeConversation, deleteConversation } from "./conversation-actions";
+import { closeConversation, deleteConversation, puedeRetomarTramite, retomarTramite } from "./conversation-actions";
 
 /** Conversación tomada por una persona (lectura con la guardia) y su update. */
 function setConv(leadId: string | null) {
@@ -241,5 +245,86 @@ describe("deleteConversation", () => {
     await closeConversation(C1);
     expect(h.tenantIds.length).toBeGreaterThan(0);
     expect(h.tenantIds.every((id) => id === A)).toBe(true);
+  });
+});
+
+
+describe("retomarTramite", () => {
+  const draftRow = (data: Record<string, string>, used_at: string | null = null) => ({ data: { data, used_at }, error: null });
+  const DATA = { nombre: "Ana", apellido: "Gómez", fecha_nacimiento: "1990-01-01", edad: "36", dni: "12345678", email: "a@b.com", telefono: "1167497341" };
+  const conv = (over: Record<string, unknown> = {}) => ({
+    data: { id: "c1", channel: "instagram", external_id: "ig1", lead_id: "l1", last_inbound_at: new Date().toISOString(), ...over },
+    error: null,
+  });
+  beforeEach(() => {
+    sendMsg.mockReset();
+    sendMsg.mockResolvedValue({ ok: true, messageId: "m1" });
+    recordOut.mockReset();
+    h.results["conversations.update"] = { data: [{ id: "c1" }], error: null };
+    h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+  });
+
+  test("devuelve el chat al bot en el primer dato que falta y le escribe «Bueno, retomando…» + la pregunta", async () => {
+    h.results["conversations.select"] = conv();
+    h.results["asociacion_borradores.select"] = draftRow(DATA);
+    expect(await retomarTramite(C1)).toEqual({ ok: true, sent: true });
+    const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
+    expect(patch).toMatchObject({ handled_by: "bot", bot_active: true, assigned_to: null, bot_nudged_at: null });
+    expect(JSON.parse(patch.bot_state as string)).toMatchObject({ state: "a_codigo", consent: true, answers: { flujo: "asociacion" } });
+    const m = sendMsg.mock.calls[0][3] as { body: string };
+    expect(m.body).toContain("Bueno, retomando desde donde habíamos dejado");
+    expect(m.body).toContain("código de vinculación");
+    expect(sendMsg.mock.calls[0].slice(0, 3)).toEqual([A, "instagram", "ig1"]);
+    expect(recordOut).toHaveBeenCalledTimes(1);
+    expect(callsOf(h.calls, "leads.update")).toEqual([[{ status: "en_seguimiento" }]]);
+    expect(callsOf(h.calls, "conversations.or")).toContainEqual(["handled_by.eq.human,bot_active.eq.false"]);
+  });
+
+  test("ventana vencida: queda listo pero no escribe (sent:false)", async () => {
+    h.results["conversations.select"] = conv({ last_inbound_at: new Date(Date.now() - 30 * 3600_000).toISOString() });
+    h.results["asociacion_borradores.select"] = draftRow(DATA);
+    expect(await retomarTramite(C1)).toEqual({ ok: true, sent: false });
+    expect(sendMsg).not.toHaveBeenCalled();
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(1);
+  });
+
+  test("falla el envío: el trámite queda retomado, sent:false", async () => {
+    h.results["conversations.select"] = conv();
+    h.results["asociacion_borradores.select"] = draftRow(DATA);
+    sendMsg.mockResolvedValue({ ok: false, error: "x" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await retomarTramite(C1)).toEqual({ ok: true, sent: false });
+    err.mockRestore();
+  });
+
+  test("sin borrador, borrador vacío o ya firmado: no toca nada", async () => {
+    h.results["conversations.select"] = conv();
+    for (const row of [{ data: null, error: null }, draftRow({}), draftRow(DATA, "2026-12-01T00:00:00Z")]) {
+      h.results["asociacion_borradores.select"] = row;
+      const res = await retomarTramite(C1);
+      expect(res.ok).toBe(false);
+    }
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
+    expect(sendMsg).not.toHaveBeenCalled();
+  });
+
+  test("un chat que atiende el bot, otro canal o un id inválido se rechazan", async () => {
+    h.results["asociacion_borradores.select"] = draftRow(DATA);
+    h.results["conversations.select"] = { data: null, error: null };
+    expect((await retomarTramite(C1)).ok).toBe(false);
+    h.results["conversations.select"] = conv({ channel: "web" });
+    expect((await retomarTramite(C1)).ok).toBe(false);
+    expect((await retomarTramite("no-uuid")).ok).toBe(false);
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
+  });
+
+  test("puedeRetomarTramite: solo con chat tomado y borrador con datos sin firmar", async () => {
+    h.results["conversations.select"] = { data: { id: "c1" }, error: null };
+    h.results["asociacion_borradores.select"] = draftRow(DATA);
+    expect(await puedeRetomarTramite(C1)).toBe(true);
+    h.results["asociacion_borradores.select"] = draftRow(DATA, "2026-12-01T00:00:00Z");
+    expect(await puedeRetomarTramite(C1)).toBe(false);
+    h.results["conversations.select"] = { data: null, error: null };
+    expect(await puedeRetomarTramite(C1)).toBe(false);
   });
 });
