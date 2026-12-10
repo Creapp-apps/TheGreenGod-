@@ -29,7 +29,7 @@ const QUIET_NUDGE_MS = 30 * MIN; // último mensaje del paciente (evita pisar un
 const QUIET_CLOSE_MS = 5 * MIN;
 const BATCH = 50;
 
-type Candidate = { id: string; external_id: string; bot_state?: string | null };
+type Candidate = { id: string; external_id: string; bot_state?: string | null; lead_id?: string | null };
 
 /** Estado guardado antes del cierre (solo el nombre del estado); sin marca si no se puede leer o no es un estado conocido. */
 function stateBeforeClose(raw: string | null | undefined): BotStateId | undefined {
@@ -135,7 +135,7 @@ async function processTenant(tenantId: string, signal: AbortSignal): Promise<{ n
   // --- Cierre ---
   const { data: toClose, error: e2 } = await db
     .from("conversations")
-    .select("id, external_id, bot_state")
+    .select("id, external_id, bot_state, lead_id")
     .eq("channel", "whatsapp")
     .eq("bot_active", true)
     .eq("handled_by", "bot")
@@ -167,6 +167,16 @@ async function processTenant(tenantId: string, signal: AbortSignal): Promise<{ n
       .lt("last_inbound_at", quietClose)
       .select("id");
     if (error || !claimed?.length) continue;
+    // Igual que "Cerrar chat": un lead que seguía en handoff deja de figurar como "Pendiente" en la bandeja.
+    // Best-effort: si falla, el cierre sigue igual.
+    if (c.lead_id) {
+      try {
+        const { error: le } = await db.from("leads").update({ status: "en_seguimiento" }).eq("id", c.lead_id).eq("status", "handoff");
+        if (le) console.error("[cron inactividad] no se pudo actualizar un lead");
+      } catch {
+        console.error("[cron inactividad] no se pudo actualizar un lead");
+      }
+    }
     if ((await deliver(tenantId, c, { body: COPY.inactividadCierre })) === "ok") closed++;
   }
 
