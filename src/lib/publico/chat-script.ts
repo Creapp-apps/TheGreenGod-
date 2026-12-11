@@ -124,6 +124,26 @@ export const NODES: ChatNode[] = [
     action: { label: "Empezar mi asociación", href: "/asociarme" },
   },
   {
+    id: "beneficios",
+    label: "¿Qué beneficios tiene?",
+    answer: [
+      "El beneficio es acceder a cannabis medicinal de forma 100% legal, segura y transparente, amparado por el marco legal vigente 🌿",
+    ],
+    next: ["asociarme", "costo", "turno"],
+    action: { label: "Empezar mi asociación", href: "/asociarme" },
+  },
+  {
+    id: "ubicacion",
+    label: "¿Dónde están?",
+    // Sin dirección inventada: el trámite se hace a distancia y lo puntual lo ve una persona del equipo.
+    answer: [
+      "El trámite lo gestionás a distancia, por este chat y por nuestra web 🌐",
+      "Si querés saber dónde atendemos o coordinar algo presencial, podés hablar con alguien del equipo.",
+    ],
+    next: ["asociarme", "costo", "turno"],
+    action: { label: "Nuestra web", href: "/" },
+  },
+  {
     id: "confianza",
     label: "¿Son de fiar?",
     // Respuesta automática: no depende de que la ONG cargue nada (el enlace sale de su propio sitio).

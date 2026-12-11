@@ -180,6 +180,10 @@ describe("matchTopic / matchQuestionTopic / isPing", () => {
     ["¿Hacen envíos?", "envio"],
     ["tengo miedo de que sea una estafa", "confianza"],
     ["Entro a la web para asociarme?", "web"],
+    ["De donde son uds?", "ubicacion"],
+    ["Si voy a poder obtener beneficios lo tramito", "beneficios"],
+    ["¿Qué ventajas tiene asociarme?", "beneficios"],
+    ["¿Dónde están ubicados?", "ubicacion"],
     ["yo cultivo y quiero fumar de ahí también", "cultivo"],
   ] as const)("%s -> %s", (text, topic) => expect(matchTopic(text)).toBe(topic));
 

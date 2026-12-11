@@ -122,7 +122,7 @@ function resend(session: BotSession, channel: string): BotOutcome {
 }
 
 /** Estados de menús y consultas: ahí, antes de derivar, se le pregunta a la persona si quiere hablar con alguien del equipo. */
-const OFERTA_EN = new Set<BotStateId>(["menu", "consultas", "consulta_tema", "guias"]);
+const OFERTA_EN = new Set<BotStateId>(["menu", "consultas", "consulta_tema", "guias", "otra_consulta", "asoc_estado", "consentimiento"]);
 
 /** «¿Querés que te derive con alguien del equipo?» (Sí = derivación; No = sigue con el bot desde el inicio). */
 export function offerHuman(session: BotSession, channel: string, body: string = COPY.ofrecerHumano.atascado): BotOutcome {
@@ -357,7 +357,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
 
     case "consultas":
     case "consulta_tema": {
-      if (id === OTRA_CONSULTA) return toHandoff(session, COPY.consultas.derivada);
+      if (id === OTRA_CONSULTA) return go(session, "otra_consulta", ctx.channel, { answers: withTema(session.answers, "") });
       if (id === INICIO) return toMenu(session, ctx.channel);
       if (id === MAS_TEMAS) return go(session, "consultas", ctx.channel, { answers: withTema(session.answers, "") });
       // «Quiero asociarme» tras «¿Cómo me asocio?»: arranca la asociación acá mismo, igual que desde el menú.
@@ -389,6 +389,11 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };
     }
+
+    case "otra_consulta":
+      if (id === "otra_equipo") return toHandoff(session, COPY.consultas.derivada);
+      if (id === "otra_temario") return go(session, "consultas", ctx.channel);
+      return toMenu(session, ctx.channel);
 
     case "ofrecer_humano":
       if (id === "humano_si") return toHandoff(session);

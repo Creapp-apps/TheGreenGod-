@@ -106,7 +106,7 @@ const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
 /** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
 const BUTTON_STATES = new Set<BotStateId>([
-  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "ofrecer_humano", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
+  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "otra_consulta", "ofrecer_humano", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
 ]);
 
 /** Estados donde el texto libre puede ser una pregunta del FAQ (en el resto el texto es un dato o una opción puntual). */
@@ -688,11 +688,10 @@ async function runBotUnlocked(
     } catch {
       closed = false; // un error de horario nunca corta el handoff
     }
-    if (hours && closed) {
+    // «Otra consulta → Con el equipo» ya pide dejar la consulta por escrito y no habla de horarios: se respeta tal cual.
+    if (hours && closed && out.at(-1)?.body !== COPY.consultas.derivada) {
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
-      // Si era la derivación de Consultas, se conserva el pedido de dejar la consulta escrita.
-      const esConsulta = out.at(-1)?.body === COPY.consultas.derivada;
-      const msg: OutMessage = { body: outOfHoursReply(hours) + (esConsulta ? `\n\n${COPY.consultas.fueraDeHorario}` : "") };
+      const msg: OutMessage = { body: outOfHoursReply(hours) };
       if (out.length) out[out.length - 1] = msg;
       else out.push(msg);
     }

@@ -13,6 +13,7 @@ export const CONTEXT_STATES: ReadonlySet<BotStateId> = new Set<BotStateId>([
   "consentimiento",
   "consultas",
   "consulta_tema",
+  "otra_consulta",
   "ofrecer_humano",
   "guias",
 ]);

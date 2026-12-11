@@ -364,8 +364,8 @@ describe("runBot", () => {
 
   test("derivación a humano se guarda aunque el envío falle", async () => {
     sendMessage.mockResolvedValue({ ok: false, error: "x" });
-    seedConv({ bot_state: session({ state: "consultas" }) });
-    await runBot(TID, "c1", null, "otra_consulta");
+    seedConv({ bot_state: session({ state: "otra_consulta" }) });
+    await runBot(TID, "c1", null, "otra_equipo");
     const conv = db.tables.conversations[0];
     expect(conv.handled_by).toBe("human");
     expect(conv.bot_active).toBe(false);
@@ -375,8 +375,8 @@ describe("runBot", () => {
   });
 
   test("handoff apaga el bot y marca lead", async () => {
-    seedConv({ bot_state: session({ state: "consultas" }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    seedConv({ bot_state: session({ state: "otra_consulta" }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_equipo" });
     await runBot(TID, "c1", "4");
     const conv = db.tables.conversations[0];
     expect(conv.handled_by).toBe("human");
@@ -913,7 +913,7 @@ describe("bot_state", () => {
 describe("horario de atención en handoff", () => {
   const closed = { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } };
   const open = { tz: "UTC", days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, { open: "00:00", close: "23:59" }])) };
-  const NORMAL = /la recibe una persona del equipo/;
+  const NORMAL = /te atiende/;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -923,9 +923,9 @@ describe("horario de atención en handoff", () => {
   afterEach(() => vi.useRealTimers());
 
   test("fuera de horario: avisa horario, lead queda en handoff", async () => {
-    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "ofrecer_humano" }) });
     db.tables.business_settings = [{ key: "business_hours", value: closed }];
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "humano_si" });
     await runBot(TID, "c1", "4");
     expect(sentText()).toMatch(/horario de atención/);
     expect(sentText()).not.toMatch(NORMAL);
@@ -934,26 +934,26 @@ describe("horario de atención en handoff", () => {
   });
 
   test("dentro de horario: respuesta normal de handoff", async () => {
-    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "ofrecer_humano" }) });
     db.tables.business_settings = [{ key: "business_hours", value: open }];
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "humano_si" });
     await runBot(TID, "c1", "4");
     expect(sentText()).toMatch(NORMAL);
     expect(sentText()).not.toMatch(/fuera del horario/);
   });
 
   test("tz inválida: no tira, se comporta como siempre abierto", async () => {
-    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "ofrecer_humano" }) });
     db.tables.business_settings = [{ key: "business_hours", value: { ...closed, tz: "No/Existe" } }];
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "humano_si" });
     await runBot(TID, "c1", "4");
     expect(sentText()).toMatch(NORMAL);
     expect(db.tables.leads[0].status).toBe("handoff");
   });
 
   test("sin config: siempre abierto (respuesta normal)", async () => {
-    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "ofrecer_humano" }) });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "humano_si" });
     await runBot(TID, "c1", "4");
     expect(sentText()).toMatch(NORMAL);
     expect(sentText()).not.toMatch(/fuera del horario/);
@@ -973,7 +973,12 @@ describe("consultas: flujo del paciente", () => {
     expect(botState().state).toBe("consultas");
     expect(db.tables.leads).toHaveLength(0);
     await runBot(TID, "c1", null, "otra_consulta");
-    expect(sentText()).toMatch(/la recibe una persona del equipo/);
+    expect(botState().state).toBe("otra_consulta");
+    expect(sentText()).toMatch(/otra consulta del temario/);
+    expect(db.tables.leads).toHaveLength(0);
+    expect(db.tables.conversations[0].bot_active).toBe(true);
+    await runBot(TID, "c1", null, "otra_equipo");
+    expect(sentText()).toContain(COPY.consultas.derivada);
     const conv = db.tables.conversations[0];
     expect(conv.handled_by).toBe("human");
     expect(conv.bot_active).toBe(false);
@@ -1016,17 +1021,17 @@ describe("consultas: flujo del paciente", () => {
     expect(db.tables.leads).toHaveLength(0);
   });
 
-  test("fuera de horario, Otra consulta reemplaza la respuesta por el aviso de horario", async () => {
+  test("fuera de horario, Otra consulta → Con el equipo pide dejar la consulta y no avisa horario", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
     try {
-      seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consulta_tema" }) });
+      seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "otra_consulta" }) });
       db.tables.business_settings = [
         { key: "business_hours", value: { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } } },
       ];
-      await runBot(TID, "c1", null, "otra_consulta");
-      expect(sentText()).toMatch(/horario de atención/);
-      expect(sentText()).not.toMatch(/la recibe una persona/);
+      await runBot(TID, "c1", null, "otra_equipo");
+      expect(sentText()).toContain(COPY.consultas.derivada);
+      expect(sentText()).not.toMatch(/horario de atención/);
       expect(db.tables.leads[0].status).toBe("handoff");
     } finally {
       vi.useRealTimers();
@@ -1051,16 +1056,16 @@ describe("consultas: flujo del paciente", () => {
     expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toEqual(["mas_temas", "otra_consulta", "inicio"]);
   });
 
-  test("fuera de horario, Otra consulta conserva el pedido de dejar la consulta escrita", async () => {
+  test("dentro o fuera de horario, Otra consulta → Con el equipo dice lo mismo", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
     try {
-      seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "consultas" }) });
+      seedConv({ last_inbound_at: new Date().toISOString(), bot_state: session({ state: "otra_consulta" }) });
       db.tables.business_settings = [
         { key: "business_hours", value: { tz: "UTC", days: { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null } } },
       ];
-      await runBot(TID, "c1", null, "otra_consulta");
-      expect(sentText()).toContain(COPY.consultas.fueraDeHorario);
+      await runBot(TID, "c1", null, "otra_equipo");
+      expect(sentText()).toContain("Dejá tu consulta por acá");
     } finally {
       vi.useRealTimers();
     }
@@ -1207,12 +1212,12 @@ describe("el bot siempre corre con el cliente de UNA ONG (nunca sin tenant)", ()
     const f = fakeRestTenantDb(TID, (table, method) => {
       if (table === "conversations" && method === "GET")
         return [{ id: "c1", channel: "whatsapp", external_id: "5491100000000", contact_name: "Ana", last_inbound_at: new Date().toISOString(),
-          bot_active: true, handled_by: "bot", bot_state: session({ state: "consultas" }), contact_id: null, lead_id: null }];
+          bot_active: true, handled_by: "bot", bot_state: session({ state: "otra_consulta" }), contact_id: null, lead_id: null }];
       if (table === "contacts" && method === "POST") return [{ id: "k1" }];
       if (table === "leads" && method === "POST") return [{ id: "l1" }];
       return [];
     });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_equipo" });
     await runBot(TID, "c1", "4", null, { db: f.db });
     assertAllScoped(f.requests, TID);
     const tables = new Set(f.requests.map((r) => new URL(r.url).pathname.split("/").pop()));
@@ -1247,8 +1252,8 @@ describe("maybeRunBot: ráfagas", () => {
 
   test("toque de botón: sin espera", async () => {
     const { maybeRunBot } = await import("./runner");
-    seedConv({ bot_state: session({ state: "consultas" }) });
-    await maybeRunBot(TID, "whatsapp", "5491100000000", null, "otra_consulta", "m1");
+    seedConv({ bot_state: session({ state: "otra_consulta" }) });
+    await maybeRunBot(TID, "whatsapp", "5491100000000", null, "otra_equipo", "m1");
     expect(coalesceBurst).not.toHaveBeenCalled();
     expect(db.tables.conversations[0].handled_by).toBe("human");
   });
@@ -2276,7 +2281,7 @@ describe("intérprete conversacional", () => {
     expect(botState().state).toBe("consulta_tema");
     const input = interpretTurn.mock.calls[0][0];
     expect(input.base).toContain("[tema:tiempo]");
-    expect(input.base.length).toBeLessThanOrEqual(3500);
+    expect(input.base.length).toBeLessThanOrEqual(4000);
   });
 
   test("tema con enlace: el enlace del mensaje fijo no se pierde", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { advance, freshSession, esperaRespuesta, isMidFlow, MAX_RETRIES, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
+import { advance, freshSession, esperaRespuesta, isMidFlow, MAX_RETRIES, retry, toHandoff, welcomeOutcome, type BotSession } from "./state-machine";
 import { nodeMessage, temaMessage } from "./flow";
 import { NODES } from "@/lib/publico/chat-script";
 import { isBotStateId, type BotStateId } from "./flow.types";
@@ -342,9 +342,15 @@ describe("consultas", () => {
     }
   });
 
-  test("otra_consulta deriva con el copy de consultas desde la lista y desde un tema", () => {
+  test("otra_consulta pregunta (temario o equipo) y recién «con el equipo» deriva", () => {
     for (const st of ["consultas", "consulta_tema"] as const) {
-      const o = advance(s(st), opt("otra_consulta"), ctx);
+      const q = advance(s(st), opt("otra_consulta"), ctx);
+      expect(q.session.state).toBe("otra_consulta");
+      expect(q.handoff).toBeFalsy();
+      expect(q.out).toEqual([nodeMessage("otra_consulta", "whatsapp")]);
+      expect(advance(q.session, opt("otra_temario"), ctx).session.state).toBe("consultas");
+      expect(advance(q.session, opt("inicio"), ctx).session.state).toBe("menu");
+      const o = advance(q.session, opt("otra_equipo"), ctx);
       expect(o.session.state).toBe("handoff");
       expect(o.handoff).toBe(true);
       expect(o.leadUpdate).toEqual({ status: "handoff" });
@@ -367,7 +373,8 @@ describe("consultas", () => {
     expect(t2.session.state).toBe("consulta_tema");
     expect(t2.out[0].body.startsWith(NODES.find((n) => n.id === "tiempo")!.answer.join("\n\n"))).toBe(true);
     const h = advance(t1.session, opt("otra_consulta"), ctx);
-    expect(h.handoff).toBe(true);
+    expect(h.session.state).toBe("otra_consulta");
+    expect(h.handoff).toBeFalsy();
     expect(advance(t1.session, opt("inicio"), ctx).out).toEqual([nodeMessage("menu", "whatsapp")]);
   });
 
@@ -420,4 +427,14 @@ describe("esperaRespuesta", () => {
   test.each<BotStateId>(["menu", "guias", "consultas", "consulta_tema", "asoc_estado", "a_nombre", "a_firma", "t_hora"])("%s tiene reloj", (st) =>
     expect(esperaRespuesta(st)).toBe(true));
   test.each<BotStateId>(["handoff", "fin"])("%s no tiene reloj", (st) => expect(esperaRespuesta(st)).toBe(false));
+});
+
+describe("trabado en el consentimiento o en el estado del REPROCANN", () => {
+  test("al tercer mensaje sin entender ofrece hablar con alguien (no deriva en silencio)", () => {
+    for (const st of ["asoc_estado", "consentimiento"] as const) {
+      const o = retry(s(st, { retries: 2 }), "whatsapp");
+      expect(o.session.state).toBe("ofrecer_humano");
+      expect(o.handoff).toBeFalsy();
+    }
+  });
 });

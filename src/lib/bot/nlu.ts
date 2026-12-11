@@ -81,7 +81,7 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   return null;
 }
 
-export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo" | "envio" | "comprar" | "confianza" | "web";
+export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo" | "envio" | "comprar" | "confianza" | "web" | "ubicacion" | "beneficios";
 
 /**
  * Temas del FAQ por palabras clave (sobre texto normalizado: sin tildes, minúsculas, sin puntuación; sin LLM).
@@ -99,6 +99,16 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
     // Desconfianza o miedo a una estafa. Antes que costo/reprocann.
     "confianza",
     /\b(estaf\w*|fraude\w*|fiable\w*|de fiar|confiable\w*|confiar\w*|confianza|desconf\w*|trucho\w*|enganar\w*|me van a robar|miedo (de|a|que) (comprar|que|la estafa|perder|nunca)|es real|son reales|existen de verdad)\b/,
+  ],
+  [
+    // «¿De dónde son?», «¿dónde atienden?»: no se inventa una dirección; se orienta y se ofrece hablar con el equipo.
+    "ubicacion",
+    /\b(de donde (son|estan|vienen|atienden)( (uds|ustedes))?|donde (estan|quedan|queda|se encuentran|atienden|funcionan|ubicados)|ubicacion|ubicados|direccion (de|del)( la)? (ong|asociacion|sede|local)|sede|sucursal\w*|en que (ciudad|provincia|localidad) (estan|son|atienden)|(tienen|hay) (local|sede|oficina)\w*)\b/,
+  ],
+  [
+    // «¿Qué beneficios tiene asociarme?». Angosto: «beneficio» solo o con asociarse/socio.
+    "beneficios",
+    /\b(beneficios?|ventajas?|que (gano|ganó|obtengo|me ofrecen|me dan|me brindan|ofrecen)|para que (sirve|me sirve|serviria) (asociarme|asociarse|ser socio|el alta)|que (implica|significa) (asociarme|ser socio))\b/,
   ],
   [
     "envio",

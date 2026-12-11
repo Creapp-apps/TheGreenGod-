@@ -37,10 +37,13 @@ export const COPY = {
     masTemas: "📋 Ver más temas",
     /** Cuerpo genérico si se reenvía el estado del tema sin saber cuál era. */
     temaGenerico: "💬 ¿Querés consultar otro tema? Elegí una opción 👇",
-    /** Se suma al aviso de fuera de horario cuando el paciente eligió «Otra consulta». */
-    fueraDeHorario: "Dejanos tu consulta por escrito acá y la vemos apenas volvamos. ✍️",
+    /** «Otra consulta»: no deriva sola; primero se ofrece el temario o una consulta personalizada con el equipo. */
+    otraPregunta:
+      "¿Querés ver otra consulta del temario 📋 o hacer una consulta personalizada con alguien del equipo 🙋 por un asunto que no esté en la guía?",
+    otraTemario: "📋 Ver temario",
+    otraEquipo: "🙋 Con el equipo",
     derivada:
-      "✍️ ¡Listo! Escribí tu consulta acá abajo: la recibe una persona del equipo y te responde por este mismo chat. 🤝",
+      "¡Perfecto! 🙌 Dejá tu consulta por acá 👇 escribiéndola completa, y apenas un miembro del equipo esté disponible te responde por este mismo chat. 🤝",
   },
   /** Quiero asociarme, pero el teléfono ya es de un socio o tiene una solicitud abierta. */
   solicitante: {
