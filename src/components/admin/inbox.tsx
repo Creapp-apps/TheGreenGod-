@@ -1484,9 +1484,8 @@ function Thread({
                 >
                   {m.text ? (
                     <p className="break-words whitespace-pre-wrap">{m.text}</p>
-                  ) : m.media_type ? (
-                    <p className="italic opacity-80">[{m.media_type}]</p>
                   ) : null}
+                  {m.media_type && m.media_type !== "interactive" ? <MessageMedia id={m.id} type={m.media_type} hasFile={!!m.media_url} /> : null}
                   <span
                     className={cn(
                       "mt-1 block text-right text-[10px]",
@@ -1582,5 +1581,38 @@ function Thread({
         />
       ) : null}
     </div>
+  );
+}
+
+/** Adjunto de un mensaje (foto, audio, video, archivo): se baja por api/admin/media, que usa el token de la ONG. */
+function MessageMedia({ id, type, hasFile }: { id: string; type: string; hasFile: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const src = `/api/admin/media/${id}`;
+  const label = { image: "Foto", sticker: "Sticker", video: "Video", audio: "Audio", file: "Archivo", document: "Archivo" }[type] ?? type;
+  if (!hasFile || failed) {
+    return (
+      <p className="italic opacity-80">
+        [{label}] {hasFile ? "No se pudo cargar el archivo (puede haber vencido)." : "No se guardó el archivo."}
+      </p>
+    );
+  }
+  if (type === "image" || type === "sticker") {
+    return (
+      <a href={src} target="_blank" rel="noreferrer">
+        {/* eslint-disable-next-line @next/next/no-img-element -- proxy autenticado, sin optimizador */}
+        <img src={src} alt={label} loading="lazy" onError={() => setFailed(true)} className="max-h-72 max-w-full rounded-lg object-contain" />
+      </a>
+    );
+  }
+  if (type === "video") {
+    return <video src={src} controls preload="metadata" onError={() => setFailed(true)} className="max-h-72 max-w-full rounded-lg" />;
+  }
+  if (type === "audio") {
+    return <audio src={src} controls preload="none" onError={() => setFailed(true)} className="max-w-full" />;
+  }
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="underline">
+      Abrir {label.toLowerCase()}
+    </a>
   );
 }

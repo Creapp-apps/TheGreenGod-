@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
+import { ResumeRefresh } from "@/components/admin/resume-refresh";
 import { BrandStyle } from "@/components/brand/brand-style";
 import { MobileTableLabels } from "@/components/admin/mobile-table-labels";
 import { AdminDial } from "@/components/admin/admin-dial";
@@ -57,6 +58,7 @@ export default async function AdminLayout({
       <MobileTableLabels />
       <PwaRegister />
       <InstallPrompt />
+      <ResumeRefresh />
       <AdminDial email={email} groups={groups} signOut={signOut} />
       <main style={d(0.45)} className="tgg-rise min-w-0 flex-1 p-4 md:p-6">
         {children}

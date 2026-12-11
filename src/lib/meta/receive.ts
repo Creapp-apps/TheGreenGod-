@@ -136,7 +136,7 @@ async function handleWhatsApp(tenantId: string, payload: any, opts?: HandleEvent
           continue;
         }
 
-        const { text, interactiveId, mediaType } = parseWhatsAppMessage(msg);
+        const { text, interactiveId, mediaType, mediaUrl } = parseWhatsAppMessage(msg);
 
         deferred.push(...(await ingest(tenantId, {
           channel: "whatsapp",
@@ -146,6 +146,7 @@ async function handleWhatsApp(tenantId: string, payload: any, opts?: HandleEvent
           messageExternalId: msg.id ?? null,
           text,
           mediaType,
+          mediaUrl,
           interactiveId,
           at,
         }, opts)));
