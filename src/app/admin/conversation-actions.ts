@@ -7,7 +7,8 @@ import { closedConversationPatch } from "@/lib/inbox/close-chat";
 import { buildResume, hasDraftData } from "@/lib/asociacion/retomar";
 import { describeDraft, type DatosTramite } from "@/lib/asociacion/datos-tramite";
 import { saveDraftField } from "@/lib/asociacion/borrador";
-import { asocStep } from "@/lib/bot/flow";
+import { asocStep, asocStepsAdmin } from "@/lib/bot/flow";
+import { parseLista } from "@/lib/bot/datos-lista";
 import type { BotStateId } from "@/lib/bot/flow.types";
 import { VENTANA_MS } from "@/lib/asociacion/confirmacion";
 import { renderPlainText } from "@/lib/bot/out-message";
@@ -117,14 +118,17 @@ export async function puedeRetomarTramite(conversationId: string): Promise<boole
 }
 
 /** Borrador de asociación de la conversación (sin firmar) o null. Solo lectura; el permiso ya se validó. */
-async function borradorDe(me: { tenantId: string }, conversationId: string) {
+async function borradorDe(me: { tenantId: string }, conversationId: string, opts: { vacio?: boolean } = {}) {
   const db = getTenantDb(me.tenantId);
   const { data: conv } = await db.from("conversations").select("id,channel").eq("id", conversationId).maybeSingle();
   const c = conv as { id: string; channel: string } | null;
   if (!c) return null;
   const { data: row } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", conversationId).maybeSingle();
   const r = row as { data: Record<string, string> | null; used_at: string | null } | null;
-  return r && !r.used_at && hasDraftData(r.data) ? { channel: c.channel, data: r.data ?? {} } : null;
+  // `vacio`: carga a mano cuando el bot no llegó a guardar nada (sin borrador o con uno vacío). Un trámite ya firmado nunca se reabre.
+  if (r?.used_at) return null;
+  if (r && hasDraftData(r.data)) return { channel: c.channel, data: r.data ?? {} };
+  return opts.vacio ? { channel: c.channel, data: {} } : null;
 }
 
 /** ¿Esta conversación tiene datos de un trámite de asociación cargados por el bot? (para mostrar el botón) */
@@ -140,7 +144,7 @@ export async function tieneDatosTramite(conversationId: string): Promise<boolean
 export async function getDatosTramite(conversationId: string): Promise<{ ok: true; datos: DatosTramite } | { ok: false; error: string }> {
   const me = await requirePermission("bandeja");
   if (!UUID.test(conversationId)) return { ok: false, error: "No se pudieron leer los datos." };
-  const b = await borradorDe(me, conversationId);
+  const b = await borradorDe(me, conversationId, { vacio: true });
   if (!b) return { ok: false, error: SIN_TRAMITE };
   return { ok: true, datos: describeDraft(b.data, b.channel) };
 }
@@ -159,7 +163,7 @@ export async function guardarDatoTramite(
   if (!UUID.test(conversationId) || typeof valor !== "string") return fail;
   const step = asocStep(paso as BotStateId);
   if (!step) return fail;
-  const b = await borradorDe(me, conversationId);
+  const b = await borradorDe(me, conversationId, { vacio: true });
   if (!b) return { ok: false, error: SIN_TRAMITE };
   const r = step.parse(valor.trim());
   if (!r.ok) return { ok: false, error: r.error };
@@ -170,8 +174,38 @@ export async function guardarDatoTramite(
     console.error("[bandeja] guardar dato del trámite falló");
     return fail;
   }
-  const after = await borradorDe(me, conversationId);
+  const after = await borradorDe(me, conversationId, { vacio: true });
   return after ? { ok: true, datos: describeDraft(after.data, after.channel) } : fail;
+}
+
+/**
+ * Carga de una vez la lista «Rótulo: valor» que la persona mandó por el chat (la misma lectura y validación que el bot).
+ * Guarda lo que es válido y devuelve, por dato, lo que no se pudo leer. Sirve cuando el bot no alcanzó a registrarla.
+ */
+export async function cargarListaTramite(
+  conversationId: string,
+  texto: string,
+): Promise<{ ok: true; datos: DatosTramite; errores: string[] } | { ok: false; error: string }> {
+  const me = await requirePermission("bandeja");
+  const fail = { ok: false as const, error: "No se pudieron cargar los datos." };
+  if (!UUID.test(conversationId) || typeof texto !== "string" || !texto.trim() || texto.length > 5000) return fail;
+  const b = await borradorDe(me, conversationId, { vacio: true });
+  if (!b) return { ok: false, error: SIN_TRAMITE };
+  const steps = asocStepsAdmin(b.channel);
+  const leido = parseLista(texto, steps, steps);
+  if (leido.reconocidos === 0) return { ok: false, error: "No se reconoció ningún dato. Pegá la lista con el formato «Rótulo: valor», un dato por línea." };
+  const db = getTenantDb(me.tenantId);
+  try {
+    for (const campos of Object.values(leido.ok)) for (const [field, value] of Object.entries(campos ?? {})) await saveDraftField(db, conversationId, field, value);
+  } catch {
+    console.error("[bandeja] cargar lista del trámite falló");
+    return fail;
+  }
+  const after = await borradorDe(me, conversationId, { vacio: true });
+  if (!after) return fail;
+  const nombres = new Map(describeDraft({}, b.channel).filas.map((f) => [f.paso, f.label]));
+  const errores = Object.entries(leido.errores).map(([paso, msg]) => `${nombres.get(paso as BotStateId) ?? paso}: ${msg}`);
+  return { ok: true, datos: describeDraft(after.data, after.channel), errores };
 }
 
 /**

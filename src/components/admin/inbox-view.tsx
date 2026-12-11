@@ -11,7 +11,7 @@ export async function InboxView({
 }) {
   const [user, profile] = await Promise.all([requireUser(), getSessionProfile()]);
   const filters = parseLeadFilters(searchParams);
-  const { items, staff, webPending, webTotal } = await getInbox(filters);
+  const { items, staff, webPending, webTotal, messageMatchIds } = await getInbox(filters);
   // El email de Auth es un alias interno: se muestra el email de ingreso real.
   const email = profile ? await loginEmailOf(profile.tenantId, profile.id) : null;
 
@@ -21,6 +21,7 @@ export async function InboxView({
       staff={staff}
       webPending={webPending}
       webTotal={webTotal}
+      messageMatchIds={messageMatchIds}
       filters={filters}
       userId={user.id}
       userEmail={email ?? "staff"}

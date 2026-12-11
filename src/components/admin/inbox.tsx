@@ -226,14 +226,14 @@ const CLASSIFICATIONS: [string, string][] = [
   ["consulta", "Consulta"],
 ];
 
-function convMatchesFilters(c: ConversationItem, f: LeadFilters, userId: string): boolean {
+function convMatchesFilters(c: ConversationItem, f: LeadFilters, userId: string, inMessages?: ReadonlySet<string>): boolean {
   if (f.status && c.lead_status !== f.status) return false;
   if (f.classification && c.classification !== f.classification) return false;
   if (f.assigned === "none" && c.assigned_to) return false;
   if (f.assigned === "me" && c.assigned_to !== userId) return false;
   if (f.assigned && f.assigned !== "none" && f.assigned !== "me" && c.assigned_to !== f.assigned)
     return false;
-  if (f.q && !`${c.name} ${c.handle ?? ""}`.toLowerCase().includes(f.q.toLowerCase())) return false;
+  if (f.q && !`${c.name} ${c.handle ?? ""}`.toLowerCase().includes(f.q.toLowerCase()) && !inMessages?.has(c.id)) return false;
   return true;
 }
 
@@ -242,6 +242,7 @@ export function Inbox({
   staff,
   webPending,
   webTotal,
+  messageMatchIds = [],
   filters,
   userId,
   userEmail,
@@ -251,6 +252,7 @@ export function Inbox({
   staff: Staff[];
   webPending: number;
   webTotal: number;
+  messageMatchIds?: string[];
   filters: LeadFilters;
   userId: string;
   userEmail: string;
@@ -311,6 +313,12 @@ export function Inbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
+  // Coincidencias dentro de los mensajes: solo valen para la búsqueda que ya consultó el servidor (si se sigue tipeando, no se usan).
+  const msgMatches = useMemo<ReadonlySet<string> | undefined>(
+    () => (q.trim() && q.trim() === (filters.q ?? "").trim() ? new Set(messageMatchIds) : undefined),
+    [q, filters.q, messageMatchIds],
+  );
+
   const list = useMemo(() => {
     const visibles = items.filter((i) => {
         if (hiddenIds.has(i.id)) return false;
@@ -324,7 +332,7 @@ export function Inbox({
         if (onlyStarred && !i.starred_at) return false;
         if (sem && semaforos.get(i.id)?.color !== sem) return false;
         // La búsqueda se aplica en el momento sobre lo ya cargado (sin esperar al servidor); el servidor suma lo más viejo después.
-        return convMatchesFilters(i, { ...filters, q: q.trim() || undefined }, userId);
+        return convMatchesFilters(i, { ...filters, q: q.trim() || undefined }, userId, msgMatches);
     });
     // Los destacados van arriba (el resto conserva su orden por fecha): no se pierden entre los chats nuevos.
     // En rojo, el que espera hace más tiempo va primero.
@@ -334,7 +342,7 @@ export function Inbox({
     }
     const fijados = visibles.filter((i) => i.kind === "conversation" && i.starred_at);
     return fijados.length ? [...fijados, ...visibles.filter((i) => !(i.kind === "conversation" && i.starred_at))] : visibles;
-  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, sem, semaforos, filters, userId, q]);
+  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, sem, semaforos, filters, userId, q, msgMatches]);
 
   // Cascada solo al montar y al cambiar pestaña/toggle; un router.refresh() que reordena
   // filas existentes no la repite (React reinserta los nodos y el CSS reiniciaría la animación).
@@ -538,7 +546,7 @@ export function Inbox({
                 type="search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Nombre, email o teléfono"
+                placeholder="Nombre, teléfono o texto de un mensaje"
                 className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs max-md:rounded-full max-md:border-0 max-md:bg-neutral-100 max-md:px-4 max-md:py-2.5 max-md:text-base"
                 aria-label="Buscar en la bandeja"
               />

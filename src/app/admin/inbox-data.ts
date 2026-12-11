@@ -24,6 +24,8 @@ export type InboxResult = {
   staff: Staff[];
   webPending: number;
   webTotal: number;
+  /** Conversaciones cuyos MENSAJES contienen la búsqueda (solo si hay búsqueda de 3+ letras). */
+  messageMatchIds: string[];
 };
 
 // Inbound unificado: conversaciones de canales + leads web/asociación.
@@ -66,7 +68,19 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
   }
   leadQuery = leadQuery.order("created_at", { ascending: false }).range(0, LEAD_CAP - 1);
 
-  const [{ data: convs }, { data: leads, count: webTotal }, { data: staff }, { count: webPending }] =
+  // Búsqueda dentro de los mensajes: ids de las conversaciones donde aparece el texto (más recientes primero).
+  const messageSearch = async (): Promise<string[]> => {
+    if (!q || q.length < 3) return [];
+    const { data } = await supabase
+      .from("messages")
+      .select("conversation_id")
+      .ilike("text", `%${q}%`)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    return [...new Set(((data ?? []) as { conversation_id: string }[]).map((m) => m.conversation_id))];
+  };
+
+  const [{ data: convs }, { data: leads, count: webTotal }, { data: staff }, { count: webPending }, messageMatchIds] =
     await Promise.all([
       supabase
         .from("conversations")
@@ -79,6 +93,7 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
         .select("id", { count: "exact", head: true })
         .in("channel_source", WEB_SOURCES)
         .eq("status", "nuevo"),
+      messageSearch(),
     ]);
 
   // Messenger es un canal descontinuado: los chats viejos quedan guardados pero no se muestran.
@@ -102,5 +117,6 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
     staff: (staff ?? []) as Staff[],
     webPending: webPending ?? 0,
     webTotal: webTotal ?? leadItems.length,
+    messageMatchIds,
   };
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Copy, FileDown, Loader2, Pencil } from "lucide-react";
-import { getDatosTramite, guardarDatoTramite } from "@/app/admin/conversation-actions";
+import { cargarListaTramite, getDatosTramite, guardarDatoTramite } from "@/app/admin/conversation-actions";
 import type { DatosTramite } from "@/lib/asociacion/datos-tramite";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 
@@ -15,6 +15,25 @@ export function DatosTramiteDialog({ conversationId, name, onClose }: { conversa
   const [editing, setEditing] = useState<{ paso: string; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  // Pegar de una vez la lista que la persona mandó por el chat.
+  const [lista, setLista] = useState<string | null>(null);
+  const [listaErrores, setListaErrores] = useState<string[]>([]);
+  const [loadingLista, setLoadingLista] = useState(false);
+
+  async function cargarLista() {
+    if (lista === null) return;
+    setLoadingLista(true);
+    setListaErrores([]);
+    const r = await cargarListaTramite(conversationId, lista).catch(() => null);
+    setLoadingLista(false);
+    if (!r) return setListaErrores(["No se pudieron cargar los datos."]);
+    if (!r.ok) return setListaErrores([r.error]);
+    setDatos(r.datos);
+    setError(null);
+    setListaErrores(r.errores);
+    if (r.errores.length === 0) setLista(null);
+  }
 
   async function save() {
     if (!editing) return;
@@ -78,6 +97,39 @@ export function DatosTramiteDialog({ conversationId, name, onClose }: { conversa
               <p className="text-xs font-medium text-neutral-500">
                 {datos.completos} de {datos.total} datos cargados
               </p>
+              {lista === null ? (
+                <button type="button" onClick={() => setLista("")} className="text-sm underline hover:text-neutral-900">
+                  Pegar la lista que mandó la persona
+                </button>
+              ) : (
+                <div className="space-y-2 rounded-md border border-neutral-200 p-3">
+                  <p className="text-xs text-neutral-600">Pegá el mensaje con los datos (un «Rótulo: valor» por línea). Se leen y validan igual que en el bot.</p>
+                  <textarea
+                    autoFocus
+                    rows={8}
+                    value={lista}
+                    onChange={(e) => setLista(e.target.value)}
+                    aria-label="Lista de datos"
+                    className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  />
+                  {listaErrores.length > 0 && (
+                    <ul role="alert" className="list-disc space-y-0.5 pl-4 text-xs text-red-700">
+                      {listaErrores.map((e) => (
+                        <li key={e}>{e}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <span className="flex gap-2">
+                    <button type="button" onClick={cargarLista} disabled={loadingLista || !lista.trim()} className="flex items-center gap-1 rounded bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+                      {loadingLista && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+                      Cargar datos
+                    </button>
+                    <button type="button" onClick={() => { setLista(null); setListaErrores([]); }} disabled={loadingLista} className="rounded px-3 py-1 text-xs hover:bg-neutral-100">
+                      Cancelar
+                    </button>
+                  </span>
+                </div>
+              )}
               <dl className="divide-y divide-neutral-100 rounded-md border border-neutral-200 text-sm">
                 {datos.filas.map((f) => (
                   <div key={f.label} className="grid grid-cols-[9rem_1fr] gap-3 px-3 py-2">

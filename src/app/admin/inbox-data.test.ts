@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
 function builder(table: string) {
   const b: Record<string, unknown> = {};
   const result = () => h.results[table] ?? { data: [], error: null, count: 0 };
-  for (const m of ["select", "eq", "is", "or", "in", "order", "range", "limit"]) {
+  for (const m of ["select", "eq", "is", "or", "in", "order", "range", "limit", "ilike"]) {
     b[m] = (...args: unknown[]) => {
       h.calls.push([`${table}.${m}`, args]);
       return b;
@@ -85,6 +85,16 @@ describe("getInbox", () => {
     await getInbox({ page: 1, q: "pedro" });
     const orCall = find("leads.or")[0];
     expect(String(orCall[1][0])).toContain("display_name.ilike.*pedro*");
+  });
+
+  test("la búsqueda también mira dentro de los mensajes y devuelve las conversaciones", async () => {
+    h.results.messages = { data: [{ conversation_id: "c1" }, { conversation_id: "c1" }, { conversation_id: "c2" }], error: null };
+    const r = await getInbox({ page: 1, q: "equipo" });
+    expect(find("messages.ilike")[0][1]).toEqual(["text", "%equipo%"]);
+    expect(r.messageMatchIds).toEqual(["c1", "c2"]);
+    h.calls.length = 0;
+    expect((await getInbox({ page: 1, q: "ab" })).messageMatchIds).toEqual([]);
+    expect(find("messages.ilike")).toHaveLength(0);
   });
 
   test("webPending cuenta los leads web en estado nuevo", async () => {
