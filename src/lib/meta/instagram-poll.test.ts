@@ -160,3 +160,13 @@ describe("publicaciones compartidas e historias", () => {
     expect(p.entry[0].messaging[0].message).toMatchObject({ text: expect.stringContaining("abrilo en la app de Instagram") });
   });
 });
+
+describe("audios (notas de voz)", () => {
+  const base = { id: "m8", from: { id: "99" }, created_time: "2026-12-02T00:04:00+0000" };
+  it("audio_data o mime audio/* se guardan como audio con su archivo", () => {
+    const a = toWebhookPayload(SELF, { ...base, attachments: { data: [{ audio_data: { url: "https://cdn.example/a.mp4" } }] } });
+    expect(a.entry[0].messaging[0].message).toEqual({ mid: "m8", attachments: [{ type: "audio", payload: { url: "https://cdn.example/a.mp4" } }] });
+    const b = toWebhookPayload(SELF, { ...base, attachments: { data: [{ file_url: "https://cdn.example/b.mp4", mime_type: "audio/mp4" }] } });
+    expect(b.entry[0].messaging[0].message).toEqual({ mid: "m8", attachments: [{ type: "audio", payload: { url: "https://cdn.example/b.mp4" } }] });
+  });
+});

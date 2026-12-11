@@ -36,6 +36,8 @@ export type IgApiAttachment = {
   image_data?: { url?: string };
   video_data?: { url?: string };
   file_url?: string;
+  audio_data?: { url?: string };
+  mime_type?: string;
   name?: string;
 };
 
@@ -44,7 +46,9 @@ export function pickAttachment(m: IgApiMessage): { type: string; payload?: { url
   const a = m.attachments?.data?.[0];
   const image = a?.image_data?.url;
   const video = a?.video_data?.url;
-  const file = a?.file_url;
+  const file = a?.file_url ?? a?.audio_data?.url;
+  if (a?.audio_data?.url) return { type: "audio", payload: { url: a.audio_data.url } };
+  if (file && a?.mime_type?.startsWith("audio/")) return { type: "audio", payload: { url: file } };
   if (image) return { type: "image", payload: { url: image } };
   if (video) return { type: "video", payload: { url: video } };
   if (file) return { type: /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(file) ? "audio" : "file", payload: { url: file } };
@@ -108,6 +112,26 @@ type ConversationsResponse = {
   error?: { message?: string; code?: number };
 };
 
+/** Pide el adjunto de UN mensaje (campos por defecto del borde). Devuelve null si Meta no lo da. Nunca lanza. */
+async function fetchAttachmentDetail(creds: MetaCreds, messageId: string, signal?: AbortSignal): Promise<IgApiAttachment[] | null> {
+  try {
+    const u = new URL(`${GRAPH_BASE}/${messageId}`);
+    u.searchParams.set("fields", "attachments");
+    const r = await fetch(u, { headers: { Authorization: `Bearer ${creds.graphToken}` }, signal });
+    const j = (await r.json().catch(() => ({}))) as { attachments?: { data?: Record<string, unknown>[] }; error?: { message?: string; code?: number } };
+    if (!r.ok) {
+      console.log(`[instagram-sync] detalle del adjunto rechazado: HTTP ${r.status} código ${j.error?.code ?? "?"}`);
+      return null;
+    }
+    const first = j.attachments?.data?.[0];
+    // Solo nombres de campos (nunca contenido) para saber cómo viene un audio.
+    console.log(`[instagram-sync] detalle del adjunto: ${first ? Object.keys(first).join(",") : "vacío"}`);
+    return (j.attachments?.data as IgApiAttachment[] | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Trae y procesa los mensajes recientes. Devuelve cuántos mensajes procesó. */
 export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Date.now(), signal?: AbortSignal): Promise<number> {
   const igUserId = creds.igUserId;
@@ -141,6 +165,14 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
   const fresh = pickInbound(all, igUserId, now);
   // Fase 1: registrar TODO lo nuevo (sin bot). Fase 2: un solo run del bot por conversación, sobre el último mensaje,
   // sin espera (la ráfaga ya está guardada y coalesceBurst junta los textos). Así la persona recibe UNA respuesta.
+  // Los audios (notas de voz) no vienen en la lista de conversaciones: se pide el mensaje solo, de a pocos por corrida.
+  let detalles = 0;
+  for (const m of fresh) {
+    if (textOf(m) || pickAttachment(m).payload?.url || detalles >= 6) continue;
+    detalles++;
+    const d = await fetchAttachmentDetail(creds, m.id, signal);
+    if (d) m.attachments = { data: d };
+  }
   const deferred: DeferredBot[] = [];
   for (const m of fresh) {
     deferred.push(...(await handleEvent(tenantId, creds, toWebhookPayload(igUserId, m), { deferBot: true })));
