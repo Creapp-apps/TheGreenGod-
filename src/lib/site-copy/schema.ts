@@ -209,7 +209,7 @@ export const GROUPS: GroupDef[] = [
       line("guias.eyebrow", "Etiqueta", "Guías · paso a paso", 40),
       line("guias.title", "Título", "Guías", 24),
       line("guias.lead_strong", "Frase destacada", "Todo lo que necesitás saber, paso a paso.", 70),
-      text("guias.lead", "Texto", "Tres guías claras y directas para que hagas tu trámite sin dudas. Seguilas en orden o andá directo a la que necesites.", 200),
+      text("guias.lead", "Texto", "Guías claras y directas para que hagas tu trámite sin dudas. Seguilas en orden o andá directo a la que necesites.", 200),
       line("guias.cta_title", "Cierre · título", "Empezá hoy, te acompañamos", 50),
       text("guias.cta_text", "Cierre · texto", "Si algo no te cierra, nuestro equipo y el chat están para ayudarte.", 120),
       line("guias.cta_button", "Cierre · botón", "Quiero asociarme", 30),

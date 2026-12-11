@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight, Clock, FileCheck2, Scale, UserCheck } from "lucide-react";
+import { ArrowUpRight, Clock, FileCheck2, KeyRound, MapPin, Scale, UserCheck } from "lucide-react";
 import { GUIAS } from "@/lib/publico/guias";
 import { getLandingMedia } from "@/lib/landing/public-media";
 import { PageHero } from "@/components/publico/landing/page-hero";
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     "Guías claras y paso a paso: crear tu cuenta en Mi Argentina, tramitar el REPROCANN y entender la Ley 27.350.",
 };
 
-const ICON = { "mi-argentina": UserCheck, reprocann: FileCheck2, "ley-27350": Scale } as const;
+const ICON = { "mi-argentina": UserCheck, reprocann: FileCheck2, "ley-27350": Scale, "codigo-vinculacion": KeyRound, "domicilio-cultivo": MapPin } as const;
 
 export default async function GuiasPage() {
   const [media, { v: copy }] = await Promise.all([getLandingMedia(), getSiteCopy()]);

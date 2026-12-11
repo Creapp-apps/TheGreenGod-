@@ -25,7 +25,6 @@ const initial = (d: LeadDetail): Record<keyof LeadEditInput, string> => ({
   dni: d.dni ?? "",
   edad: d.edad != null ? String(d.edad) : "",
   codigo_vinculacion: d.codigo_vinculacion ?? "",
-  numero_tramite: d.numero_tramite ?? "",
   domicilio: d.domicilio ?? "",
   localidad: d.localidad ?? "",
   provincia: d.provincia ?? "",
@@ -92,7 +91,6 @@ export function LeadEditForm({
         <legend className="px-1 text-xs font-medium text-neutral-600">REPROCANN</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           <F label="Código de vinculación" error={errors.codigo_vinculacion}><input className={input} value={v.codigo_vinculacion} onChange={set("codigo_vinculacion")} /></F>
-          <F label="Número de trámite" error={errors.numero_tramite}><input className={input} value={v.numero_tramite} onChange={set("numero_tramite")} /></F>
         </div>
       </fieldset>
 

@@ -19,7 +19,6 @@ const ANSWERS: [BotStateId, string][] = [
   ["a_email", "Ana@Mail.com"],
   ["a_telefono", "11 2345-6789"],
   ["a_codigo", "ABC123DEF4567"],
-  ["a_tramite", "123456"],
   ["a_domicilio", "Av. Siempre Viva 742"],
   ["a_localidad", "Rosario"],
   ["a_provincia", "Santa Fe"],
@@ -49,7 +48,7 @@ describe("asociación: camino feliz", () => {
     expect(session.state).toBe("a_resumen");
     expect(visited).not.toContain("a_telefono");
     expect(effects.map((e) => (e.type === "draft" ? e.field : e.type))).toEqual([
-      "nombre", "apellido", "fecha_nacimiento", "edad", "dni", "email", "codigo_vinculacion", "numero_tramite",
+      "nombre", "apellido", "fecha_nacimiento", "edad", "dni", "email", "codigo_vinculacion",
       "domicilio", "localidad", "provincia", "diagnostico", "draft_summary",
     ]);
     expect(effects.find((e) => e.type === "draft" && e.field === "fecha_nacimiento")).toEqual({
@@ -90,7 +89,7 @@ describe("asociación: respuestas inválidas", () => {
     expect(o1.effects).toEqual([]);
     const o2 = advance(o1.session, text("ABC123DEF4567"), wa);
     expect(o2.session.retries).toBe(0);
-    expect(o2.session.state).toBe("a_tramite");
+    expect(o2.session.state).toBe("a_domicilio");
   });
 
   test("3 códigos inválidos seguidos -> handoff", () => {
@@ -114,7 +113,7 @@ describe("asociación: respuestas inválidas", () => {
 describe("asociación: resumen y firma", () => {
   const data = Object.fromEntries([
     ["nombre", "Ana"], ["apellido", "Pérez"], ["dni", "30123456"], ["fecha_nacimiento", "1990-03-15"],
-    ["email", "ana@mail.com"], ["codigo_vinculacion", "ABC123DEF4567"], ["numero_tramite", "123456"],
+    ["email", "ana@mail.com"], ["codigo_vinculacion", "ABC123DEF4567"],
     ["domicilio", "Av. Siempre Viva 742"], ["localidad", "Rosario"], ["provincia", "Santa Fe"],
     ["medico_tratante", "Dra. Gómez"], ["medico_matricula", "MN 1234"], ["diagnostico", "ZZ-DIAG-SECRETO-ZZ"],
   ]);
@@ -152,7 +151,7 @@ describe("asociación: resumen y firma", () => {
     const big = (n: number) => "Ñ".repeat(n);
     const max = {
       nombre: big(80), apellido: big(80), dni: "1".repeat(20), fecha_nacimiento: "1990-03-15",
-      email: big(254), codigo_vinculacion: big(20), numero_tramite: big(20),
+      email: big(254), codigo_vinculacion: big(20),
       domicilio: big(160), localidad: big(80), provincia: big(80),
       medico_tratante: big(120), medico_matricula: big(60), telefono: big(30),
       diagnostico: "ZZ-DIAG-SECRETO-ZZ",

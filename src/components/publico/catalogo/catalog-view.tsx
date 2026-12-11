@@ -149,6 +149,7 @@ function Detail({ s, onClose }: { s: Strain; onClose: () => void }) {
         <div className="space-y-5 p-6 sm:p-8">
           <div className="max-md:text-center">
             <TypeBadge type={s.type} />
+            {s.unavailable && <p className="mt-2 text-sm font-semibold text-pub-lime">No disponible temporalmente</p>}
             <h2 className="mt-3 font-pub-serif text-3xl font-semibold leading-tight text-pub-on-night">{s.name}</h2>
             {s.lineage && <p className="mt-1 text-sm text-pub-on-night-dim">{s.lineage}</p>}
           </div>
@@ -263,6 +264,7 @@ export function CatalogView({ strains }: { strains: Strain[] }) {
                   <div className="relative">
                     <Photo s={s} sizes="(min-width: 1024px) 380px, (min-width: 640px) 50vw, 100vw" className="aspect-[4/3] transition-transform duration-500 group-hover:scale-[1.03]" />
                     <div className="absolute left-3 top-3"><TypeBadge type={s.type} /></div>
+                    {s.unavailable && <span className="absolute right-3 top-3 rounded-full bg-pub-night/85 px-2.5 py-1 text-xs font-semibold text-pub-on-night">No disponible temporalmente</span>}
                   </div>
                   <div className="flex flex-1 flex-col gap-3 p-5 max-sm:items-center max-sm:text-center">
                     <div>

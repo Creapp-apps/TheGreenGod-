@@ -23,7 +23,7 @@ const LABEL_W = 150;
 /** Secciones de la ficha (por paso del bot que carga cada dato). */
 const SECCIONES: { titulo: string; pasos: string[] }[] = [
   { titulo: "Datos personales", pasos: ["a_nombre", "a_nacimiento", "a_dni", "a_email", "a_telefono"] },
-  { titulo: "REPROCANN", pasos: ["a_codigo", "a_tramite"] },
+  { titulo: "REPROCANN", pasos: ["a_codigo"] },
   { titulo: "Domicilio", pasos: ["a_domicilio", "a_localidad", "a_provincia"] },
   { titulo: "Médico tratante y diagnóstico", pasos: ["a_medico", "a_matricula", "a_diagnostico"] },
 ];

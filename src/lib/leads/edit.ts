@@ -16,7 +16,6 @@ export const leadEditSchema = z.object({
     z.number("Edad inválida.").int("Edad inválida.").min(0, "Edad inválida.").max(120, "Edad inválida.").nullable(),
   ),
   codigo_vinculacion: text(40),
-  numero_tramite: text(20),
   domicilio: text(160),
   localidad: text(80),
   provincia: text(80),

@@ -6,7 +6,6 @@ import {
   parseEmail,
   parseFechaNacimiento,
   parseNombreCompleto,
-  parseNumeroTramite,
   parseTelefono,
   parseTexto,
   type Result,
@@ -29,7 +28,6 @@ const validatorErrors = errores([
   parseEmail("x"),
   parseTelefono("x"),
   parseCodigoVinculacion("x"),
-  parseNumeroTramite("x"),
   parseTexto("", 10, "dato"),
 ]);
 

@@ -9,7 +9,6 @@ const base = {
   email: "ana@example.com",
   dni: "30111222",
   codigo_vinculacion: "geQaSJR596596",
-  numero_tramite: "123456",
   domicilio: "Av. Siempreviva 742",
   localidad: "Olivos",
   provincia: "Buenos Aires",
@@ -32,15 +31,6 @@ describe("asociacionDatosSchema", () => {
     expect(res.success).toBe(false);
     if (!res.success) {
       expect(res.error.issues.some((i) => i.path[0] === "codigo_vinculacion")).toBe(true);
-    }
-  });
-
-  it("rechaza si falta el número de trámite", () => {
-    const { numero_tramite: _omit, ...sinTramite } = base;
-    const res = asociacionDatosSchema.safeParse(sinTramite);
-    expect(res.success).toBe(false);
-    if (!res.success) {
-      expect(res.error.issues.some((i) => i.path[0] === "numero_tramite")).toBe(true);
     }
   });
 

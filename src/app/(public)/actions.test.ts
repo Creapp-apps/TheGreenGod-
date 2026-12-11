@@ -180,7 +180,6 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   email: "ana@x.com",
   dni: "30111222",
   codigo_vinculacion: "geQaSJR596596",
-  numero_tramite: "123456",
   domicilio: "Av. Siempreviva 742",
   localidad: "Olivos",
   provincia: "Buenos Aires",
@@ -252,7 +251,6 @@ describe("submitAsociacion", () => {
     expect(writes("leads")[0].payload).toMatchObject({
       channel_source: "asociacion",
       codigo_vinculacion: "geQaSJR596596",
-      numero_tramite: "123456",
       dni: "30111222",
       edad: 34,
       domicilio: "Av. Siempreviva 742",

@@ -16,7 +16,6 @@ const LABELS: Partial<Record<BotStateId, string>> = {
   a_email: "Email",
   a_telefono: "Teléfono",
   a_codigo: "Código de vinculación",
-  a_tramite: "N° de trámite",
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",

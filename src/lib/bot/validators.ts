@@ -134,14 +134,6 @@ export function parseCodigoVinculacion(s: string): Result<string> {
   return ok(v);
 }
 
-export function parseNumeroTramite(s: string): Result<string> {
-  const v = s.trim();
-  if (!/^\d{6}$/.test(v)) {
-    return fail("El número de trámite tiene 6 dígitos. Revisalo y mandámelo de nuevo.");
-  }
-  return ok(v);
-}
-
 export function parseTexto(s: string, max: number, etiqueta: string): Result<string> {
   const v = s.trim();
   if (!v) return fail(`Necesito tu ${etiqueta}. ¿Me lo escribís?`);

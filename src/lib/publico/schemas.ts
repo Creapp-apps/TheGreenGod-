@@ -60,7 +60,7 @@ export const publicBookingSchema = z.object({
 const reqStr = (msg: string) => z.string().trim().min(1, msg);
 
 // Camino A: solicitud de asociación de quien ya tiene REPROCANN activo.
-// Código de vinculación y Número de trámite son obligatorios (spec 5.5).
+// El código de vinculación es obligatorio (spec 5.5). El número de trámite ya no se pide.
 // Datos del formulario (paso 1). La firma se agrega en el paso 2 (asociacionSchema).
 export const asociacionDatosSchema = z.object({
   nombre,
@@ -73,10 +73,6 @@ export const asociacionDatosSchema = z.object({
     .string()
     .trim()
     .length(13, "El código de vinculación tiene 13 caracteres."),
-  numero_tramite: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, "El número de trámite tiene 6 dígitos."),
   // Datos para la declaración jurada del paciente.
   domicilio: reqStr("Ingresá tu domicilio (calle y número).").max(160),
   localidad: reqStr("Ingresá tu localidad.").max(80),

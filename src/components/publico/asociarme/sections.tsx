@@ -154,7 +154,7 @@ export function Paths() {
 
 const NEEDS: { t: string; d: string }[] = [
   { t: "Tus datos personales", d: "Nombre, DNI, fecha de nacimiento, teléfono y correo." },
-  { t: "Datos de tu REPROCANN", d: "Código de vinculación y número de trámite." },
+  { t: "Datos de tu REPROCANN", d: "Tu código de vinculación." },
   { t: "Tu domicilio y tratamiento", d: "Domicilio, médico tratante, matrícula y diagnóstico." },
   { t: "Tu firma", d: "Firmás con el dedo o el mouse, en la pantalla." },
 ];

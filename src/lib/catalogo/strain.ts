@@ -58,6 +58,8 @@ export type Strain = {
   images: string[];
   profile: StrainProfile | null;
   published: boolean;
+  /** «No disponible temporalmente»: sigue publicada, con la marca (la decide el admin). */
+  unavailable: boolean;
   sort_order: number;
 };
 
@@ -123,6 +125,7 @@ export const strainSchema = z.object({
   flavors: tags,
   profile: profileSchema,
   published: z.boolean().default(false),
+  unavailable: z.boolean().default(false),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
 }).superRefine((v, ctx) => {
   for (const k of ["thc", "cbd"] as const) {

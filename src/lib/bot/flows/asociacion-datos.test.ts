@@ -10,7 +10,6 @@ Fecha de nacimiento: 15/03/1990
 DNI: 30123456
 Email: ana@mail.com
 Código: ABC123DEF4567
-Trámite: 123456
 Domicilio: Av. Siempre Viva 742
 Localidad: Rosario
 Provincia: Santa Fe
@@ -21,7 +20,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     const o = advance(sess(), text(TODO), ctx);
     expect(o.session.state).toBe("a_resumen");
     expect(o.out).toEqual([]);
-    expect(o.effects.filter((e) => e.type === "draft")).toHaveLength(12);
+    expect(o.effects.filter((e) => e.type === "draft")).toHaveLength(11);
     expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
     expect(o.session.answers.faltan).toBeUndefined();
   });

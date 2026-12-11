@@ -59,6 +59,7 @@ export default async function CatalogoAdminPage() {
                   ) : (
                     <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Borrador</span>
                   )}
+                  {s.unavailable && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-900">No disponible</span>}
                 </p>
                 <p className="truncate text-sm text-neutral-500">
                   {[s.thc_pct != null && `THC ${formatPct(s.thc_pct, s.thc_pct_max)}`, s.cbd_pct != null && `CBD ${formatPct(s.cbd_pct, s.cbd_pct_max)}`, s.effects.slice(0, 3).join(", ")]

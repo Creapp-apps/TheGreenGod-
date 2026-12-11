@@ -67,6 +67,8 @@ describe("flow", () => {
       ["mi-argentina", "Cuenta en Mi Argentina"],
       ["reprocann", "Alta en REPROCANN"],
       ["ley-27350", "Ley 27.350 explicada"],
+      ["codigo-vinculacion", "Código de vinculación"],
+      ["domicilio-cultivo", "Domicilio de cultivo"],
     ]);
     for (const r of GUIDE_ROWS) {
       const short = GUIAS.find((g) => g.slug === r.slug)!.short;

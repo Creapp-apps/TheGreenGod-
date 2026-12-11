@@ -9,7 +9,7 @@ const base = {
 describe("pasosFaltantes", () => {
   const ids = (d: Record<string, string>, ch: string) => pasosFaltantes(d, ch).map((s) => s.state);
   it("lista lo que falta, en orden (en tu caso: del código de vinculación en adelante)", () => {
-    expect(ids(base, "instagram")).toEqual(["a_codigo", "a_tramite", "a_domicilio", "a_localidad", "a_provincia", "a_diagnostico"]);
+    expect(ids(base, "instagram")).toEqual(["a_codigo", "a_domicilio", "a_localidad", "a_provincia", "a_diagnostico"]);
   });
   it("sin nada cargado, o con nombre sin apellido, falta el nombre", () => {
     expect(ids({}, "instagram")[0]).toBe("a_nombre");
@@ -48,12 +48,12 @@ describe("buildResume", () => {
     expect(body).not.toContain("Médico"); // los asigna el equipo
     expect(JSON.parse(r.session)).toEqual({
       state: "a_datos", retries: 0, consent: true, touchedAt: NOW,
-      answers: { flujo: "asociacion", faltan: "a_codigo,a_tramite,a_domicilio,a_localidad,a_provincia,a_diagnostico" },
+      answers: { flujo: "asociacion", faltan: "a_codigo,a_domicilio,a_localidad,a_provincia,a_diagnostico" },
     });
   });
   it("con todo cargado manda el aviso y el resumen con sus botones", () => {
     const full = {
-      ...base, codigo_vinculacion: "2kWKqXo618302", numero_tramite: "123456", domicilio: "Calle 1", localidad: "X", provincia: "Y",
+      ...base, codigo_vinculacion: "2kWKqXo618302", domicilio: "Calle 1", localidad: "X", provincia: "Y",
       medico_tratante: "Dr. Z", medico_matricula: "123", diagnostico: "dolor",
     };
     const r = buildResume(full, "instagram", NOW);

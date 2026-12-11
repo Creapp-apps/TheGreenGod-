@@ -163,7 +163,7 @@ const BORRADORES = "asociacion_borradores";
 /** Borrador completo que pasa `asociacionDatosSchema`. */
 const VALID_DRAFT: Record<string, string> = {
   nombre: "Ana", apellido: "García", fecha_nacimiento: "1992-01-01", edad: "34", dni: "30123456",
-  email: "ana@x.com", telefono: "5491100000000", codigo_vinculacion: "geQaSJR596596", numero_tramite: "123456",
+  email: "ana@x.com", telefono: "5491100000000", codigo_vinculacion: "geQaSJR596596",
   domicilio: "Av. Siempreviva 742", localidad: "Olivos", provincia: "Buenos Aires",
   medico_tratante: "Dra. Prueba", medico_matricula: "MN 12345", diagnostico: "Dolor crónico",
 };
@@ -966,7 +966,7 @@ describe("consultas: flujo del paciente", () => {
   test("Consultas -> tema -> Ver más temas -> Otra consulta termina en handoff con el equipo a cargo", async () => {
     await runBot(TID, "c1", null, "consultas");
     expect(botState().state).toBe("consultas");
-    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(9);
+    expect(sentMsgs().at(-1)?.list?.rows).toHaveLength(10);
     await runBot(TID, "c1", null, "tema:costo");
     expect(botState().state).toBe("consulta_tema");
     await runBot(TID, "c1", null, "mas_temas");
@@ -2453,7 +2453,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }];
     db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
     const msg = [
-      "Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "489269",
+      "Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567",
       "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires", "Me gustaría saber el costo mensual y que incluye",
     ].join("\n");
     await runBot(TID, "c1", msg, null, deps());

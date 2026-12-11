@@ -15,7 +15,7 @@ describe("describeDraft", () => {
     ]);
     expect(d.filas.find((f) => f.label === "Código de vinculación")?.value).toBeNull();
     expect(d.completos).toBe(5);
-    expect(d.total).toBe(13);
+    expect(d.total).toBe(12);
     expect(d.texto).toContain("Código de vinculación: — falta —");
     expect(d.texto).toContain("DNI: 12345678");
   });
@@ -25,7 +25,7 @@ describe("describeDraft", () => {
   it("en WhatsApp el teléfono sale del chat: se muestra pero no cuenta como paso que falte", () => {
     const d = describeDraft(draft, "whatsapp");
     expect(d.filas.filter((f) => f.label === "Teléfono")).toMatchObject([{ label: "Teléfono", value: "1167497341", paso: "a_telefono" }]);
-    expect(d.total).toBe(13);
+    expect(d.total).toBe(12);
     expect(describeDraft({ nombre: "A", apellido: "B" }, "whatsapp").filas.some((f) => f.label === "Teléfono")).toBe(false);
   });
   it("nombre sin apellido y valores en blanco cuentan como faltantes", () => {

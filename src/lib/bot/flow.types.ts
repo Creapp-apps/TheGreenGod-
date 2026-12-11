@@ -10,7 +10,6 @@ export const ASOC_STEP_IDS = [
   "a_email",
   "a_telefono",
   "a_codigo",
-  "a_tramite",
   "a_domicilio",
   "a_localidad",
   "a_provincia",

@@ -19,7 +19,7 @@ Diagnóstico o motivo de consulta: dolor crónico`;
 
 describe("plantilla", () => {
   it("una línea «Rótulo: » por dato del canal (en WhatsApp sin teléfono)", () => {
-    expect(plantilla(steps).split("\n")).toHaveLength(10);
+    expect(plantilla(steps).split("\n")).toHaveLength(9);
     expect(plantilla(steps)).not.toMatch(/Médico|Matrícula/); // los asigna el equipo
     expect(plantilla(steps)).not.toContain("Teléfono");
     expect(plantilla(ig)).toContain("Teléfono (con código de área, solo números): ");
@@ -29,7 +29,7 @@ describe("plantilla", () => {
 describe("parseLista", () => {
   it("lee la lista completa copiada y completada: todo válido", () => {
     const r = read(COMPLETO);
-    expect(r.reconocidos).toBe(10);
+    expect(r.reconocidos).toBe(9);
     expect(r.errores).toEqual({});
     expect(r.ok.a_dni).toEqual({ dni: "23902712" });
     expect(r.ok.a_nombre).toEqual({ nombre: expect.any(String), apellido: expect.any(String) });
@@ -66,12 +66,12 @@ describe("parseLista", () => {
     expect(read("2kWKqXo618302", codigo).ok.a_codigo).toEqual({ codigo_vinculacion: "2kWKqXo618302" });
   });
   it("sin rótulos y sin la última línea (el diagnóstico en blanco): las demás se leen en orden", () => {
-    const nueve = ["Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "489269", "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires"];
-    const r = read(nueve.join("\n"));
+    const ocho = ["Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires"];
+    const r = read(ocho.join("\n"));
     expect(r.ok.a_dni).toEqual({ dni: "40241910" });
     expect(r.ok.a_domicilio).toEqual({ domicilio: "Felipe Lavallol 105" });
     expect(r.ok.a_provincia).toEqual({ provincia: "Buenos Aires" });
-    expect(r.reconocidos).toBe(9);
+    expect(r.reconocidos).toBe(8);
   });
 
   it("con menos líneas que eso no se adivina nada", () => {

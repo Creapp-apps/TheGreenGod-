@@ -230,15 +230,6 @@ export function AsociacionForm() {
                   aria-invalid={errors.codigo_vinculacion ? true : undefined} {...register("codigo_vinculacion")} />
                 {errors.codigo_vinculacion && <p className={errCls}>{errors.codigo_vinculacion.message}</p>}
               </div>
-              <div>
-                <label htmlFor="as-tramite" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
-                  Número de trámite
-                  <HelpTip text="Son 6 dígitos. Figura en el comprobante de tu trámite ante el Ministerio de Salud (REPROCANN)." />
-                </label>
-                <input id="as-tramite" inputMode="numeric" maxLength={6} className={field}
-                  aria-invalid={errors.numero_tramite ? true : undefined} {...register("numero_tramite")} />
-                {errors.numero_tramite && <p className={errCls}>{errors.numero_tramite.message}</p>}
-              </div>
             </div>
           </fieldset>
         </Item>

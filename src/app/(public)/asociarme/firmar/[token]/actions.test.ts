@@ -114,7 +114,7 @@ const FIRMA =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 const DATA = {
   nombre: "Ana", apellido: "García", edad: "34", telefono: "5491155550000", email: "ana@x.com",
-  dni: "30111222", codigo_vinculacion: "geQaSJR596596", numero_tramite: "123456",
+  dni: "30111222", codigo_vinculacion: "geQaSJR596596",
   domicilio: "Av. Siempreviva 742", localidad: "Olivos", provincia: "Buenos Aires",
   medico_tratante: "Dra. Prueba", medico_matricula: "12345", diagnostico: "Dolor crónico",
   fecha_nacimiento: "1992-01-01",

@@ -8,7 +8,7 @@ import { corregirMessage } from "./flows/asociacion";
 import type { OutMessage, OutRow } from "./out-message";
 import {
   parseCodigoVinculacion, parseDni, parseEmail, parseFechaNacimiento, parseNombreCompleto,
-  parseNumeroTramite, parseTelefono, parseTexto, type Result,
+  parseTelefono, parseTexto, type Result,
 } from "./validators";
 
 /**
@@ -27,7 +27,7 @@ const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, ma
 const guide = (slug: Guide["slug"]): Guide => GUIAS.find((g) => g.slug === slug)!;
 
 export const GUIDE_ROWS: { slug: Guide["slug"]; title: string; description: string }[] = (
-  ["mi-argentina", "reprocann", "ley-27350"] as const
+  ["mi-argentina", "reprocann", "ley-27350", "codigo-vinculacion", "domicilio-cultivo"] as const
 ).map((slug) => ({ slug, title: COPY.guias.rows[slug], description: clip(guide(slug).short, DESC_MAX) }));
 
 export const GUIDE_PREFIX = "guia:";
@@ -52,7 +52,6 @@ const CONSULTAS_ROWS = (): OutRow[] => [
     title: COPY.consultas.temas[t],
   })),
   { id: OTRA_CONSULTA, title: COPY.consultas.otra },
-  { id: INICIO, title: COPY.consultas.inicio },
 ];
 
 const CONSULTA_BUTTONS: OutMessage["buttons"] = [
@@ -66,7 +65,7 @@ export function temaMessage(temaId: string, siteBase: string | null = null, faq:
   const n = consultaNode(temaId);
   if (!n) return BOT_FLOW.consulta_tema.message;
   // Lo cargado por la ONG (precios, cuota y dispensa) pisa el texto genérico del chat web.
-  const answer = (faq[temaId as "costo" | "cuota"] ?? n.answer).join("\n\n");
+  const answer = (faq[temaId as "costo" | "cuota" | "catalogo"] ?? n.answer).join("\n\n");
   // Se recorta solo la respuesta: la línea del enlace nunca se corta.
   // Sin base de la ONG no hay enlace (falla cerrado): nunca la URL de otra ONG.
   const link = n.action && siteBase ? `\n\n${n.action.label}: ${siteBase}${n.action.href}` : "";
@@ -189,7 +188,6 @@ export const ASOC_STEPS: AsocStep[] = [
   { state: "a_email", field: "email", prompt: P.a_email, parse: (s) => single("email", parseEmail(s)) },
   { state: "a_telefono", field: "telefono", prompt: P.a_telefono, parse: (s) => single("telefono", parseTelefono(s)) },
   { state: "a_codigo", field: "codigo_vinculacion", prompt: P.a_codigo, parse: (s) => single("codigo_vinculacion", parseCodigoVinculacion(s)) },
-  { state: "a_tramite", field: "numero_tramite", prompt: P.a_tramite, parse: (s) => single("numero_tramite", parseNumeroTramite(s)) },
   { state: "a_domicilio", field: "domicilio", prompt: P.a_domicilio, parse: (s) => single("domicilio", parseTexto(s, 160, "domicilio")) },
   { state: "a_localidad", field: "localidad", prompt: P.a_localidad, parse: (s) => single("localidad", parseTexto(s, 80, "localidad")) },
   { state: "a_provincia", field: "provincia", prompt: P.a_provincia, parse: (s) => single("provincia", parseTexto(s, 80, "provincia")) },

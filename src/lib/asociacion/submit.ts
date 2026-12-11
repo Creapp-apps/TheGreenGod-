@@ -58,7 +58,6 @@ export async function createAsociacionLead(
       contact_id: c.contactId,
       channel_source: "asociacion",
       codigo_vinculacion: v.codigo_vinculacion,
-      numero_tramite: v.numero_tramite,
       dni: v.dni,
       edad: v.edad,
       domicilio: v.domicilio,

@@ -3,6 +3,7 @@
 // Los valores y «¿Son de fiar?» son obligatorios para dar de alta una ONG: sin ellos el bot contesta con textos
 // genéricos e incompletos. Solo «Otros valores y modalidades» es opcional.
 
+import { formatPct, TYPE_LABEL, type StrainType } from "@/lib/catalogo/strain";
 import { DESCUENTO_TEXTO, formatArs, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 
 export const BOT_FAQ_KEY = "bot_faq";
@@ -68,7 +69,7 @@ export type DoctorRow = {
 };
 
 /** Respuestas ya resueltas (una lista de párrafos por tema) que pisan las del chat web. */
-export type ResolvedFaq = { costo?: string[]; cuota?: string[]; extras?: BotFaqExtra[]; plazo?: string };
+export type ResolvedFaq = { costo?: string[]; cuota?: string[]; catalogo?: string[]; extras?: BotFaqExtra[]; plazo?: string };
 
 const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ");
 
@@ -200,7 +201,46 @@ export function cuotaAnswer(cfg: BotFaqConfig, plan: IncorporacionPlan | undefin
   return cfg.dispensa ? dispensaParagraphs(cfg, plan) : costo;
 }
 
-export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[]): ResolvedFaq {
+/** Genética del catálogo tal como la necesita el bot (solo las publicadas). */
+export type CatalogRow = {
+  name: string;
+  type: string;
+  thc_pct: number | null;
+  thc_pct_max: number | null;
+  cbd_pct: number | null;
+  cbd_pct_max: number | null;
+  unavailable: boolean;
+};
+
+/** Tope de caracteres de la lista: la respuesta del bot entra en un mensaje de WhatsApp (1024) junto con el enlace. */
+const CATALOGO_LIST_MAX = 700;
+
+/**
+ * «Catálogo»: las genéticas publicadas en la web, con tipo, THC/CBD y «No disponible temporalmente» si el admin la marcó.
+ * Sin genéticas devuelve `undefined` (queda el texto genérico del chat web con el enlace al catálogo).
+ */
+export function catalogoAnswer(rows: CatalogRow[]): string[] | undefined {
+  if (rows.length === 0) return undefined;
+  const lines: string[] = [];
+  let used = 0;
+  for (const r of rows) {
+    const label = TYPE_LABEL[r.type as StrainType];
+    const thc = formatPct(r.thc_pct, r.thc_pct_max);
+    const cbd = formatPct(r.cbd_pct, r.cbd_pct_max);
+    const data = [label, thc && `THC ${thc}`, cbd && `CBD ${cbd}`].filter(Boolean).join(" · ");
+    const line = `• ${r.name}${data ? ` (${data})` : ""}${r.unavailable ? " — No disponible temporalmente" : ""}`;
+    if (used + line.length > CATALOGO_LIST_MAX) break;
+    lines.push(line);
+    used += line.length + 1;
+  }
+  const out = [`Este es el catálogo actual de {{ong.name}} 🌿`, lines.join("\n")];
+  const rest = rows.length - lines.length;
+  if (rest > 0) out.push(`Y ${rest} más: las ves todas en el catálogo de la web.`);
+  return out;
+}
+
+export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[], catalog: CatalogRow[] = []): ResolvedFaq {
   const costo = costoAnswer(cfg, doctors, plan);
-  return { costo, cuota: cuotaAnswer(cfg, plan, costo), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
+  const catalogo = catalogoAnswer(catalog);
+  return { costo, cuota: cuotaAnswer(cfg, plan, costo), ...(catalogo ? { catalogo } : {}), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
 }

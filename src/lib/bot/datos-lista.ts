@@ -12,7 +12,6 @@ export const LISTA_ROTULOS: Partial<Record<AsocTextStepId, string>> = {
   a_email: "Email",
   a_telefono: "Teléfono (con código de área, solo números)",
   a_codigo: "Código de vinculación REPROCANN (13 caracteres)",
-  a_tramite: "N° de trámite (6 dígitos)",
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
@@ -29,7 +28,6 @@ export const NOMBRE_CORTO: Partial<Record<AsocTextStepId, string>> = {
   a_email: "Email",
   a_telefono: "Teléfono",
   a_codigo: "Código de vinculación",
-  a_tramite: "N° de trámite",
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
@@ -46,7 +44,6 @@ const ALIAS: Partial<Record<AsocTextStepId, string[]>> = {
   a_email: ["email", "e mail", "mail", "correo", "correo electronico"],
   a_telefono: ["telefono", "tel", "celular", "whatsapp", "numero de telefono"],
   a_codigo: ["codigo de vinculacion reprocann", "codigo de vinculacion", "codigo vinculacion", "codigo", "vinculacion"],
-  a_tramite: ["n de tramite", "nro de tramite", "numero de tramite", "n tramite", "nro tramite", "tramite"],
   a_domicilio: ["domicilio", "direccion"],
   a_localidad: ["localidad", "ciudad"],
   a_provincia: ["provincia"],
@@ -55,7 +52,7 @@ const ALIAS: Partial<Record<AsocTextStepId, string[]>> = {
   a_diagnostico: ["diagnostico o motivo de consulta", "diagnostico", "motivo de consulta", "motivo", "patologia"],
 };
 
-/** Minúsculas, sin tildes, sin lo que va entre paréntesis y sin signos: «N° de trámite (6 dígitos)» -> «n de tramite». */
+/** Minúsculas, sin tildes, sin lo que va entre paréntesis y sin signos: «Código de vinculación (13 caracteres)» -> «codigo de vinculacion». */
 export function normRotulo(s: string): string {
   return s
     .normalize("NFD")

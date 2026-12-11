@@ -21,8 +21,8 @@ export type Step = {
 };
 export type Section = { title: string; paragraphs?: string[]; bullets?: string[] };
 export type Guide = {
-  slug: "mi-argentina" | "reprocann" | "ley-27350";
-  n: 1 | 2 | 3;
+  slug: "mi-argentina" | "reprocann" | "ley-27350" | "codigo-vinculacion" | "domicilio-cultivo";
+  n: 1 | 2 | 3 | 4 | 5;
   kind: "Tutorial" | "Artículo";
   title: string;
   short: string;
@@ -310,6 +310,77 @@ export const GUIAS: Guide[] = [
       },
     ],
     next: "mi-argentina",
+  },
+  {
+    slug: "codigo-vinculacion",
+    n: 4,
+    kind: "Tutorial",
+    title: "Cómo obtener tu código de vinculación REPROCANN",
+    short: "El código que necesitamos para cargar tu trámite en el REPROCANN. Se saca en pocos clics.",
+    minutes: 5,
+    intro:
+      "El código de vinculación nos sirve para poder cargar el trámite ante el sistema del REPROCANN. Lo sacás desde tu cuenta de Mi Argentina, en la sección “Mis datos”.",
+    steps: [
+      {
+        title: "Entrá al REPROCANN desde Mi Argentina",
+        body: [
+          "Ingresá al enlace del REPROCANN: te lleva a iniciar sesión en Mi Argentina.",
+          "Iniciá sesión y verificá que ingresaste bien a Mi Argentina.",
+          "Entrá otra vez al mismo enlace: ahí ves la parte de REPROCANN Web con tus datos.",
+        ],
+        link: { label: "Ir al REPROCANN", href: "https://reprocann.msal.gob.ar/home" },
+      },
+      {
+        title: "Andá a “Mis datos”",
+        body: ["Hacé clic en “Paciente/Autocultivador” y después en “Mis datos”."],
+      },
+      {
+        title: "Copiá tu código de vinculación",
+        body: ["En esa pantalla aparece tu código de vinculación. Copialo o sacale una captura y enviánoslo por este chat."],
+        callout: { kind: "tip", text: "Si no ves los datos, cerrá la pestaña, pegá el enlace a mano en la barra de direcciones y apretá Enter con Mi Argentina abierta." },
+      },
+    ],
+    next: "domicilio-cultivo",
+  },
+  {
+    slug: "domicilio-cultivo",
+    n: 5,
+    kind: "Tutorial",
+    title: "Cómo modificar el domicilio de cultivo en el REPROCANN",
+    short: "Cambiá tu lugar de cultivo al de la ONG. Es uno de los últimos pasos del trámite.",
+    minutes: 8,
+    intro:
+      "Si te asociás, tu cultivo pasa a estar en la ONG. Por eso tenés que cambiar tu lugar de cultivo en el REPROCANN al domicilio de la ONG. Es uno de los pasos finales: te vamos a pasar el domicilio cuando lleguemos a esa instancia.",
+    needs: {
+      title: "Qué necesitás tener a mano",
+      items: [{ t: "El domicilio de la ONG", d: "Te lo pasamos cuando avancemos hasta este paso." }],
+    },
+    steps: [
+      {
+        title: "Entrá al REPROCANN desde Mi Argentina",
+        body: [
+          "Ingresá al enlace del REPROCANN: te lleva a iniciar sesión en Mi Argentina.",
+          "Iniciá sesión y verificá que ingresaste bien.",
+          "Entrá otra vez al mismo enlace: ahí ves la parte de REPROCANN Web con tus datos.",
+        ],
+        link: { label: "Ir al REPROCANN", href: "https://reprocann.msal.gob.ar/home" },
+      },
+      {
+        title: "Andá a “Mis datos”",
+        body: ["Hacé clic en “Paciente/Autocultivador” y después en “Mis datos”. Bajá hasta el final de la página."],
+      },
+      {
+        title: "Modificá el lugar de cultivo",
+        body: [
+          "Buscá el botón “Lugar de cultivo” y completá el formulario con el domicilio de la ONG: provincia, departamento, localidad, código postal, calle y número.",
+        ],
+      },
+      {
+        title: "Cargá la capacidad de cultivo",
+        body: ["Más abajo, en la sección “Cultivo”, completá “Capacidad de cultivo” con 9."],
+        callout: { kind: "importante", text: "La capacidad de cultivo tiene que ser 9." },
+      },
+    ],
   },
 ];
 

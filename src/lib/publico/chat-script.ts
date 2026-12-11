@@ -14,7 +14,7 @@ export type ChatNode = {
 /** Saludo con {{ong.name}}: el widget lo completa con el nombre de la ONG (fillOng). */
 export const GREETING = ["¡Hola! 👋 Soy {{ong.name}}!", "¿En qué te puedo ayudar?"];
 
-export const ROOT: string[] = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos", "persona"];
+export const ROOT: string[] = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos", "cultivo", "catalogo", "persona"];
 
 // Las respuestas sobre trámite, costo, REPROCANN, médicos y datos reutilizan el texto de la FAQ del sitio.
 export const NODES: ChatNode[] = [
@@ -83,6 +83,26 @@ export const NODES: ChatNode[] = [
     ],
     next: ["turno", "asociarme"],
     action: { label: "Ver política de privacidad", href: "/privacidad" },
+  },
+  {
+    id: "cultivo",
+    label: "Si me asocio, ¿puedo cultivar por mi cuenta?",
+    answer: [
+      "Exacto: si te asociás a una ONG (no solo a la nuestra) tenés que renunciar a tu derecho de cultivar de forma autónoma. Tu cultivo pasa a estar asociado a la ONG. Esto es así en cualquier ONG.",
+      "La función de la ONG es «cultivar por vos» y que accedas a una medicina con los estándares que pide la ley (estudios PCR, análisis cromatográfico de cannabinoides, etc.).",
+      "Por eso, al darte de alta en la ONG, cambiás tu dirección de cultivo en el REPROCANN a la de la ONG, para que el sistema pueda validar que TU CULTIVO está en nuestra ONG.",
+    ],
+    next: ["asociarme", "costo", "turno"],
+  },
+  {
+    id: "catalogo",
+    label: "Catálogo de genéticas",
+    answer: [
+      "Mirá nuestro catálogo de genéticas, con tipo, perfil de cannabinoides y efectos.",
+      "Cada tanto sumamos genéticas nuevas; las que no están disponibles por el momento figuran como «No disponible temporalmente».",
+    ],
+    next: ["asociarme", "costo", "turno"],
+    action: { label: "Ver el catálogo", href: "/catalogo" },
   },
   {
     id: "persona",

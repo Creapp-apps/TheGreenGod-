@@ -27,7 +27,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 const MAX_IMAGE_BYTES = 1_500_000;
 const COLS =
-  "id,slug,name,type,description,lineage,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,terpenes,effects,uses,flavors,image_url,images,profile,published,sort_order";
+  "id,slug,name,type,description,lineage,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,terpenes,effects,uses,flavors,image_url,images,profile,published,unavailable,sort_order";
 
 type Result = { ok: boolean; error?: string; fieldErrors?: Record<string, string> };
 

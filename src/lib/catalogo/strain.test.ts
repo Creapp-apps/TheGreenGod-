@@ -3,7 +3,7 @@ import { collectEffects, filterStrains, parseTags, slugify, strainSchema, type S
 
 const mk = (o: Partial<Strain>): Strain => ({
   id: "1", slug: "a", name: "A", type: "hibrida", description: null, lineage: null, thc_pct: null, thc_pct_max: null, cbd_pct: null, cbd_pct_max: null,
-  terpenes: [], effects: [], uses: [], flavors: [], image_url: null, images: [], profile: null, published: true, sort_order: 0, ...o,
+  terpenes: [], effects: [], uses: [], flavors: [], image_url: null, images: [], profile: null, published: true, unavailable: false, sort_order: 0, ...o,
 });
 
 describe("slugify / parseTags", () => {

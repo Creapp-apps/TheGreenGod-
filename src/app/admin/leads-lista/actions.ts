@@ -37,7 +37,6 @@ export type LeadDetail = {
   notes: string | null;
   converted_member_id: string | null;
   codigo_vinculacion: string | null;
-  numero_tramite: string | null;
   dni: string | null;
   edad: number | null;
   domicilio: string | null;
@@ -161,7 +160,7 @@ async function fetchLeadDetail(
     supabase
       .from("leads")
       .select(
-        `${LEAD_COLS},contact_id,notes,codigo_vinculacion,numero_tramite,dni,edad,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico,dj_firma,dj_firmada_at,dj_version,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
+        `${LEAD_COLS},contact_id,notes,codigo_vinculacion,dni,edad,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico,dj_firma,dj_firmada_at,dj_version,contact:contacts(${CONTACT_COLS}),${ASSIGNEE}`,
       )
       .eq("id", leadId)
       .maybeSingle(),

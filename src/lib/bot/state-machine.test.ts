@@ -53,7 +53,7 @@ describe("advance", () => {
       expect(o.session.state).toBe("consultas");
       expect(o.handoff).toBeFalsy();
       expect(o.leadUpdate).toBeUndefined();
-      expect(o.out[0].list?.rows).toHaveLength(9);
+      expect(o.out[0].list?.rows).toHaveLength(10);
     }
   });
 
@@ -71,8 +71,10 @@ describe("advance", () => {
       "Cuenta en Mi Argentina",
       "Alta en REPROCANN",
       "Ley 27.350 explicada",
+      "Código de vinculación",
+      "Domicilio de cultivo",
     ]);
-    expect(o.out[0].list?.rows.map((r) => r.id)).toEqual(["guia:mi-argentina", "guia:reprocann", "guia:ley-27350"]);
+    expect(o.out[0].list?.rows.map((r) => r.id)).toEqual(["guia:mi-argentina", "guia:reprocann", "guia:ley-27350", "guia:codigo-vinculacion", "guia:domicilio-cultivo"]);
   });
 
   test("solo las transiciones a handoff emiten leadUpdate", () => {
@@ -257,7 +259,7 @@ describe("isMidFlow", () => {
 
 describe("consultas", () => {
   const opt = (optionId: string) => ({ kind: "option", optionId }) as const;
-  const TEMAS = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos"];
+  const TEMAS = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos", "cultivo", "catalogo"];
 
   test("estados declarados y no a medias", () => {
     for (const st of ["consultas", "consulta_tema"] as const) {
@@ -266,12 +268,12 @@ describe("consultas", () => {
     }
   });
 
-  test("la lista tiene 9 filas: 7 temas, Otra consulta e Inicio", () => {
+  test("la lista tiene 10 filas: 9 temas y Otra consulta (sin Inicio: WhatsApp admite 10)", () => {
     const rows = nodeMessage("consultas", "whatsapp").list!.rows;
-    expect(rows.map((r) => r.id)).toEqual([...TEMAS.map((t) => `tema:${t}`), "otra_consulta", "inicio"]);
+    expect(rows.map((r) => r.id)).toEqual([...TEMAS.map((t) => `tema:${t}`), "otra_consulta"]);
     expect(rows.map((r) => r.title)).toEqual([
       "¿Cómo me asocio?", "¿Qué es el REPROCANN?", "¿Cuánto cuesta?", "Cuota mensual y dispensa", "¿Cuánto demora?", "¿Cómo pido turno?",
-      "Mis datos y privacidad", "✍️ Otra consulta", "🏠 Volver al inicio",
+      "Mis datos y privacidad", "¿Puedo autocultivar?", "Catálogo", "✍️ Otra consulta",
     ]);
   });
 
@@ -319,11 +321,9 @@ describe("consultas", () => {
 
   test("mas_temas vuelve a la lista; inicio vuelve a la bienvenida", () => {
     expect(advance(s("consulta_tema"), opt("mas_temas"), ctx).out).toEqual([nodeMessage("consultas", "whatsapp")]);
-    for (const st of ["consultas", "consulta_tema"] as const) {
-      const o = advance(s(st), opt("inicio"), ctx);
-      expect(o.session.state).toBe("menu");
-      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
-    }
+    const o = advance(s("consulta_tema"), opt("inicio"), ctx);
+    expect(o.session.state).toBe("menu");
+    expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
   });
 
   test("otra_consulta deriva con el copy de consultas desde la lista y desde un tema", () => {

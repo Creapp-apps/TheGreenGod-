@@ -3,7 +3,7 @@ import { draftToAsociacionDatos } from "./datos";
 
 const DRAFT: Record<string, string> = {
   nombre: "Ana", apellido: "García", fecha_nacimiento: "1992-01-01", edad: "34", dni: "30123456",
-  email: "ana@x.com", telefono: "5491100000000", codigo_vinculacion: "geQaSJR596596", numero_tramite: "123456",
+  email: "ana@x.com", telefono: "5491100000000", codigo_vinculacion: "geQaSJR596596",
   domicilio: "Av. Siempreviva 742", localidad: "Olivos", provincia: "Buenos Aires",
   medico_tratante: "Dra. Prueba", medico_matricula: "MN 12345", diagnostico: "Dolor crónico",
 };

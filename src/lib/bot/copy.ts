@@ -30,6 +30,8 @@ export const COPY = {
       tiempo: "¿Cuánto demora?",
       turno: "¿Cómo pido turno?",
       datos: "Mis datos y privacidad",
+      cultivo: "¿Puedo autocultivar?",
+      catalogo: "Catálogo",
     },
     otra: "✍️ Otra consulta",
     inicio: "🏠 Volver al inicio",
@@ -70,6 +72,8 @@ export const COPY = {
       "mi-argentina": "Cuenta en Mi Argentina",
       reprocann: "Alta en REPROCANN",
       "ley-27350": "Ley 27.350 explicada",
+      "codigo-vinculacion": "Código de vinculación",
+      "domicilio-cultivo": "Domicilio de cultivo",
     },
     leer: "Leer guía",
     /** Pie del resumen de una guía. */
@@ -105,8 +109,6 @@ export const COPY = {
       a_telefono: "📱 ¿A qué *teléfono* podemos contactarte? Escribilo con código de área y solo números.",
       a_codigo:
         "🔑 Ahora necesitamos tu *código de vinculación* de REPROCANN. Tiene 13 caracteres, entre letras y números, y lo encontrás en tu constancia o en tu perfil de REPROCANN.",
-      a_tramite:
-        "📄 ¿Cuál es tu *número de trámite*? Tiene 6 dígitos y figura en el comprobante del Ministerio de Salud.",
       a_domicilio: "Por favor, indicanos tu *domicilio* 🏠",
       a_localidad: "📍 ¿En qué *localidad* vivís?",
       a_provincia: "🗺️ ¿Y en qué *provincia*?",

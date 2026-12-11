@@ -81,7 +81,7 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   return null;
 }
 
-export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos";
+export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo";
 
 /**
  * Temas del FAQ por palabras clave (sobre texto normalizado: sin tildes, minúsculas, sin puntuación; sin LLM).
@@ -98,6 +98,16 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
     // Cómo funciona la cuota/dispensa (metodología de la ONG). «Cuánto cuesta / cuánto es la cuota» sigue siendo costo.
     "cuota",
     /\b(dispensa\w*|metodologia|como (funciona|es|se maneja|se calcula|se aplica) (la |el |lo de la |lo de )?(cuota\w*|membresia\w*|mensualidad\w*|abono)|que (incluye|cubre|comprende) (la |el )?(cuota\w*|membresia\w*|mensualidad\w*)|cuota\w* mensual\w* y)\b/,
+  ],
+  [
+    // Autocultivo estando asociado. Angosto, antes de «costo»/«reprocann»: «cultivo» a secas sigue siendo del REPROCANN.
+    "cultivo",
+    /\b(cultivar (por|en) (mi|mí) (cuenta|casa|propio)|cultivar (yo )?(solo|sola|por mi cuenta|en casa|en mi casa)|seguir cultivando|puedo (seguir )?(cultivar|autocultivar)|cultivo (propio|autonomo|en casa)|cultivar de forma autonoma|mi propio cultivo|domicilio de cultivo|lugar de cultivo|autocultivar)\b/,
+  ],
+  [
+    // Catálogo de genéticas. Antes de «reprocann» (que tiene «cannabis medicinal»); «precio de las geneticas» sigue siendo costo.
+    "catalogo",
+    /\b(catalogo\w*|geneticas?|cepas?|strains?|variedades|que (flores|genetica|geneticas|cepas|variedades|productos) (tienen|hay|manejan|ofrecen)|que tienen disponible|lista de (geneticas|flores|cepas))\b/,
   ],
   [
     "costo",

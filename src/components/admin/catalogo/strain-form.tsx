@@ -58,6 +58,7 @@ export function StrainForm({ strain }: { strain?: Strain }) {
     flavors: strain?.flavors ?? [],
     profile: strain?.profile ?? (null as StrainProfile | null),
     published: strain?.published ?? false,
+    unavailable: strain?.unavailable ?? false,
     sort_order: String(strain?.sort_order ?? 0),
   });
   const [photos, setPhotos] = useState<PhotoChanges>([]);
@@ -194,6 +195,11 @@ export function StrainForm({ strain }: { strain?: Strain }) {
           label="Publicada en el catálogo del sitio"
           checked={v.published}
           onChange={(e) => set("published", e.target.checked)}
+        />
+        <Checkbox
+          label="No disponible temporalmente (se sigue mostrando, con la marca)"
+          checked={v.unavailable}
+          onChange={(e) => set("unavailable", e.target.checked)}
         />
         <Field label="Orden" hint="Menor número aparece primero." error={errors.sort_order}>
           <input className={`${input} max-w-28`} inputMode="numeric" value={v.sort_order} onChange={(e) => set("sort_order", e.target.value)} />

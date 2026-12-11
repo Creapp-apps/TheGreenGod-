@@ -248,7 +248,6 @@ export function LeadDrawer({
             </dl>
 
             {(detail.codigo_vinculacion ||
-              detail.numero_tramite ||
               detail.dni ||
               detail.edad != null ||
               detail.domicilio ||
@@ -260,8 +259,6 @@ export function LeadDrawer({
                 <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5">
                   <dt className="text-neutral-600">Código vinculación</dt>
                   <dd className="break-all">{detail.codigo_vinculacion || "—"}</dd>
-                  <dt className="text-neutral-600">Número de trámite</dt>
-                  <dd className="break-all">{detail.numero_tramite || "—"}</dd>
                   <dt className="text-neutral-600">DNI</dt>
                   <dd>{detail.dni || "—"}</dd>
                   <dt className="text-neutral-600">Edad</dt>

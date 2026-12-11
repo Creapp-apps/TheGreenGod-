@@ -6,7 +6,6 @@ import {
   parseEmail,
   parseTelefono,
   parseCodigoVinculacion,
-  parseNumeroTramite,
   parseTexto,
 } from "./validators";
 
@@ -155,14 +154,6 @@ describe("parseCodigoVinculacion", () => {
     expect(parseCodigoVinculacion("geQaSJR59659").ok).toBe(false);
     expect(parseCodigoVinculacion("geQaSJR5965966").ok).toBe(false);
     expect(parseCodigoVinculacion("geQaSJR59659-").ok).toBe(false);
-  });
-});
-
-describe("parseNumeroTramite", () => {
-  it("6 dígitos", () => {
-    expect(parseNumeroTramite("12345").ok).toBe(false);
-    expect(parseNumeroTramite("123456")).toEqual({ ok: true, value: "123456" });
-    expect(parseNumeroTramite("12345a").ok).toBe(false);
   });
 });
 
