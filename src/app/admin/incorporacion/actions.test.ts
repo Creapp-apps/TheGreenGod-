@@ -224,7 +224,7 @@ describe("listAssignees", () => {
     results["profiles.select"] = { data: [{ id: UUID, full_name: "Ana" }] };
     expect(await listAssignees()).toEqual([{ id: UUID, full_name: "Ana" }]);
     expect(perms.asked).toEqual(["socios.editar"]);
-    expect(ops("profiles", "select")[0].filters).toContainEqual(["in", "role", ["presidente", "administracion"]]);
+    expect(ops("profiles", "select")[0].filters).toContainEqual(["in", "role", ["presidente", "administracion", "medico"]]);
   });
 });
 

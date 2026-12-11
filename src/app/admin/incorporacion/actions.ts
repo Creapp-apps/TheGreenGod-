@@ -334,7 +334,7 @@ export async function listAssignees(): Promise<{ id: string; full_name: string |
   const { data, error } = await getTenantDb(tenantId)
     .from("profiles")
     .select("id,full_name")
-    .in("role", ["presidente", "administracion"])
+    .in("role", ["presidente", "administracion", "medico"])
     .order("full_name", { ascending: true });
   if (error) console.error("[incorporacion] listAssignees falló", error);
   return (data ?? []) as { id: string; full_name: string | null }[];
