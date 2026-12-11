@@ -12,7 +12,10 @@ export const pushConfigured = (): boolean =>
 
 /** Envía a un dispositivo. Devuelve "gone" si el navegador ya no lo acepta (hay que borrarlo). */
 export async function sendToSub(sub: PushSub, payload: PushPayload): Promise<"ok" | "gone" | "error"> {
-  if (!pushConfigured()) return "error";
+  if (!pushConfigured()) {
+    console.error("[push] faltan variables VAPID en el entorno");
+    return "error";
+  }
   try {
     const webpush = (await import("web-push")).default;
     webpush.setVapidDetails(process.env.VAPID_SUBJECT!, process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!, process.env.VAPID_PRIVATE_KEY!);
@@ -20,6 +23,8 @@ export async function sendToSub(sub: PushSub, payload: PushPayload): Promise<"ok
     return "ok";
   } catch (e) {
     const code = (e as { statusCode?: number }).statusCode;
+    // Diagnóstico sin datos de nadie: código HTTP del servicio de push o el motivo de configuración (claves/asunto VAPID inválidos).
+    console.error("[push] envío falló", code ?? "sin-codigo", e instanceof Error ? e.message.slice(0, 160) : "error");
     return code === 404 || code === 410 ? "gone" : "error";
   }
 }
