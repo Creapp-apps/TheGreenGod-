@@ -147,7 +147,7 @@ export function LeadDrawer({
   const userNames = Object.fromEntries(users.map((u) => [u.id, u.full_name]));
   const converted = !!detail?.converted_member_id;
   const cta = detail
-    ? convertCta({ lead_id: detail.id, converted_member_id: detail.converted_member_id })
+    ? convertCta({ id: "", lead_id: detail.id, converted_member_id: detail.converted_member_id })
     : { kind: "none" as const };
 
   return (
@@ -460,7 +460,7 @@ export function LeadDrawer({
         />
       )}
       <SuccessModal open={toast !== null} onClose={() => setToast(null)} message={toast ?? ""} duration={1800} />
-      {convertOpen && cta.kind === "convert" && (
+      {convertOpen && cta.kind === "convert" && cta.leadId && (
         <ConvertDialog leadId={cta.leadId} onClose={() => setConvertOpen(false)} />
       )}
     </>

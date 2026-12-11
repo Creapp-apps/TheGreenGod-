@@ -3,17 +3,18 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { Columns3, Loader2 } from "lucide-react";
-import { getLeadOnboardingStep, sendToOnboarding } from "@/app/admin/incorporacion/actions";
+import { getLeadOnboardingStep, sendConversationToOnboarding } from "@/app/admin/incorporacion/actions";
 import type { OnboardingStep } from "@/lib/incorporacion/steps";
 import { STEP_LABEL } from "@/components/admin/incorporacion/card";
 
 const ERRORS: Record<string, string> = {
   ya_es_socio: "Esta persona ya es socia.",
+  conversacion_inexistente: "No encontramos esta conversación.",
   lead_inexistente: "No encontramos la solicitud de esta persona.",
 };
 
 /** Botón del chat: manda a la persona al tablero de Incorporación («En proceso»). Si ya está, muestra en qué columna. */
-export function SendToOnboardingButton({ leadId }: { leadId: string }) {
+export function SendToOnboardingButton({ leadId, conversationId }: { leadId: string | null; conversationId: string }) {
   const [step, setStep] = useState<OnboardingStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -22,13 +23,14 @@ export function SendToOnboardingButton({ leadId }: { leadId: string }) {
     let alive = true;
     setStep(null);
     setError(null);
+    if (!leadId) return;
     getLeadOnboardingStep(leadId)
       .then((s) => alive && setStep(s))
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [leadId]);
+  }, [leadId, conversationId]);
 
   if (step) {
     return (
@@ -50,7 +52,7 @@ export function SendToOnboardingButton({ leadId }: { leadId: string }) {
         onClick={() =>
           start(async () => {
             setError(null);
-            const res = await sendToOnboarding(leadId);
+            const res = await sendConversationToOnboarding(conversationId);
             if (res.ok && res.step) setStep(res.step);
             else setError(ERRORS[res.error ?? ""] ?? "No pudimos enviarla. Probá de nuevo.");
           })

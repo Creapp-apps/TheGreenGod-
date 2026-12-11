@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
+import { resolveContactId } from "@/lib/socios/contacts";
+import { CHANNEL_SOURCE, CHANNELS, type Channel } from "@/lib/meta/types";
 import { INCORPORACION_PLAN_KEY, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { countOverdue } from "@/lib/incorporacion/overdue";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
@@ -207,6 +209,50 @@ export async function sendToOnboarding(leadId: string): Promise<SendResult> {
   revalidatePath(PAGE);
   revalidatePath("/admin/leads");
   return { ok: true, step: "en_proceso" };
+}
+
+/**
+ * «Enviar a incorporaciones» desde CUALQUIER chat, a voluntad del equipo (filtro manual de potenciales asociaciones).
+ * Si la conversación todavía no tiene solicitud (p. ej. el bot no registró los datos), se crea el contacto y la solicitud
+ * a partir del chat y se enlazan; después sigue el mismo camino que sendToOnboarding. Los datos se completan a mano.
+ */
+export async function sendConversationToOnboarding(conversationId: string): Promise<SendResult> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(conversationId)) return { ok: false, error: "conversacion_inexistente" };
+  const db = getTenantDb(tenantId);
+  const { data: conv } = await db
+    .from("conversations")
+    .select("id,channel,external_id,contact_name,contact_id,lead_id")
+    .eq("id", conversationId)
+    .maybeSingle();
+  if (!conv) return { ok: false, error: "conversacion_inexistente" };
+  const c = conv as { id: string; channel: string; external_id: string; contact_name: string | null; contact_id: string | null; lead_id: string | null };
+  if (c.lead_id) return sendToOnboarding(c.lead_id);
+  if (!(CHANNELS as readonly string[]).includes(c.channel)) return { ok: false, error: "error" };
+
+  let contactId = c.contact_id;
+  if (!contactId) {
+    // Solo WhatsApp: el teléfono es el wa_id verificado; en Instagram la identidad no se verifica.
+    const r = await resolveContactId(db, { email: null, phone: c.channel === "whatsapp" ? c.external_id : null, display: c.contact_name ?? "Contacto" });
+    if (r.error || !r.contactId) return { ok: false, error: "error" };
+    contactId = r.contactId;
+  }
+  const { data: lead, error } = await db
+    .from("leads")
+    .insert({ contact_id: contactId, channel_source: CHANNEL_SOURCE[c.channel as Channel] })
+    .select("id")
+    .single();
+  if (error || !lead) {
+    console.error("[incorporacion] sendConversationToOnboarding (lead) falló", error);
+    return { ok: false, error: "error" };
+  }
+  const leadId = (lead as { id: string }).id;
+  const { error: ue } = await db.from("conversations").update({ contact_id: contactId, lead_id: leadId }).eq("id", c.id);
+  if (ue) {
+    console.error("[incorporacion] sendConversationToOnboarding (enlace) falló", ue);
+    return { ok: false, error: "error" };
+  }
+  return sendToOnboarding(leadId);
 }
 
 /** Columna en la que está un lead dentro de Incorporación (null si todavía no se envió). */

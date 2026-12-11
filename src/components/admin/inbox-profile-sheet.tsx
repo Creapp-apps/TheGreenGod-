@@ -11,7 +11,7 @@ import { statusLabel } from "@/lib/leads/labels";
 import { waMeUrl } from "@/lib/phone/wa-link";
 import { cn } from "@/lib/utils";
 
-type Cta = { kind: "convert"; leadId: string } | { kind: "view"; memberId: string } | { kind: "none" };
+type Cta = { kind: "convert"; leadId: string | null; conversationId: string } | { kind: "view"; memberId: string } | { kind: "none" };
 
 export type ProfileSheetProps = {
   conversationId: string;
@@ -229,7 +229,7 @@ export function ProfileSheet(p: ProfileSheetProps) {
             {p.canResume && !p.confirmClose ? <ActionRow icon={RotateCcw} label="Retomar trámite" tone="primary" onClick={p.onResume} busy={p.resuming} disabled={p.resuming} /> : null}
             {p.cta.kind === "convert" ? (
               <div className="px-4 py-3 [&>*]:ml-0">
-                <SendToOnboardingButton leadId={p.cta.leadId} />
+                <SendToOnboardingButton leadId={p.cta.leadId} conversationId={p.cta.conversationId} />
               </div>
             ) : p.cta.kind === "view" ? (
               <Link href={`/admin/socios/${p.cta.memberId}`} className="flex items-center gap-3 px-4 py-3.5 text-[16px] text-emerald-700 active:bg-neutral-100">

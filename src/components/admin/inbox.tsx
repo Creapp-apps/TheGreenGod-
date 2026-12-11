@@ -1208,7 +1208,7 @@ function Thread({
           Perfil
         </button>
         {cta.kind === "convert" ? (
-          <SendToOnboardingButton leadId={cta.leadId} />
+          <SendToOnboardingButton leadId={cta.leadId} conversationId={cta.conversationId} />
         ) : cta.kind === "view" ? (
           <Link
             href={`/admin/socios/${cta.memberId}`}
