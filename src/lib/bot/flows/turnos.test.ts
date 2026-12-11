@@ -364,6 +364,8 @@ describe("turno: sin disponibilidad y globales", () => {
     expect(st.handoff).toBe(true);
     expect(st.leadUpdate).toEqual({ status: "handoff" });
     expect(st.out[0].body).toBe(COPY.turno.sinMedicos);
+    expect(st.out).toHaveLength(1); // solo el contestador (nombre y teléfono), sin «te atiende una persona»
+    expect(st.out[0].body).toMatch(/nombre y un teléfono/);
     const o = await advanceTurno(sess("t_medico"), text("1"), deps, wa);
     expect(o.handoff).toBe(true);
     expect(o.session.state).toBe("handoff");

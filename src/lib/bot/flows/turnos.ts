@@ -207,6 +207,12 @@ function toHandoff(session: BotSession): BotOutcome {
   return baseHandoff({ ...session, answers: clearTurno(session.answers) });
 }
 
+/** Sin médicos: queda en manos del equipo, pero con UN solo mensaje (el contestador), sin el «te atiende una persona». */
+function contestador(session: BotSession): BotOutcome {
+  const h = toHandoff(session);
+  return { ...h, out: [{ body: COPY.turno.sinMedicos }] };
+}
+
 function handoffWith(session: BotSession, body: string): BotOutcome {
   const h = toHandoff(session);
   return { ...h, out: [{ body }, ...h.out] };
@@ -261,7 +267,7 @@ export async function renderTurnoState(session: BotSession, deps: TurnoDeps, ctx
 /** Entrada al flujo (después del consentimiento): lista de médicos o derivación si no hay. */
 export async function startTurno(session: BotSession, deps: TurnoDeps): Promise<BotOutcome> {
   const v = await viewMedico(deps);
-  if (!v.ok) return handoffWith(session, COPY.turno.sinMedicos);
+  if (!v.ok) return contestador(session);
   return goTo(session, "t_medico", [v.msg], session.answers);
 }
 
@@ -293,7 +299,7 @@ export async function advanceTurno(session: BotSession, event: BotEvent, deps: T
 
 async function listStep(session0: BotSession, event: BotEvent, deps: TurnoDeps, ctx: TurnoCtx): Promise<BotOutcome> {
   const { session, view, note } = await currentView(session0, deps);
-  if (!view.ok) return handoffWith(session, session.state === "t_medico" ? COPY.turno.sinMedicos : COPY.turno.sinDias);
+  if (!view.ok) return session.state === "t_medico" ? contestador(session) : handoffWith(session, COPY.turno.sinDias);
   const shown = note ? [note, view.msg] : [view.msg];
 
   let id: string | undefined;

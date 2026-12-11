@@ -689,7 +689,7 @@ async function runBotUnlocked(
       closed = false; // un error de horario nunca corta el handoff
     }
     // «Otra consulta → Con el equipo» ya pide dejar la consulta por escrito y no habla de horarios: se respeta tal cual.
-    if (hours && closed && out.at(-1)?.body !== COPY.consultas.derivada) {
+    if (hours && closed && out.at(-1)?.body !== COPY.consultas.derivada && out.at(-1)?.body !== COPY.turno.sinMedicos) {
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
       const msg: OutMessage = { body: outOfHoursReply(hours) };
       if (out.length) out[out.length - 1] = msg;

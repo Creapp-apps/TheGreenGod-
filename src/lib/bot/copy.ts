@@ -215,8 +215,9 @@ export const COPY = {
     cierre: "🙌 ¡Gracias por confiar en nosotros! Si necesitás algo más, escribinos cuando quieras.",
     cancelado: "👌 Listo, no reservamos el turno. Tus datos de la reserva se descartaron.",
     noEntendido: "🤔 Disculpá, no te entendimos. Elegí una opción de la lista o escribí su número 👇",
+    /** Contestador: sin médicos cargados no se puede reservar; se pide nombre y teléfono para devolver el llamado. */
     sinMedicos:
-      "😔 En este momento no tenemos profesionales con turnos disponibles para reservar por acá. Una persona del equipo te va a ayudar a coordinarlo.",
+      "😔 Por el momento no tenemos médicos con turnos disponibles. Dejanos tu nombre y un teléfono por acá 👇 y nos comunicamos con vos a la brevedad, apenas tengamos confirmación de nuestro equipo médico. 🙌",
     sinDias:
       "😔 Por ahora ese/a profesional no tiene horarios libres en los próximos días. Una persona del equipo te va a ayudar a coordinar tu turno.",
     sinHorariosDia: "😔 Ese día ya no tiene horarios libres. Elegí otro día, por favor 👇",
