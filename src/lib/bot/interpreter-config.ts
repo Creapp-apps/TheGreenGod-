@@ -18,8 +18,9 @@ export async function loadInterpreterSettings(db: Db): Promise<InterpreterSettin
   try {
     const { data } = await db.from("business_settings").select("value").eq("key", "bot_interpreter").maybeSingle();
     const v = (data as { value?: { enabled?: unknown; conversational?: unknown } } | null)?.value;
-    if (v?.enabled !== true) return off;
-    return { enabled: true, conversational: v.conversational === true && process.env.BOT_CONVERSATIONAL !== "off" };
+    // Comportamiento nativo del bot: prendido salvo que se apague a propósito (`enabled: false` en la fila o BOT_INTERPRETER=off).
+    if (v?.enabled === false) return off;
+    return { enabled: true, conversational: v?.conversational !== false && process.env.BOT_CONVERSATIONAL !== "off" };
   } catch {
     return off;
   }

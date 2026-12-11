@@ -39,6 +39,7 @@ import {
   isMidFlow,
   esperaRespuesta,
   pasosPendientes,
+  offerHuman,
   toHandoff,
   welcomeOutcome,
   type BotEvent,
@@ -105,11 +106,14 @@ const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
 /** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
 const BUTTON_STATES = new Set<BotStateId>([
-  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
+  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "ofrecer_humano", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
 ]);
 
 /** Estados donde el texto libre puede ser una pregunta del FAQ (en el resto el texto es un dato o una opción puntual). */
 const TOPIC_STATES = new Set<BotStateId>(["menu", "consultas", "consulta_tema", "guias"]);
+
+/** Un mensaje así de largo suele traer varias consultas juntas: se ofrece una persona en lugar de contestar una sola. */
+const LARGO_MIN = 200;
 
 /** Pasos donde el bot espera un dato libre: una pregunta del FAQ se responde sin perder el paso. El diagnóstico queda afuera (dato de salud). */
 const isDataStep = (s: BotStateId): boolean => ((s.startsWith("a_") && asocStep(s) !== undefined && s !== "a_diagnostico") || s === "a_datos") || ["t_nombre", "t_dni", "t_email", "t_telefono"].includes(s);
@@ -119,7 +123,7 @@ const isDataStep = (s: BotStateId): boolean => ((s.startsWith("a_") && asocStep(
 /** Si el menú se mostró hace menos que esto, un saludo suelto no lo repite. */
 const MENU_RECIENTE_MS = 2 * 60_000;
 
-const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", "tema", ...TURNO_KEYS];
+const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", "tema", "ult", ...TURNO_KEYS];
 
 type Conv = {
   id: string;
@@ -261,7 +265,10 @@ async function runBotUnlocked(
 
   const tctx: TurnoCtx = { channel: conv.channel, phone: conv.channel === "whatsapp" ? conv.external_id : null };
   let text = inboundText?.trim() ? inboundText : null;
-  const stored = parseSession(conv.bot_state);
+  // Conversación cerrada (`fin`): escribir de nuevo arranca una sesión nueva, igual que sin sesión. Así una pregunta («¿cuánto sale?»)
+  // se responde directo en vez de repetir «Quedamos a disposición» (un audio) o mandar la bienvenida sin leer lo que preguntó.
+  const storedRaw = parseSession(conv.bot_state);
+  const stored = storedRaw?.state === "fin" ? null : storedRaw;
   const base = stored ?? freshSession();
 
   // Lista de datos con una pregunta mezclada al final («…Buenos Aires / Me gustaría saber el costo mensual»): los datos se
@@ -381,7 +388,11 @@ async function runBotUnlocked(
   const planFor = async (r: InterpretResult | null, options: BotOption[]): Promise<InterpretPlan | null> =>
     r ? await planInterpretation(conversationalMemo ? r : { ...r, respuesta: undefined }, { prev, options, channel: conv.channel, nowIso: now().toISOString(), isNew: !stored, renderCurrent }) : null;
 
-  if (!stored) {
+  // Mensaje largo (varias consultas juntas) en menús/consultas: no se contesta de a una palabra clave; se ofrece pasar con una persona.
+  const mensajeLargo = !optionId && !!text && text.length >= LARGO_MIN && TOPIC_STATES.has(prev.state) && !detectGlobalIntent(text);
+  if (mensajeLargo) {
+    outcome = offerHuman(prev, conv.channel, COPY.ofrecerHumano.largo);
+  } else if (!stored) {
     // Sesión nueva: bienvenida sin procesar el evento; salvo un pedido de humano, que escala de una.
     // Una pregunta del FAQ en el primer mensaje («cuánto cuesta», «hacen reprocann») se responde directo.
     const menuOptions = nodeOptions("menu", conv.channel);

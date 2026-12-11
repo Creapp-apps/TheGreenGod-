@@ -104,6 +104,42 @@ export const NODES: ChatNode[] = [
     next: ["asociarme", "costo", "turno"],
     action: { label: "Ver el catálogo", href: "/catalogo" },
   },
+  // Temas que se responden solo por texto libre (no están en ROOT: el menú de Consultas tiene tope de filas).
+  {
+    id: "envio",
+    label: "¿Hacen envíos?",
+    answer: [
+      "Sí. Una vez que estás dado de alta en la asociación, coordinamos el envío con una persona del equipo, de forma personalizada y privada.",
+    ],
+    next: ["asociarme", "costo", "turno"],
+  },
+  {
+    id: "comprar",
+    label: "¿Puedo comprar sin asociarme?",
+    answer: [
+      "No. Para acceder tenés que estar asociado/a y dado/a de alta en la ONG: no dispensamos a quienes no lo estén, bajo ningún término.",
+      "Si ya tenés el REPROCANN activo, el alta es directa; si todavía no, te acompañamos con el trámite.",
+    ],
+    next: ["asociarme", "costo", "turno"],
+    action: { label: "Empezar mi asociación", href: "/asociarme" },
+  },
+  {
+    id: "confianza",
+    label: "¿Son de fiar?",
+    // Respuesta automática: no depende de que la ONG cargue nada (el enlace sale de su propio sitio).
+    answer: [
+      "¡Podés encontrarnos en varios canales! Visitá nuestra web, escribinos por acá o, si lo preferís, hablá con alguien del equipo cuando lo desees 🤝",
+    ],
+    next: ["asociarme", "costo", "turno"],
+    action: { label: "Nuestra web", href: "/" },
+  },
+  {
+    id: "web",
+    label: "¿Me asocio por la web?",
+    answer: ["¡Claro que sí! Podés comenzar tu proceso de asociación a {{ong.name}} a través de nuestra web. ¡Te esperamos!"],
+    next: ["costo", "turno"],
+    action: { label: "Empezar mi asociación", href: "/asociarme" },
+  },
   {
     id: "persona",
     label: "Quiero hablar con una persona",

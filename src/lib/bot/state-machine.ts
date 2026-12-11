@@ -121,9 +121,18 @@ function resend(session: BotSession, channel: string): BotOutcome {
   return { session: { ...session }, out: [nodeMessage(session.state, channel)], effects: [] };
 }
 
+/** Estados de menús y consultas: ahí, antes de derivar, se le pregunta a la persona si quiere hablar con alguien del equipo. */
+const OFERTA_EN = new Set<BotStateId>(["menu", "consultas", "consulta_tema", "guias"]);
+
+/** «¿Querés que te derive con alguien del equipo?» (Sí = derivación; No = sigue con el bot desde el inicio). */
+export function offerHuman(session: BotSession, channel: string, body: string = COPY.ofrecerHumano.atascado): BotOutcome {
+  const node = nodeMessage("ofrecer_humano", channel);
+  return { session: { ...session, state: "ofrecer_humano", retries: 0 }, out: [{ ...node, body }], effects: [] };
+}
+
 export function retry(session: BotSession, channel: string): BotOutcome {
   const retries = session.retries + 1;
-  if (retries >= MAX_RETRIES) return toHandoff({ ...session, retries });
+  if (retries >= MAX_RETRIES) return OFERTA_EN.has(session.state) ? offerHuman(session, channel) : toHandoff({ ...session, retries });
   return {
     session: { ...session, retries },
     out: [{ body: COPY.noEntendido }, nodeMessage(session.state, channel)],
@@ -292,8 +301,10 @@ function withTema(answers: Record<string, string>, tema: string): Record<string,
 
 /** Responde un tema del FAQ pedido en texto libre y deja la conversación en `consulta_tema` (con sus tres botones). */
 export function topicOutcome(session: BotSession, topic: TopicId, ctx: BotContext): BotOutcome {
+  // El mismo tema dos veces seguidas: no se repite la respuesta, se ofrece pasar con una persona.
+  if (session.state === "consulta_tema" && session.answers.ult === topic) return offerHuman(session, ctx.channel);
   return {
-    session: { ...session, state: "consulta_tema", retries: 0, answers: withTema(session.answers, topic) },
+    session: { ...session, state: "consulta_tema", retries: 0, answers: { ...withTema(session.answers, topic), ult: topic } },
     out: [temaMessage(topic, ctx.siteBase ?? null, ctx.faq)],
     effects: [],
   };
@@ -378,6 +389,11 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };
     }
+
+    case "ofrecer_humano":
+      if (id === "humano_si") return toHandoff(session);
+      // «No»: sigue con el bot desde la bienvenida (sin datos de la conversación anterior).
+      return { ...toMenu(session, ctx.channel), out: [{ body: COPY.ofrecerHumano.sigue }, nodeMessage("menu", ctx.channel)] };
 
     case "guias": {
       const slug = id.slice(GUIDE_PREFIX.length) as Guide["slug"];

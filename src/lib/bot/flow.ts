@@ -139,6 +139,16 @@ export const BOT_FLOW: Record<StaticStateId, BotNode> = {
     id: "consulta_tema",
     message: { body: COPY.consultas.temaGenerico, buttons: CONSULTA_BUTTONS },
   },
+  ofrecer_humano: {
+    id: "ofrecer_humano",
+    message: {
+      body: COPY.ofrecerHumano.atascado,
+      buttons: [
+        { id: "humano_si", title: COPY.ofrecerHumano.si },
+        { id: "humano_no", title: COPY.ofrecerHumano.no },
+      ],
+    },
+  },
   handoff: { id: "handoff", message: { body: COPY.handoffNode } },
   fin: { id: "fin", message: { body: COPY.fin } },
 };

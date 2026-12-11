@@ -101,9 +101,9 @@ describe("fix round 1", () => {
 });
 
 describe("CONTEXT_STATES", () => {
-  it("solo los seis estados permitidos, sin pasos de salud", () => {
+  it("solo los estados permitidos, sin pasos de salud", () => {
     expect([...CONTEXT_STATES].sort()).toEqual(
-      ["asoc_estado", "consentimiento", "consulta_tema", "consultas", "guias", "menu"],
+      ["asoc_estado", "consentimiento", "consulta_tema", "consultas", "guias", "menu", "ofrecer_humano"],
     );
   });
 });

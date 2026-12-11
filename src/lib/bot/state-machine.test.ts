@@ -184,9 +184,23 @@ describe("advance", () => {
     expect(o1.session.retries).toBe(1);
     expect(o1.handoff).toBeFalsy();
     expect(o1.out.at(-1)).toEqual(nodeMessage("menu", "whatsapp"));
+    // Al segundo intento no se deriva de golpe: se ofrece pasar con una persona (Sí deriva, No vuelve al menú).
     const o2 = advance(o1.session, { kind: "text", text: "asdf" }, ctx);
-    expect(o2.session.retries).toBe(2);
-    expect(o2.handoff).toBe(true);
+    expect(o2.handoff).toBeFalsy();
+    expect(o2.session.state).toBe("ofrecer_humano");
+    expect(o2.out.at(-1)?.buttons?.map((b) => b.id)).toEqual(["humano_si", "humano_no"]);
+    expect(advance(o2.session, { kind: "option", optionId: "humano_si" }, ctx).handoff).toBe(true);
+    const no = advance(o2.session, { kind: "option", optionId: "humano_no" }, ctx);
+    expect(no.handoff).toBeFalsy();
+    expect(no.session.state).toBe("menu");
+  });
+
+  test("el mismo tema dos veces seguidas ofrece una persona en lugar de repetir la respuesta", () => {
+    const o1 = advance(s("menu"), { kind: "topic", topic: "cuota" }, ctx);
+    expect(o1.session.state).toBe("consulta_tema");
+    const o2 = advance(o1.session, { kind: "topic", topic: "cuota" }, ctx);
+    expect(o2.session.state).toBe("ofrecer_humano");
+    expect(advance(o1.session, { kind: "topic", topic: "envio" }, ctx).session.state).toBe("consulta_tema");
   });
 
   test("estados t_* sin handler todavía -> vuelven al menú", () => {
@@ -377,7 +391,8 @@ describe("consultas", () => {
       expect(o1.session.retries).toBe(1);
       expect(o1.handoff).toBeFalsy();
       const o2 = advance(o1.session, { kind: "intent", intent: "no_entendido" }, ctx);
-      expect(o2.handoff).toBe(true);
+      expect(o2.handoff).toBeFalsy();
+      expect(o2.session.state).toBe("ofrecer_humano");
       expect(advance(s(st), { kind: "intent", intent: "humano" }, ctx).handoff).toBe(true);
       expect(advance(s(st), { kind: "intent", intent: "menu" }, ctx).session.state).toBe("menu");
     }

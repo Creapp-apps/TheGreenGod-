@@ -78,6 +78,17 @@ export const COPY = {
     /** Pie del resumen de una guía. */
     footer: "Podés elegir otra guía de la lista o escribir «menú» para volver al inicio.",
   },
+  /** Oferta de pasar con una persona cuando el bot no está resolviendo (conversación larga, repetida o que no entiende). */
+  ofrecerHumano: {
+    /** Conversación que no avanza: respuestas repetidas o sin entender. */
+    atascado: "Parece que no estoy logrando resolver tu consulta 😅 ¿Querés que te derive con alguien del equipo para ayudarte mejor?",
+    /** Mensaje largo con varias consultas juntas. */
+    largo: "Veo que tenés varias consultas juntas 🙂 Para ayudarte mejor, ¿querés que te derive con alguien del equipo?",
+    si: "Sí, que me escriban",
+    no: "No, sigo con el bot",
+    /** Respondió que no: sigue con el bot desde el inicio. */
+    sigue: "¡Dale! Seguimos por acá 🙂",
+  },
   /** Al derivar a una persona del equipo. */
   handoff: "🤝 ¡Gracias! En un momento te atiende una persona del equipo.",
   /** Si escribe mientras ya está derivado (reenvío del estado `handoff`). */

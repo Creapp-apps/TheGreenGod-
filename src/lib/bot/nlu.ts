@@ -81,7 +81,7 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   return null;
 }
 
-export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo";
+export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo" | "envio" | "comprar" | "confianza" | "web";
 
 /**
  * Temas del FAQ por palabras clave (sobre texto normalizado: sin tildes, minúsculas, sin puntuación; sin LLM).
@@ -90,6 +90,20 @@ export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" |
  * `repro\w*` cubre reprocann / reprocan / repro / repocann (el tipeo más común).
  */
 const TOPIC_PATTERNS: [TopicId, RegExp][] = [
+  [
+    // Comprar sin asociarse (antes que costo/cuota: «sin asociarme pagando todos los meses» es esto, no la cuota).
+    "comprar",
+    /\b((comprar|compro|adquirir|conseguir|consigo|acceder|me (venden|dispensan|dan)|venden|dispensan) .*(sin (asociar\w*|ser socio\w*|estar asociad\w*|membresia|pagar (la )?(cuota|membresia|todos los meses))|solo (una vez|una sola vez)|una (sola )?vez)|sin (asociar\w*|ser socio\w*|estar asociad\w*) .*(comprar|compro|conseguir|adquirir|acceder)|compra\w* (por fuera|sin ser socio))\b/,
+  ],
+  [
+    // Desconfianza o miedo a una estafa. Antes que costo/reprocann.
+    "confianza",
+    /\b(estaf\w*|fraude\w*|fiable\w*|de fiar|confiable\w*|confiar\w*|confianza|desconf\w*|trucho\w*|enganar\w*|me van a robar|miedo (de|a|que) (comprar|que|la estafa|perder|nunca)|es real|son reales|existen de verdad)\b/,
+  ],
+  [
+    "envio",
+    /\b(envios?|hacen envios?|envian|me lo (envian|mandan|traen)|mandan hasta|envian hasta|delivery|a domicilio|encomienda\w*|llega hasta|llevan hasta|hasta aca|hasta mi casa|manera de que lo envien)\b/,
+  ],
   [
     "datos",
     /\b(mis datos|datos personales|datos sensibles|privacidad|confidencial\w*|proteccion de datos|ley 25326|25 326|25326|que (hacen|hacen ustedes) con mis datos|mi informacion|seguridad de mis datos|dar mi dni|compartir mi dni|politica de privacidad|consentimiento)\b/,
@@ -102,7 +116,7 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   [
     // Autocultivo estando asociado. Angosto, antes de «costo»/«reprocann»: «cultivo» a secas sigue siendo del REPROCANN.
     "cultivo",
-    /\b(cultivar (por|en) (mi|mí) (cuenta|casa|propio)|cultivar (yo )?(solo|sola|por mi cuenta|en casa|en mi casa)|seguir cultivando|puedo (seguir )?(cultivar|autocultivar)|cultivo (propio|autonomo|en casa)|cultivar de forma autonoma|mi propio cultivo|domicilio de cultivo|lugar de cultivo|autocultivar)\b/,
+    /\b(yo (ya )?cultivo|ya cultivo|tengo (mi |mis )?(cultivo|plantas)|cultivo en (mi )?casa|fumar de (ahi|mi)|(asoci\w*|ser socio\w*|socio) .*cultiv\w*|cultiv\w* .*(asoci\w*|ser socio\w*)|cultivar (por|en) (mi|mí) (cuenta|casa|propio)|cultivar (yo )?(solo|sola|por mi cuenta|en casa|en mi casa)|seguir cultivando|puedo (seguir )?(cultivar|autocultivar)|cultivo (propio|autonomo|en casa)|cultivar de forma autonoma|mi propio cultivo|domicilio de cultivo|lugar de cultivo|autocultivar)\b/,
   ],
   [
     // Catálogo de genéticas. Antes de «reprocann» (que tiene «cannabis medicinal»); «precio de las geneticas» sigue siendo costo.
@@ -120,6 +134,11 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   [
     "turno",
     /\b(turno\w*|agendar\w*|agenda|reservar|reserva|reservas|cita|citas|pedir hora|sacar hora|horario\w* disponible\w*|disponibilidad|cuando puedo ir|videollamada|consulta online|consulta virtual|teleconsulta|presencial|atienden (hoy|manana|sabado|domingo)|dias y horarios|dias de atencion|reprogramar\w*|cancelar (el |mi )?turno|cambiar (el |mi )?turno)\b/,
+  ],
+  [
+    // «¿Entro a la web para asociarme?»: se responde con el enlace, no se arranca el flujo.
+    "web",
+    /\b((entro|ingreso|entrar|ingresar|accedo|acceder|voy|ir|me anoto|me asocio|lo hago|hacerlo|se hace|es|tramito|hago el tramite|hago la asociacion) (a |en |por |desde |de )?(la |su |su )?(web|pagina|sitio|link|enlace|internet|online)|(por|desde|en) (la |su )?(web|pagina|sitio)( web)?)\b/,
   ],
   [
     // Pedidos de alta/trámite explícitos: antes que la explicación del REPROCANN.

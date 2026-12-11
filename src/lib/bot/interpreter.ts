@@ -158,7 +158,7 @@ const INTERPRET_TIMEOUT_MS = 4_000;
 const INTERPRET_TIMEOUT_BASE_MS = 6_000;
 export const interpretTimeoutMs = (conversational: boolean): number => (conversational ? INTERPRET_TIMEOUT_BASE_MS : INTERPRET_TIMEOUT_MS);
 
-export const TOPIC_IDS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "cuota", "datos", "cultivo", "catalogo"] as const;
+export const TOPIC_IDS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "cuota", "datos", "cultivo", "catalogo", "envio", "comprar", "confianza", "web"] as const;
 
 const outSchema = z.object({
   kind: z.enum(["opcion", "tema", "humano", "fuera_de_tema", "info"]),

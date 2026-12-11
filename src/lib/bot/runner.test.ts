@@ -1648,6 +1648,30 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(botState().state).toBe("menu");
     });
 
+    test("en estado fin, una pregunta de costo se responde directo (no la bienvenida) y un audio no repite «Quedamos a disposición»", async () => {
+      seedConv({ bot_state: JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1) }) });
+      classifyReply.mockResolvedValue({ kind: "topic", topic: "costo" });
+      await runBot(TID, "c1", "Quisiera saber el valor para tramitarlo", null, deps());
+      expect(sentText()).toContain("gratuito");
+      seedConv({ bot_state: JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1) }) });
+      await runBot(TID, "c1", null, null, deps());
+      expect(sentText()).not.toContain(COPY.fin);
+    });
+
+    test("un mensaje largo con varias consultas ofrece una persona; «No» vuelve al menú y «Sí» deriva", async () => {
+      seedConv({ bot_state: session() });
+      const largo = "Hola buenas tardes, yo cuento con reprocann vivo lejos y quería saber si podía comprar una cantidad una sola vez para sacarme el miedo de comprar así por redes. La verdad le hablé a muchas asociaciones y nunca llegué a completar nada por ese miedo.";
+      await runBot(TID, "c1", largo, null, deps());
+      expect(botState().state).toBe("ofrecer_humano");
+      expect(sentText()).toContain(COPY.ofrecerHumano.largo);
+      sendMessage.mockClear();
+      await runBot(TID, "c1", null, "humano_no", deps());
+      expect(botState().state).toBe("menu");
+      expect(sentText()).toContain(COPY.ofrecerHumano.sigue);
+      await runBot(TID, "c1", largo, null, deps());
+      await runBot(TID, "c1", null, "humano_si", deps());
+      expect(botState().state).toBe("handoff");
+    });
   });
 });
 
@@ -1789,9 +1813,13 @@ describe("intérprete", () => {
       expect(botState()).toMatchObject({ state: "menu", retries: 1 });
       sendMessage.mockClear();
       await runBot(TID, "c1", "y el fútbol?", null, deps());
+      // Antes de derivar se pregunta; derivó recién con el «Sí».
+      expect(botState().state).toBe("ofrecer_humano");
+      expect(sentText()).toContain(COPY.ofrecerHumano.atascado);
+      expect(sentText()).not.toContain(fuera.puente);
+      await runBot(TID, "c1", null, "humano_si", deps());
       expect(botState().state).toBe("handoff");
       expect(db.tables.conversations[0].handled_by).toBe("human");
-      expect(sentText()).not.toContain(fuera.puente);
     });
 
     test("opción con confianza baja se trata igual", async () => {

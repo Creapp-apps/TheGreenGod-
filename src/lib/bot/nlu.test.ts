@@ -175,6 +175,12 @@ describe("matchTopic / matchQuestionTopic / isPing", () => {
     ["¿Cuánto demora?", "tiempo"],
     ["quiero un turno", "turno"],
     ["como funciona la cuota mensual", "cuota"],
+    ["quiero saber si puedo comprar sin asociarme pagando todos los meses", "comprar"],
+    ["¿Hay manera de que lo envíen hasta acá?", "envio"],
+    ["¿Hacen envíos?", "envio"],
+    ["tengo miedo de que sea una estafa", "confianza"],
+    ["Entro a la web para asociarme?", "web"],
+    ["yo cultivo y quiero fumar de ahí también", "cultivo"],
   ] as const)("%s -> %s", (text, topic) => expect(matchTopic(text)).toBe(topic));
 
   test("lo que no es del FAQ no matchea", () => {

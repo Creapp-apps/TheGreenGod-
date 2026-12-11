@@ -24,9 +24,9 @@ describe("loadInterpreterEnabled", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("sin fila => false", async () => {
+  it("sin fila => true (comportamiento nativo)", async () => {
     const { db } = fakeDb({ data: null, error: null });
-    expect(await loadInterpreterEnabled(db)).toBe(false);
+    expect(await loadInterpreterEnabled(db)).toBe(true);
   });
 
   it("enabled false => false", async () => {
@@ -34,19 +34,19 @@ describe("loadInterpreterEnabled", () => {
     expect(await loadInterpreterEnabled(db)).toBe(false);
   });
 
-  it('enabled "true" (string) => false', async () => {
+  it('enabled "true" (string) => true: solo un false explícito lo apaga', async () => {
     const { db } = fakeDb({ data: { value: { enabled: "true" } }, error: null });
-    expect(await loadInterpreterEnabled(db)).toBe(false);
+    expect(await loadInterpreterEnabled(db)).toBe(true);
   });
 
-  it("value vacío {} => false", async () => {
+  it("value vacío {} => true", async () => {
     const { db } = fakeDb({ data: { value: {} }, error: null });
-    expect(await loadInterpreterEnabled(db)).toBe(false);
+    expect(await loadInterpreterEnabled(db)).toBe(true);
   });
 
-  it("error devuelto por la lectura => false", async () => {
+  it("error devuelto por la lectura => true (sin fila legible, el valor nativo)", async () => {
     const { db } = fakeDb({ data: null, error: { message: "boom" } });
-    expect(await loadInterpreterEnabled(db)).toBe(false);
+    expect(await loadInterpreterEnabled(db)).toBe(true);
   });
 
   it("excepción en la lectura => false", async () => {
@@ -69,13 +69,13 @@ describe("loadInterpreterSettings", () => {
   it("enabled + conversational true => ambos true", async () => {
     expect(await loadInterpreterSettings(val({ enabled: true, conversational: true }))).toEqual({ enabled: true, conversational: true });
   });
-  it("conversational ausente o no booleano => false", async () => {
-    expect(await loadInterpreterSettings(val({ enabled: true }))).toEqual({ enabled: true, conversational: false });
-    expect(await loadInterpreterSettings(val({ enabled: true, conversational: "true" }))).toEqual({ enabled: true, conversational: false });
+  it("conversational ausente => true; solo un false explícito lo apaga", async () => {
+    expect(await loadInterpreterSettings(val({ enabled: true }))).toEqual({ enabled: true, conversational: true });
+    expect(await loadInterpreterSettings(val({ enabled: true, conversational: false }))).toEqual({ enabled: true, conversational: false });
   });
   it("conversational sin enabled => ambos false", async () => {
     expect(await loadInterpreterSettings(val({ enabled: false, conversational: true }))).toEqual({ enabled: false, conversational: false });
-    expect(await loadInterpreterSettings(val({ conversational: true }))).toEqual({ enabled: false, conversational: false });
+    expect(await loadInterpreterSettings(val({ conversational: true }))).toEqual({ enabled: true, conversational: true });
   });
   it("BOT_CONVERSATIONAL=off apaga solo lo conversacional", async () => {
     vi.stubEnv("BOT_CONVERSATIONAL", "off");

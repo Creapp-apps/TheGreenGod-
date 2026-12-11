@@ -74,7 +74,7 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
     return { outcome: { ...w, out: [{ body: puente }, ...w.out] } };
   }
   const o = retry(a.prev, a.channel);
-  if (o.handoff) return { outcome: o };
+  if (o.handoff || o.session.state === "ofrecer_humano") return { outcome: o };
   return { outcome: { ...o, out: [{ body: puente }, ...(await a.renderCurrent())] } };
 }
 
