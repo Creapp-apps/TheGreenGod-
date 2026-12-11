@@ -5,6 +5,7 @@ import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
 import { buildFichaSocioPdf } from "@/lib/asociacion/ficha-pdf";
 import { hasDraftData } from "@/lib/asociacion/retomar";
+import { fichaDisposition, fichaFileBase } from "@/lib/asociacion/ficha-nombre";
 
 // «Ficha de socio» en PDF con lo cargado hasta ahora en el trámite de asociación (borrador sin firmar).
 //   GET /admin/ficha-socio/:conversationId               -> se abre en el navegador
@@ -20,8 +21,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!UUID.test(id)) return new Response("Not found", { status: 404 });
 
   const db = getTenantDb(tenantId);
-  const { data: conv } = await db.from("conversations").select("id,channel").eq("id", id).maybeSingle();
-  const c = conv as { id: string; channel: string } | null;
+  const { data: conv } = await db.from("conversations").select("id,channel,contact_name").eq("id", id).maybeSingle();
+  const c = conv as { id: string; channel: string; contact_name: string | null } | null;
   if (!c) return new Response("Not found", { status: 404 });
   const { data: row } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", id).maybeSingle();
   const r = row as { data: Record<string, string> | null; used_at: string | null } | null;
@@ -39,11 +40,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   });
 
   const download = new URL(request.url).searchParams.get("descargar") === "1";
-  const dni = String(r.data?.dni ?? "").replace(/\W/g, "");
+  const base = fichaFileBase(r.data?.nombre, r.data?.apellido, c.contact_name);
   return new Response(Buffer.from(bytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="ficha-socio${dni ? `-${dni}` : ""}.pdf"`,
+      "Content-Disposition": fichaDisposition(download ? "attachment" : "inline", base),
       "Cache-Control": "private, no-store",
     },
   });
