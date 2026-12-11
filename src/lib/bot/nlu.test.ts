@@ -261,3 +261,9 @@ describe("splitQuestion (datos + pregunta en un mismo mensaje)", () => {
     expect(splitQuestion(["Ana Pérez", "30123456", "Av. del Valor 123", "Rosario"].join("\n"))).toBeNull();
   });
 });
+
+describe("isPing: saludos con signos", () => {
+  test.each(["Buenas", "Buenas!", "buenas!!", "¡Buenas!", "Hola!", "Buenas tardes!", "Buen día", "Como estan?"])("%s", (t) => {
+    expect(isPing(t)).toBe(true);
+  });
+});

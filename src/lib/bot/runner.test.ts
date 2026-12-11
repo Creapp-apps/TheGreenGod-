@@ -1223,6 +1223,16 @@ describe("sesión fresca", () => {
     expect(sentMsgs()[0].buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
   });
 
+  test("«Buenas!» como primer mensaje con el intérprete activo: bienvenida directa, sin «Te entiendo…» ni consultar al LLM", async () => {
+    seedConv({ bot_state: null });
+    loadInterpreterEnabled.mockResolvedValue(true);
+    await runBot(TID, "c1", "Buenas!");
+    expect(interpretTurn).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sentText()).toContain("¿En qué podemos ayudarte hoy?");
+    expect(sentText()).not.toContain("Te entiendo");
+  });
+
   test("sesión fresca: manda la bienvenida con los 3 botones y no procesa el evento", async () => {
     seedConv({ bot_state: null });
     classifyReply.mockResolvedValue({ kind: "option", optionId: "otra_consulta" });

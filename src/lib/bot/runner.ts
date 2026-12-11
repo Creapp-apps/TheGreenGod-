@@ -397,7 +397,10 @@ async function runBotUnlocked(
     // Una pregunta del FAQ en el primer mensaje («cuánto cuesta», «hacen reprocann») se responde directo.
     const menuOptions = nodeOptions("menu", conv.channel);
     const det = text && (await interpOn()) ? classifyDeterministic(text, menuOptions) : null;
-    const plan = text && interpOnMemo && !det ? await planFor(await interpret(menuOptions), menuOptions) : null;
+    // Un saludo («Buenas», «Hola!») como primer mensaje (o llegado antes de que se guarde la sesión) no va al intérprete:
+    // sería «fuera de tema» y la persona recibiría el «Te entiendo…» antes de la bienvenida.
+    const saludo = !!text && isPing(text);
+    const plan = text && interpOnMemo && !det && !saludo ? await planFor(await interpret(menuOptions), menuOptions) : null;
     if (plan && "outcome" in plan) {
       outcome = plan.outcome;
     } else {
