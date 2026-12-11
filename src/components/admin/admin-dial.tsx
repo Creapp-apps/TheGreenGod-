@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import {
   Boxes, CalendarDays, FileCheck, Inbox, LayoutDashboard, Leaf, LogOut, Package, Receipt,
-  Settings, ShoppingCart, Stethoscope, Users, Wallet, type LucideIcon,
+  Bell, Settings, ShoppingCart, Stethoscope, Users, Wallet, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DialMenu, type DialEntry } from "@/components/mobile/dial-menu";
@@ -12,7 +12,7 @@ import type { NavGroup } from "@/components/admin/sidebar-nav";
 const ICONS: Record<string, LucideIcon> = {
   panorama: LayoutDashboard, bandeja: Inbox, socios: Users, medicos: Stethoscope, turnos: CalendarDays,
   expedientes: FileCheck, ajustes: Settings, dispensario: Package, catalogo: Leaf, caja: Wallet,
-  cuotas: Receipt, insumos: Boxes, compras: ShoppingCart,
+  cuotas: Receipt, insumos: Boxes, compras: ShoppingCart, notificaciones: Bell,
 };
 type Counts = { bandeja: number; turnos: number; expedientes: number; documentos?: number };
 

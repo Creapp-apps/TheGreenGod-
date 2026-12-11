@@ -10,6 +10,7 @@ import {
   Leaf,
   Package,
   LayoutDashboard,
+  Bell,
   Settings,
   Stethoscope,
   Users,
@@ -42,6 +43,7 @@ const ICONS: Record<string, LucideIcon> = {
   compras: ShoppingCart,
   plantillas: ClipboardList,
   configuracion: Settings,
+  notificaciones: Bell,
 };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" | "configuracion" | "incorporacion" };

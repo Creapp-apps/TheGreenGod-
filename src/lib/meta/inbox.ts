@@ -1,4 +1,5 @@
 import { getTenantDb } from "@/lib/tenant/db";
+import { notifyPush } from "@/lib/push/send";
 import type { Channel } from "./types";
 
 export type InboundMessage = {
@@ -44,7 +45,7 @@ export async function recordInbound(tenantId: string, msg: InboundMessage): Prom
       // Unicidad por ONG (0028): getTenantDb completa tenant_id en la fila.
       { onConflict: "tenant_id,channel,external_id" },
     )
-    .select("id, unread, last_inbound_at")
+    .select("id, unread, last_inbound_at, handled_by, contact_name")
     .single();
 
   if (convErr || !conv) {
@@ -77,6 +78,19 @@ export async function recordInbound(tenantId: string, msg: InboundMessage): Prom
         .eq("id", conv.id);
     }
     return false;
+  }
+
+  // Aviso push: primer mensaje de un contacto = conversación nueva; si no, solo cuando lo atiende una persona
+  // (con el bot al frente cada mensaje sería ruido). Sin el texto del mensaje.
+  const firstInbound = conv.last_inbound_at == null;
+  if (firstInbound || conv.handled_by === "human") {
+    const who = msg.contactName || conv.contact_name || msg.contactHandle || "Un contacto";
+    const via = msg.channel === "instagram" ? "Instagram" : msg.channel === "whatsapp" ? "WhatsApp" : "Messenger";
+    await notifyPush(
+      tenantId,
+      firstInbound ? "conversacion" : "mensaje",
+      { title: firstInbound ? "Conversación nueva" : "Mensaje nuevo", body: `${who} escribió por ${via}.`, url: "/admin/leads", tag: `conv-${conv.id}` },
+    );
   }
 
   // Solo un mensaje nuevo mueve la vista previa y las marcas de tiempo: una

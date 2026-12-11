@@ -1,3 +1,4 @@
+import { notifyPush } from "@/lib/push/send";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { withConversationLock } from "./conversation-lock";
 import { findApplicantByPhone } from "@/lib/asociacion/solicitante";
@@ -816,6 +817,16 @@ async function runBotUnlocked(
 
   const { error: upErr } = await db.from("conversations").update(convPatch).eq("id", conv.id);
   if (upErr) throw new Error(`runBot: conversations update: ${upErr.message}`);
+
+  // Aviso push de la derivación (el bot no corre si ya lo tiene una persona).
+  if (handoff) {
+    await notifyPush(tenantId, "derivacion", {
+      title: "Chat derivado al equipo",
+      body: `${conv.contact_name || "Un contacto"} necesita que lo atienda una persona.`,
+      url: "/admin/leads",
+      tag: `conv-${conv.id}`,
+    });
+  }
 
   await recordSent();
 }

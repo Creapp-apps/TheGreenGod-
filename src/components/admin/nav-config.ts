@@ -46,7 +46,11 @@ const SECTIONS: Section[] = [
   },
   {
     label: "Sistema",
-    entries: [{ rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "ajustes" } }],
+    entries: [
+      { rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "ajustes" } },
+      // Los avisos son por persona y por dispositivo: lo ve todo el staff (también en Ajustes → Notificaciones, para Presidencia).
+      { rule: (r) => r !== "paciente", item: { href: "/admin/notificaciones", label: "Notificaciones", icon: "notificaciones" } },
+    ],
   },
 ];
 

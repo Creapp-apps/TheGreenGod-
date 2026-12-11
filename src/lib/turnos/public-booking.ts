@@ -1,5 +1,6 @@
 // Núcleo de reserva compartido por la web (server actions) y el bot de WhatsApp.
 // SIN "use server": los server actions son endpoints públicos y esto no debe serlo.
+import { notifyPush } from "@/lib/push/send";
 import type { TenantDb } from "@/lib/tenant/db";
 import { resolveTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
@@ -318,6 +319,12 @@ export async function bookAppointmentCore(
   }
 
   const appointmentId = (appt as { id?: string } | null)?.id;
+  // Aviso push de turno nuevo (web o bot): al equipo y al médico de ESE turno. Sin datos del paciente.
+  const tenantId = (db as Partial<TenantDb>).tenantId;
+  if (tenantId) {
+    const when = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }).format(startMs);
+    await notifyPush(tenantId, "turno", { title: "Turno nuevo", body: `Se reservó un turno para ${when}.`, url: "/admin/turnos", tag: `turno-${appointmentId ?? startMs}` }, { doctorId: v.doctorId });
+  }
   if (v.codigoVinculacion && appointmentId) {
     await saveLinkCode(db, {
       contactId: c.contactId,
