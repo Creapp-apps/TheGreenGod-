@@ -22,7 +22,28 @@ export type IgApiMessage = {
   created_time: string;
   from?: { id?: string };
   message?: string;
+  /** Adjuntos (fotos, audios, videos, archivos): sin pedirlos, Meta devuelve el mensaje vacío y se perdía el archivo. */
+  attachments?: { data?: IgApiAttachment[] };
 };
+
+export type IgApiAttachment = {
+  image_data?: { url?: string };
+  video_data?: { url?: string };
+  file_url?: string;
+  name?: string;
+};
+
+/** Tipo y URL del primer adjunto de un mensaje del API de conversaciones (mismo formato que el webhook). */
+export function pickAttachment(m: IgApiMessage): { type: string; payload?: { url: string } } {
+  const a = m.attachments?.data?.[0];
+  const image = a?.image_data?.url;
+  const video = a?.video_data?.url;
+  const file = a?.file_url;
+  if (image) return { type: "image", payload: { url: image } };
+  if (video) return { type: "video", payload: { url: video } };
+  if (file) return { type: /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(file) ? "audio" : "file", payload: { url: file } };
+  return { type: "adjunto" };
+}
 
 /** "2026-12-02T00:00:10+0000" -> epoch ms (Date no siempre acepta el offset sin ':'). */
 export function parseGraphTime(s: string): number {
@@ -56,7 +77,7 @@ export function toWebhookPayload(selfId: string, m: IgApiMessage) {
             recipient: { id: selfId },
             timestamp: parseGraphTime(m.created_time),
             // Sin texto: llega como adjunto genérico (la bandeja muestra «[adjunto]»), igual que un adjunto del webhook.
-            message: m.message ? { mid: m.id, text: m.message } : { mid: m.id, attachments: [{ type: "adjunto" }] },
+            message: m.message ? { mid: m.id, text: m.message } : { mid: m.id, attachments: [pickAttachment(m)] },
           },
         ],
       },
@@ -76,12 +97,17 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
   const url = new URL(`${GRAPH_BASE}/${igUserId}/conversations`);
   url.searchParams.set("platform", "instagram");
   url.searchParams.set("limit", String(POLL_CONVERSATIONS));
-  url.searchParams.set("fields", `messages.limit(${POLL_MESSAGES}){id,created_time,from,message}`);
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${creds.graphToken}` },
-    signal,
-  });
-  const json = (await res.json().catch(() => ({}))) as ConversationsResponse;
+  const request = async (fields: string) => {
+    url.searchParams.set("fields", `messages.limit(${POLL_MESSAGES}){${fields}}`);
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${creds.graphToken}` }, signal });
+    return { res: r, json: (await r.json().catch(() => ({}))) as ConversationsResponse };
+  };
+  let { res, json } = await request("id,created_time,from,message,attachments{image_data,video_data,file_url,name}");
+  if (!res.ok) {
+    // Si Meta rechaza el pedido de adjuntos (campo no disponible), se sigue con el texto como antes en vez de cortar todo el respaldo.
+    console.error("[instagram-sync] pedido con adjuntos rechazado: se reintenta solo con texto");
+    ({ res, json } = await request("id,created_time,from,message"));
+  }
   if (!res.ok) {
     // status y código de Graph viajan en el error para que el llamador distinga una falla de credencial de una transitoria
     const code = json.error?.code;
@@ -106,7 +132,14 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
     );
   }
   const lastByConv = new Map<string, DeferredBot>();
-  for (const d of deferred) lastByConv.set(`${d.channel}:${d.externalId}`, d); // el último pisa a los anteriores
+  // El último con texto pisa a los anteriores. Un adjunto (foto, sticker, «me gusta») que llega después NO tapa al texto: si
+  // el bot corriera sobre el adjunto respondería «solo leo texto» y los datos escritos antes quedarían sin procesar.
+  for (const d of deferred) {
+    const key = `${d.channel}:${d.externalId}`;
+    const prev = lastByConv.get(key);
+    if (prev?.text?.trim() && !d.text?.trim() && !d.interactiveId) continue;
+    lastByConv.set(key, d);
+  }
   let sinCorrer = 0;
   for (const d of lastByConv.values()) {
     if (signal?.aborted) {

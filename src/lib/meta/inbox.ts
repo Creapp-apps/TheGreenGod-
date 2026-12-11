@@ -68,6 +68,15 @@ export async function recordInbound(tenantId: string, msg: InboundMessage): Prom
   // Con ignoreDuplicates (ON CONFLICT DO NOTHING) un duplicado no devuelve fila.
   const isNew = (inserted?.length ?? 0) > 0;
   if (!isNew) {
+    // Si el mensaje ya estaba pero sin archivo (lo registró antes el respaldo por consulta, que no trae adjuntos) y ahora llega con él,
+    // se completa. Solo rellena huecos: nunca pisa un archivo ya guardado.
+    if (msg.mediaUrl && msg.messageExternalId) {
+      await admin
+        .from("messages")
+        .update({ media_url: msg.mediaUrl, media_type: msg.mediaType ?? null })
+        .eq("external_id", msg.messageExternalId)
+        .is("media_url", null);
+    }
     // Autorreparación: si la conversación quedó sin last_inbound_at (falló el
     // update de un mensaje nuevo), se completa. Si ya tiene marca, no se toca
     // nada (una reentrega no debe restaurar una vista previa redactada).
