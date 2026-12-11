@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import {
   ArrowLeft,
   AtSign,
@@ -11,6 +11,7 @@ import {
   Loader2,
   MessageCircle,
   MessageSquare,
+  MoreVertical,
   Send,
   Star,
   Trash2,
@@ -94,6 +95,36 @@ function chan(c: string) {
   return CHANNEL[c in CHANNEL ? (c as ChannelKey) : "instagram"];
 }
 
+const AVATAR_TINTS = [
+  "bg-emerald-200 text-emerald-900",
+  "bg-sky-200 text-sky-900",
+  "bg-amber-200 text-amber-900",
+  "bg-rose-200 text-rose-900",
+  "bg-violet-200 text-violet-900",
+  "bg-teal-200 text-teal-900",
+];
+
+/** Avatar redondo con la inicial (como WhatsApp) y el canal en una insignia; `dot` = semáforo del chat. */
+function Avatar({ name, channel, size = "md", dot }: { name: string; channel: string; size?: "md" | "lg"; dot?: React.ReactNode }) {
+  const meta = chan(channel);
+  const Icon = meta.icon;
+  const clean = name.replace(/^@/, "").trim();
+  const initial = (clean.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
+  let h = 0;
+  for (const ch of clean) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return (
+    <span className={cn("relative shrink-0", size === "lg" ? "size-10" : "size-12 md:size-10")}>
+      <span className={cn("flex size-full items-center justify-center rounded-full text-lg font-semibold", AVATAR_TINTS[h % AVATAR_TINTS.length])}>
+        {initial}
+      </span>
+      <span className="absolute -right-0.5 -bottom-0.5 flex size-4.5 items-center justify-center rounded-full bg-white ring-1 ring-neutral-200">
+        <Icon className={cn("size-2.5", meta.color)} />
+      </span>
+      {dot}
+    </span>
+  );
+}
+
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Cada cuánto se buscan mensajes nuevos en el chat abierto (solo con la pestaña visible). */
 const MESSAGES_POLL_MS = 8_000;
@@ -117,6 +148,17 @@ const fmtDay = new Intl.DateTimeFormat("es-AR", {
   day: "2-digit",
   month: "short",
 });
+
+/** «Hoy», «Ayer» o la fecha: separador entre días (vista de celular). */
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const yest = new Date();
+  yest.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Hoy";
+  if (d.toDateString() === yest.toDateString()) return "Ayer";
+  return new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" }).format(d);
+}
 
 function when(iso: string | null) {
   if (!iso) return "";
@@ -218,6 +260,8 @@ export function Inbox({
     return m;
   }, [items, nowTick]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Celular: los filtros avanzados (estado, asignado, clasificación) quedan plegados detrás del botón «Filtros».
+  const [filtersOpen, setFiltersOpen] = useState(false);
   // Fila que se está descartando (slide-out) antes de refrescar la lista.
   const [removingId, setRemovingId] = useState<string | null>(null);
   // Chats ya borrados: se ocultan hasta que el refresh del servidor los saque de `items`.
@@ -312,8 +356,8 @@ export function Inbox({
   return (
     // reducedMotion="user": con movimiento reducido, motion omite transform/layout (queda solo opacidad).
     <MotionConfig reducedMotion="user">
-      <div data-chat-open={selectedConv ? "" : undefined} className="flex h-[calc(100dvh-5rem)] flex-col">
-        <header className="mb-4">
+      <div data-chat-open={selectedConv ? "" : undefined} className="flex h-[calc(100dvh-5rem)] flex-col max-md:-m-4 max-md:h-dvh max-md:bg-white">
+        <header className="mb-4 max-md:hidden">
           <h1 className="text-2xl font-semibold">Bandeja</h1>
           <p className="text-sm text-neutral-500">
             {items.length} en bandeja
@@ -322,18 +366,63 @@ export function Inbox({
           </p>
         </header>
 
-        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200">
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200 max-md:rounded-none max-md:border-0">
           <aside
             className={cn(
               "flex w-full flex-col border-r border-neutral-200 md:w-80 lg:w-96",
               selectedConv && "hidden md:flex",
             )}
           >
+            <div className="px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-1 md:hidden">
+              <h1 className="text-[32px] leading-tight font-bold tracking-tight">Chats</h1>
+            </div>
+
+            <div className="flex gap-2 overflow-x-auto px-4 pt-1 pb-3 [scrollbar-width:none] max-md:order-2 md:hidden [&::-webkit-scrollbar]:hidden">
+              {(() => {
+                const chip = (on: boolean) =>
+                  cn(
+                    "shrink-0 rounded-full px-3.5 py-1.5 text-[15px] whitespace-nowrap transition-colors",
+                    on ? "bg-emerald-100 font-medium text-emerald-900" : "bg-neutral-100 text-neutral-600",
+                  );
+                const none = tab === "todos" && !onlyPending && !onlyStarred && !onlyUnread && !sem;
+                return (
+                  <>
+                    <button type="button" className={chip(none)} onClick={() => { setTab("todos"); setOnlyPending(false); setOnlyStarred(false); setOnlyUnread(false); setSem(null); }}>
+                      Todos
+                    </button>
+                    <button type="button" aria-pressed={onlyUnread} className={chip(onlyUnread)} onClick={() => setOnlyUnread((v) => !v)}>
+                      No leídos
+                    </button>
+                    <button type="button" aria-pressed={onlyStarred} className={chip(onlyStarred)} onClick={() => setOnlyStarred((v) => !v)}>
+                      Destacados{starredCount > 0 ? ` ${starredCount}` : ""}
+                    </button>
+                    <button type="button" aria-pressed={onlyPending} className={chip(onlyPending)} onClick={() => setOnlyPending((v) => !v)}>
+                      Pendientes{pending > 0 ? ` ${pending}` : ""}
+                    </button>
+                    {(["instagram", "whatsapp", "web"] as const).map((t) => (
+                      <button key={t} type="button" aria-pressed={tab === t} className={chip(tab === t)} onClick={() => setTab(tab === t ? "todos" : t)}>
+                        {TAB_LABEL[t]}{t === "web" && webPending > 0 ? ` ${webPending}` : ""}
+                      </button>
+                    ))}
+                    {SEMAFORO_COLORS.map((c) => (
+                      <button key={c} type="button" aria-pressed={sem === c} className={cn(chip(sem === c), "inline-flex items-center gap-1.5")} onClick={() => setSem((cur) => (cur === c ? null : c))}>
+                        <span className={cn("size-2.5 rounded-full", SEMAFORO_DOT[c])} aria-hidden="true" />
+                        {SEMAFORO_LABEL[c]} {semCounts[c]}
+                      </button>
+                    ))}
+                    <button type="button" aria-expanded={filtersOpen} className={chip(filtersOpen)} onClick={() => setFiltersOpen((v) => !v)}>
+                      Más filtros
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+
             <LayoutGroup id="inbox-tabs">
               <div
                 role="group"
                 aria-label="Canal"
-                className="flex flex-wrap gap-1 border-b border-neutral-200 p-2"
+                className="flex flex-wrap gap-1 border-b border-neutral-200 p-2 max-md:hidden"
               >
                 {TABS.map((f) => {
                   const active = tab === f;
@@ -407,7 +496,7 @@ export function Inbox({
               </div>
             </LayoutGroup>
 
-            <div role="group" aria-label="Estado de los chats" className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 px-2 py-1.5">
+            <div role="group" aria-label="Estado de los chats" className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 px-2 py-1.5 max-md:hidden">
               {SEMAFORO_COLORS.map((c) => (
                 <button
                   key={c}
@@ -426,18 +515,18 @@ export function Inbox({
               ))}
             </div>
 
-            <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2">
+            <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2 max-md:order-1 max-md:border-0 max-md:px-4 max-md:pt-2 max-md:pb-2">
               <input
                 type="search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Nombre, email o teléfono"
-                className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
+                className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs max-md:basis-full max-md:rounded-full max-md:border-0 max-md:bg-neutral-100 max-md:px-4 max-md:py-2.5 max-md:text-base"
                 aria-label="Buscar en la bandeja"
               />
               <Select
                 size="sm"
-                className="min-w-28 flex-1"
+                className={cn("min-w-28 flex-1", !filtersOpen && "max-md:hidden")}
                 aria-label="Estado"
                 placeholder="Estado"
                 value={filters.status ?? ""}
@@ -449,7 +538,7 @@ export function Inbox({
               />
               <Select
                 size="sm"
-                className="min-w-28 flex-1"
+                className={cn("min-w-28 flex-1", !filtersOpen && "max-md:hidden")}
                 aria-label="Asignado"
                 placeholder="Asignado"
                 value={filters.assigned ?? ""}
@@ -463,7 +552,7 @@ export function Inbox({
               />
               <Select
                 size="sm"
-                className="min-w-28 flex-1"
+                className={cn("min-w-28 flex-1", !filtersOpen && "max-md:hidden")}
                 aria-label="Clasificación"
                 placeholder="Clasificación"
                 value={filters.classification ?? ""}
@@ -478,7 +567,7 @@ export function Inbox({
             {/* Al cambiar pestaña o toggle se remonta: fundido + cascada de nuevo (sin salto de layout). */}
             <div
               key={currentListKey}
-              className="tgg-list-swap flex-1 overflow-y-auto"
+              className="tgg-list-swap flex-1 overflow-y-auto max-md:order-3"
             >
               {list.length === 0 ? (
                 <div className="flex flex-col items-center p-10 text-center">
@@ -615,51 +704,61 @@ function ConversationRow({
   removing?: boolean;
   onClick: () => void;
 }) {
-  const meta = chan(c.channel);
-  const Icon = meta.icon;
+  const unread = c.unread > 0;
   return (
     <button
       type="button"
       onClick={onClick}
       style={staggerStyle(listStaggerIndex(index))}
       className={cn(
-        "flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left transition-colors duration-150 hover:bg-neutral-50",
+        "flex w-full items-center gap-3 border-b border-neutral-100 px-3 py-3 text-left transition-colors duration-150 hover:bg-neutral-50 max-md:px-4 max-md:py-2.5 max-md:active:bg-neutral-100",
         cascade && "tgg-cascade",
         active && "bg-neutral-100",
         c.starred_at && !active && "bg-yellow-50/70",
         removing && "tgg-row-out",
       )}
     >
-      {sem ? (
-        <span
-          role="img"
-          aria-label={`${SEMAFORO_LABEL[sem.color]}: ${sem.reason}`}
-          title={`${SEMAFORO_LABEL[sem.color]}: ${sem.reason}`}
-          className={cn("mt-3.5 size-2.5 shrink-0 rounded-full", SEMAFORO_DOT[sem.color])}
-        />
-      ) : null}
-      <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
-        <Icon className={cn("size-4", meta.color)} />
-      </span>
+      <Avatar
+        name={c.name}
+        channel={c.channel}
+        dot={
+          sem ? (
+            <span
+              role="img"
+              aria-label={`${SEMAFORO_LABEL[sem.color]}: ${sem.reason}`}
+              title={`${SEMAFORO_LABEL[sem.color]}: ${sem.reason}`}
+              className={cn("absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-white", SEMAFORO_DOT[sem.color])}
+            />
+          ) : null
+        }
+      />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           {c.starred_at ? <Star className="size-3.5 shrink-0 fill-yellow-500 text-yellow-500" aria-label="Destacado" /> : null}
-          <span className="truncate font-medium">{c.name}</span>
-          <HandledBadge c={c} />
+          <span className={cn("truncate max-md:text-[17px]", unread ? "font-semibold" : "font-medium")}>{c.name}</span>
+          <span className="max-md:hidden">
+            <HandledBadge c={c} />
+          </span>
           {c.needs_attention ? (
             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
               {ATTENTION_BADGE}
             </span>
           ) : null}
-          <span className="ml-auto shrink-0 text-xs text-neutral-500">{when(c.last_message_at)}</span>
+          <span className={cn("ml-auto shrink-0 text-xs max-md:text-[13px]", unread ? "font-medium text-emerald-600" : "text-neutral-500")}>
+            {when(c.last_message_at)}
+          </span>
         </div>
-        <p className="truncate text-sm text-neutral-500">{c.last_message_preview || "—"}</p>
+        <div className="flex items-center gap-2">
+          <p className={cn("min-w-0 flex-1 truncate text-sm max-md:text-[15px]", unread ? "text-neutral-800" : "text-neutral-500")}>
+            {c.last_message_preview || "—"}
+          </p>
+          {unread ? (
+            <span className="tgg-badge flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[12px] font-semibold text-white">
+              {c.unread}
+            </span>
+          ) : null}
+        </div>
       </div>
-      {c.unread > 0 ? (
-        <span className="tgg-badge tgg-breathe mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-red-600 text-[11px] font-semibold text-white">
-          {c.unread}
-        </span>
-      ) : null}
     </button>
   );
 }
@@ -751,6 +850,9 @@ function Thread({
   const [hasDatos, setHasDatos] = useState(false);
   const [datosOpen, setDatosOpen] = useState(false);
   const [perfilOpen, setPerfilOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  // Celular: el mensaje recibido tocado muestra sus reacciones (en escritorio aparecen al pasar el mouse).
+  const [reactFor, setReactFor] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     setHasDatos(false);
@@ -803,7 +905,6 @@ function Thread({
   const messagesRef = useRef<Message[]>([]);
 
   const meta = chan(conversation.channel);
-  const Icon = meta.icon;
   // Se calcula una vez al abrir el hilo (el servidor revalida al enviar).
   const [waExpired] = useState(
     () =>
@@ -999,20 +1100,18 @@ function Thread({
     // Al cambiar de chat el hilo se remonta (key): entra con un fundido corto.
     <div className="tgg-thread-in flex min-h-0 flex-1 flex-col">
       {/* flex-wrap: en móvil los controles bajan a una segunda línea en vez de recortarse. */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 px-4 py-3">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 px-4 py-3 max-md:gap-x-2 max-md:bg-white max-md:px-2 max-md:pt-[max(0.5rem,env(safe-area-inset-top))] max-md:pb-2">
         <button
           type="button"
           onClick={onBack}
           aria-label="Volver"
-          className="rounded-md p-1 hover:bg-neutral-100 md:hidden"
+          className="rounded-full p-2 hover:bg-neutral-100 md:hidden"
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-5" />
         </button>
-        <span className="flex size-8 items-center justify-center rounded-full bg-neutral-100">
-          <Icon className={cn("size-4", meta.color)} />
-        </span>
+        <Avatar name={nameOf(conversation)} channel={conversation.channel} size="lg" />
         <div className="min-w-0 flex-1 basis-32">
-          <p className="truncate font-medium leading-tight">
+          <p className="truncate font-medium leading-tight max-md:text-[17px] max-md:font-semibold">
             {nameOf(conversation)}
           </p>
           <p className="flex items-center gap-1 text-xs text-neutral-500">
@@ -1028,6 +1127,17 @@ function Thread({
             )}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setActionsOpen((v) => !v)}
+          aria-expanded={actionsOpen}
+          aria-label="Más acciones del chat"
+          className="rounded-full p-2 hover:bg-neutral-100 md:hidden"
+        >
+          <MoreVertical className="size-5" />
+        </button>
+        {/* Celular: las acciones quedan plegadas detrás de «⋮»; en escritorio van en línea con el resto. */}
+        <div className={cn("w-full flex-wrap items-center gap-2 border-t border-neutral-100 px-2 pt-2 md:contents", actionsOpen ? "flex" : "hidden")}>
         <HandledBadge c={conversation} />
         <button
           type="button"
@@ -1159,6 +1269,7 @@ function Thread({
             <Trash2 className="size-4" aria-hidden="true" />
           </button>
         ) : null}
+        </div>
       </header>
 
       {closedNoticeVisible({ closed: closedNotice, botOn, assignedTo, sawBotOn }) ? (
@@ -1208,7 +1319,7 @@ function Thread({
           const el = e.currentTarget;
           stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
         }}
-        className="flex-1 space-y-2 overflow-y-auto p-4"
+        className="flex-1 space-y-2 overflow-y-auto p-4 max-md:space-y-1 max-md:bg-[#efeae2] max-md:px-3 max-md:py-2"
       >
         {loading ? (
           <ChatSkeleton />
@@ -1222,9 +1333,16 @@ function Thread({
             const chip = out ? m.reaction_in : m.reaction_out;
             // Solo animan los del final al abrir y los que llegan después; nunca se re-animan.
             const stagger = messageStagger(idx, initialCount);
+            const prev = messages[idx - 1];
+            const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
             return (
+              <Fragment key={m.id}>
+              {newDay ? (
+                <div className="flex justify-center py-2 md:hidden">
+                  <span className="rounded-lg bg-white/90 px-3 py-1 text-xs text-neutral-600 shadow-sm">{dayLabel(m.created_at)}</span>
+                </div>
+              ) : null}
               <div
-                key={m.id}
                 style={stagger === null ? undefined : staggerStyle(stagger)}
                 className={cn(
                   "flex",
@@ -1232,9 +1350,14 @@ function Thread({
                   stagger !== null && (out ? "tgg-bubble-in-out" : "tgg-bubble-in"),
                 )}
               >
-                <div className={cn("group/msg relative flex max-w-[75%] items-center gap-1", out ? "flex-row" : "flex-row-reverse")}>
+                <div className={cn("group/msg relative flex max-w-[75%] items-center gap-1 max-md:max-w-[85%]", out ? "flex-row" : "flex-row-reverse")}>
                 {!out && m.reactable ? (
-                  <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100">
+                  <div
+                    className={cn(
+                      "flex shrink-0 gap-0.5 transition-opacity md:opacity-0 md:focus-within:opacity-100 md:group-hover/msg:opacity-100",
+                      reactFor === m.id ? "max-md:opacity-100" : "max-md:hidden",
+                    )}
+                  >
                     {REACTION_CHOICES.map((e) => (
                       <button
                         key={e}
@@ -1253,9 +1376,10 @@ function Thread({
                   </div>
                 ) : null}
                 <div
+                  onClick={!out && m.reactable ? () => setReactFor((cur) => (cur === m.id ? null : m.id)) : undefined}
                   className={cn(
-                    "relative rounded-2xl px-3 py-2 text-sm",
-                    out ? "bg-neutral-900 text-white" : "bg-neutral-100",
+                    "relative rounded-2xl px-3 py-2 text-sm max-md:rounded-lg max-md:px-2.5 max-md:py-1.5 max-md:text-[16px] max-md:text-neutral-900 max-md:shadow-sm",
+                    out ? "bg-neutral-900 text-white max-md:rounded-tr-none max-md:bg-[#d9fdd3]" : "bg-neutral-100 max-md:rounded-tl-none max-md:bg-white",
                     chip && "mb-2",
                   )}
                 >
@@ -1267,7 +1391,7 @@ function Thread({
                   <span
                     className={cn(
                       "mt-1 block text-right text-[10px]",
-                      out ? "text-white/70" : "text-neutral-500",
+                      out ? "text-white/70 max-md:text-neutral-500" : "text-neutral-500",
                     )}
                   >
                     {fmtTime.format(new Date(m.created_at))}
@@ -1286,6 +1410,7 @@ function Thread({
                 </div>
                 </div>
               </div>
+              </Fragment>
             );
           })
         )}
@@ -1305,7 +1430,7 @@ function Thread({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-2 border-t border-neutral-200 px-3 pt-2 text-xs text-neutral-500">
+      <div className="flex items-center gap-2 border-t border-neutral-200 px-3 pt-2 text-xs text-neutral-500 max-md:border-0 max-md:bg-[#f0f2f5] max-md:pb-0">
         <label htmlFor="signer">Firmar como</label>
         <input
           id="signer"
@@ -1316,7 +1441,7 @@ function Thread({
         />
         <span className="hidden sm:inline">Se antepone a tus mensajes: «{signer.trim() || "…"}: hola».</span>
       </div>
-      <div className="flex items-end gap-2 p-3">
+      <div className="flex items-end gap-2 p-3 max-md:bg-[#f0f2f5] max-md:px-2 max-md:pt-1.5 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1329,14 +1454,14 @@ function Thread({
           rows={1}
           placeholder={waExpired ? "Requiere plantilla" : "Escribí una respuesta"}
           disabled={waExpired || sending}
-          className="max-h-32 min-h-10 flex-1 resize-none rounded-md border border-neutral-200 px-3 py-2 text-sm disabled:bg-neutral-50"
+          className="max-h-32 min-h-10 flex-1 resize-none rounded-md border border-neutral-200 px-3 py-2 text-sm disabled:bg-neutral-50 max-md:rounded-3xl max-md:border-0 max-md:bg-white max-md:px-4 max-md:py-2.5 max-md:text-[16px]"
         />
         <button
           type="button"
           onClick={send}
           disabled={waExpired || sending || !text.trim()}
           aria-label="Enviar"
-          className="flex size-10 items-center justify-center rounded-md bg-neutral-900 text-white disabled:opacity-40"
+          className="flex size-10 items-center justify-center rounded-md bg-neutral-900 text-white disabled:opacity-40 max-md:size-11 max-md:rounded-full max-md:bg-emerald-600"
         >
           {sending ? (
             <Loader2 className="size-4 animate-spin" />

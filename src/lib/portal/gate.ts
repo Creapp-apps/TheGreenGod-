@@ -18,7 +18,7 @@ export const PORTAL_COOKIE = "tgg_ingreso";
 export const PORTAL_NAME_COOKIE = "tgg_ingreso_nombre";
 
 // Rutas que la compuerta nunca bloquea: el portal mismo, el panel y la cuenta, la API y las páginas legales.
-const EXEMPT = ["/admin", "/plataforma", "/login", "/recuperar", "/invitacion", "/acceso-denegado", "/api", "/privacidad", "/terminos", "/eliminar-datos"];
+const EXEMPT = ["/admin", "/plataforma", "/login", "/recuperar", "/invitacion", "/acceso-denegado", "/api", "/privacidad", "/terminos", "/eliminar-datos", "/manifest.webmanifest"];
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 export function hashToken(token: string): string {

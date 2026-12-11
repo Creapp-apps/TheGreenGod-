@@ -204,5 +204,5 @@ export const config = {
   // y los estáticos de Next. No se excluye "todo lo que tenga extensión": una ruta dinámica como /guias/[slug] o
   // /asociarme/firmar/[token] también matchea `/guias/x.png` y, sin pasar por el proxy, renderizaría sin Host ni firma.
   // Los Server Actions de cualquier ruta pasan.
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$|landing/|miong/).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$|sw\\.js$|offline\\.html$|landing/|miong/).*)"],
 };

@@ -42,6 +42,8 @@ const nextConfig: NextConfig = {
     // Panel de plataforma (superadmin, spec §21 P3): no se indexa ni se guarda en caché.
     const platform = [...noLeak, { key: "X-Robots-Tag", value: "noindex, nofollow" }];
     return [
+      // El service worker no se guarda en caché (se actualiza apenas se publica) y puede controlar todo el sitio.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] },
       { source: "/recuperar", headers: noLeak },
       { source: "/invitacion/:token*", headers: noLeak },
       { source: "/plataforma", headers: platform },
