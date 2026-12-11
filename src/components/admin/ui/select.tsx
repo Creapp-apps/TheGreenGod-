@@ -84,7 +84,7 @@ export function Select({
         <BaseSelect.Positioner
           sideOffset={6}
           alignItemWithTrigger={false}
-          className="z-[70] outline-none"
+          className="z-[90] outline-none"
         >
           <BaseSelect.Popup
             className={cn(
