@@ -121,7 +121,8 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
     }
   }
   if (sinCorrer > 0) console.error(`[instagram-sync] se cortó por tiempo: ${sinCorrer} conversación(es) sin respuesta del bot`);
-  await backfillIgNames(tenantId, creds);
+  // El relleno de nombres es una consulta por corrida: solo cuando hubo mensajes nuevos o cada ~10 min (no en cada tick vacío).
+  if (fresh.length > 0 || new Date(now).getMinutes() % 10 < 2) await backfillIgNames(tenantId, creds);
   return fresh.length;
 }
 

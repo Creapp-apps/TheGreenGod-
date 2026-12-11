@@ -6,11 +6,11 @@
     },
     {
       "path": "/api/cron/inactividad",
-      "schedule": "* * * * *"
+      "schedule": "*/2 * * * *"
     },
     {
       "path": "/api/cron/instagram-sync",
-      "schedule": "* * * * *"
+      "schedule": "*/2 * * * *"
     },
     {
       "path": "/api/cron/purga",

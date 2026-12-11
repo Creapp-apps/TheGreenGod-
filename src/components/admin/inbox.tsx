@@ -96,7 +96,7 @@ function chan(c: string) {
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Cada cuánto se buscan mensajes nuevos en el chat abierto (solo con la pestaña visible). */
-const MESSAGES_POLL_MS = 5_000;
+const MESSAGES_POLL_MS = 8_000;
 
 /** Huella del hilo: cambia con un mensaje nuevo o con una reacción de la persona. */
 const threadSignature = (m: Message[]): string => `${m.at(-1)?.id ?? ""}|${m.map((x) => x.reaction_in ?? "").join("")}`;
