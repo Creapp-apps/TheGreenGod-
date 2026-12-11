@@ -17,7 +17,9 @@ export async function sendToSub(sub: PushSub, payload: PushPayload): Promise<"ok
     return "error";
   }
   try {
-    const webpush = (await import("web-push")).default;
+    // web-push es CommonJS: según el empaquetado, la API llega en `default` o directo en el módulo.
+    const mod = await import("web-push");
+    const webpush = mod.default ?? (mod as unknown as typeof mod.default);
     webpush.setVapidDetails(process.env.VAPID_SUBJECT!, process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!, process.env.VAPID_PRIVATE_KEY!);
     await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 3600, timeout: 5000 });
     return "ok";
