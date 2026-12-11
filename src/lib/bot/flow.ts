@@ -52,6 +52,7 @@ const CONSULTAS_ROWS = (): OutRow[] => [
     title: COPY.consultas.temas[t],
   })),
   { id: OTRA_CONSULTA, title: COPY.consultas.otra },
+  { id: INICIO, title: COPY.consultas.inicio },
 ];
 
 const CONSULTA_BUTTONS: OutMessage["buttons"] = [
@@ -65,7 +66,7 @@ export function temaMessage(temaId: string, siteBase: string | null = null, faq:
   const n = consultaNode(temaId);
   if (!n) return BOT_FLOW.consulta_tema.message;
   // Lo cargado por la ONG (precios, cuota y dispensa) pisa el texto genérico del chat web.
-  const answer = (faq[temaId as "costo" | "cuota" | "catalogo"] ?? n.answer).join("\n\n");
+  const answer = (faq[temaId as "costo" | "cuota"] ?? n.answer).join("\n\n");
   // Se recorta solo la respuesta: la línea del enlace nunca se corta.
   // Sin base de la ONG no hay enlace (falla cerrado): nunca la URL de otra ONG.
   const link = n.action && siteBase ? `\n\n${n.action.label}: ${siteBase}${n.action.href}` : "";

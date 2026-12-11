@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLAN, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import {
-  catalogoAnswer, costoAnswer, cuotaAnswer, countMissingBotFaq, BOT_FAQ_EXTRA_LIMITS, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, parseBotFaq, parseBotFaqExtra, validateBotFaqExtra, type DoctorRow,
+  costoAnswer, cuotaAnswer, countMissingBotFaq, BOT_FAQ_EXTRA_LIMITS, DOCTOR_PUBLIC_COLUMNS, EMPTY_BOT_FAQ, parseBotFaq, parseBotFaqExtra, validateBotFaqExtra, type DoctorRow,
 } from "./faq-config";
 
 const doc = (o: Partial<DoctorRow> = {}): DoctorRow => ({
@@ -165,23 +165,5 @@ describe("validateBotFaqExtra", () => {
   });
   it("entrada que no es lista => vacío", () => {
     expect(validateBotFaqExtra("x")).toEqual({ items: [], fieldErrors: {} });
-  });
-});
-
-describe("catalogoAnswer", () => {
-  const row = { name: "Cepa A", type: "sativa", thc_pct: 18, thc_pct_max: 25, cbd_pct: 1, cbd_pct_max: null, unavailable: false };
-  it("sin genéticas: undefined (queda el texto genérico)", () => {
-    expect(catalogoAnswer([])).toBeUndefined();
-  });
-  it("lista tipo, THC/CBD y marca las no disponibles", () => {
-    const out = catalogoAnswer([row, { ...row, name: "Cepa B", unavailable: true }])!.join("\n\n");
-    expect(out).toContain("• Cepa A (Sativa · THC 18%–25% · CBD 1%)");
-    expect(out).toContain("• Cepa B (Sativa · THC 18%–25% · CBD 1%) — No disponible temporalmente");
-  });
-  it("corta la lista y avisa cuántas faltan", () => {
-    const many = Array.from({ length: 40 }, (_, i) => ({ ...row, name: `Genética número ${i}` }));
-    const out = catalogoAnswer(many)!;
-    expect(out[1].length).toBeLessThanOrEqual(700);
-    expect(out.at(-1)).toMatch(/^Y \d+ más/);
   });
 });

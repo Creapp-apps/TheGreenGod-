@@ -259,7 +259,7 @@ describe("isMidFlow", () => {
 
 describe("consultas", () => {
   const opt = (optionId: string) => ({ kind: "option", optionId }) as const;
-  const TEMAS = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos", "cultivo", "catalogo"];
+  const TEMAS = ["asociarme", "reprocann", "costo", "tiempo", "turno", "datos", "cultivo", "catalogo"];
 
   test("estados declarados y no a medias", () => {
     for (const st of ["consultas", "consulta_tema"] as const) {
@@ -268,12 +268,12 @@ describe("consultas", () => {
     }
   });
 
-  test("la lista tiene 10 filas: 9 temas y Otra consulta (sin Inicio: WhatsApp admite 10)", () => {
+  test("la lista tiene 10 filas: 8 temas, Otra consulta e Inicio (WhatsApp admite 10)", () => {
     const rows = nodeMessage("consultas", "whatsapp").list!.rows;
-    expect(rows.map((r) => r.id)).toEqual([...TEMAS.map((t) => `tema:${t}`), "otra_consulta"]);
+    expect(rows.map((r) => r.id)).toEqual([...TEMAS.map((t) => `tema:${t}`), "otra_consulta", "inicio"]);
     expect(rows.map((r) => r.title)).toEqual([
-      "¿Cómo me asocio?", "¿Qué es el REPROCANN?", "¿Cuánto cuesta?", "Cuota mensual y dispensa", "¿Cuánto demora?", "¿Cómo pido turno?",
-      "Mis datos y privacidad", "¿Puedo autocultivar?", "Catálogo", "✍️ Otra consulta",
+      "¿Cómo me asocio?", "¿Qué es el REPROCANN?", "¿Cuánto cuesta?", "¿Cuánto demora?", "¿Cómo pido turno?",
+      "Mis datos y privacidad", "¿Puedo autocultivar?", "Catálogo", "✍️ Otra consulta", "🏠 Volver al inicio",
     ]);
   });
 
@@ -321,9 +321,11 @@ describe("consultas", () => {
 
   test("mas_temas vuelve a la lista; inicio vuelve a la bienvenida", () => {
     expect(advance(s("consulta_tema"), opt("mas_temas"), ctx).out).toEqual([nodeMessage("consultas", "whatsapp")]);
-    const o = advance(s("consulta_tema"), opt("inicio"), ctx);
-    expect(o.session.state).toBe("menu");
-    expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
+    for (const st of ["consultas", "consulta_tema"] as const) {
+      const o = advance(s(st), opt("inicio"), ctx);
+      expect(o.session.state).toBe("menu");
+      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
+    }
   });
 
   test("otra_consulta deriva con el copy de consultas desde la lista y desde un tema", () => {

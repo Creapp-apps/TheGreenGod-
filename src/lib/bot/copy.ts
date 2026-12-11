@@ -26,7 +26,6 @@ export const COPY = {
       asociarme: "¿Cómo me asocio?",
       reprocann: "¿Qué es el REPROCANN?",
       costo: "¿Cuánto cuesta?",
-      cuota: "Cuota mensual y dispensa",
       tiempo: "¿Cuánto demora?",
       turno: "¿Cómo pido turno?",
       datos: "Mis datos y privacidad",

@@ -1001,10 +1001,11 @@ describe("consultas: flujo del paciente", () => {
     expect(sentText()).toContain("Consulta médica: $70.000");
   });
 
-  test("Cuota mensual y dispensa: responde el texto cargado en Ajustes con {{cuota}} reemplazado", async () => {
+  test("Cuota y dispensa (por texto, ya sin fila en la lista): responde el texto cargado en Ajustes con {{cuota}} reemplazado", async () => {
     enConsultas();
     db.tables.business_settings = [{ key: "bot_faq", value: { cuota: "$40.000", dispensa: "La cuota mensual es de {{cuota}} y corresponde a una dispensa mínima de 10 gramos." } }];
-    await runBot(TID, "c1", null, "tema:cuota");
+    classifyReply.mockResolvedValue({ kind: "topic", topic: "cuota" });
+    await runBot(TID, "c1", "¿cómo funciona la cuota mensual y la dispensa?");
     expect(sentText()).toContain("La cuota mensual es de $40.000 y corresponde a una dispensa mínima de 10 gramos.");
   });
 
@@ -1067,7 +1068,7 @@ describe("consultas: flujo del paciente", () => {
 
   test("texto libre en la lista pasa por el NLU acotado con las filas como opciones", async () => {
     seedConv({ bot_state: session({ state: "consultas" }) });
-    classifyReply.mockResolvedValue({ kind: "option", optionId: "tema:cuota" });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "tema:costo" });
     await runBot(TID, "c1", "como funciona la cuota");
     expect(classifyReply.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toContain("tema:costo");
     expect(botState().state).toBe("consulta_tema");
