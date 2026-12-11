@@ -115,14 +115,14 @@ isOneToOne: false
                   ]
                 },"asociacion_borradores": {
                   Row: {
-                    "conversation_id": string,"created_at": string,"data": NonNullable<Json>,"expires_at": string | null,"id": string,"links_issued": number,"links_window_start": string | null,"tenant_id": string,"token_hash": string | null,"used_at": string | null
+                    "code_attempts": number,"code_hash": string | null,"conversation_id": string,"created_at": string,"data": NonNullable<Json>,"expires_at": string | null,"id": string,"links_issued": number,"links_window_start": string | null,"tenant_id": string,"token_hash": string | null,"used_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "conversation_id": string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"tenant_id"?: string,"token_hash"?: string | null,"used_at"?: string | null
+                    "code_attempts"?: number,"code_hash"?: string | null,"conversation_id": string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"tenant_id"?: string,"token_hash"?: string | null,"used_at"?: string | null
                   }
                   Update: {
-                    "conversation_id"?: string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"tenant_id"?: string,"token_hash"?: string | null,"used_at"?: string | null
+                    "code_attempts"?: number,"code_hash"?: string | null,"conversation_id"?: string,"created_at"?: string,"data"?: NonNullable<Json>,"expires_at"?: string | null,"id"?: string,"links_issued"?: number,"links_window_start"?: string | null,"tenant_id"?: string,"token_hash"?: string | null,"used_at"?: string | null
                   }
                   Relationships: [
                     {

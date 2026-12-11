@@ -272,7 +272,9 @@ export function Inbox({
     for (const i of items) if (i.kind === "conversation") m.set(i.id, semaforo(i, nowTick));
     return m;
   }, [items, nowTick]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const chatParam = useSearchParams().get("chat");
+  // «?chat=<id>»: abre esa conversación al entrar (enlace «Ver chat» de Incorporación).
+  const [selectedId, setSelectedId] = useState<string | null>(chatParam);
   // Celular: los filtros avanzados (estado, asignado, clasificación) quedan plegados detrás del botón «Filtros».
   const [filtersOpen, setFiltersOpen] = useState(false);
   const mobileActive: MobileFilterKey = sem ?? (onlyUnread ? "unread" : onlyStarred ? "starred" : onlyPending ? "pending" : tab);

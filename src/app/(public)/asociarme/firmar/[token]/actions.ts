@@ -7,7 +7,7 @@ import { rateLimit } from "@/lib/publico/rate-limit";
 import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schemas";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
-import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft } from "@/lib/asociacion/borrador";
+import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, verifyAccessCode } from "@/lib/asociacion/borrador";
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
@@ -24,17 +24,34 @@ function toDatos(data: Record<string, string>): AsociacionDatosInput | null {
   return datos;
 }
 
-async function draftToDatos(db: Db, token: string) {
-  const draft = await loadDraftByToken(db, token);
+async function draftToDatos(db: Db, token: string, code?: string) {
+  const draft = await loadDraftByToken(db, token, new Date(), code);
   if (!draft) return null;
   const datos = toDatos(draft.data);
   return datos ? { conversationId: draft.conversationId, datos } : "invalid";
 }
 
-export async function previewByToken(token: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
+/** ¿El link sirve y pide código de ingreso? No muestra la declaración ni datos de la persona. */
+export async function tokenStatus(token: string): Promise<{ ok: boolean; needsCode: boolean }> {
+  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false, needsCode: false };
+  const a = await tokenAccess(await requestTenantDb(), token);
+  return { ok: a.valid, needsCode: a.needsCode };
+}
+
+/** Valida el código de ingreso (5 errores anulan el link) y devuelve la declaración para firmar. */
+export async function unlockByToken(token: string, code: string): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: "codigo_incorrecto" | "bloqueado" }> {
+  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false, error: "bloqueado" };
+  const db = await requestTenantDb();
+  const v = await verifyAccessCode(db, token, typeof code === "string" ? code.trim() : "");
+  if (v !== "ok") return { ok: false, error: v === "incorrecto" ? "codigo_incorrecto" : "bloqueado" };
+  const p = await previewByToken(token, code.trim());
+  return p.ok ? p : { ok: false, error: "bloqueado" };
+}
+
+export async function previewByToken(token: string, code?: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
   if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
   const db = await requestTenantDb();
-  const r = await draftToDatos(db, token);
+  const r = await draftToDatos(db, token, code);
   if (!r || r === "invalid") return { ok: false };
   const built = buildDeclaracionJurada(toPatient(r.datos), await loadOrg(db), new Date());
   if (!built.ok) {
@@ -44,7 +61,7 @@ export async function previewByToken(token: string): Promise<{ ok: true; doc: Dj
   return { ok: true, doc: built.doc };
 }
 
-export async function submitByToken(token: string, firma: string): Promise<{ ok: boolean; error?: string }> {
+export async function submitByToken(token: string, firma: string, code?: string): Promise<{ ok: boolean; error?: string }> {
   if (await rateLimit("asociacion_firma", await clientIpHash(), null)) {
     return { ok: false, error: "demasiados_intentos" };
   }
@@ -53,7 +70,7 @@ export async function submitByToken(token: string, firma: string): Promise<{ ok:
   if (!f.success) return { ok: false, error: "datos_invalidos" };
 
   const db = await requestTenantDb();
-  const claim = await claimDraft(db, token);
+  const claim = await claimDraft(db, token, new Date(), code);
   if (!claim) return { ok: false };
 
   const datos = toDatos(claim.data);

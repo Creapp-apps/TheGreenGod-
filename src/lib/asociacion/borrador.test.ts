@@ -9,6 +9,8 @@ import {
   claimDraft,
   releaseDraft,
   findExistingApplicant,
+  tokenAccess,
+  verifyAccessCode,
 } from "./borrador";
 
 type Row = Record<string, unknown>;
@@ -223,5 +225,54 @@ describe("claimDraft / releaseDraft", () => {
     await claimDraft(db, token, min(T0, 5));
     await releaseDraft(db, "c1");
     expect(await claimDraft(db, token, min(T0, 6))).not.toBeNull();
+  });
+});
+
+describe("código de ingreso", () => {
+  const nuevo = async () => {
+    const { db, tables } = fakeDb();
+    await saveDraftField(db, "c1", "nombre", "Ana");
+    const r = await createSigningToken(db, "c1", T0, { withCode: true });
+    if (!r.ok || !r.code) throw new Error("x");
+    return { db, tables, token: r.token, code: r.code };
+  };
+
+  it("genera 6 dígitos y guarda solo el hash", async () => {
+    const { tables, code, token } = await nuevo();
+    expect(code).toMatch(/^\d{6}$/);
+    expect(JSON.stringify(tables.asociacion_borradores[0])).not.toContain(code);
+    expect(JSON.stringify(tables.asociacion_borradores[0])).not.toContain(token);
+  });
+
+  it("sin pedir código, el link no lo necesita", async () => {
+    const { db } = fakeDb();
+    const r = await createSigningToken(db, "c1", T0);
+    if (!r.ok) throw new Error("x");
+    expect(r.code).toBeUndefined();
+    expect(await tokenAccess(db, r.token, min(T0, 1))).toEqual({ valid: true, needsCode: false });
+  });
+
+  it("el borrador solo se carga y se reclama con el código correcto", async () => {
+    const { db, token, code } = await nuevo();
+    expect(await tokenAccess(db, token, min(T0, 1))).toEqual({ valid: true, needsCode: true });
+    expect(await loadDraftByToken(db, token, min(T0, 1))).toBeNull();
+    expect(await loadDraftByToken(db, token, min(T0, 1), "000000")).toBeNull();
+    expect(await claimDraft(db, token, min(T0, 1), "000000")).toBeNull();
+    expect(await loadDraftByToken(db, token, min(T0, 1), code)).toEqual({ conversationId: "c1", data: { nombre: "Ana" } });
+    expect(await claimDraft(db, token, min(T0, 1), code)).not.toBeNull();
+    expect(await claimDraft(db, token, min(T0, 2), code)).toBeNull(); // un solo uso
+  });
+
+  it("5 códigos incorrectos anulan el link", async () => {
+    const { db, token, code } = await nuevo();
+    for (let i = 0; i < 4; i++) expect(await verifyAccessCode(db, token, "000000", min(T0, 1))).toBe("incorrecto");
+    expect(await verifyAccessCode(db, token, "000000", min(T0, 1))).toBe("bloqueado");
+    expect(await verifyAccessCode(db, token, code, min(T0, 2))).toBe("bloqueado");
+    expect(await tokenAccess(db, token, min(T0, 2))).toEqual({ valid: false, needsCode: false });
+  });
+
+  it("el código correcto deja pasar", async () => {
+    const { db, token, code } = await nuevo();
+    expect(await verifyAccessCode(db, token, code, min(T0, 1))).toBe("ok");
   });
 });

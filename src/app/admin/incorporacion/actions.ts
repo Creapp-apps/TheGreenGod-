@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { resolveContactId } from "@/lib/socios/contacts";
+import { createSigningToken, readDraft } from "@/lib/asociacion/borrador";
+import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
+import { buildDeclaracionJurada } from "@/lib/asociacion/declaracion-jurada";
+import { djMensaje } from "@/lib/asociacion/dj-mensaje";
+import { loadOrg, toPatient } from "@/lib/asociacion/submit";
+import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { CHANNEL_SOURCE, CHANNELS, type Channel } from "@/lib/meta/types";
 import { INCORPORACION_PLAN_KEY, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { countOverdue } from "@/lib/incorporacion/overdue";
@@ -253,6 +259,41 @@ export async function sendConversationToOnboarding(conversationId: string): Prom
     return { ok: false, error: "error" };
   }
   return sendToOnboarding(leadId);
+}
+
+export type DjLinkResult =
+  | { ok: true; url: string; code: string; expiresAt: string; mensaje: string }
+  | { ok: false; error: "conversacion_inexistente" | "datos_incompletos" | "dj_no_disponible" | "demasiados_links" | "sin_enlace" | "error"; faltan?: string[] };
+
+/**
+ * «Generar Declaración Jurada»: link privado, de un solo uso y con código de ingreso de 6 dígitos para que la persona firme online
+ * (misma firma que el link del bot). El código se muestra una sola vez: en la base queda su hash. Cada link nuevo anula el anterior.
+ */
+export async function generateDeclaracionJurada(conversationId: string): Promise<DjLinkResult> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(conversationId)) return { ok: false, error: "conversacion_inexistente" };
+  const db = getTenantDb(tenantId);
+  const { data: conv } = await db.from("conversations").select("id,channel").eq("id", conversationId).maybeSingle();
+  if (!conv) return { ok: false, error: "conversacion_inexistente" };
+
+  const draft = await readDraft(db, conversationId);
+  const datos = draftToAsociacionDatos(draft);
+  if (!datos) {
+    const faltan = describeDraft(draft, (conv as { channel: string }).channel)
+      .filas.filter((f) => f.value === null && !NO_PEDIR.has(f.label))
+      .map((f) => f.label);
+    return { ok: false, error: "datos_incompletos", faltan };
+  }
+  // La declaración necesita razón social y CUIT de la ONG (Ajustes): se avisa ahora, no cuando la persona abre el link.
+  if (!buildDeclaracionJurada(toPatient(datos), await loadOrg(db), new Date()).ok) return { ok: false, error: "dj_no_disponible" };
+
+  const siteBase = await getTenantSiteBase(tenantId);
+  if (!siteBase) return { ok: false, error: "sin_enlace" };
+  const t = await createSigningToken(db, conversationId, new Date(), { withCode: true });
+  if (!t.ok) return { ok: false, error: "demasiados_links" };
+  if (!t.code) return { ok: false, error: "error" };
+  const url = `${siteBase}/asociarme/firmar/${t.token}`;
+  return { ok: true, url, code: t.code, expiresAt: t.expiresAt.toISOString(), mensaje: djMensaje({ nombre: datos.nombre, url, code: t.code, horas: 48 }) };
 }
 
 /** Columna en la que está un lead dentro de Incorporación (null si todavía no se envió). */

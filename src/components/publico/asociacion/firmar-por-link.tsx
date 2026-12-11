@@ -1,15 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { submitByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { AsociacionSuccess } from "./asociacion-success";
 import { FirmaStage } from "./firma-stage";
 
 // Firma de la declaración jurada desde el link que manda el asistente de WhatsApp.
-export function FirmarPorLink({ token, doc, chatUrl }: { token: string; doc: DjDocument; chatUrl: string | null }) {
-  const [open, setOpen] = useState(true);
+export function FirmarPorLink({
+  token,
+  doc: initialDoc,
+  needsCode,
+  chatUrl,
+}: {
+  token: string;
+  doc: DjDocument | null;
+  needsCode: boolean;
+  chatUrl: string | null;
+}) {
+  // Con código de ingreso (link generado por el equipo): la declaración recién se muestra al validarlo.
+  const [doc, setDoc] = useState<DjDocument | null>(initialDoc);
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const [open, setOpen] = useState(!needsCode);
   const [done, setDone] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +34,7 @@ export function FirmarPorLink({ token, doc, chatUrl }: { token: string; doc: DjD
     setSigning(true);
     setError(null);
     try {
-      const res = await submitByToken(token, firma);
+      const res = await submitByToken(token, firma, needsCode ? code : undefined);
       if (res.ok) setDone(true);
       else if (res.error) setError(leadErrorMessage(res.error));
       else setExpired(true);
@@ -27,6 +42,24 @@ export function FirmarPorLink({ token, doc, chatUrl }: { token: string; doc: DjD
       setError(leadErrorMessage("error"));
     } finally {
       setSigning(false);
+    }
+  }
+
+  async function unlock(e: React.FormEvent) {
+    e.preventDefault();
+    setUnlocking(true);
+    setCodeError(null);
+    try {
+      const r = await unlockByToken(token, code);
+      if (r.ok) {
+        setDoc(r.doc);
+        setOpen(true);
+      } else if (r.error === "bloqueado") setExpired(true);
+      else setCodeError("El código no es correcto. Revisalo e intentá de nuevo.");
+    } catch {
+      setCodeError("No pudimos validar el código. Probá de nuevo en un momento.");
+    } finally {
+      setUnlocking(false);
     }
   }
 
@@ -46,6 +79,33 @@ export function FirmarPorLink({ token, doc, chatUrl }: { token: string; doc: DjD
       </p>
     );
   }
+  if (needsCode && !doc) {
+    return (
+      <form onSubmit={unlock} className="mx-auto max-w-sm text-center">
+        <p className="text-pub-on-night-dim">Este enlace es personal y privado. Ingresá el código de 6 dígitos que te enviamos para ver tu declaración jurada.</p>
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          aria-label="Código de ingreso"
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          className="mt-6 w-full rounded-xl border border-pub-line-dark bg-pub-night px-4 py-3 text-center font-mono text-2xl tracking-[.5em] text-pub-on-night outline-none focus:border-pub-lime"
+          placeholder="••••••"
+        />
+        {codeError && <p role="alert" className="mt-3 text-sm text-red-300">{codeError}</p>}
+        <button
+          type="submit"
+          disabled={code.length !== 6 || unlocking}
+          className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 disabled:opacity-50"
+        >
+          {unlocking ? "Validando…" : "Ingresar"}
+        </button>
+        <p className="mt-4 text-xs text-pub-on-night-dim">Con 5 intentos incorrectos el enlace se anula.</p>
+      </form>
+    );
+  }
+
   return (
     <div className="text-center">
       <p className="mb-6 text-pub-on-night-dim">Leé la declaración jurada, firmá y enviá tu solicitud.</p>
@@ -56,7 +116,7 @@ export function FirmarPorLink({ token, doc, chatUrl }: { token: string; doc: DjD
       >
         Leer y firmar
       </button>
-      {open && (
+      {open && doc && (
         <FirmaStage doc={doc} submitting={signing} error={error} onBack={() => setOpen(false)} onConfirm={onSign} />
       )}
     </div>
