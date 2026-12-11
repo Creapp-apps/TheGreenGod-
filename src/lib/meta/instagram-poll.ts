@@ -24,6 +24,12 @@ export type IgApiMessage = {
   message?: string;
   /** Adjuntos (fotos, audios, videos, archivos): sin pedirlos, Meta devuelve el mensaje vacío y se perdía el archivo. */
   attachments?: { data?: IgApiAttachment[] };
+  /** Publicaciones/reels compartidos por chat: no vienen como adjunto sino en `shares`. */
+  shares?: { data?: { link?: string; name?: string }[] };
+  /** Menciones y respuestas a historias. */
+  story?: { mention?: { link?: string; cdn_url?: string }; reply_to?: { link?: string; cdn_url?: string } };
+  /** Mensaje que la API no puede mostrar (algunos stickers, notas, etc.). */
+  is_unsupported?: boolean;
 };
 
 export type IgApiAttachment = {
@@ -42,6 +48,8 @@ export function pickAttachment(m: IgApiMessage): { type: string; payload?: { url
   if (image) return { type: "image", payload: { url: image } };
   if (video) return { type: "video", payload: { url: video } };
   if (file) return { type: /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(file) ? "audio" : "file", payload: { url: file } };
+  const story = m.story?.mention?.cdn_url ?? m.story?.reply_to?.cdn_url;
+  if (story) return { type: /\.(mp4|mov)(\?|$)/i.test(story) ? "video" : "image", payload: { url: story } };
   return { type: "adjunto" };
 }
 
@@ -65,6 +73,16 @@ export function pickInbound(
     .sort((a, b) => parseGraphTime(a.created_time) - parseGraphTime(b.created_time));
 }
 
+/** Texto visible del mensaje: lo escrito, o el enlace de lo que compartió (una publicación no es un archivo), o el aviso de «no compatible». */
+export function textOf(m: IgApiMessage): string | null {
+  if (m.message) return m.message;
+  const share = m.shares?.data?.[0]?.link;
+  if (share) return `Compartió una publicación de Instagram: ${share}`;
+  const hasFile = pickAttachment(m).payload?.url;
+  if (m.is_unsupported && !hasFile) return "Mensaje que Instagram no deja ver desde acá: abrilo en la app de Instagram.";
+  return null;
+}
+
 export function toWebhookPayload(selfId: string, m: IgApiMessage) {
   return {
     object: "instagram",
@@ -77,7 +95,7 @@ export function toWebhookPayload(selfId: string, m: IgApiMessage) {
             recipient: { id: selfId },
             timestamp: parseGraphTime(m.created_time),
             // Sin texto: llega como adjunto genérico (la bandeja muestra «[adjunto]»), igual que un adjunto del webhook.
-            message: m.message ? { mid: m.id, text: m.message } : { mid: m.id, attachments: [pickAttachment(m)] },
+            message: textOf(m) ? { mid: m.id, text: textOf(m) } : { mid: m.id, attachments: [pickAttachment(m)] },
           },
         ],
       },
@@ -102,9 +120,13 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
     const r = await fetch(url, { headers: { Authorization: `Bearer ${creds.graphToken}` }, signal });
     return { res: r, json: (await r.json().catch(() => ({}))) as ConversationsResponse };
   };
-  let { res, json } = await request("id,created_time,from,message,attachments{image_data,video_data,file_url,name}");
+  let { res, json } = await request("id,created_time,from,message,is_unsupported,shares{link,name},story{mention{link,cdn_url},reply_to{link,cdn_url}},attachments{image_data,video_data,file_url,name}");
   if (!res.ok) {
-    // Si Meta rechaza el pedido de adjuntos (campo no disponible), se sigue con el texto como antes en vez de cortar todo el respaldo.
+    // Si Meta rechaza algún campo, se baja de a un escalón (adjuntos, después solo texto) en vez de cortar todo el respaldo.
+    console.error("[instagram-sync] pedido completo rechazado: se reintenta con adjuntos");
+    ({ res, json } = await request("id,created_time,from,message,attachments{image_data,video_data,file_url,name}"));
+  }
+  if (!res.ok) {
     console.error("[instagram-sync] pedido con adjuntos rechazado: se reintenta solo con texto");
     ({ res, json } = await request("id,created_time,from,message"));
   }
@@ -127,6 +149,11 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
   const topeConversaciones = convs.length >= POLL_CONVERSATIONS;
   if (fresh.length > 0 || topeConversaciones) {
     const sinTexto = fresh.filter((m) => !m.message).length;
+    // Adjuntos que siguen sin archivo ni texto: solo los NOMBRES de los campos que mandó Meta (nunca contenido), para saber qué es.
+    for (const m of fresh.filter((x) => !textOf(x) && !pickAttachment(x).payload?.url)) {
+      const a = m.attachments?.data?.[0];
+      console.log(`[instagram-sync] adjunto sin archivo: campos=${Object.keys(m).join(",")} adjunto=${a ? Object.keys(a).join(",") : "ninguno"}`);
+    }
     console.log(
       `[instagram-sync] conversaciones: ${convs.length}${topeConversaciones ? " (tope: puede haber más)" : ""}, mensajes: ${all.length}, entrantes en ventana: ${fresh.length}, nuevos: ${deferred.length}, sin texto: ${sinTexto}`,
     );

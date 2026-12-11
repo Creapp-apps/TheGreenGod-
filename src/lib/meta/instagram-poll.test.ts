@@ -119,10 +119,11 @@ describe("pollInstagram: un solo run del bot por conversación", () => {
     const url = String(vi.mocked(fetch).mock.calls[0][0]);
     expect(url).toContain("limit=30");
     expect(decodeURIComponent(url)).toContain("messages.limit(10)");
-    expect(log).toHaveBeenCalledTimes(1);
-    const line = String(log.mock.calls[0][0]);
-    expect(line).toBe("[instagram-sync] conversaciones: 1, mensajes: 2, entrantes en ventana: 2, nuevos: 2, sin texto: 1");
-    expect(line).not.toContain("secreto");
+    const lines = log.mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain("[instagram-sync] conversaciones: 1, mensajes: 2, entrantes en ventana: 2, nuevos: 2, sin texto: 1");
+    // El adjunto sin archivo deja una línea con solo NOMBRES de campos para diagnosticar qué es.
+    expect(lines.some((l) => l.startsWith("[instagram-sync] adjunto sin archivo: campos="))).toBe(true);
+    expect(lines.join("\n")).not.toContain("secreto");
     log.mockRestore();
   });
 
@@ -141,5 +142,21 @@ describe("pollInstagram: un solo run del bot por conversación", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: [{ messages: { data: [msg("a1", "1", nowIso(1))] } }] }) })));
     await poll("t1", CREDS, Date.now(), ac.signal);
     expect(maybeRunBot).not.toHaveBeenCalled();
+  });
+});
+
+describe("publicaciones compartidas e historias", () => {
+  const base = { id: "m9", from: { id: "99" }, created_time: "2026-12-02T00:04:00+0000" };
+  it("una publicación compartida llega como texto con su enlace", () => {
+    const p = toWebhookPayload(SELF, { ...base, shares: { data: [{ link: "https://www.instagram.com/p/abc/" }] } });
+    expect(p.entry[0].messaging[0].message).toEqual({ mid: "m9", text: "Compartió una publicación de Instagram: https://www.instagram.com/p/abc/" });
+  });
+  it("una mención de historia con archivo llega como imagen", () => {
+    const p = toWebhookPayload(SELF, { ...base, story: { mention: { cdn_url: "https://cdn.example/s.jpg" } } });
+    expect(p.entry[0].messaging[0].message).toEqual({ mid: "m9", attachments: [{ type: "image", payload: { url: "https://cdn.example/s.jpg" } }] });
+  });
+  it("mensaje no compatible: aviso en vez de «no se guardó el archivo»", () => {
+    const p = toWebhookPayload(SELF, { ...base, is_unsupported: true });
+    expect(p.entry[0].messaging[0].message).toMatchObject({ text: expect.stringContaining("abrilo en la app de Instagram") });
   });
 });
