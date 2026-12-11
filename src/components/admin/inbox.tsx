@@ -279,6 +279,8 @@ export function Inbox({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const mobileActive: MobileFilterKey = sem ?? (onlyUnread ? "unread" : onlyStarred ? "starred" : onlyPending ? "pending" : tab);
   function pickMobileFilter(k: MobileFilterKey) {
+    // Filtros exclusivos (celular y escritorio): elegir uno reemplaza al anterior; volver a tocar el activo vuelve a «Todos».
+    if (k === mobileActive && k !== "todos") k = "todos";
     setTab(k === "instagram" || k === "whatsapp" || k === "web" ? k : "todos");
     setOnlyUnread(k === "unread");
     setOnlyStarred(k === "starred");
@@ -441,13 +443,13 @@ export function Inbox({
                 className="flex flex-wrap gap-1 border-b border-neutral-200 p-2 max-md:hidden"
               >
                 {TABS.map((f) => {
-                  const active = tab === f;
+                  const active = mobileActive === f;
                   return (
                     <motion.button
                       key={f}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setTab(f)}
+                      onClick={() => pickMobileFilter(f)}
                       whileTap={PRESS}
                       className={cn(
                         TAB_BASE,
@@ -470,12 +472,12 @@ export function Inbox({
                   );
                 })}
                 <ToggleChip
-                  pressed={onlyPending}
-                  onToggle={() => setOnlyPending((v) => !v)}
+                  pressed={mobileActive === "pending"}
+                  onToggle={() => pickMobileFilter("pending")}
                   pillClass="bg-amber-600"
                   className={cn(
                     "ml-auto",
-                    onlyPending
+                    mobileActive === "pending"
                       ? "text-white"
                       : pending > 0
                         ? "bg-amber-100 text-amber-900 hover:bg-amber-200/70"
@@ -485,11 +487,11 @@ export function Inbox({
                   Pendientes{pending > 0 ? ` (${pending})` : ""}
                 </ToggleChip>
                 <ToggleChip
-                  pressed={onlyStarred}
-                  onToggle={() => setOnlyStarred((v) => !v)}
+                  pressed={mobileActive === "starred"}
+                  onToggle={() => pickMobileFilter("starred")}
                   pillClass="bg-yellow-600"
                   className={cn(
-                    onlyStarred
+                    mobileActive === "starred"
                       ? "text-white"
                       : starredCount > 0
                         ? "bg-yellow-100 text-yellow-900 hover:bg-yellow-200/70"
@@ -502,10 +504,10 @@ export function Inbox({
                   </span>
                 </ToggleChip>
                 <ToggleChip
-                  pressed={onlyUnread}
-                  onToggle={() => setOnlyUnread((v) => !v)}
+                  pressed={mobileActive === "unread"}
+                  onToggle={() => pickMobileFilter("unread")}
                   pillClass="bg-neutral-900"
-                  className={onlyUnread ? "text-white" : "text-neutral-600 hover:bg-neutral-100"}
+                  className={mobileActive === "unread" ? "text-white" : "text-neutral-600 hover:bg-neutral-100"}
                 >
                   Sin leer
                 </ToggleChip>
@@ -519,7 +521,7 @@ export function Inbox({
                   type="button"
                   aria-pressed={sem === c}
                   title={SEMAFORO_LABEL[c]}
-                  onClick={() => setSem((cur) => (cur === c ? null : c))}
+                  onClick={() => pickMobileFilter(c)}
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-colors",
                     sem === c ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-700 hover:bg-neutral-100",
