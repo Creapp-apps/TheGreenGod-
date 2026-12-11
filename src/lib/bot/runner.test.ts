@@ -551,72 +551,6 @@ describe("pasos de texto libre", () => {
     expect(botState().state).toBe("a_localidad");
   });
 
-  test("el diagnóstico se omite del historial: messages y preview, el borrador conserva el real", async () => {
-    const DIAG = "Fibromialgia con dolor crónico lumbar";
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    seedConv({
-      bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }),
-      last_message_preview: DIAG,
-    });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
-    db.tables.messages = [
-      { id: "m0", conversation_id: "c1", external_id: "w0", text: "Av. Siempreviva 742" },
-      { id: "m1", conversation_id: "c1", external_id: "w1", text: DIAG },
-    ];
-    sendMessage.mockResolvedValue({ ok: false, error: "caído" }); // aun si el envío falla
-    await runBot(TID, "c1", DIAG, null, {}, "w1");
-    expect(db.tables.messages.map((m) => m.text)).toEqual(["Av. Siempreviva 742", "[dato de salud omitido]"]);
-    expect(db.tables.conversations[0].last_message_preview).toBe("[dato de salud omitido]");
-    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
-    expect(JSON.stringify(err.mock.calls)).not.toContain("Fibromialgia");
-    err.mockRestore();
-  });
-
-  describe("diagnóstico fuera del historial aunque no se guarde borrador", () => {
-    const RED = "[dato de salud omitido]";
-    const seedDiag = (retries = 0) => {
-      seedConv({
-        bot_state: session({ state: "a_diagnostico", consent: true, retries, answers: { flujo: "asociacion" } }),
-        last_message_preview: "SECRETO",
-      });
-      db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
-      db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: "SECRETO" }];
-    };
-
-    test("respuesta de más de 600 caracteres: se omite y no hay borrador", async () => {
-      seedDiag();
-      await runBot(TID, "c1", "x".repeat(601), null, {}, "w1");
-      expect((db.tables[BORRADORES][0].data as Row).diagnostico).toBe("");
-      expect(db.tables.messages[0].text).toBe(RED);
-      expect(db.tables.conversations[0].last_message_preview).toBe(RED);
-    });
-
-    test("tercera inválida que deriva a una persona: también se omite", async () => {
-      seedDiag(2);
-      await runBot(TID, "c1", "x".repeat(601), null, {}, "w1");
-      expect(botState().state).not.toBe("a_diagnostico");
-      expect(db.tables.messages[0].text).toBe(RED);
-      expect(db.tables.conversations[0].last_message_preview).toBe(RED);
-    });
-
-    test("«persona» es un intent global: no se omite y deriva", async () => {
-      seedDiag();
-      await runBot(TID, "c1", "persona", null, {}, "w1");
-      expect(db.tables.messages[0].text).toBe("SECRETO");
-      expect(db.tables.conversations[0].handled_by).toBe("human");
-    });
-
-    test("si la omisión falla se loguea una línea genérica sin texto", async () => {
-      seedDiag();
-      db.failUpdate = "messages";
-      const err = vi.spyOn(console, "error").mockImplementation(() => {});
-      await runBot(TID, "c1", "x".repeat(601), null, {}, "w1");
-      expect(err).toHaveBeenCalledWith("[redaccion] no se pudo omitir un dato de salud del historial");
-      expect(JSON.stringify(err.mock.calls)).not.toContain("xxxx");
-      err.mockRestore();
-    });
-  });
-
   test("diagnóstico sin id de mensaje entrante: no lanza y el flujo sigue", async () => {
     seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
@@ -1705,20 +1639,6 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(conv().bot_nudged_at).toBeNull();
     });
 
-    test("diagnóstico con la sesión vencida (5 h): se redacta del historial y se reinicia igual", async () => {
-      const DIAG = "Fibromialgia con dolor crónico lumbar";
-      seedConv({
-        bot_state: session({ state: "a_diagnostico", consent: true, touchedAt: ago(5), answers: { flujo: "asociacion" } }),
-        last_message_preview: DIAG,
-      });
-      db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: DIAG }];
-      await runBot(TID, "c1", DIAG, null, deps(), "w1");
-      expect(db.tables.messages.map((m) => m.text)).toEqual(["[dato de salud omitido]"]);
-      expect(conv().last_message_preview).toBe("[dato de salud omitido]");
-      expect(sentMsgs()[0].body).toBe(COPY.sesionVencida);
-      expect(botState().state).toBe("menu");
-    });
-
     test("después de un cierre del cron (estado fin), «Hola» da la bienvenida y no «no entendimos»", async () => {
       seedConv({ bot_state: JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(0.1) }) });
       await runBot(TID, "c1", "Hola", null, deps());
@@ -1727,110 +1647,6 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(botState().state).toBe("menu");
     });
 
-    describe("texto después de un cierre por inactividad", () => {
-      const RED = "[dato de salud omitido]";
-      const DIAG = "Fibromialgia con dolor crónico lumbar";
-      const closed = (closedFrom: string, hoursAgo = 0.1) =>
-        JSON.stringify({ ...JSON.parse(session()), state: "fin", touchedAt: ago(hoursAgo), closedFrom });
-      const seedMsg = (text: string) => {
-        db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text }];
-      };
-
-      test("cerrada desde a_diagnostico: el primer texto se omite y recibe la bienvenida sin marca", async () => {
-        seedConv({ bot_state: closed("a_diagnostico"), last_message_preview: DIAG });
-        seedMsg(DIAG);
-        await runBot(TID, "c1", DIAG, null, deps(), "w1");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
-        expect(conv().last_message_preview).toBe(RED);
-        expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
-        expect(botState().state).toBe("menu");
-        expect("closedFrom" in botState()).toBe(false);
-      });
-
-      test("un audio (sin texto) después del cierre no persiste nada y conserva la marca; el primer texto se omite", async () => {
-        const stored = closed("a_diagnostico");
-        seedConv({ bot_state: stored, last_message_preview: "[audio]" });
-        await runBot(TID, "c1", null, null, deps(), "w0");
-        expect(conv().bot_state).toBe(stored);
-        expect(botState().closedFrom).toBe("a_diagnostico");
-        expect(sentText()).toContain(COPY.soloTexto);
-
-        conv().last_message_preview = DIAG;
-        seedMsg(DIAG);
-        await runBot(TID, "c1", DIAG, null, deps(), "w1");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
-        expect("closedFrom" in botState()).toBe(false);
-      });
-
-      test("la marca vence a las 24 h: cerrada hace 2 h se omite; hace 30 h no", async () => {
-        seedConv({ bot_state: closed("a_diagnostico", 2), last_message_preview: DIAG });
-        seedMsg(DIAG);
-        await runBot(TID, "c1", DIAG, null, deps(), "w1");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([RED]);
-
-        seedConv({ bot_state: closed("a_diagnostico", 30), last_message_preview: DIAG });
-        seedMsg(DIAG);
-        await runBot(TID, "c1", DIAG, null, deps(), "w1");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([DIAG]);
-        expect(conv().last_message_preview).toBe(DIAG);
-        expect("closedFrom" in botState()).toBe(false);
-      });
-
-      describe("bordes de la marca de cierre", () => {
-        const withTouched = (touchedAt: unknown) =>
-          JSON.stringify({ ...JSON.parse(session()), state: "fin", closedFrom: "a_diagnostico", touchedAt });
-        const redactedWith = async (touchedAt: unknown) => {
-          seedConv({ bot_state: withTouched(touchedAt), last_message_preview: DIAG });
-          seedMsg(DIAG);
-          await runBot(TID, "c1", DIAG, null, deps(), "w1");
-          return db.tables.messages[0].text === RED;
-        };
-        test("exactamente 24 h: conserva la marca (omite)", async () => {
-          expect(await redactedWith(ago(24))).toBe(true);
-        });
-        test("24 h + 1 ms: ignora la marca", async () => {
-          expect(await redactedWith(new Date(NOW.getTime() - 24 * 3600_000 - 1).toISOString())).toBe(false);
-        });
-        test("touchedAt en el futuro: conserva la marca", async () => {
-          expect(await redactedWith(new Date(NOW.getTime() + 3600_000).toISOString())).toBe(true);
-        });
-        test("touchedAt ausente o inválido: conserva la marca", async () => {
-          expect(await redactedWith(undefined)).toBe(true);
-          expect(await redactedWith("no-es-fecha")).toBe(true);
-        });
-      });
-
-      test("cerrada desde a_dni: el texto no se omite", async () => {
-        seedConv({ bot_state: closed("a_dni"), last_message_preview: DIAG });
-        seedMsg(DIAG);
-        await runBot(TID, "c1", DIAG, null, deps(), "w1");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([DIAG]);
-        expect(conv().last_message_preview).toBe(DIAG);
-        expect("closedFrom" in botState()).toBe(false);
-      });
-
-      test("el segundo texto después del cierre no se omite", async () => {
-        seedConv({ bot_state: closed("a_diagnostico"), last_message_preview: DIAG });
-        seedMsg(DIAG);
-        await runBot(TID, "c1", DIAG, null, deps(), "w1");
-        classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
-        db.tables.messages.push({ id: "m2", conversation_id: "c1", external_id: "w2", text: "hola de nuevo" });
-        await runBot(TID, "c1", "hola de nuevo", null, deps(), "w2");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([RED, "hola de nuevo"]);
-      });
-
-      test.each([
-        ["persona", "persona", null],
-        ["menú", "menu", null],
-        ["botón", "Quiero asociarme", "asociarme"],
-      ])("%s no se omite", async (_n, text, optionId) => {
-        seedConv({ bot_state: closed("a_diagnostico"), last_message_preview: text });
-        seedMsg(text);
-        await runBot(TID, "c1", text, optionId, deps(), "w1");
-        expect(db.tables.messages.map((m) => m.text)).toEqual([text]);
-        expect("closedFrom" in botState()).toBe(false);
-      });
-    });
   });
 });
 
@@ -2619,7 +2435,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     extraerDatos.mockReset();
   });
 
-  test("un solo mensaje completo: se guarda todo, va al resumen y el mensaje se omite del historial (trae el diagnóstico)", async () => {
+  test("un solo mensaje completo: se guarda todo, va al resumen y el mensaje queda tal cual en el historial (con el diagnóstico)", async () => {
     seedConv({ bot_state: aDatos() });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }]; // lo guarda el consentimiento en WhatsApp
     db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: TODO }];
@@ -2628,7 +2444,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     expect(botState().state).toBe("a_resumen");
     expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["confirmar", "corregir"]);
     expect(sentText()).not.toContain("insomnio");
-    expect(db.tables.messages.map((m) => m.text)).toEqual(["[dato de salud omitido]"]);
+    expect(db.tables.messages.map((m) => m.text)).toEqual([TODO]);
     expect(extraerDatos).not.toHaveBeenCalled();
   });
 
@@ -2735,5 +2551,19 @@ describe("preguntas de costo en cualquier paso", () => {
     expect(sentText()).toContain("La cuota mensual es de $40.000");
     expect(sentText()).toContain("Nombre y apellido: "); // se vuelve a mostrar la lista
     expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
+  });
+});
+
+describe("historial: no se censura nada", () => {
+  test("el diagnóstico queda tal cual en messages y en la vista previa, y también en el borrador", async () => {
+    const DIAG = "Fibromialgia con dolor crónico lumbar";
+    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }), last_message_preview: DIAG });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
+    db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: DIAG }];
+    await runBot(TID, "c1", DIAG, null, {}, "w1");
+    expect(db.tables.messages.map((m) => m.text)).toEqual([DIAG]);
+    expect(db.tables.conversations[0].last_message_preview).toBe(DIAG);
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
+    expect(sentText()).not.toContain("[dato de salud omitido]");
   });
 });

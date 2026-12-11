@@ -11,8 +11,8 @@ import {
   Loader2,
   MessageCircle,
   MessageSquare,
-  MoreVertical,
   Send,
+  SlidersHorizontal,
   Star,
   Trash2,
   User,
@@ -32,6 +32,7 @@ import { closeConversation, puedeRetomarTramite, retomarTramite, setConversation
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { PerfilContactoDialog } from "@/components/admin/perfil-contacto-dialog";
+import { ProfileSheet } from "@/components/admin/inbox-profile-sheet";
 import { closedNoticeVisible } from "@/lib/inbox/close-chat";
 import { DeleteConversationDialog } from "@/components/admin/delete-conversation-dialog";
 import {
@@ -105,7 +106,7 @@ const AVATAR_TINTS = [
 ];
 
 /** Avatar redondo con la inicial (como WhatsApp) y el canal en una insignia; `dot` = semáforo del chat. */
-function Avatar({ name, channel, size = "md", dot }: { name: string; channel: string; size?: "md" | "lg"; dot?: React.ReactNode }) {
+function Avatar({ name, channel, size = "md", dot }: { name: string; channel: string; size?: "md" | "lg" | "xl"; dot?: React.ReactNode }) {
   const meta = chan(channel);
   const Icon = meta.icon;
   const clean = name.replace(/^@/, "").trim();
@@ -113,17 +114,29 @@ function Avatar({ name, channel, size = "md", dot }: { name: string; channel: st
   let h = 0;
   for (const ch of clean) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return (
-    <span className={cn("relative shrink-0", size === "lg" ? "size-10" : "size-12 md:size-10")}>
-      <span className={cn("flex size-full items-center justify-center rounded-full text-lg font-semibold", AVATAR_TINTS[h % AVATAR_TINTS.length])}>
+    <span className={cn("relative shrink-0", size === "xl" ? "size-28" : size === "lg" ? "size-10" : "size-12 md:size-10")}>
+      <span className={cn("flex size-full items-center justify-center rounded-full font-semibold", size === "xl" ? "text-5xl" : "text-lg", AVATAR_TINTS[h % AVATAR_TINTS.length])}>
         {initial}
       </span>
-      <span className="absolute -right-0.5 -bottom-0.5 flex size-4.5 items-center justify-center rounded-full bg-white ring-1 ring-neutral-200">
-        <Icon className={cn("size-2.5", meta.color)} />
+      <span className={cn("absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-white ring-1 ring-neutral-200", size === "xl" ? "size-8" : "size-4.5")}>
+        <Icon className={cn(size === "xl" ? "size-4" : "size-2.5", meta.color)} />
       </span>
       {dot}
     </span>
   );
 }
+
+type MobileFilterKey = "todos" | "unread" | "starred" | "pending" | "instagram" | "whatsapp" | "web" | SemaforoColor;
+const MOBILE_FILTERS: { key: MobileFilterKey; label: string }[] = [
+  { key: "todos", label: "Todos" },
+  { key: "unread", label: "No leídos" },
+  { key: "starred", label: "Destacados" },
+  { key: "pending", label: "Pendientes" },
+  { key: "instagram", label: "Instagram" },
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "web", label: "Web" },
+  ...SEMAFORO_COLORS.map((c) => ({ key: c as MobileFilterKey, label: SEMAFORO_LABEL[c] })),
+];
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Cada cuánto se buscan mensajes nuevos en el chat abierto (solo con la pestaña visible). */
@@ -262,6 +275,14 @@ export function Inbox({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Celular: los filtros avanzados (estado, asignado, clasificación) quedan plegados detrás del botón «Filtros».
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const mobileActive: MobileFilterKey = sem ?? (onlyUnread ? "unread" : onlyStarred ? "starred" : onlyPending ? "pending" : tab);
+  function pickMobileFilter(k: MobileFilterKey) {
+    setTab(k === "instagram" || k === "whatsapp" || k === "web" ? k : "todos");
+    setOnlyUnread(k === "unread");
+    setOnlyStarred(k === "starred");
+    setOnlyPending(k === "pending");
+    setSem((SEMAFORO_COLORS as readonly string[]).includes(k) ? (k as SemaforoColor) : null);
+  }
   // Fila que se está descartando (slide-out) antes de refrescar la lista.
   const [removingId, setRemovingId] = useState<string | null>(null);
   // Chats ya borrados: se ocultan hasta que el refresh del servidor los saque de `items`.
@@ -290,12 +311,16 @@ export function Inbox({
     const visibles = items.filter((i) => {
         if (hiddenIds.has(i.id)) return false;
         if (!matchesTab(i, tab)) return false;
-        if (i.kind === "lead") return !onlyUnread && !onlyPending && !onlyStarred && !sem; // toggles son de chat
+        if (i.kind === "lead") {
+          if (onlyUnread || onlyPending || onlyStarred || sem) return false; // toggles son de chat
+          return !q.trim() || `${i.name} ${i.email ?? ""} ${i.phone ?? ""}`.toLowerCase().includes(q.trim().toLowerCase());
+        }
         if (onlyUnread && i.unread <= 0) return false;
         if (onlyPending && !i.needs_attention) return false;
         if (onlyStarred && !i.starred_at) return false;
         if (sem && semaforos.get(i.id)?.color !== sem) return false;
-        return convMatchesFilters(i, filters, userId);
+        // La búsqueda se aplica en el momento sobre lo ya cargado (sin esperar al servidor); el servidor suma lo más viejo después.
+        return convMatchesFilters(i, { ...filters, q: q.trim() || undefined }, userId);
     });
     // Los destacados van arriba (el resto conserva su orden por fecha): no se pierden entre los chats nuevos.
     // En rojo, el que espera hace más tiempo va primero.
@@ -305,18 +330,14 @@ export function Inbox({
     }
     const fijados = visibles.filter((i) => i.kind === "conversation" && i.starred_at);
     return fijados.length ? [...fijados, ...visibles.filter((i) => !(i.kind === "conversation" && i.starred_at))] : visibles;
-  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, sem, semaforos, filters, userId]);
+  }, [items, hiddenIds, tab, onlyUnread, onlyPending, onlyStarred, sem, semaforos, filters, userId, q]);
 
   // Cascada solo al montar y al cambiar pestaña/toggle; un router.refresh() que reordena
   // filas existentes no la repite (React reinserta los nodos y el CSS reiniciaría la animación).
   const currentListKey = listKey(tab, onlyPending, onlyUnread);
+  // Después de la carga inicial no se re-animan por CSS: al filtrar o buscar, las filas entran, salen y se acomodan con motion.
   const [cascadeKey, setCascadeKey] = useState<string | null>(currentListKey);
-  const [seenListKey, setSeenListKey] = useState(currentListKey);
-  if (seenListKey !== currentListKey) {
-    setSeenListKey(currentListKey);
-    setCascadeKey(currentListKey);
-  }
-  const cascade = cascadeKey === currentListKey;
+  const cascade = cascadeKey !== null;
   useEffect(() => {
     if (cascadeKey === null) return;
     const t = setTimeout(() => setCascadeKey(null), CASCADE_WINDOW_MS);
@@ -377,46 +398,39 @@ export function Inbox({
               <h1 className="text-[32px] leading-tight font-bold tracking-tight">Chats</h1>
             </div>
 
-            <div className="flex gap-2 overflow-x-auto px-4 pt-1 pb-3 [scrollbar-width:none] max-md:order-2 md:hidden [&::-webkit-scrollbar]:hidden">
-              {(() => {
-                const chip = (on: boolean) =>
-                  cn(
-                    "shrink-0 rounded-full px-3.5 py-1.5 text-[15px] whitespace-nowrap transition-colors",
-                    on ? "bg-emerald-100 font-medium text-emerald-900" : "bg-neutral-100 text-neutral-600",
+            {/* Celular: filtros EXCLUSIVOS (como los de WhatsApp): tocar uno muestra solo eso; no quedan «prendidos». */}
+            <LayoutGroup id="inbox-chips">
+              <div className="flex gap-2 overflow-x-auto px-4 pt-1 pb-3 [scrollbar-width:none] max-md:order-2 md:hidden [&::-webkit-scrollbar]:hidden">
+                {MOBILE_FILTERS.map((f) => {
+                  const active = mobileActive === f.key;
+                  const count =
+                    f.key === "starred" ? starredCount : f.key === "pending" ? pending : f.key === "web" ? webPending : f.key in semCounts ? semCounts[f.key as SemaforoColor] : 0;
+                  return (
+                    <motion.button
+                      key={f.key}
+                      type="button"
+                      aria-pressed={active}
+                      whileTap={PRESS}
+                      onClick={(e) => {
+                        pickMobileFilter(f.key);
+                        e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+                      }}
+                      className={cn("relative shrink-0 rounded-full px-3.5 py-1.5 text-[15px] whitespace-nowrap", active ? "font-medium text-emerald-900" : "text-neutral-600")}
+                    >
+                      <span aria-hidden="true" className="absolute inset-0 rounded-full bg-neutral-100" />
+                      {active ? (
+                        <motion.span layoutId="chip-pill" aria-hidden="true" className="absolute inset-0 rounded-full bg-emerald-100" transition={PILL_SPRING} />
+                      ) : null}
+                      <span className="relative inline-flex items-center gap-1.5">
+                        {f.key in SEMAFORO_DOT ? <span className={cn("size-2.5 rounded-full", SEMAFORO_DOT[f.key as SemaforoColor])} aria-hidden="true" /> : null}
+                        {f.label}
+                        {count > 0 ? <span className="tabular-nums opacity-70">{count}</span> : null}
+                      </span>
+                    </motion.button>
                   );
-                const none = tab === "todos" && !onlyPending && !onlyStarred && !onlyUnread && !sem;
-                return (
-                  <>
-                    <button type="button" className={chip(none)} onClick={() => { setTab("todos"); setOnlyPending(false); setOnlyStarred(false); setOnlyUnread(false); setSem(null); }}>
-                      Todos
-                    </button>
-                    <button type="button" aria-pressed={onlyUnread} className={chip(onlyUnread)} onClick={() => setOnlyUnread((v) => !v)}>
-                      No leídos
-                    </button>
-                    <button type="button" aria-pressed={onlyStarred} className={chip(onlyStarred)} onClick={() => setOnlyStarred((v) => !v)}>
-                      Destacados{starredCount > 0 ? ` ${starredCount}` : ""}
-                    </button>
-                    <button type="button" aria-pressed={onlyPending} className={chip(onlyPending)} onClick={() => setOnlyPending((v) => !v)}>
-                      Pendientes{pending > 0 ? ` ${pending}` : ""}
-                    </button>
-                    {(["instagram", "whatsapp", "web"] as const).map((t) => (
-                      <button key={t} type="button" aria-pressed={tab === t} className={chip(tab === t)} onClick={() => setTab(tab === t ? "todos" : t)}>
-                        {TAB_LABEL[t]}{t === "web" && webPending > 0 ? ` ${webPending}` : ""}
-                      </button>
-                    ))}
-                    {SEMAFORO_COLORS.map((c) => (
-                      <button key={c} type="button" aria-pressed={sem === c} className={cn(chip(sem === c), "inline-flex items-center gap-1.5")} onClick={() => setSem((cur) => (cur === c ? null : c))}>
-                        <span className={cn("size-2.5 rounded-full", SEMAFORO_DOT[c])} aria-hidden="true" />
-                        {SEMAFORO_LABEL[c]} {semCounts[c]}
-                      </button>
-                    ))}
-                    <button type="button" aria-expanded={filtersOpen} className={chip(filtersOpen)} onClick={() => setFiltersOpen((v) => !v)}>
-                      Más filtros
-                    </button>
-                  </>
-                );
-              })()}
-            </div>
+                })}
+              </div>
+            </LayoutGroup>
 
             <LayoutGroup id="inbox-tabs">
               <div
@@ -521,12 +535,29 @@ export function Inbox({
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Nombre, email o teléfono"
-                className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs max-md:basis-full max-md:rounded-full max-md:border-0 max-md:bg-neutral-100 max-md:px-4 max-md:py-2.5 max-md:text-base"
+                className="min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-xs max-md:rounded-full max-md:border-0 max-md:bg-neutral-100 max-md:px-4 max-md:py-2.5 max-md:text-base"
                 aria-label="Buscar en la bandeja"
               />
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                aria-expanded={filtersOpen}
+                aria-label="Más filtros"
+                className={cn("grid size-11 shrink-0 place-items-center rounded-full transition-colors md:hidden", filtersOpen ? "bg-emerald-100 text-emerald-900" : "bg-neutral-100 text-neutral-600")}
+              >
+                <SlidersHorizontal className="size-5" />
+              </button>
+              {/* Celular: se despliegan con una transición de altura; en escritorio están siempre (md:contents). */}
+              <div
+                className={cn(
+                  "grid basis-full transition-[grid-template-rows,opacity] duration-300 ease-out md:contents",
+                  filtersOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+                )}
+              >
+              <div className="flex min-h-0 flex-wrap gap-2 overflow-hidden md:contents">
               <Select
                 size="sm"
-                className={cn("min-w-28 flex-1", !filtersOpen && "max-md:hidden")}
+                className="min-w-28 flex-1"
                 aria-label="Estado"
                 placeholder="Estado"
                 value={filters.status ?? ""}
@@ -538,7 +569,7 @@ export function Inbox({
               />
               <Select
                 size="sm"
-                className={cn("min-w-28 flex-1", !filtersOpen && "max-md:hidden")}
+                className="min-w-28 flex-1"
                 aria-label="Asignado"
                 placeholder="Asignado"
                 value={filters.assigned ?? ""}
@@ -552,7 +583,7 @@ export function Inbox({
               />
               <Select
                 size="sm"
-                className={cn("min-w-28 flex-1", !filtersOpen && "max-md:hidden")}
+                className="min-w-28 flex-1"
                 aria-label="Clasificación"
                 placeholder="Clasificación"
                 value={filters.classification ?? ""}
@@ -562,44 +593,58 @@ export function Inbox({
                   ...CLASSIFICATIONS.map(([v, label]) => ({ value: v, label })),
                 ]}
               />
+              </div>
+              </div>
             </div>
 
             {/* Al cambiar pestaña o toggle se remonta: fundido + cascada de nuevo (sin salto de layout). */}
-            <div
-              key={currentListKey}
-              className="tgg-list-swap flex-1 overflow-y-auto max-md:order-3"
-            >
-              {list.length === 0 ? (
-                <div className="flex flex-col items-center p-10 text-center">
-                  <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
-                  <p className="mt-2 text-sm text-neutral-500">No hay elementos.</p>
-                </div>
-              ) : (
-                list.map((i, idx) =>
-                  i.kind === "conversation" ? (
-                    <ConversationRow
+            <div className="relative flex-1 overflow-y-auto overscroll-contain max-md:order-3">
+              <AnimatePresence initial={false} mode="popLayout">
+                {list.length === 0 ? (
+                  <motion.div
+                    key="vacio"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="flex flex-col items-center p-10 text-center"
+                  >
+                    <InboxIcon className="size-7 text-neutral-400" strokeWidth={1.5} />
+                    <p className="mt-2 text-sm text-neutral-500">No hay elementos.</p>
+                  </motion.div>
+                ) : (
+                  list.map((i, idx) => (
+                    <motion.div
                       key={i.id}
-                      index={idx}
-                      cascade={cascade}
-                      c={i}
-                      sem={semaforos.get(i.id) ?? null}
-                      active={selectedId === i.id}
-                      removing={removingId === i.id}
-                      onClick={() => setSelectedId(i.id)}
-                    />
-                  ) : (
-                    <LeadRow
-                      key={i.id}
-                      index={idx}
-                      cascade={cascade}
-                      l={i}
-                      active={selectedId === i.id}
-                      removing={removingId === i.id}
-                      onClick={() => setSelectedId(i.id)}
-                    />
-                  ),
-                )
-              )}
+                      layout="position"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1], layout: { type: "spring", stiffness: 520, damping: 42 } }}
+                    >
+                      {i.kind === "conversation" ? (
+                        <ConversationRow
+                          index={idx}
+                          cascade={cascade}
+                          c={i}
+                          sem={semaforos.get(i.id) ?? null}
+                          active={selectedId === i.id}
+                          removing={removingId === i.id}
+                          onClick={() => setSelectedId(i.id)}
+                        />
+                      ) : (
+                        <LeadRow
+                          index={idx}
+                          cascade={cascade}
+                          l={i}
+                          active={selectedId === i.id}
+                          removing={removingId === i.id}
+                          onClick={() => setSelectedId(i.id)}
+                        />
+                      )}
+                    </motion.div>
+                  ))
+                )}
+              </AnimatePresence>
               {capped ? (
                 <p className="p-3 text-center text-xs text-neutral-500">
                   Mostrando las solicitudes web más recientes de {webTotal}. Afiná la búsqueda o los
@@ -850,7 +895,8 @@ function Thread({
   const [hasDatos, setHasDatos] = useState(false);
   const [datosOpen, setDatosOpen] = useState(false);
   const [perfilOpen, setPerfilOpen] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
+  // Celular: «Info. del contacto» (se abre tocando la foto o el nombre, como en WhatsApp).
+  const [profileOpen, setProfileOpen] = useState(false);
   // Celular: el mensaje recibido tocado muestra sus reacciones (en escritorio aparecen al pasar el mouse).
   const [reactFor, setReactFor] = useState<string | null>(null);
   useEffect(() => {
@@ -922,12 +968,17 @@ function Thread({
   useEffect(() => {
     let alive = true;
     lastKnown.current = null;
+    // El esqueleto se ve un instante como mínimo: si el chat llega al toque, no parpadea (aparece y desaparece de golpe).
+    const t0 = Date.now();
     getConversationMessages(conversation.id).then((m) => {
       if (!alive) return;
-      setMessages(m);
-      setInitialCount(m.length);
-      setLoading(false);
       lastKnown.current = threadSignature(m);
+      setTimeout(() => {
+        if (!alive) return;
+        setMessages(m);
+        setInitialCount(m.length);
+        setLoading(false);
+      }, Math.max(0, 320 - (Date.now() - t0)));
     });
     markConversationRead(conversation.id);
 
@@ -1109,8 +1160,14 @@ function Thread({
         >
           <ArrowLeft className="size-5" />
         </button>
+        <button
+          type="button"
+          onClick={() => (window.matchMedia("(max-width: 767px)").matches ? setProfileOpen(true) : setPerfilOpen(true))}
+          aria-label="Ver perfil"
+          className="flex min-w-0 flex-1 basis-32 items-center gap-3 text-left max-md:gap-2.5 max-md:active:opacity-70"
+        >
         <Avatar name={nameOf(conversation)} channel={conversation.channel} size="lg" />
-        <div className="min-w-0 flex-1 basis-32">
+        <div className="min-w-0 flex-1">
           <p className="truncate font-medium leading-tight max-md:text-[17px] max-md:font-semibold">
             {nameOf(conversation)}
           </p>
@@ -1127,17 +1184,20 @@ function Thread({
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setActionsOpen((v) => !v)}
-          aria-expanded={actionsOpen}
-          aria-label="Más acciones del chat"
-          className="rounded-full p-2 hover:bg-neutral-100 md:hidden"
-        >
-          <MoreVertical className="size-5" />
         </button>
-        {/* Celular: las acciones quedan plegadas detrás de «⋮»; en escritorio van en línea con el resto. */}
-        <div className={cn("w-full flex-wrap items-center gap-2 border-t border-neutral-100 px-2 pt-2 md:contents", actionsOpen ? "flex" : "hidden")}>
+        {!taken || assignedTo !== userId ? (
+          <button
+            type="button"
+            onClick={claim}
+            disabled={claiming}
+            className="flex items-center gap-1 rounded-full bg-emerald-600 px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-60 md:hidden"
+          >
+            {claiming ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+            Tomar
+          </button>
+        ) : null}
+        {/* Celular: todas las acciones viven en «Info. del contacto» (tocá la foto o el nombre); en escritorio van en línea. */}
+        <div className="hidden w-full flex-wrap items-center gap-2 md:contents">
         <HandledBadge c={conversation} />
         <button
           type="button"
@@ -1284,6 +1344,44 @@ function Thread({
       {perfilOpen ? (
         <PerfilContactoDialog conversationId={conversation.id} name={nameOf(conversation)} onClose={() => setPerfilOpen(false)} />
       ) : null}
+      <AnimatePresence>
+        {profileOpen ? (
+          <ProfileSheet
+            key="profile"
+            conversationId={conversation.id}
+            name={nameOf(conversation)}
+            subtitle={`${conversation.contact_handle ?? (conversation.channel === "whatsapp" ? `+${conversation.external_id}` : meta.label)} · ${meta.label}`}
+            avatar={<Avatar name={nameOf(conversation)} channel={conversation.channel} size="xl" />}
+            botOn={botOn}
+            starred={starred}
+            starring={starring}
+            onToggleStar={toggleStar}
+            taken={taken}
+            assignedTo={assignedTo}
+            userId={userId}
+            claiming={claiming}
+            onClaim={claim}
+            staff={staff}
+            onAssign={assign}
+            hasDatos={hasDatos}
+            onOpenDatos={() => setDatosOpen(true)}
+            canResume={canResume}
+            resuming={resuming}
+            onResume={resumeTramite}
+            confirmClose={confirmClose}
+            closing={closing}
+            onAskClose={() => setConfirmClose(true)}
+            onCancelClose={() => setConfirmClose(false)}
+            onCloseChat={closeChat}
+            cta={cta}
+            isAdmin={isAdmin}
+            onDelete={() => setDeleteOpen(true)}
+            signer={signer}
+            onSignerChange={changeSigner}
+            onBack={() => setProfileOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
       {datosOpen ? (
         <DatosTramiteDialog
           conversationId={conversation.id}
@@ -1328,11 +1426,12 @@ function Thread({
             Todavía no hay mensajes.
           </p>
         ) : (
-          messages.map((m, idx) => {
+          <div key="msgs" className="tgg-reveal space-y-2 max-md:space-y-1">
+          {messages.map((m, idx) => {
             const out = m.direction === "out";
             const chip = out ? m.reaction_in : m.reaction_out;
             // Solo animan los del final al abrir y los que llegan después; nunca se re-animan.
-            const stagger = messageStagger(idx, initialCount);
+            const stagger = idx < initialCount ? null : messageStagger(idx, initialCount);
             const prev = messages[idx - 1];
             const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
             return (
@@ -1412,7 +1511,8 @@ function Thread({
               </div>
               </Fragment>
             );
-          })
+          })}
+          </div>
         )}
       </div>
 
@@ -1430,7 +1530,7 @@ function Thread({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-2 border-t border-neutral-200 px-3 pt-2 text-xs text-neutral-500 max-md:border-0 max-md:bg-[#f0f2f5] max-md:pb-0">
+      <div className="flex items-center gap-2 border-t border-neutral-200 px-3 pt-2 text-xs text-neutral-500 max-md:hidden">
         <label htmlFor="signer">Firmar como</label>
         <input
           id="signer"

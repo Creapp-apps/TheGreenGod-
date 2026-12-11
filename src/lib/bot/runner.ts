@@ -31,7 +31,6 @@ import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize, splitQuestion, type TopicId } from "./nlu";
-import { redactInboundText } from "./redaccion";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -190,16 +189,6 @@ function toStored(s: BotSession, touchedAt: string): BotSession {
   return stored;
 }
 
-/** La marca de cierre por inactividad vence a las 24 h (un mensaje de días después no es el diagnóstico). */
-const CLOSED_FROM_TTL_MS = 24 * 3600_000;
-function closedFromFresh(s: BotSession, now: Date): BotSession["closedFrom"] {
-  if (!s.closedFrom) return undefined;
-  const t = s.touchedAt ? Date.parse(s.touchedAt) : NaN;
-  // Sin fecha válida se conserva la marca (ante la duda, el texto se omite del historial).
-  if (Number.isNaN(t)) return s.closedFrom;
-  return now.getTime() - t > CLOSED_FROM_TTL_MS ? undefined : s.closedFrom;
-}
-
 /** A medias y sin tocar por más de 4 h. Sin `touchedAt` (o inválido) nunca vence. */
 function isExpired(s: BotSession, now: Date): boolean {
   if (!isMidFlow(s.state) || !s.touchedAt) return false;
@@ -352,7 +341,6 @@ async function runBotUnlocked(
   // ------------------------------------------------------------------ evento -> outcome
   let outcome: BotOutcome;
   let readOnly = false; // respuesta sin cambios de estado (mensaje sin texto)
-  let healthText = false; // el texto entrante es la respuesta del diagnóstico (dato de salud)
   let ctxReset = false; // sesión vencida y reiniciada: el historial del intérprete arranca de nuevo
   let bridge: string | undefined; // puente del intérprete, antepuesto a la respuesta normal
   let respuestaTema: string | undefined; // respuesta conversacional del intérprete para un tema (se fusiona con el mensaje fijo)
@@ -431,8 +419,6 @@ async function runBotUnlocked(
     if (g?.kind === "intent" && g.intent === "humano") {
       outcome = advance(freshSession(), g, { channel: conv.channel, siteBase });
     } else {
-      // El diagnóstico no se persiste aunque la sesión haya vencido (misma regla que el camino normal).
-      healthText = (stored.state === "a_diagnostico" || stored.state === "a_datos") && !!text && !optionId && !g;
       const fresh = welcomeOutcome(conv.channel);
       outcome = { ...fresh, out: [{ body: COPY.sesionVencida }, ...fresh.out] };
     }
@@ -565,11 +551,6 @@ async function runBotUnlocked(
       }
     }
 
-    // Intents globales (menú/persona) y toques de botón no son datos de salud; el resto en a_diagnostico sí.
-    // Tras un cierre por inactividad desde el diagnóstico (estado fin), el primer texto libre es ese diagnóstico.
-    healthText =
-      (prev.state === "a_diagnostico" || prev.state === "a_datos" || (prev.state === "fin" && ["a_diagnostico", "a_datos"].includes(closedFromFresh(prev, now()) ?? ""))) &&
-      event.kind === "text";
 
     // Respuestas por ONG (precios, médicos): solo se leen cuando el paciente elige un tema del FAQ.
     const faq =
@@ -634,12 +615,6 @@ async function runBotUnlocked(
     session = { ...session, state: "a_datos", retries: 0, answers };
     out.push({ body: `${COPY.asoc.reiniciar}\n\n${COPY.asoc.datos.faltan}${plantilla(asocStepsFor(conv.channel))}` });
   };
-
-  // Privacidad: el diagnóstico queda solo en el borrador, fuera del historial del chat. Va antes de enviar y
-  // aplica a toda respuesta (válida, inválida, reintento, derivación), no solo cuando se guarda el borrador.
-  if (healthText && !(await redactInboundText(db, conv.id, inboundMessageId))) {
-    console.error("[redaccion] no se pudo omitir un dato de salud del historial");
-  }
 
   for (const effect of outcome.effects) {
     if (effect.type === "check_applicant") {

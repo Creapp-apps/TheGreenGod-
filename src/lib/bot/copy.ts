@@ -90,7 +90,7 @@ export const COPY = {
       intro:
         "✍️ ¡Gracias por tu conformidad! Para ir más rápido, mandanos *todos tus datos juntos en un solo mensaje*: copiá la lista de abajo, completala y enviala.\n\n",
       pie:
-        "\n\n🔒 El diagnóstico es un dato sensible: lo guardamos con confidencialidad y no queda en el historial del chat. Si algo no lo tenés a mano, dejalo en blanco y te lo pedimos después.",
+        "\n\n🔒 El diagnóstico es un dato sensible: lo guardamos con confidencialidad y solo lo ve el equipo. Si algo no lo tenés a mano, dejalo en blanco y te lo pedimos después.",
       anotado: (nombres: string[]) => `✅ Anoté: ${nombres.join(", ")}.`,
       revisar: "⚠️ Revisá estos datos:",
       faltan: "📝 Para terminar necesito que me mandes esto (en un solo mensaje, copiando la lista):\n\n",
