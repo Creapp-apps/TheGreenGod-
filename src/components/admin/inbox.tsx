@@ -7,6 +7,7 @@ import {
   Bot,
   CalendarCheck,
   Clock,
+  Eye,
   Globe,
   Inbox as InboxIcon,
   Loader2,
@@ -30,6 +31,7 @@ import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
+import { markLeadsSeen } from "@/app/admin/leads-lista/actions";
 import { closeConversation, puedeRetomarTramite, retomarTramite, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
@@ -371,6 +373,17 @@ export function Inbox({
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
   const capped = webTotal > loadedWeb;
 
+  // «Marcar como visto»: se apaga la alerta al instante (optimista) y el servidor la confirma.
+  const [seenIds, setSeenIds] = useState<ReadonlySet<string>>(new Set());
+  async function markSeen(ids?: string[]) {
+    const targets = ids ?? items.filter((i) => i.kind === "lead" && i.status === "nuevo").map((i) => i.id);
+    setSeenIds((prev) => new Set([...prev, ...targets]));
+    const r = await markLeadsSeen(ids);
+    if (!r.ok) setSeenIds((prev) => new Set([...prev].filter((x) => !targets.includes(x))));
+    router.refresh();
+  }
+  const newWeb = items.filter((i) => i.kind === "lead" && i.status === "nuevo" && !seenIds.has(i.id)).length;
+
   // Deja correr el slide-out de la fila y recién ahí refresca la lista.
   function removeWithAnimation(id: string) {
     setRemovingId(id);
@@ -399,6 +412,11 @@ export function Inbox({
             {webPending > 0 ? ` · ${webPending} solicitud${webPending === 1 ? "" : "es"} web` : ""} ·{" "}
             {userEmail}
           </p>
+          {newWeb > 0 ? (
+            <button type="button" onClick={() => void markSeen()} className="mt-1 text-sm font-medium text-neutral-700 underline underline-offset-2 hover:text-neutral-950">
+              Marcar {newWeb === 1 ? "la solicitud web nueva" : `las ${newWeb} solicitudes web nuevas`} como {newWeb === 1 ? "vista" : "vistas"}
+            </button>
+          ) : null}
         </header>
 
         <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200 max-md:rounded-none max-md:border-0">
@@ -650,6 +668,8 @@ export function Inbox({
                           index={idx}
                           cascade={cascade}
                           l={i}
+                          seen={seenIds.has(i.id)}
+                          onSeen={() => void markSeen([i.id])}
                           active={selectedId === i.id}
                           removing={removingId === i.id}
                           onClick={() => setSelectedId(i.id)}
@@ -828,8 +848,12 @@ function LeadRow({
   cascade,
   active,
   removing = false,
+  seen = false,
+  onSeen,
   onClick,
 }: {
+  seen?: boolean;
+  onSeen: () => void;
   l: Extract<InboxItem, { kind: "lead" }>;
   index: number;
   cascade: boolean;
@@ -837,10 +861,11 @@ function LeadRow({
   removing?: boolean;
   onClick: () => void;
 }) {
-  const isNew = l.status === "nuevo";
+  const isNew = l.status === "nuevo" && !seen;
   // Al pasar el mouse (o enfocar con teclado) se precarga el detalle: al abrir ya está listo.
   const warm = () => void prefetchLeadDrawer(l.id).catch(() => {});
   return (
+    <div className="relative">
     <button
       type="button"
       onClick={onClick}
@@ -882,6 +907,18 @@ function LeadRow({
         <p className="truncate text-sm text-neutral-500">{l.email || l.phone || "—"}</p>
       </div>
     </button>
+    {isNew ? (
+      <button
+        type="button"
+        onClick={onSeen}
+        title="Marcar como visto"
+        aria-label={`Marcar como visto: ${l.name}`}
+        className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 shadow-sm hover:bg-neutral-100"
+      >
+        <Eye className="size-3.5" aria-hidden="true" /> Visto
+      </button>
+    ) : null}
+    </div>
   );
 }
 

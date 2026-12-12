@@ -292,6 +292,27 @@ export async function assignLead(
   return { ok: true };
 }
 
+/**
+ * «Marcar como visto»: la solicitud web deja de figurar como «nuevo» (apaga la alerta pulsante y el contador de la bandeja y el
+ * menú) y pasa a «en seguimiento». Sin ids, marca todas las solicitudes web nuevas.
+ */
+export async function markLeadsSeen(ids?: string[]): Promise<{ ok: boolean; count: number }> {
+  const { tenantId } = await requirePermission("bandeja");
+  const supabase = getTenantDb(tenantId);
+  const valid = (ids ?? []).filter((i) => UUID.test(i));
+  if (ids && valid.length === 0) return { ok: false, count: 0 };
+  let q = supabase.from("leads").update({ status: "en_seguimiento" }).eq("status", "nuevo").is("converted_member_id", null);
+  q = ids ? q.in("id", valid) : q.in("channel_source", ["web", "asociacion"]);
+  const { data, error } = await q.select("id");
+  if (error) {
+    console.error("[leads-lista] markLeadsSeen falló", error);
+    return { ok: false, count: 0 };
+  }
+  revalidatePath("/admin/leads");
+  revalidatePath("/admin");
+  return { ok: true, count: data?.length ?? 0 };
+}
+
 export async function setLeadStatus(
   leadId: string,
   status: string,
