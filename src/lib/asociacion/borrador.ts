@@ -81,7 +81,7 @@ export async function verifyAccessCode(db: Db, token: string, code: string, now:
   const attempts = (row.code_attempts ?? 0) + 1;
   if (attempts >= MAX_CODE_ATTEMPTS) {
     const cur = await getRow(db, row.conversation_id).catch(() => null);
-    await updateRow(db, row.conversation_id, { code_attempts: attempts, token_hash: null, code_hash: null }, { link_log: appendLog(cur?.link_log, { e: "bloqueado", at: now.toISOString() }) });
+    await updateRow(db, row.conversation_id, { code_attempts: attempts, token_hash: null, code_hash: null }, { link_secret: null, link_log: appendLog(cur?.link_log, { e: "bloqueado", at: now.toISOString() }) });
   } else {
     await db.from(TABLE).update({ code_attempts: attempts }).eq("conversation_id", row.conversation_id);
   }
@@ -146,7 +146,7 @@ export async function createSigningToken(
   };
   // Registro (migración 0077): cuándo se generó, quién y el historial. Un enlace nuevo anula el anterior y limpia la baja previa.
   const entry: DjEvento = { e: "generado", at: now.toISOString(), by: opts.by ?? null, exp: expiresAt.toISOString() };
-  const extra = { link_issued_at: now.toISOString(), link_revoked_at: null, link_log: appendLog(row?.link_log, entry) };
+  const extra = { link_issued_at: now.toISOString(), link_revoked_at: null, link_secret: null, link_log: appendLog(row?.link_log, entry) };
   let error: { message?: string } | null;
   if (row) ({ error } = await updateRow(db, conversationId, patch, extra));
   else {
@@ -204,7 +204,7 @@ export async function releaseDraft(db: Db, conversationId: string): Promise<void
 export async function consumeDraft(db: Db, conversationId: string): Promise<void> {
   const cur = await getRow(db, conversationId).catch(() => null);
   const at = new Date().toISOString();
-  const { error } = await updateRow(db, conversationId, { data: {}, token_hash: null, used_at: at }, { link_log: appendLog(cur?.link_log, { e: "firmada", at }) });
+  const { error } = await updateRow(db, conversationId, { data: {}, token_hash: null, used_at: at }, { link_secret: null, link_log: appendLog(cur?.link_log, { e: "firmada", at }) });
   if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
 }
 
@@ -219,6 +219,7 @@ export async function revokeSigningLink(db: Db, conversationId: string, by: stri
   if (!row || !a?.token_hash || a.used_at) return false;
   const { error } = await updateRow(db, conversationId, { token_hash: null, code_hash: null }, {
     link_revoked_at: now.toISOString(),
+    link_secret: null,
     link_log: appendLog(row.link_log, { e: "dado_de_baja", at: now.toISOString(), by }),
   });
   if (error) throw new Error(`borrador: ${error.message ?? "error"}`);

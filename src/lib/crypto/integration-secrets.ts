@@ -9,6 +9,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
  */
 
 export type IntegrationProvider = "meta" | "mercadopago" | "whatsapp" | "instagram";
+/** Además de los proveedores, el cifrado se usa para guardar el enlace de firma de la declaración jurada. */
+export type SecretScope = IntegrationProvider | "dj_link";
 export type SecretPayload = Record<string, string>;
 
 const IV_LEN = 12;
@@ -46,11 +48,11 @@ function kekFor(version: number): Buffer {
   return key;
 }
 
-const aad = (tenantId: string, provider: IntegrationProvider) => Buffer.from(`${tenantId}|${provider}`);
+const aad = (tenantId: string, provider: SecretScope) => Buffer.from(`${tenantId}|${provider}`);
 
 export function encryptSecrets(
   tenantId: string,
-  provider: IntegrationProvider,
+  provider: SecretScope,
   secrets: SecretPayload,
 ): { bytes: Buffer; keyVersion: number } {
   const keyVersion = currentKeyVersion();
@@ -64,7 +66,7 @@ export function encryptSecrets(
 
 export function decryptSecrets(
   tenantId: string,
-  provider: IntegrationProvider,
+  provider: SecretScope,
   bytes: Buffer,
   keyVersion: number,
 ): SecretPayload {

@@ -14,6 +14,7 @@ import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { CHANNEL_SOURCE, CHANNELS, type Channel } from "@/lib/meta/types";
 import { INCORPORACION_PLAN_KEY, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { countOverdue } from "@/lib/incorporacion/overdue";
+import { decryptSecrets, encryptSecrets } from "@/lib/crypto/integration-secrets";
 import { findTwinLead, type TwinLead } from "@/lib/incorporacion/twin";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
 import { BOARD_STEPS, CLOSED_STEPS, canMove, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
@@ -341,7 +342,34 @@ export async function generateDeclaracionJurada(conversationId: string): Promise
   if (!t.ok) return { ok: false, error: "demasiados_links" };
   if (!t.code) return { ok: false, error: "error" };
   const url = `${siteBase}/asociarme/firmar/${t.token}`;
+  // Se guarda cifrado para que el equipo pueda volver a verlo (best-effort: sin la clave o sin la migración 0078 sigue andando).
+  try {
+    const { bytes, keyVersion } = encryptSecrets(tenantId, "dj_link", { token: t.token, code: t.code });
+    await db.from("asociacion_borradores").update({ link_secret: `${keyVersion}:${bytes.toString("base64")}` } as never).eq("conversation_id", conversationId);
+  } catch {
+    /* sin clave de cifrado o sin la columna: el código se ve solo ahora */
+  }
   return { ok: true, url, code: t.code, expiresAt: t.expiresAt.toISOString(), mensaje: djMensaje({ nombre: datos.nombre, url, code: t.code, horas: 48 }) };
+}
+
+/** Vuelve a mostrar el enlace y el código de un enlace de firma vigente (solo el equipo con permiso de socios). */
+export async function revealDeclaracionJurada(conversationId: string): Promise<{ ok: true; url: string; code: string; expiresAt: string } | { ok: false; error: "no_disponible" }> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(conversationId)) return { ok: false, error: "no_disponible" };
+  const db = getTenantDb(tenantId);
+  const { data } = await db.from("asociacion_borradores").select("link_secret,token_hash,expires_at,used_at").eq("conversation_id", conversationId).maybeSingle();
+  const r = data as { link_secret: string | null; token_hash: string | null; expires_at: string | null; used_at: string | null } | null;
+  if (!r?.link_secret || !r.token_hash || r.used_at || !r.expires_at || new Date(r.expires_at).getTime() <= Date.now()) return { ok: false, error: "no_disponible" };
+  const siteBase = await getTenantSiteBase(tenantId);
+  if (!siteBase) return { ok: false, error: "no_disponible" };
+  try {
+    const [v, b64] = r.link_secret.split(":");
+    const s = decryptSecrets(tenantId, "dj_link", Buffer.from(b64 ?? "", "base64"), Number(v));
+    if (!s.token || !s.code) return { ok: false, error: "no_disponible" };
+    return { ok: true, url: `${siteBase}/asociarme/firmar/${s.token}`, code: s.code, expiresAt: r.expires_at };
+  } catch {
+    return { ok: false, error: "no_disponible" };
+  }
 }
 
 /** «Dar de baja»: el enlace de firma vigente deja de servir de inmediato (el historial guarda quién y cuándo). */

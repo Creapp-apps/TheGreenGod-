@@ -13,7 +13,7 @@ import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
 import { cn } from "@/lib/utils";
 import { STEP_LABEL, daysIn } from "@/components/admin/incorporacion/card";
-import { DjHistorial, DjResumen, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
+import { DjHistorial, DjResumen, RevealLink, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
 
 const TIMELINE: OnboardingStep[] = [...BOARD_STEPS, "activa"];
 
@@ -209,8 +209,12 @@ export function DetailDrawer({
                     <div className="space-y-2 rounded-lg border border-neutral-200 bg-white p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Enlace de firma</p>
                       <DjResumen link={card.dj_link} />
-                      {card.dj_link.estado === "vigente" && !dj && <p className="text-xs text-neutral-500">El código se muestra solo al generar el enlace. Si lo perdiste, generá uno nuevo (anula este).</p>}
-                      {card.dj_link.estado === "vigente" && card.conversation_id && <RevokeButton conversationId={card.conversation_id} />}
+                      {card.dj_link.estado === "vigente" && card.conversation_id && (
+                        <div className="space-y-2">
+                          <RevealLink conversationId={card.conversation_id} />
+                          <RevokeButton conversationId={card.conversation_id} />
+                        </div>
+                      )}
                       <DjHistorial link={card.dj_link} />
                     </div>
                   )}
