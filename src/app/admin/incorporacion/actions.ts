@@ -14,6 +14,7 @@ import { getTenantSiteBase } from "@/lib/platform/tenants";
 import { CHANNEL_SOURCE, CHANNELS, type Channel } from "@/lib/meta/types";
 import { INCORPORACION_PLAN_KEY, parsePlan, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { countOverdue } from "@/lib/incorporacion/overdue";
+import { findTwinLead, type TwinLead } from "@/lib/incorporacion/twin";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
 import { BOARD_STEPS, CLOSED_STEPS, canMove, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
 
@@ -230,6 +231,29 @@ export async function sendToOnboarding(leadId: string): Promise<SendResult> {
   return { ok: true, step: "en_proceso" };
 }
 
+type ConvLite = { id: string; channel: string; external_id: string; contact_id: string | null; lead_id: string | null };
+
+/** Solicitud de la misma persona que ya trae el trámite hecho (teléfono verificado de WhatsApp, o los datos de contacto de su solicitud). */
+async function twinForConversation(db: TenantDb, c: ConvLite): Promise<TwinLead | null> {
+  const phones: (string | null)[] = [c.channel === "whatsapp" ? c.external_id : null];
+  const emails: (string | null)[] = [];
+  let contactId = c.contact_id;
+  if (c.lead_id) {
+    const { data } = await db.from("leads").select("contact_id,dj_firmada_at,dni,contacts(phone,email)").eq("id", c.lead_id).maybeSingle();
+    const l = data as unknown as { contact_id: string | null; dj_firmada_at: string | null; dni: string | null; contacts: { phone: string | null; email: string | null } | null } | null;
+    if (l?.dj_firmada_at || l?.dni) return null; // su propia solicitud ya trae el trámite: no hay nada que unificar
+    contactId = l?.contact_id ?? contactId;
+    phones.push(l?.contacts?.phone ?? null);
+    emails.push(l?.contacts?.email ?? null);
+  } else if (contactId) {
+    const { data } = await db.from("contacts").select("phone,email").eq("id", contactId).maybeSingle();
+    const k = data as { phone: string | null; email: string | null } | null;
+    phones.push(k?.phone ?? null);
+    emails.push(k?.email ?? null);
+  }
+  return findTwinLead(db, { leadId: c.lead_id, contactId, phones, emails });
+}
+
 /**
  * «Enviar a incorporaciones» desde CUALQUIER chat, a voluntad del equipo (filtro manual de potenciales asociaciones).
  * Si la conversación todavía no tiene solicitud (p. ej. el bot no registró los datos), se crea el contacto y la solicitud
@@ -246,6 +270,17 @@ export async function sendConversationToOnboarding(conversationId: string): Prom
     .maybeSingle();
   if (!conv) return { ok: false, error: "conversacion_inexistente" };
   const c = conv as { id: string; channel: string; external_id: string; contact_name: string | null; contact_id: string | null; lead_id: string | null };
+  // Si la misma persona ya hizo el trámite online (declaración firmada, datos cargados), el chat se enlaza a ESA solicitud:
+  // así la tarjeta nace con su declaración y sus datos, en vez de una solicitud nueva y vacía.
+  const twin = await twinForConversation(db, c);
+  if (twin) {
+    const { error: te } = await db.from("conversations").update({ contact_id: twin.contact_id, lead_id: twin.id } as never).eq("id", c.id);
+    if (te) {
+      console.error("[incorporacion] sendConversationToOnboarding (gemela) falló", te);
+      return { ok: false, error: "error" };
+    }
+    return sendToOnboarding(twin.id);
+  }
   if (c.lead_id) return sendToOnboarding(c.lead_id);
   if (!(CHANNELS as readonly string[]).includes(c.channel)) return { ok: false, error: "error" };
 
@@ -320,6 +355,53 @@ export async function revokeDeclaracionJurada(conversationId: string): Promise<{
     return { ok: false, error: "error" };
   }
   revalidatePath(PAGE);
+  return { ok: true };
+}
+
+export type CardTwin = { djFirmadaAt: string | null } | null;
+
+async function twinOfCard(db: TenantDb, cardId: string) {
+  const { data: card } = await db.from("member_onboarding").select("id,lead_id").eq("id", cardId).maybeSingle();
+  const lead = (card as { id: string; lead_id: string } | null)?.lead_id;
+  if (!lead) return null;
+  const { data: convs } = await db.from("conversations").select("id,channel,external_id,contact_id,lead_id").eq("lead_id", lead);
+  const list = (convs ?? []) as ConvLite[];
+  const base: ConvLite = list[0] ?? { id: "", channel: "", external_id: "", contact_id: null, lead_id: lead };
+  // Si la persona escribió por WhatsApp, su teléfono verificado también cuenta (aunque el chat sea otro que el primero).
+  const wa = list.find((x) => x.channel === "whatsapp") ?? base;
+  const twin = await twinForConversation(db, { ...base, channel: wa.channel, external_id: wa.external_id });
+  return twin ? { cardId, leadId: lead, twin, convIds: list.map((x) => x.id) } : null;
+}
+
+/** ¿Esta tarjeta tiene una solicitud gemela (la misma persona que ya hizo el trámite online)? Para avisar y ofrecer unificarlas. */
+export async function getCardTwin(cardId: string): Promise<CardTwin> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(cardId)) return null;
+  const t = await twinOfCard(getTenantDb(tenantId), cardId);
+  return t ? { djFirmadaAt: t.twin.dj_firmada_at } : null;
+}
+
+/**
+ * «Unificar»: la tarjeta pasa a la solicitud que ya trae el trámite (declaración y datos) y los chats se enlazan a ella.
+ * Se conservan el paso, el responsable y las notas de la tarjeta. Si la solicitud gemela ya tenía tarjeta, queda esa.
+ */
+export async function mergeCardIntoTwin(cardId: string): Promise<{ ok: boolean; error?: "sin_gemela" | "error" }> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(cardId)) return { ok: false, error: "sin_gemela" };
+  const db = getTenantDb(tenantId);
+  const t = await twinOfCard(db, cardId);
+  if (!t) return { ok: false, error: "sin_gemela" };
+  for (const id of t.convIds) {
+    const { error } = await db.from("conversations").update({ contact_id: t.twin.contact_id, lead_id: t.twin.id } as never).eq("id", id);
+    if (error) return { ok: false, error: "error" };
+  }
+  const { data: dup } = await db.from("member_onboarding").select("id").eq("lead_id", t.twin.id).maybeSingle();
+  const { error } = dup
+    ? await db.from("member_onboarding").update({ step: "descartada", step_changed_at: new Date().toISOString(), notes: "Unificada con su solicitud completa" } as never).eq("id", cardId)
+    : await db.from("member_onboarding").update({ lead_id: t.twin.id } as never).eq("id", cardId);
+  if (error) return { ok: false, error: "error" };
+  revalidatePath(PAGE);
+  revalidatePath("/admin/leads");
   return { ok: true };
 }
 

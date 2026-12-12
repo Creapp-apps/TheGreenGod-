@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, ClipboardList, Copy, FileSignature, MessageCircle, MessageSquare, X } from "lucide-react";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
-import { assignCard, generateDeclaracionJurada, moveCard, updateNotes, type BoardCard, type DjLinkResult } from "@/app/admin/incorporacion/actions";
+import { assignCard, generateDeclaracionJurada, getCardTwin, mergeCardIntoTwin, moveCard, updateNotes, type BoardCard, type CardTwin, type DjLinkResult } from "@/app/admin/incorporacion/actions";
 import { moveErrorMessage } from "@/lib/incorporacion/messages";
 import { isPlanConfigured, renderMensaje, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
@@ -46,6 +46,27 @@ export function DetailDrawer({
   const [dj, setDj] = useState<Extract<DjLinkResult, { ok: true }> | null>(null);
   const [djError, setDjError] = useState<string | null>(null);
   const [djCopied, setDjCopied] = useState(false);
+  // ¿La misma persona ya hizo el trámite online? Se avisa y se puede unificar (la tarjeta pasa a su solicitud completa).
+  const [twin, setTwin] = useState<CardTwin>(null);
+  useEffect(() => {
+    if (card.dj_firmada || card.member_id) return;
+    let alive = true;
+    getCardTwin(card.id)
+      .then((t) => alive && setTwin(t))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [card.id, card.dj_firmada, card.member_id]);
+  function mergeTwin() {
+    setStatus(null);
+    start(async () => {
+      const r = await mergeCardIntoTwin(card.id);
+      if (!r.ok) return setStatus("No pudimos unificar. Probá de nuevo.");
+      setTwin(null);
+      onChanged();
+    });
+  }
   const [pending, start] = useTransition();
   const [now] = useState(() => Date.now());
 
@@ -160,6 +181,18 @@ export function DetailDrawer({
               );
             })}
           </ol>
+
+          {twin && !card.dj_firmada && (
+            <div role="status" className="space-y-2 rounded-xl border-2 border-emerald-400 bg-emerald-50 p-4 text-sm">
+              <p className="font-semibold text-emerald-950">Esta persona ya hizo el trámite online</p>
+              <p className="text-emerald-900">
+                Encontramos otra solicitud suya con sus datos{twin.djFirmadaAt ? ` y la declaración jurada firmada el ${new Date(twin.djFirmadaAt).toLocaleDateString("es-AR")}` : ""}. Unificalas para que la tarjeta quede completa.
+              </p>
+              <button type="button" disabled={pending} onClick={mergeTwin} className="rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                Unificar con su solicitud
+              </button>
+            </div>
+          )}
 
           {open && !card.member_id && (
             <section className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm" aria-label="Declaración jurada">
