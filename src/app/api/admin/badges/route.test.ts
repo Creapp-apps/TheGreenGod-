@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/admin/summary", () => ({ getNavCounts: async () => ({ bandeja: 3, turnos: 2, expedientes: 1 }) }));
 const overdue = vi.hoisted(() => vi.fn(async (_tenant: string) => 7));
-vi.mock("@/lib/incorporacion/overdue", () => ({ countOverdue: overdue }));
+vi.mock("@/lib/incorporacion/overdue", () => ({ countOpen: overdue }));
 vi.mock("@/lib/org/documents-status", () => ({ countMissingOrgDocs: async () => 4 }));
 
 import { GET } from "./route";
@@ -78,7 +78,7 @@ describe("GET /api/admin/badges", () => {
     state.role = null;
     expect((await GET()).status).toBe(401);
   });
-  test("trae las incorporaciones vencidas de la ONG del pedido para quien las ve", async () => {
+  test("trae las incorporaciones abiertas de la ONG del pedido para quien las ve", async () => {
     const body = await (await GET()).json();
     expect(body.incorporacion).toBe(7);
     expect(overdue).toHaveBeenCalledWith(A);

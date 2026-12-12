@@ -190,7 +190,7 @@ export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGro
                   const active = href === activeHref;
                   const n = badge && counts ? (counts[badge] ?? 0) : 0;
                   const i = idx++;
-                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : badge === "incorporacion" ? `${n} ${n === 1 ? "incorporación vencida" : "incorporaciones vencidas"}` : `${n} sin atender`;
+                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : badge === "incorporacion" ? `${n} ${n === 1 ? "persona" : "personas"} en incorporación sin finalizar` : `${n} sin atender`;
                   return (
                     <Link
                       key={href}

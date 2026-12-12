@@ -407,6 +407,14 @@ html[data-age="out"] .tgg-age-card {
 .tgg-breathe-emerald {
   animation: tgg-breathe-emerald 3s ease-in-out infinite;
 }
+/* Victoria: una persona firmó y está lista para el alta. Usa la propiedad `scale` (no `transform`) para no pisar el arrastre ni el reacomodo. */
+@keyframes tgg-victory {
+  0%, 100% { scale: 1; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5), 0 0 14px 2px rgba(52, 211, 153, 0.45); }
+  50% { scale: 1.025; box-shadow: 0 0 0 9px rgba(16, 185, 129, 0), 0 0 30px 8px rgba(52, 211, 153, 0.6); }
+}
+.tgg-victory {
+  animation: tgg-victory 2.4s ease-in-out infinite;
+}
 .tgg-badge {
   animation: tgg-badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
@@ -430,7 +438,7 @@ html[data-age="out"] .tgg-age-card {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tgg-breathe, .tgg-breathe-amber, .tgg-breathe-emerald, .tgg-badge, .tgg-badge.tgg-breathe { animation: none; }
+  .tgg-breathe, .tgg-breathe-amber, .tgg-breathe-emerald, .tgg-victory, .tgg-badge, .tgg-badge.tgg-breathe { animation: none; }
   .tgg-row-out, .tgg-stagger > .tgg-row-out { animation-duration: 0.01s !important; }
 }
 

@@ -2,7 +2,7 @@
 
 import { useDraggable } from "@dnd-kit/core";
 import { motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, ArrowRight, GripVertical } from "lucide-react";
+import { AlertTriangle, ArrowRight, GripVertical, PartyPopper } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { nextStep, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { STEP_LABEL as LABELS } from "@/lib/incorporacion/labels";
@@ -44,9 +44,13 @@ export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = tr
       </div>
 
       <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-        <span className={cn("rounded-full px-2 py-0.5", card.dj_firmada ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>
-          {card.dj_firmada ? "DJ firmada" : "DJ sin firmar"}
-        </span>
+        {card.dj_firmada ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 font-semibold text-white">
+            <PartyPopper className="size-3" aria-hidden /> ¡DJ firmada! Lista para el alta
+          </span>
+        ) : (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">DJ sin firmar</span>
+        )}
         {!card.dj_firmada && card.datos_total > 0 && (
           <span
             title={card.faltan.length ? `Falta: ${card.faltan.join(", ")}` : "Datos completos"}
@@ -97,7 +101,11 @@ export function Card({ draggable = true, ...props }: CardProps & { draggable?: b
         CARD_CLASS,
         "touch-manipulation select-none shadow-sm",
         draggable && "cursor-grab",
-        card.overdue ? "border-amber-300" : "border-neutral-200",
+        card.dj_firmada && !isDragging
+          ? "tgg-victory border-2 border-emerald-500 bg-gradient-to-br from-emerald-50 to-white"
+          : card.overdue
+            ? "border-amber-300"
+            : "border-neutral-200",
         // en el lugar de origen queda un hueco tenue mientras la tarjeta flota
         isDragging && "border-dashed opacity-35",
       )}
