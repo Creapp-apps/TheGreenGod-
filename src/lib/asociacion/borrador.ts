@@ -43,11 +43,17 @@ async function getRow(db: Db, conversationId: string) {
 
 /**
  * Actualiza el enlace y suma un evento al historial. Los campos del registro (link_*) viven en la migración 0077: si todavía
- * no está aplicada (42703) se guarda igual lo esencial, sin historial.
+ * no está aplicada (42703 / PGRST204) se guarda igual lo esencial, sin historial.
  */
+/** Columna inexistente: 42703 en Postgres, PGRST204 cuando lo informa PostgREST (la migración todavía no está aplicada). */
+const missingColumn = (e: unknown): boolean => {
+  const c = (e as { code?: string } | null)?.code;
+  return c === "42703" || c === "PGRST204";
+};
+
 async function updateRow(db: Db, conversationId: string, core: Record<string, unknown>, extra: Record<string, unknown>) {
   const { error } = await db.from(TABLE).update({ ...core, ...extra } as never).eq("conversation_id", conversationId);
-  if (error && (error as { code?: string }).code === "42703") return db.from(TABLE).update(core as never).eq("conversation_id", conversationId);
+  if (error && missingColumn(error)) return db.from(TABLE).update(core as never).eq("conversation_id", conversationId);
   return { error };
 }
 
@@ -151,7 +157,7 @@ export async function createSigningToken(
   if (row) ({ error } = await updateRow(db, conversationId, patch, extra));
   else {
     ({ error } = await db.from(TABLE).insert({ conversation_id: conversationId, data: {}, ...patch, ...extra } as never));
-    if (error && (error as { code?: string }).code === "42703") ({ error } = await db.from(TABLE).insert({ conversation_id: conversationId, data: {}, ...patch } as never));
+    if (error && missingColumn(error)) ({ error } = await db.from(TABLE).insert({ conversation_id: conversationId, data: {}, ...patch } as never));
   }
   if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
   return { ok: true, token, expiresAt, ...(code ? { code } : {}) };
