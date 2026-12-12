@@ -6,13 +6,17 @@ import {
   removeTimeOff,
   setDoctorActive,
   setDoctorAvailability,
+  setDoctorDateRanges,
+  setDoctorScheduleMode,
+  type ScheduleModeValue,
+  type DateRange,
   updateDoctor,
   type AvailabilityBlock,
   type DoctorInput,
   type TimeOffInput,
 } from "../actions";
 import { DoctorForm } from "@/components/admin/medicos/doctor-form";
-import { AvailabilityEditor } from "@/components/admin/medicos/availability-editor";
+import { ScheduleEditor } from "@/components/admin/medicos/schedule-editor";
 import { TimeOffEditor } from "@/components/admin/medicos/time-off-editor";
 import { ActiveBadge } from "@/components/admin/medicos/doctors-table";
 import { DoctorAvatar } from "@/components/admin/medicos/doctor-avatar";
@@ -40,6 +44,14 @@ export default async function MedicoDetallePage({
   async function toggleActive() {
     "use server";
     await setDoctorActive(id, !d!.active);
+  }
+  async function onSetMode(mode: ScheduleModeValue) {
+    "use server";
+    return setDoctorScheduleMode(id, mode);
+  }
+  async function saveDate(date: string, ranges: DateRange[]) {
+    "use server";
+    return setDoctorDateRanges(id, date, ranges);
   }
   async function saveAvailability(blocks: AvailabilityBlock[]) {
     "use server";
@@ -107,10 +119,7 @@ export default async function MedicoDetallePage({
           )
         }
         horarios={
-          <AvailabilityEditor
-            initial={d.availability.filter((a) => a.active)}
-            onSave={saveAvailability}
-          />
+          <ScheduleEditor availability={d.availability} onSaveWeekly={saveAvailability} onSaveDate={saveDate} onSetMode={onSetMode} mode={d.schedule_mode} />
         }
         licencias={
           <TimeOffEditor items={d.time_off} onAdd={onAddTimeOff} onRemove={onRemoveTimeOff} />

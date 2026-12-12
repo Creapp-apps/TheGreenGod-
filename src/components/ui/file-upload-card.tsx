@@ -56,6 +56,8 @@ export interface FileUploadCardProps {
   maxFiles?: number;
   disabled?: boolean;
   compact?: boolean;
+  /** "dark": para paneles sobre fondo oscuro (sitio público). */
+  tone?: "light" | "dark";
   id?: string;
   /** Nombre accesible de la zona de carga. */
   ariaLabel?: string;
@@ -109,6 +111,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
     maxFiles,
     disabled = false,
     compact = false,
+    tone = "light",
     id,
     ariaLabel,
     className,
@@ -122,6 +125,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
   const [isDragging, setDragging] = useState(false);
   const L = { ...DEFAULT_LABELS, ...labels };
   const limit = multiple ? (maxFiles ?? Infinity) : 1;
+  const dk = tone === "dark";
   const hasHeader = Boolean(title || description || onClose);
   // Lo que el lector de pantalla anuncia: el estado del archivo más reciente.
   const live = files.length ? files[files.length - 1] : null;
@@ -178,7 +182,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
       animate="visible"
       transition={{ duration: reduce ? 0 : 0.3, ease: "easeOut" }}
       data-compact={compact || undefined}
-      className={cn("w-full rounded-xl border border-neutral-200 bg-white", compact ? "p-2.5" : "p-4 shadow-sm", className)}
+      className={cn("w-full rounded-xl border", dk ? "border-pub-line-dark bg-pub-night-2" : "border-neutral-200 bg-white", compact ? "p-2.5" : "p-4 shadow-sm", className)}
     >
       {hasHeader && (
         <div className="mb-3 flex items-start justify-between gap-3">
@@ -215,14 +219,14 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
           "flex flex-col items-center justify-center rounded-lg border-2 border-dashed text-center transition-colors duration-200 motion-reduce:transition-none",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600",
           compact ? "gap-1.5 px-3 py-3" : "gap-2 px-4 py-6",
-          isDragging ? "border-emerald-500 bg-emerald-50" : "border-neutral-300 bg-neutral-50 hover:border-neutral-400",
+          isDragging ? (dk ? "border-pub-lime bg-pub-lime/10" : "border-emerald-500 bg-emerald-50") : dk ? "border-pub-on-night/30 bg-pub-night hover:border-pub-lime/70" : "border-neutral-300 bg-neutral-50 hover:border-neutral-400",
           disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
         )}
       >
-        <UploadCloud className={cn(compact ? "size-5" : "size-7", isDragging ? "text-emerald-600" : "text-neutral-400")} aria-hidden />
-        <p className="text-sm text-neutral-700">{dropLabel}</p>
-        <span className="inline-flex h-8 items-center rounded-md border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-800">{browseLabel}</span>
-        {hint && <p className="text-xs text-neutral-500">{hint}</p>}
+        <UploadCloud className={cn(compact ? "size-5" : "size-7", isDragging ? (dk ? "text-pub-lime" : "text-emerald-600") : dk ? "text-pub-lime/80" : "text-neutral-400")} aria-hidden />
+        <p className={cn("text-sm", dk ? "text-pub-on-night" : "text-neutral-700")}>{dropLabel}</p>
+        <span className={cn("inline-flex h-8 items-center rounded-md border px-3 text-xs font-bold", dk ? "border-pub-lime bg-pub-lime text-pub-night" : "border-neutral-300 bg-white font-medium text-neutral-800")}>{browseLabel}</span>
+        {hint && <p className={cn("text-xs", dk ? "text-pub-on-night-dim" : "text-neutral-500")}>{hint}</p>}
         <input
           ref={inputRef}
           id={inputId}
@@ -257,16 +261,16 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
               exit="hidden"
               transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
               data-status={f.status}
-              className="rounded-lg border border-neutral-200 bg-white p-2.5"
+              className={cn("rounded-lg border p-2.5", dk ? "border-pub-line-dark bg-pub-night" : "border-neutral-200 bg-white")}
             >
               <div className="flex items-center gap-3">
-                <span className="flex size-9 shrink-0 flex-col items-center justify-center rounded-md bg-neutral-100 text-[10px] font-bold leading-none text-neutral-600" aria-hidden>
+                <span className={cn("flex size-9 shrink-0 flex-col items-center justify-center rounded-md text-[10px] font-bold leading-none", dk ? "bg-pub-lime/15 text-pub-lime" : "bg-neutral-100 text-neutral-600")} aria-hidden>
                   <FileIcon className="mb-0.5 size-3 opacity-60" />
                   {typeBadge(f.file)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-neutral-900">{f.file.name}</p>
-                  <p className={cn("flex items-center gap-1 text-xs", f.status === "error" ? "text-red-700" : f.status === "completed" ? "text-emerald-700" : "text-neutral-500")}>
+                  <p className={cn("truncate text-sm font-medium", dk ? "text-pub-on-night" : "text-neutral-900")}>{f.file.name}</p>
+                  <p className={cn("flex items-center gap-1 text-xs", f.status === "error" ? (dk ? "text-red-300" : "text-red-700") : f.status === "completed" ? (dk ? "text-pub-lime" : "text-emerald-700") : dk ? "text-pub-on-night-dim" : "text-neutral-500")}>
                     {f.status === "completed" && <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />}
                     {f.status === "error" && <AlertCircle className="size-3.5 shrink-0" aria-hidden />}
                     <span className="truncate">
@@ -282,7 +286,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
                   type="button"
                   onClick={() => onFileRemove(f.id)}
                   aria-label={L.remove(f.file.name)}
-                  className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
+                  className={cn("rounded-md p-1.5 focus-visible:outline-2 focus-visible:outline-offset-1", dk ? "text-pub-on-night-dim hover:bg-red-500/15 hover:text-red-300 focus-visible:outline-pub-lime" : "text-neutral-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-emerald-600")}
                 >
                   {f.status === "uploading" ? <X className="size-4" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
                 </button>

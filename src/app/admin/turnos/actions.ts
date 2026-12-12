@@ -9,8 +9,10 @@ import { getClubTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
 import { isSafeHttpUrl } from "@/lib/turnos/url";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { parsePaymentProof, PROOF_BUCKET, proofPath } from "@/lib/turnos/payment-proof";
 import { nextApptStatus } from "@/lib/turnos/status";
-import type { ApptEvent, ApptStatus, Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
+import { activeAvailability, type ApptEvent, type ApptStatus, type Availability, type TimeOff, type ApptSpan } from "@/lib/turnos/types";
 
 export type AppointmentRow = {
   id: string;
@@ -26,6 +28,11 @@ export type AppointmentRow = {
   fee_amount: number | null;
   created_by: string | null;
   origin: "staff" | "web";
+  /** Comprobante de pago adjuntado por el paciente al reservar desde la web. */
+  payment_proof?: import("@/lib/turnos/payment-proof").PaymentProof | null;
+  intake?: import("@/lib/turnos/intake").Intake | null;
+  /** Consulta clínica que completó la médica con el asistente por pasos. */
+  consultation?: import("@/lib/turnos/consultation").Consultation | null;
 };
 
 export type BookInput = {
@@ -78,18 +85,22 @@ async function loadSchedule(
       if ((r.data ?? []).length < PAGE) return { data: rows, error: null };
     }
   };
-  const [av, off, appts] = await Promise.all([
-    supabase
-      .from("doctor_availability")
-      .select("weekday,start_time,end_time,slot_minutes")
-      .eq("doctor_id", doctorId)
-      .eq("active", true),
+  // Con una migración pendiente (columna inexistente, 42703) se lee como antes: horario semanal, sin romper la agenda.
+  const missingColumn = (e: { code?: string } | null | undefined) => e?.code === "42703";
+  const loadAv = async () => {
+    const r = await supabase.from("doctor_availability").select("weekday,start_time,end_time,slot_minutes,date").eq("doctor_id", doctorId).eq("active", true);
+    if (!missingColumn(r.error)) return r;
+    return supabase.from("doctor_availability").select("weekday,start_time,end_time,slot_minutes").eq("doctor_id", doctorId).eq("active", true);
+  };
+  const [av, off, appts, mode] = await Promise.all([
+    loadAv(),
     supabase.from("doctor_time_off").select("date,start_time,end_time").eq("doctor_id", doctorId),
     loadAppts(),
+    supabase.from("doctors").select("schedule_mode").eq("id", doctorId).maybeSingle(),
   ]);
-  const failed = !!(av.error || off.error || appts.error);
+  const failed = !!(av.error || off.error || appts.error || (mode.error && !missingColumn(mode.error)));
   const norm = (t: string) => t.slice(0, 5); // time pg "09:00:00" -> "09:00"
-  const availability = ((av.data ?? []) as Availability[]).map((a) => ({
+  const availability = activeAvailability((av.data ?? []) as Availability[], (mode.data as { schedule_mode?: string } | null)?.schedule_mode).map((a) => ({
     ...a,
     start_time: norm(a.start_time),
     end_time: norm(a.end_time),
@@ -232,6 +243,23 @@ export async function setAppointmentStatus(
   revalidatePath("/admin/turnos");
   revalidatePath(`/admin/medicos/${(cur as { doctor_id: string }).doctor_id}`);
   return { ok: true };
+}
+
+/** Enlace temporal (2 min) al comprobante de pago que adjuntó el paciente. */
+export async function getAppointmentProofUrl(id: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const { scope, supabase } = await turnosCtx();
+  if (!isUuid(id)) return NOT_FOUND;
+  const { data } = await supabase.from("appointments").select("doctor_id,payment_proof").eq("id", id).maybeSingle();
+  const row = data as { doctor_id: string; payment_proof: unknown } | null;
+  if (!row) return NOT_FOUND;
+  if (!allowsDoctor(scope, row.doctor_id)) return { ok: false, error: "no_autorizado" };
+  const proof = parsePaymentProof(row.payment_proof);
+  if (!proof) return NOT_FOUND;
+  try {
+    return { ok: true, url: await getTenantStorage(supabase.tenantId).signedUrl(PROOF_BUCKET, proofPath(supabase.tenantId, proof.file), 120) };
+  } catch {
+    return { ok: false, error: "error_url" };
+  }
 }
 
 export async function getAppointment(id: string): Promise<AppointmentRow | null> {

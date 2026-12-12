@@ -88,3 +88,14 @@ describe("welcomeSignedEmail", () => {
     expect(m.html).not.toContain("red;x");
   });
 });
+
+describe("invitación y recuperación con marca", () => {
+  const brand = { logoUrl: "https://x.test/logo.png", primary: "#112233", tint: "#f0f0f0", ink: "#222222" };
+  it.each([inviteEmail, resetEmail])("lleva colores, logo y botón con el enlace", (fn) => {
+    const m = fn({ orgName: "ONG", link: "https://x.test/t?a=1&b=2", expiresHours: 24, brand });
+    expect(m.html).toContain("#112233");
+    expect(m.html).toContain("https://x.test/logo.png");
+    expect(m.html).toContain("https://x.test/t?a=1&amp;b=2");
+    expect(m.text).toContain("https://x.test/t?a=1&b=2");
+  });
+});

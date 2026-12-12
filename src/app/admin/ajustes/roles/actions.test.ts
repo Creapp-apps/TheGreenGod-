@@ -258,7 +258,7 @@ describe("createUser", () => {
     u.failAfterPrepare = true;
     await createUser({ ...base, role: "medico" });
     expect(ops("doctors", "delete")).toHaveLength(0);
-    expect(ops("doctors", "update").map((x) => x.payload)).toEqual([{ active: true }, { active: false }]);
+    expect(ops("doctors", "update").map((x) => x.payload)).toEqual([{ active: true, email: "a@b.com" }, { active: false }]);
   });
 });
 
@@ -391,7 +391,7 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
     expect(u.changeCalls).toEqual([[ONG_SESION, "m1", "nuevo@x.com"]]);
     expect(h.authUpdates).toHaveLength(0);
     expect(ops("profiles", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
-    expect(ops("doctors", "update")[0].payload).toMatchObject({ full_name: "Nuevo" });
+    expect(ops("doctors", "update")[0].payload).toMatchObject({ full_name: "Nuevo", email: "nuevo@x.com" });
   });
   test("si tenía invitación pendiente, avisa que se reenvió (y el enlace si el mail no salió)", async () => {
     u.changeResult = { ok: true, reinvited: true, inviteLink: "https://x/invitacion/nuevo" };
@@ -428,10 +428,12 @@ describe("updateUserDetails / setUserPassword / deleteUser", () => {
     expect(await deleteUser("p1")).toEqual({ ok: false, error: "ultimo_presidente" });
     expect(u.deleteCalls).toHaveLength(0);
   });
-  test("eliminar a un médico desactiva su ficha (el historial queda)", async () => {
+  test("eliminar a un médico borra su ficha de verdad", async () => {
     expect(await deleteUser("m1")).toEqual({ ok: true });
     expect(u.deleteCalls).toEqual([[ONG_SESION, "m1"]]);
-    expect(ops("doctors", "update")[0].payload).toEqual({ active: false });
+    expect(ops("doctors", "delete")).toHaveLength(1);
+    expect(ops("doctors", "delete")[0].filters).toContainEqual(["tenant_id", ONG_SESION]);
+    expect(ops("doctors", "update")).toHaveLength(0);
   });
   test("con historial en el sistema no se puede borrar", async () => {
     u.deleteResult = { ok: false, error: "tiene_historial" };

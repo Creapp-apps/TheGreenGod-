@@ -19,6 +19,8 @@ vi.mock("@/lib/identity/users", () => ({ loginEmailOf: async (...a: unknown[]) =
 vi.mock("@/lib/org/documents-status", () => ({ countMissingOrgDocs: async () => 0, TOTAL_ORG_DOCS: 13 }));
 vi.mock("./incorporacion/actions", () => ({ countOverdueCards: async () => s.overdue }));
 vi.mock("@/lib/time/zone", () => ({ getClubTz: async () => "America/Argentina/Buenos_Aires" }));
+vi.mock("@/lib/admin/pipeline", () => ({ getPipeline: async () => ({ verificar: [], confirmado: [], alta: [] }) }));
+vi.mock("@/components/admin/live-refresh", () => ({ LiveRefresh: () => null }));
 vi.mock("@/lib/admin/summary", () => ({
   getDashboard: async () => ({
     counts: { bandeja: 0, turnos: 0, expedientes: 0, leadsNuevos: 0, sinLeer: 0 },

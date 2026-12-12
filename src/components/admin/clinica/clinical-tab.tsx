@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ClipboardList, FileText, History, Loader2, Paperclip, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import {
   getAttachmentUrl,
+  importAppointmentIntake,
   removeAttachment,
   saveAdmission,
   type ClinicalFile,
@@ -253,6 +254,17 @@ export function ClinicalTab({ memberId, file, today }: { memberId: string; file:
   const [admOpen, setAdmOpen] = useState(false);
   const [evo, setEvo] = useState<{ edit?: Evolution } | null>(null);
   const a = file.admission;
+  const router = useRouter();
+  const [importing, startImport] = useTransition();
+  const [importError, setImportError] = useState<string | null>(null);
+  function importIntake() {
+    setImportError(null);
+    startImport(async () => {
+      const r = await importAppointmentIntake(memberId);
+      if (r.ok) router.refresh();
+      else setImportError(clinicaError(r.error));
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -262,11 +274,19 @@ export function ClinicalTab({ memberId, file, today }: { memberId: string; file:
             <ClipboardList className="size-4" aria-hidden="true" /> Admisión
           </h2>
           {file.canWrite && (
-            <button type="button" onClick={() => setAdmOpen(true)} className={ghostBtn}>
-              <Pencil className="size-4" aria-hidden="true" /> {a ? "Editar admisión" : "Completar admisión"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {file.intakePending && (
+                <button type="button" disabled={importing} onClick={importIntake} className={ghostBtn}>
+                  {importing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ClipboardList className="size-4" aria-hidden="true" />} Importar ficha del turno
+                </button>
+              )}
+              <button type="button" onClick={() => setAdmOpen(true)} className={ghostBtn}>
+                <Pencil className="size-4" aria-hidden="true" /> {a ? "Editar admisión" : "Completar admisión"}
+              </button>
+            </div>
           )}
         </div>
+        {importError && <p role="alert" className="text-sm text-red-600">{importError}</p>}
         {a ? (
           <dl className="grid gap-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/60 p-4 text-sm sm:grid-cols-3">
             <div className="sm:col-span-3">

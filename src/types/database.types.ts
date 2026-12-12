@@ -65,14 +65,14 @@ isOneToOne: true
                   ]
                 },"appointments": {
                   Row: {
-                    "contact_id": string,"created_at": string,"created_by": string | null,"doctor_id": string,"ends_at": string,"fee_amount": number | null,"id": string,"lead_id": string | null,"meeting_url": string | null,"member_id": string | null,"notes": string | null,"origin": string,"starts_at": string,"status": string,"tenant_id": string,"updated_at": string
+                    "contact_id": string,"created_at": string,"created_by": string | null,"doctor_id": string,"ends_at": string,"fee_amount": number | null,"id": string,"intake": Json | null,"lead_id": string | null,"meeting_url": string | null,"member_id": string | null,"notes": string | null,"origin": string,"payment_proof": Json | null,"starts_at": string,"status": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "contact_id": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"ends_at": string,"fee_amount"?: number | null,"id"?: string,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"starts_at": string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
+                    "contact_id": string,"created_at"?: string,"created_by"?: string | null,"doctor_id": string,"ends_at": string,"fee_amount"?: number | null,"id"?: string,"intake"?: Json | null,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"payment_proof"?: Json | null,"starts_at": string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "contact_id"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"ends_at"?: string,"fee_amount"?: number | null,"id"?: string,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"starts_at"?: string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
+                    "contact_id"?: string,"created_at"?: string,"created_by"?: string | null,"doctor_id"?: string,"ends_at"?: string,"fee_amount"?: number | null,"id"?: string,"intake"?: Json | null,"lead_id"?: string | null,"meeting_url"?: string | null,"member_id"?: string | null,"notes"?: string | null,"origin"?: string,"payment_proof"?: Json | null,"starts_at"?: string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -425,14 +425,14 @@ isOneToOne: false
                   ]
                 },"doctor_availability": {
                   Row: {
-                    "active": boolean,"doctor_id": string,"end_time": string,"id": string,"slot_minutes": number,"start_time": string,"tenant_id": string,"weekday": number
+                    "active": boolean,"date": string | null,"doctor_id": string,"end_time": string,"id": string,"slot_minutes": number,"start_time": string,"tenant_id": string,"weekday": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"doctor_id": string,"end_time": string,"id"?: string,"slot_minutes"?: number,"start_time": string,"tenant_id"?: string,"weekday": number
+                    "active"?: boolean,"date"?: string | null,"doctor_id": string,"end_time": string,"id"?: string,"slot_minutes"?: number,"start_time": string,"tenant_id"?: string,"weekday": number
                   }
                   Update: {
-                    "active"?: boolean,"doctor_id"?: string,"end_time"?: string,"id"?: string,"slot_minutes"?: number,"start_time"?: string,"tenant_id"?: string,"weekday"?: number
+                    "active"?: boolean,"date"?: string | null,"doctor_id"?: string,"end_time"?: string,"id"?: string,"slot_minutes"?: number,"start_time"?: string,"tenant_id"?: string,"weekday"?: number
                   }
                   Relationships: [
                     {
@@ -477,14 +477,14 @@ isOneToOne: false
                   ]
                 },"doctors": {
                   Row: {
-                    "active": boolean,"address": string | null,"avatar_url": string | null,"bio": string | null,"birth_date": string | null,"city": string | null,"created_at": string,"cuit": string | null,"degree_title": string | null,"dni": string | null,"documents": NonNullable<Json>,"email": string | null,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"graduation_year": number | null,"id": string,"matricula": string | null,"matricula_jurisdiction": string | null,"notes": string | null,"phone": string | null,"province": string | null,"refeps": string | null,"reprocann_prescriber": string | null,"signature_path": string | null,"tenant_id": string,"university": string | null,"updated_at": string
+                    "active": boolean,"address": string | null,"avatar_url": string | null,"bio": string | null,"birth_date": string | null,"city": string | null,"created_at": string,"credentials": NonNullable<Json>,"cuit": string | null,"degree_title": string | null,"dni": string | null,"documents": NonNullable<Json>,"email": string | null,"especialidad": string | null,"fee_amount": number | null,"full_name": string,"graduation_year": number | null,"id": string,"matricula": string | null,"matricula_jurisdiction": string | null,"notes": string | null,"payment_info": Json | null,"phone": string | null,"province": string | null,"refeps": string | null,"reprocann_prescriber": string | null,"schedule_mode": string,"signature_path": string | null,"tenant_id": string,"university": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"address"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"created_at"?: string,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: NonNullable<Json>,"email"?: string | null,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"graduation_year"?: number | null,"id"?: string,"matricula"?: string | null,"matricula_jurisdiction"?: string | null,"notes"?: string | null,"phone"?: string | null,"province"?: string | null,"refeps"?: string | null,"reprocann_prescriber"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"university"?: string | null,"updated_at"?: string
+                    "active"?: boolean,"address"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"created_at"?: string,"credentials"?: NonNullable<Json>,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: NonNullable<Json>,"email"?: string | null,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name": string,"graduation_year"?: number | null,"id"?: string,"matricula"?: string | null,"matricula_jurisdiction"?: string | null,"notes"?: string | null,"payment_info"?: Json | null,"phone"?: string | null,"province"?: string | null,"refeps"?: string | null,"reprocann_prescriber"?: string | null,"schedule_mode"?: string,"signature_path"?: string | null,"tenant_id"?: string,"university"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "active"?: boolean,"address"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"created_at"?: string,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: NonNullable<Json>,"email"?: string | null,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"graduation_year"?: number | null,"id"?: string,"matricula"?: string | null,"matricula_jurisdiction"?: string | null,"notes"?: string | null,"phone"?: string | null,"province"?: string | null,"refeps"?: string | null,"reprocann_prescriber"?: string | null,"signature_path"?: string | null,"tenant_id"?: string,"university"?: string | null,"updated_at"?: string
+                    "active"?: boolean,"address"?: string | null,"avatar_url"?: string | null,"bio"?: string | null,"birth_date"?: string | null,"city"?: string | null,"created_at"?: string,"credentials"?: NonNullable<Json>,"cuit"?: string | null,"degree_title"?: string | null,"dni"?: string | null,"documents"?: NonNullable<Json>,"email"?: string | null,"especialidad"?: string | null,"fee_amount"?: number | null,"full_name"?: string,"graduation_year"?: number | null,"id"?: string,"matricula"?: string | null,"matricula_jurisdiction"?: string | null,"notes"?: string | null,"payment_info"?: Json | null,"phone"?: string | null,"province"?: string | null,"refeps"?: string | null,"reprocann_prescriber"?: string | null,"schedule_mode"?: string,"signature_path"?: string | null,"tenant_id"?: string,"university"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {

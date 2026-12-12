@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessFlash } from "@/components/admin/ui/success-flash";
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { saveBotFaq } from "@/app/admin/ajustes/bot/actions";
@@ -114,11 +115,12 @@ export function BotFaqForm({ defaultValues }: { defaultValues: BotFaqConfig }) {
           {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
           Guardar
         </button>
-        {msg && (
-          <p role="status" className={msg.ok ? "text-sm text-emerald-700" : "text-sm text-red-600"}>
+        {msg && !msg.ok && (
+          <p role="alert" className="text-sm text-red-600">
             {msg.text}
           </p>
         )}
+        <SuccessFlash msg={msg} />
       </div>
     </form>
   );

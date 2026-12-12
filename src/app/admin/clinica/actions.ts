@@ -19,6 +19,8 @@ import {
   type FollowUpStatus,
   type TemplateField,
 } from "@/lib/clinica/logic";
+import { importIntakeToAdmission, latestIntake } from "@/lib/turnos/import-intake";
+import { INTAKE_MARK } from "@/lib/turnos/intake-admission";
 import { admissionSchema, documentSchema, evolutionSchema, templateSchema, type AdmissionInput, type DocumentInput, type EvolutionInput, type TemplateInput } from "@/lib/clinica/schema";
 
 // Datos de salud. Todo pasa por acá: permiso → alcance (el médico solo ve a sus pacientes) → consulta de la ONG de la sesión.
@@ -110,6 +112,8 @@ export type ClinicalFile = {
   myDoctorId: string | null;
   hasSignature: boolean;
   admission: Admission | null;
+  /** Hay una ficha de turno (historia clínica web) todavía sin volcar a la admisión. */
+  intakePending: boolean;
   evolutions: Evolution[];
   documents: ClinicalDocument[];
   templates: ClinicalTemplate[];
@@ -137,6 +141,7 @@ export async function getClinicalFile(memberId: string): Promise<ClinicalFile | 
     myDoctorId: c.profile.doctor_id,
     hasSignature: !!(me.data as { signature_path: string | null } | null)?.signature_path,
     admission: (adm.data as Admission | null) ?? null,
+    intakePending: c.canWrite && !(adm.data as Admission | null)?.notes?.includes(INTAKE_MARK) && !!(await latestIntake(c.db, member.contact_id)),
     evolutions: ((evo.data ?? []) as Record<string, unknown>[]).map((e) => ({
       id: e.id as string,
       doctor_id: (e.doctor_id as string | null) ?? null,
@@ -172,6 +177,17 @@ export async function getClinicalFile(memberId: string): Promise<ClinicalFile | 
 }
 
 // ---------- Admisión ----------
+
+/** Vuelca a la admisión la historia clínica que la persona completó al reservar su turno (agrega a las notas, no pisa nada). */
+export async function importAppointmentIntake(memberId: string): Promise<Result> {
+  const c = await ctx(true);
+  const member = await memberFor(c, memberId);
+  if (!member) return fail("no_encontrado");
+  const done = await importIntakeToAdmission(c.db, c.profile.tenantId, memberId, member.contact_id, c.profile.id);
+  if (!done) return fail("sin_intake");
+  revalidatePath(`/admin/socios/${memberId}`);
+  return { ok: true };
+}
 
 export async function saveAdmission(memberId: string, input: AdmissionInput): Promise<Result> {
   const c = await ctx(true);
@@ -402,7 +418,7 @@ export async function getSignatureState(): Promise<{ hasSignature: boolean; url:
 
 export async function saveSignature(dataUrl: string): Promise<Result> {
   const c = await ctx(true);
-  if (!c.profile.doctor_id) return fail("sin_ficha");
+  if (!c.profile.doctor_id) return fail("sin_intake");
   if (typeof dataUrl !== "string" || !dataUrl.startsWith(PNG_PREFIX) || dataUrl.length > 400_000) return fail("firma_invalida");
   const bytes = Buffer.from(dataUrl.slice(PNG_PREFIX.length), "base64");
   // Firma PNG de verdad (cabecera) y de tamaño razonable.

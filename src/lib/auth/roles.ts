@@ -125,7 +125,17 @@ const getProfile = cache(async (userId: string, tenantId: string): Promise<Profi
   // Cualquier otro error (red, permisos): sin perfil, no se asume nada.
   const role = normalizeRole(raw?.role);
   if (!raw || !role) return null;
-  return { id: raw.id, role, full_name: raw.full_name, doctor_id: raw.doctor_id ?? null, active: raw.active ?? true, tenantId };
+  let doctorId = raw.doctor_id ?? null;
+  // Un médico siempre tiene su ficha: si todavía no la tiene, se crea y se vincula acá (no hay paso manual).
+  if (role === "medico" && !doctorId && raw.active !== false) {
+    try {
+      const [{ getTenantDb }, { ensureMyDoctor }] = await Promise.all([import("@/lib/tenant/db"), import("@/lib/clinica/ensure-doctor")]);
+      doctorId = await ensureMyDoctor({ id: raw.id, role, full_name: raw.full_name, doctor_id: null, tenantId }, getTenantDb(tenantId));
+    } catch {
+      console.error("[roles] no se pudo crear la ficha del médico");
+    }
+  }
+  return { id: raw.id, role, full_name: raw.full_name, doctor_id: doctorId, active: raw.active ?? true, tenantId };
 });
 
 /** ¿El perfil (activo) tiene el permiso? Para decidir qué mostrar en la UI. */

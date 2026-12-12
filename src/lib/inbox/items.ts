@@ -31,6 +31,7 @@ export type LeadRowLike = {
   status: string;
   classification: string | null;
   channel_source: string | null;
+  notes?: string | null;
   created_at: string;
   converted_member_id: string | null;
   contact: { display_name: string | null; phone: string | null; email: string | null } | null;
@@ -70,9 +71,20 @@ export type ConversationItem = {
   onboarding_step: string | null;
 };
 
+/** Qué es la solicitud web: reserva de turno, solicitud de asociación o formulario de contacto. */
+export type LeadSource = "turno" | "asociacion" | "formulario";
+
+export function leadSource(channelSource: string | null, notes: string | null | undefined): LeadSource {
+  if (channelSource === "asociacion") return "asociacion";
+  // Las reservas de turno guardan «Solicitud de turno · DNI: …» (las anteriores, solo «DNI: …»).
+  if (/^(Solicitud de turno · )?DNI:\s*\S/.test(notes ?? "")) return "turno";
+  return "formulario";
+}
+
 export type LeadItem = {
   kind: "lead";
   id: string;
+  source: LeadSource;
   channel_source: string;
   name: string;
   email: string | null;
@@ -136,6 +148,7 @@ export function leadToItem(raw: LeadRowLike): LeadItem {
   return {
     kind: "lead",
     id: raw.id,
+    source: leadSource(raw.channel_source, raw.notes),
     channel_source: raw.channel_source ?? "web",
     name: raw.contact?.display_name || "Sin nombre",
     email: raw.contact?.email ?? null,

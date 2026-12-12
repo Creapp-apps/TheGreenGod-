@@ -393,6 +393,20 @@ html[data-age="out"] .tgg-age-card {
 .tgg-breathe {
   animation: tgg-breathe 2.2s ease-in-out infinite;
 }
+@keyframes tgg-breathe-amber {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5), 0 4px 14px rgba(253, 230, 138, 0.6); }
+  50% { transform: scale(1.012); box-shadow: 0 0 0 10px rgba(245, 158, 11, 0), 0 6px 22px rgba(251, 191, 36, 0.55); }
+}
+.tgg-breathe-amber {
+  animation: tgg-breathe-amber 2.6s ease-in-out infinite;
+}
+@keyframes tgg-breathe-emerald {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45), 0 4px 14px rgba(167, 243, 208, 0.6); }
+  50% { transform: scale(1.01); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0), 0 6px 22px rgba(52, 211, 153, 0.5); }
+}
+.tgg-breathe-emerald {
+  animation: tgg-breathe-emerald 3s ease-in-out infinite;
+}
 .tgg-badge {
   animation: tgg-badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
@@ -416,7 +430,7 @@ html[data-age="out"] .tgg-age-card {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tgg-breathe, .tgg-badge, .tgg-badge.tgg-breathe { animation: none; }
+  .tgg-breathe, .tgg-breathe-amber, .tgg-breathe-emerald, .tgg-badge, .tgg-badge.tgg-breathe { animation: none; }
   .tgg-row-out, .tgg-stagger > .tgg-row-out { animation-duration: 0.01s !important; }
 }
 

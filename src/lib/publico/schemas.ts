@@ -40,10 +40,12 @@ export const publicBookingSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{7,8}$/, "Ingresá tu DNI: 7 u 8 números, sin puntos."),
+  // Opcional: quien recién empieza el trámite todavía no lo tiene. Si lo escribe, tiene que ser válido.
   codigoVinculacion: z
-    .string("Ingresá tu código de vinculación.")
-    .transform(normalizeLinkCode)
-    .refine(isValidLinkCode, "Revisá tu código de vinculación."),
+    .string()
+    .optional()
+    .transform((v) => normalizeLinkCode(v ?? ""))
+    .refine((v) => v === "" || isValidLinkCode(v), "Revisá tu código de vinculación."),
   telefono: z
     .string()
     .trim()
@@ -55,6 +57,10 @@ export const publicBookingSchema = z.object({
   doctorId: z.string().uuid(),
   startsAt: z.string().min(1),
   durationMin: z.coerce.number().int().positive(),
+  // Comprobante ya subido (nombre generado por el servidor); se valida de nuevo al reservar.
+  paymentProof: z.unknown().optional(),
+  // Historia clínica: se valida de nuevo en el servidor (parseIntake).
+  intake: z.unknown().optional(),
 });
 
 const reqStr = (msg: string) => z.string().trim().min(1, msg);

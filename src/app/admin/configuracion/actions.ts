@@ -3,11 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission, type Profile } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
+import { ensureMyDoctor } from "@/lib/clinica/ensure-doctor";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { getClubTz } from "@/lib/time/zone";
 import { todayInTz } from "@/lib/expedientes/dates";
+import { asPaymentInfo, paymentInfoSchema, type PaymentInfo, type PaymentInfoInput } from "@/lib/clinica/payment-info";
 import { safeFileName } from "@/lib/clinica/logic";
 import {
+  CREDENTIAL_MAX,
   DOCTOR_DOC_MAX,
   DOCTOR_DOC_MAX_BYTES,
   DOCTOR_DOC_MIMES,
@@ -15,6 +18,7 @@ import {
   doctorProfileSchema,
   profileCompletion,
   type Completion,
+  type DoctorCredential,
   type DoctorDoc,
   type DoctorProfileInput,
 } from "@/lib/clinica/doctor-profile";
@@ -28,32 +32,24 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const fail = (error: string) => ({ ok: false as const, error });
 
 const COLUMNS =
-  "id,full_name,dni,cuit,birth_date,email,phone,address,city,province,especialidad,degree_title,university,graduation_year,matricula,matricula_jurisdiction,refeps,reprocann_prescriber,bio,documents,signature_path";
+  "id,full_name,dni,cuit,birth_date,email,phone,address,city,province,especialidad,degree_title,university,graduation_year,matricula,matricula_jurisdiction,refeps,reprocann_prescriber,bio,documents,credentials,signature_path,payment_info,avatar_url";
+
+// Variantes literales para migraciones pendientes (el escáner de permisos exige selects literales).
+const COLUMNS_NO_PAYMENT =
+  "id,full_name,dni,cuit,birth_date,email,phone,address,city,province,especialidad,degree_title,university,graduation_year,matricula,matricula_jurisdiction,refeps,reprocann_prescriber,bio,documents,credentials,signature_path,avatar_url";
+const COLUMNS_BASE =
+  "id,full_name,dni,cuit,birth_date,email,phone,address,city,province,especialidad,degree_title,university,graduation_year,matricula,matricula_jurisdiction,refeps,reprocann_prescriber,bio,documents,signature_path,avatar_url";
 
 export type MyProfile = {
   hasDoctor: boolean;
   profile: Record<string, string | number | null>;
   documents: DoctorDoc[];
+  credentials: DoctorCredential[];
+  payment: PaymentInfo | null;
+  avatarUrl: string | null;
   hasSignature: boolean;
   completion: Completion;
 };
-
-/**
- * El médico ES el usuario: su ficha profesional se crea sola la primera vez (no hay que vincularla a mano).
- * Si ya tiene, se usa; si dos pedidos corren a la vez gana el primero y el segundo borra la que creó de más.
- */
-async function ensureMyDoctor(profile: Profile, db: TenantDb): Promise<string | null> {
-  if (profile.doctor_id) return profile.doctor_id;
-  if (profile.role !== "medico") return null;
-  const { data: created, error } = await db.from("doctors").insert({ full_name: profile.full_name?.trim() || "Médico", active: true, tenant_id: profile.tenantId }).select("id").single();
-  if (error || !created) return null;
-  const id = (created as { id: string }).id;
-  const { data: linked } = await db.from("profiles").update({ doctor_id: id }).eq("id", profile.id).eq("tenant_id", profile.tenantId).is("doctor_id", null).select("id");
-  if ((linked ?? []).length === 1) return id;
-  await db.from("doctors").delete().eq("id", id).eq("tenant_id", profile.tenantId);
-  const { data: again } = await db.from("profiles").select("doctor_id").eq("id", profile.id).maybeSingle();
-  return (again as { doctor_id: string | null } | null)?.doctor_id ?? null;
-}
 
 async function ctx() {
   const profile = await requirePermission("clinica.escribir");
@@ -63,11 +59,18 @@ async function ctx() {
 
 const asDocs = (v: unknown): DoctorDoc[] => (Array.isArray(v) ? (v as DoctorDoc[]).filter((d) => d && typeof d.id === "string" && typeof d.path === "string") : []);
 
+const asCredentials = (v: unknown): DoctorCredential[] =>
+  Array.isArray(v) ? (v as DoctorCredential[]).filter((d) => d && typeof d.id === "string" && typeof d.title === "string") : [];
+
 export async function getMyProfile(): Promise<MyProfile> {
   const c = await ctx();
   const today = todayInTz(new Date(), await getClubTz());
-  if (!c.doctorId) return { hasDoctor: false, profile: {}, documents: [], hasSignature: false, completion: profileCompletion({}, [], today) };
-  const { data, error } = await c.db.from("doctors").select(COLUMNS).eq("id", c.doctorId).maybeSingle();
+  if (!c.doctorId) return { hasDoctor: false, profile: {}, documents: [], credentials: [], payment: null, avatarUrl: null, hasSignature: false, completion: profileCompletion({}, [], today) };
+  let res = await c.db.from("doctors").select(COLUMNS).eq("id", c.doctorId).maybeSingle();
+  // Migración de `credentials` pendiente (42703): se lee sin esa columna y la ficha sigue abriendo.
+  if (res.error?.code === "42703") res = (await c.db.from("doctors").select(COLUMNS_BASE).eq("id", c.doctorId).maybeSingle()) as typeof res;
+  if (res.error?.code === "42703") res = (await c.db.from("doctors").select(COLUMNS_NO_PAYMENT).eq("id", c.doctorId).maybeSingle()) as typeof res;
+  const { data, error } = res;
   // Un error real (por ejemplo una migración sin aplicar) no se disfraza de "sin ficha".
   if (error) {
     console.error("[configuracion] no se pudo leer la ficha", { code: error.code });
@@ -75,12 +78,17 @@ export async function getMyProfile(): Promise<MyProfile> {
   }
   const row = (data ?? {}) as Record<string, unknown>;
   const documents = asDocs(row.documents);
-  const { documents: _d, signature_path, ...profile } = row;
+  const { documents: _d, credentials: _c, payment_info: _p, avatar_url, signature_path, ...profile } = row;
   void _d;
+  void _c;
+  void _p;
   return {
     hasDoctor: !!data,
     profile: profile as MyProfile["profile"],
     documents,
+    credentials: asCredentials(row.credentials),
+    payment: asPaymentInfo(row.payment_info),
+    avatarUrl: typeof avatar_url === "string" ? avatar_url : null,
     hasSignature: !!signature_path,
     completion: profileCompletion(profile, documents, today),
   };
@@ -101,9 +109,6 @@ export async function saveMyProfile(input: DoctorProfileInput): Promise<Result> 
       birth_date: v.birth_date ?? null,
       email: v.email ?? null,
       phone: v.phone ?? null,
-      address: v.address ?? null,
-      city: v.city ?? null,
-      province: v.province ?? null,
       especialidad: v.especialidad ?? null,
       degree_title: v.degree_title ?? null,
       university: v.university ?? null,
@@ -118,6 +123,66 @@ export async function saveMyProfile(input: DoctorProfileInput): Promise<Result> 
   if (error) return fail("error_guardar");
   revalidatePath("/admin/configuracion");
   revalidatePath("/admin/panel-medico");
+  return { ok: true };
+}
+
+const PHOTO_BUCKET = "doctor-photos";
+const MAX_PHOTO_BYTES = 1_000_000;
+const photoRel = (doctorId: string) => `${doctorId.toLowerCase()}.webp`;
+
+/** FormData: photo (Blob WebP recortado, hasta 1 MB). Foto de perfil del propio médico, visible para el paciente al elegir profesional. */
+export async function saveMyPhoto(form: FormData): Promise<Result<{ url: string }>> {
+  const c = await ctx();
+  if (!c.doctorId) return fail("sin_ficha");
+  const file = form.get("photo");
+  if (!(file instanceof Blob) || file.size === 0 || file.type !== "image/webp") return fail("foto_invalida");
+  if (file.size > MAX_PHOTO_BYTES) return fail("foto_muy_grande");
+  let url: string;
+  try {
+    const storage = getTenantStorage(c.profile.tenantId);
+    const path = await storage.upload(PHOTO_BUCKET, photoRel(c.doctorId), file, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
+    url = `${storage.publicUrl(PHOTO_BUCKET, path)}?v=${Date.now()}`;
+  } catch (e) {
+    console.error("[configuracion] saveMyPhoto falló", e);
+    return fail("error_foto");
+  }
+  const { error } = await c.db.from("doctors").update({ avatar_url: url }).eq("id", c.doctorId);
+  if (error) return fail("error_foto");
+  revalidatePath("/admin/configuracion");
+  revalidatePath("/turnos");
+  return { ok: true, url };
+}
+
+export async function removeMyPhoto(): Promise<Result> {
+  const c = await ctx();
+  if (!c.doctorId) return fail("sin_ficha");
+  try {
+    await getTenantStorage(c.profile.tenantId).remove(PHOTO_BUCKET, [`${c.profile.tenantId}/${photoRel(c.doctorId)}`]);
+  } catch (e) {
+    console.error("[configuracion] removeMyPhoto: no se pudo borrar el archivo", e);
+  }
+  const { error } = await c.db.from("doctors").update({ avatar_url: null }).eq("id", c.doctorId);
+  if (error) return fail("error_foto");
+  revalidatePath("/admin/configuracion");
+  revalidatePath("/turnos");
+  return { ok: true };
+}
+
+/** Datos de cobro que ve el paciente al iniciar el trámite. Vacío todo = quitarlos. */
+export async function saveMyPaymentInfo(input: PaymentInfoInput | null): Promise<Result> {
+  const c = await ctx();
+  if (!c.doctorId) return fail("sin_ficha");
+  const empty = !input || Object.values(input).every((v) => v == null || (typeof v === "string" && v.trim() === ""));
+  let value: PaymentInfo | null = null;
+  if (!empty) {
+    const parsed = paymentInfoSchema.safeParse(input);
+    if (!parsed.success) return fail(parsed.error.issues.some((i) => i.message === "cbu_o_alias") ? "cbu_o_alias" : "datos_invalidos");
+    value = asPaymentInfo(parsed.data);
+  }
+  const { error } = await c.db.from("doctors").update({ payment_info: value as never }).eq("id", c.doctorId);
+  if (error) return fail("error_guardar");
+  revalidatePath("/admin/configuracion");
+  revalidatePath("/turnos");
   return { ok: true };
 }
 
@@ -190,4 +255,68 @@ export async function removeMyDocument(id: string): Promise<Result> {
   await getTenantStorage(c.profile.tenantId).remove(BUCKET, [doc.path]).catch(() => {});
   revalidatePath("/admin/configuracion");
   return { ok: true };
+}
+
+/** FormData: title (obligatorio), institution y year (opcionales), file (opcional: PDF/JPG/PNG/WebP, hasta 10 MB). */
+export async function addMyCredential(form: FormData): Promise<Result<{ credential: DoctorCredential }>> {
+  const c = await ctx();
+  if (!c.doctorId) return fail("sin_ficha");
+  const title = String(form.get("title") ?? "").trim().slice(0, 200);
+  const institution = String(form.get("institution") ?? "").trim().slice(0, 200) || null;
+  const yearRaw = String(form.get("year") ?? "").trim();
+  const year = yearRaw === "" ? null : Number(yearRaw);
+  const file = form.get("file");
+  if (!title || (year !== null && (!Number.isInteger(year) || year < 1930 || year > 2100))) return fail("datos_invalidos");
+  const hasFile = file instanceof File && file.size > 0;
+  if (hasFile && file.size > DOCTOR_DOC_MAX_BYTES) return fail("archivo_grande");
+  if (hasFile && !(DOCTOR_DOC_MIMES as readonly string[]).includes(file.type)) return fail("tipo_no_permitido");
+  const { data } = await c.db.from("doctors").select("credentials").eq("id", c.doctorId).maybeSingle();
+  if (!data) return fail("sin_ficha");
+  const list = asCredentials((data as { credentials: unknown }).credentials);
+  if (list.length >= CREDENTIAL_MAX) return fail("demasiados_archivos");
+  const id = crypto.randomUUID();
+  let stored: DoctorCredential["file"] = null;
+  if (hasFile) {
+    try {
+      const path = await getTenantStorage(c.profile.tenantId).upload(BUCKET, `doctor-credentials/${c.doctorId}/${id}-${safeFileName(file.name)}`, await file.arrayBuffer(), { contentType: file.type });
+      stored = { path, name: safeFileName(file.name), size: file.size, mime: file.type };
+    } catch {
+      return fail("error_subir");
+    }
+  }
+  const credential: DoctorCredential = { id, title, institution, year, file: stored, created_at: new Date().toISOString() };
+  const { error } = await c.db.from("doctors").update({ credentials: [...list, credential] as never }).eq("id", c.doctorId);
+  if (error) {
+    if (stored) await getTenantStorage(c.profile.tenantId).remove(BUCKET, [stored.path]).catch(() => {});
+    return fail("error_guardar");
+  }
+  revalidatePath("/admin/configuracion");
+  return { ok: true, credential };
+}
+
+export async function removeMyCredential(id: string): Promise<Result> {
+  const c = await ctx();
+  if (!c.doctorId || !UUID.test(id)) return fail("no_encontrado");
+  const { data } = await c.db.from("doctors").select("credentials").eq("id", c.doctorId).maybeSingle();
+  const list = asCredentials((data as { credentials: unknown } | null)?.credentials);
+  const item = list.find((d) => d.id === id);
+  if (!item) return fail("no_encontrado");
+  const { error } = await c.db.from("doctors").update({ credentials: list.filter((d) => d.id !== id) as never }).eq("id", c.doctorId);
+  if (error) return fail("error_guardar");
+  if (item.file) await getTenantStorage(c.profile.tenantId).remove(BUCKET, [item.file.path]).catch(() => {});
+  revalidatePath("/admin/configuracion");
+  return { ok: true };
+}
+
+export async function getMyCredentialUrl(id: string): Promise<Result<{ url: string }>> {
+  const c = await ctx();
+  if (!c.doctorId || !UUID.test(id)) return fail("no_encontrado");
+  const { data } = await c.db.from("doctors").select("credentials").eq("id", c.doctorId).maybeSingle();
+  const item = asCredentials((data as { credentials: unknown } | null)?.credentials).find((d) => d.id === id);
+  if (!item?.file) return fail("no_encontrado");
+  try {
+    return { ok: true, url: await getTenantStorage(c.profile.tenantId).signedUrl(BUCKET, item.file.path, 120) };
+  } catch {
+    return fail("error_url");
+  }
 }

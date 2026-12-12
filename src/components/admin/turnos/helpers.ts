@@ -19,7 +19,7 @@ export function errorMessage(code?: string): string {
 }
 
 export const STATUS_LABEL: Record<ApptStatus, string> = {
-  pendiente_pago: "Pendiente de pago",
+  pendiente_pago: "A verificar pago",
   confirmado: "Confirmado",
   atendido: "Atendido",
   cancelado: "Cancelado",

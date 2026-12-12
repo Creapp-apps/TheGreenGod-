@@ -67,6 +67,17 @@ export const DOCTOR_DOC_MAX = 8; // archivos por tipo
 export const DOCTOR_DOC_MAX_BYTES = 10 * 1024 * 1024;
 export const DOCTOR_DOC_MIMES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 
+/** Título, diploma o certificación del profesional: datos escritos y/o un archivo (PDF o imagen). */
+export type DoctorCredential = {
+  id: string;
+  title: string;
+  institution: string | null;
+  year: number | null;
+  file: { path: string; name: string; size: number; mime: string } | null;
+  created_at: string;
+};
+export const CREDENTIAL_MAX = 30;
+
 export type DoctorDoc = { id: string; type: string; name: string; path: string; size: number; mime: string; expires_on: string | null; uploaded_at: string };
 
 export type Completion = { percent: number; missingFields: string[]; missingDocs: string[]; expiringDocs: { id: string; title: string; expires_on: string; vencido: boolean }[] };

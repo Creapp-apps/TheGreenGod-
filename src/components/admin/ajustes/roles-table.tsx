@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessFlash } from "@/components/admin/ui/success-flash";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -548,11 +549,12 @@ function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void 
           </button>
         </div>
       )}
-      {msg && (
-        <p role={msg.ok ? "status" : "alert"} className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>
+      {msg && !msg.ok && (
+        <p role="alert" className="text-sm text-red-600">
           {msg.text}
         </p>
       )}
+      <SuccessFlash msg={msg} />
       {inviteLink && (
         <div className="space-y-2">
           <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">

@@ -38,7 +38,12 @@ export type AvailabilityBlock = {
 export type AvailabilityRow = AvailabilityBlock & {
   id: string;
   active: boolean;
+  /** Presente = rango de un día puntual (agenda a medida); null = horario semanal. */
+  date: string | null;
 };
+
+export type ScheduleModeValue = "semanal" | "mensual";
+export type DateRange = { start_time: string; end_time: string; slot_minutes: number };
 
 export type TimeOffInput = {
   date: string;
@@ -57,6 +62,7 @@ export type TimeOffRow = {
 
 export type DoctorDetail = DoctorRow & {
   notes: string | null;
+  schedule_mode: ScheduleModeValue;
   availability: AvailabilityRow[];
   time_off: TimeOffRow[];
 };
@@ -126,21 +132,24 @@ export async function getDoctor(id: string): Promise<DoctorDetail | null> {
   if (!canProfile(profile, "medicos.ver") && !allowsDoctor(scopeDoctorId(profile, "horarios"), id)) return null;
   if (!UUID.test(id)) return null;
   const supabase = getTenantDb(profile.tenantId);
-  const { data: doc } = await supabase
-    .from("doctors")
-    .select("id,full_name,matricula,refeps,especialidad,fee_amount,active,notes,avatar_url")
-    .eq("id", id)
-    .maybeSingle();
+  // Si todavía no se aplicó la migración con `schedule_mode`/`date` (42703), se lee sin esas columnas: la agenda
+  // semanal sigue funcionando y la pantalla nunca queda trabada por una migración pendiente.
+  const BASE = "id,full_name,matricula,refeps,especialidad,fee_amount,active,notes,avatar_url";
+  let docRes = await supabase.from("doctors").select(`${BASE},schedule_mode`).eq("id", id).maybeSingle();
+  if (docRes.error?.code === "42703") docRes = (await supabase.from("doctors").select(BASE).eq("id", id).maybeSingle()) as typeof docRes;
+  const doc = docRes.data ? { ...docRes.data, schedule_mode: (docRes.data as { schedule_mode?: string }).schedule_mode ?? "semanal" } : null;
   if (!doc) return null;
 
   const today = new Date().toISOString().slice(0, 10);
+  const loadAvailability = async () => {
+    // Select literales (no una función con columnas): el escáner de permisos de tenant_service los lee del código.
+    const r = await supabase.from("doctor_availability").select("id,weekday,start_time,end_time,slot_minutes,active,date").eq("doctor_id", id).order("weekday", { ascending: true }).order("start_time", { ascending: true });
+    if (r.error?.code !== "42703") return r;
+    const legacy = await supabase.from("doctor_availability").select("id,weekday,start_time,end_time,slot_minutes,active").eq("doctor_id", id).order("weekday", { ascending: true }).order("start_time", { ascending: true });
+    return { ...legacy, data: ((legacy.data ?? []) as unknown as object[]).map((x) => ({ ...x, date: null })) };
+  };
   const [{ data: availability }, { data: timeOff }] = await Promise.all([
-    supabase
-      .from("doctor_availability")
-      .select("id,weekday,start_time,end_time,slot_minutes,active")
-      .eq("doctor_id", id)
-      .order("weekday", { ascending: true })
-      .order("start_time", { ascending: true }),
+    loadAvailability(),
     supabase
       .from("doctor_time_off")
       .select("id,date,start_time,end_time,reason")
@@ -189,7 +198,8 @@ export async function setDoctorAvailability(
   const { error: delError } = await admin
     .from("doctor_availability")
     .delete()
-    .eq("doctor_id", doctorId);
+    .eq("doctor_id", doctorId)
+    .is("date", null); // la agenda a medida (días puntuales) no se toca desde el horario semanal
   if (delError) return { ok: false, error: "error_disponibilidad" };
 
   if (blocks.length) {
@@ -198,6 +208,62 @@ export async function setDoctorAvailability(
       .insert(blocks.map((b) => ({ ...b, doctor_id: doctorId })));
     if (error) return { ok: false, error: "error_disponibilidad" };
   }
+  revalidate(doctorId);
+  return { ok: true };
+}
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Agenda a medida: reemplaza los rangos de UN día puntual. Con rangos, ese día ofrece solo esos (pisa el horario
+ * semanal); sin rangos, el día vuelve a regirse por el horario semanal.
+ */
+export async function setDoctorDateRanges(
+  doctorId: string,
+  date: string,
+  ranges: DateRange[],
+): Promise<{ ok: boolean; error?: string }> {
+  const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
+  if (!allowsDoctor(scopeDoctorId(profile, "horarios"), doctorId)) return { ok: false, error: "no_autorizado" };
+  if (!UUID.test(doctorId)) return NOT_FOUND;
+  const valid =
+    YMD.test(date) &&
+    !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) &&
+    ranges.length <= 12 &&
+    ranges.every(
+      (r) =>
+        typeof r.start_time === "string" &&
+        typeof r.end_time === "string" &&
+        r.start_time < r.end_time &&
+        Number.isInteger(r.slot_minutes) &&
+        r.slot_minutes > 0,
+    );
+  if (!valid) return { ok: false, error: "disponibilidad_invalida" };
+
+  const admin = getTenantDb(profile.tenantId);
+  const { data: own } = await admin.from("doctors").select("id").eq("id", doctorId).maybeSingle();
+  if (!own) return NOT_FOUND;
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const { error: delError } = await admin.from("doctor_availability").delete().eq("doctor_id", doctorId).eq("date", date);
+  if (delError) return { ok: false, error: "error_disponibilidad" };
+  if (ranges.length) {
+    const { error } = await admin
+      .from("doctor_availability")
+      .insert(ranges.map((r) => ({ ...r, doctor_id: doctorId, weekday, date, active: true })));
+    if (error) return { ok: false, error: "error_disponibilidad" };
+  }
+  revalidate(doctorId);
+  return { ok: true };
+}
+
+/** Elige el modo de la agenda: solo rige uno; los datos del otro se conservan. */
+export async function setDoctorScheduleMode(doctorId: string, mode: ScheduleModeValue): Promise<{ ok: boolean; error?: string }> {
+  const profile = await requireAnyPermission("horarios.todos", "horarios.propios");
+  if (!allowsDoctor(scopeDoctorId(profile, "horarios"), doctorId)) return { ok: false, error: "no_autorizado" };
+  if (!UUID.test(doctorId)) return NOT_FOUND;
+  if (mode !== "semanal" && mode !== "mensual") return { ok: false, error: "modo_invalido" };
+  const { data, error } = await getTenantDb(profile.tenantId).from("doctors").update({ schedule_mode: mode }).eq("id", doctorId).select("id");
+  if (error || !data?.length) return { ok: false, error: "error_disponibilidad" };
   revalidate(doctorId);
   return { ok: true };
 }

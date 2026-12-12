@@ -70,7 +70,7 @@ type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes: n
 export function visibleCounts(role: Role, c: Counts): Counts {
   return {
     bandeja: can(role, "bandeja") ? c.bandeja : 0,
-    turnos: can(role, "turnos.todos") ? c.turnos : 0,
+    turnos: can(role, "turnos.todos") || can(role, "turnos.propios") ? c.turnos : 0,
     expedientes: can(role, "expedientes.todos") ? c.expedientes : 0,
     ajustes: can(role, "ajustes") ? c.ajustes : 0,
     configuracion: can(role, "clinica.escribir") ? (c.configuracion ?? 0) : 0,

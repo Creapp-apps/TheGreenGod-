@@ -7,6 +7,8 @@ const BOOKING_ERRORS: Record<string, string> = {
   demasiados_intentos: "Hiciste muchos intentos seguidos. Probá de nuevo más tarde.",
   limite_turnos:
     "Ya tenés reservas pendientes con estos datos. Esperá a que te contactemos para reservar otra.",
+  ficha_requerida: "Falta completar tu historia clínica. Volvé al paso anterior y completala para reservar.",
+  comprobante_requerido: "Falta el comprobante de pago. Volvé al paso anterior y adjuntalo para reservar.",
   slot_ocupado:
     "Ese horario se acaba de ocupar. Actualizamos la lista: elegí otro horario.",
   error: "Algo salió mal al reservar. Intentá de nuevo en unos minutos.",

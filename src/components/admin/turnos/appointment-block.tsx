@@ -39,14 +39,23 @@ export function AppointmentBlock({
       style={style}
       title={`${formatTime(appointment.starts_at, tz)} · ${name}`}
       className={cn(
-        "absolute z-10 overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-xs shadow-sm transition-shadow hover:shadow-md",
+        "absolute z-10 flex flex-col overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight shadow-md transition-shadow hover:shadow-lg",
         draggable && "cursor-grab active:cursor-grabbing",
+        appointment.status === "pendiente_pago" && "tgg-breathe-amber",
         STATUS_STYLE[appointment.status],
       )}
     >
-      <span className="font-medium">{formatTime(appointment.starts_at, tz)}</span> <span>{name}</span>
-      {tag && <span className="ml-1 rounded bg-white/70 px-1 text-[10px] font-semibold uppercase">{tag}</span>}
-      {origin && <span className="ml-1 rounded bg-white/60 px-1 text-[10px] font-medium">{origin.label}</span>}
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="shrink-0 text-[13px] font-bold tabular-nums">{formatTime(appointment.starts_at, tz)}</span>
+        {tag ? (
+          <span className="truncate rounded bg-white/70 px-1 text-[10px] font-semibold uppercase">{tag}</span>
+        ) : appointment.status === "pendiente_pago" ? (
+          <span className="truncate rounded bg-amber-950 px-1 text-[10px] font-bold uppercase text-amber-100">Verificar</span>
+        ) : origin ? (
+          <span className="truncate rounded bg-white/25 px-1 text-[10px] font-medium">{origin.label}</span>
+        ) : null}
+      </span>
+      <span className="mt-0.5 line-clamp-2 min-w-0 break-words font-semibold">{name}</span>
     </button>
   );
 }

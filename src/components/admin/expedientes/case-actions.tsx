@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -156,7 +157,7 @@ export function CaseActions({ c }: { c: ReprocannCase }) {
             {error}
           </p>
         )}
-        {saved && <p className="text-sm text-green-700">Cambios guardados.</p>}
+        <SuccessModal open={saved} onClose={() => setSaved(false)} message="¡Cambios guardados!" />
         <button
           type="submit"
           disabled={pending}

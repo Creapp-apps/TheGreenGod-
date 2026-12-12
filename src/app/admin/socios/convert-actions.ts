@@ -14,6 +14,8 @@ import {
   resolveContactId,
   splitInput,
 } from "@/lib/socios/contacts";
+import { importIntakeToAdmission } from "@/lib/turnos/import-intake";
+import { importConsultationToAdmission } from "@/lib/turnos/import-consultation";
 import type { MemberInput } from "./actions";
 
 type Tables = Database["public"]["Tables"];
@@ -62,7 +64,7 @@ export async function convertLeadToMember(
   input: MemberInput,
 ): Promise<ConvertResult> {
   // permiso de rol ANTES de tocar la base (getTenantDb no mira el rol; antes también lo frenaba la RLS)
-  const { tenantId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId } = await requirePermission("socios.editar");
   const supabase = getTenantDb(tenantId);
 
   const { data: leadData } = await supabase
@@ -175,6 +177,9 @@ export async function convertLeadToMember(
   if (leadError) return { ok: false, memberId, error: "lead_update_error" };
 
   await advanceOnboarding(supabase, leadId, memberId);
+  // La historia clínica que completó al reservar su turno pasa a la admisión clínica (best effort: el socio ya existe).
+  await importIntakeToAdmission(supabase, tenantId, memberId, contactId, userId);
+  await importConsultationToAdmission(supabase, tenantId, memberId, contactId, userId);
   revalidatePath("/admin/socios");
   revalidatePath("/admin/incorporacion");
   revalidatePath("/admin");

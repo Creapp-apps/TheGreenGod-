@@ -7,22 +7,54 @@ export type EmailInput = {
   expiresHours: number;
   /** Pie "Gestionado con MiONG". Por defecto true. */
   platformFooter?: boolean;
+  /** Marca de la ONG: con ella el mail lleva encabezado de color, logo y botón. Sin ella, versión simple. */
+  brand?: EmailBrand;
 };
+export type EmailBrand = { logoUrl?: string | null; tagline?: string | null; primary: string; tint: string; ink: string };
 const ORG_NAME_MAX = 80;
 /** Nombre de la ONG apto para asunto y cuerpo: sin saltos de línea ni caracteres bidi/de control (header injection). */
 export const safeOrgName = (name: string): string => sanitizeMetaText(name, ORG_NAME_MAX) || "MiONG";
 export const PLATFORM_FOOTER = "Gestionado con MiONG";
+const HEX = /^#[0-9a-f]{6}$/i;
 export type EmailContent = { subject: string; html: string; text: string };
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-function build(subject: string, intro: string, cta: string, { orgName: rawOrgName, link, expiresHours, platformFooter = true }: EmailInput): EmailContent {
+function build(subject: string, intro: string, cta: string, { orgName: rawOrgName, link, expiresHours, platformFooter = true, brand }: EmailInput): EmailContent {
   const orgName = safeOrgName(rawOrgName);
   // El href solo admite http(s): evita esquemas como javascript: o data:.
   if (!/^https?:\/\//i.test(link)) throw new Error("template: link inválido (solo http/https)");
   const vence = `El enlace es de un solo uso y vence en ${expiresHours} ${expiresHours === 1 ? "hora" : "horas"}.`;
   const ignorar = "Si no lo esperabas, ignorá este mensaje.";
+  if (brand) {
+    const c = (v: string, d: string) => (HEX.test(v) ? v : d);
+    const primary = c(brand.primary, "#2f5d46");
+    const tint = c(brand.tint, "#f3f7f4");
+    const ink = c(brand.ink, "#1f2a24");
+    const logo = brand.logoUrl && /^https?:\/\//i.test(brand.logoUrl) ? brand.logoUrl : null;
+    const header = logo
+      ? `<img src="${esc(logo)}" alt="${esc(orgName)}" height="64" style="display:block;margin:0 auto;max-height:64px;width:auto;border:0">`
+      : `<span style="font-size:22px;font-weight:700;color:${primary}">${esc(orgName)}</span>`;
+    const html =
+      `<!doctype html><html lang="es"><body style="margin:0;padding:24px 12px;background:${tint};font-family:Arial,Helvetica,sans-serif;color:${ink}">` +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden">` +
+      `<tr><td align="center" style="background:#ffffff;border-bottom:4px solid ${primary};padding:24px 20px">${header}</td></tr>` +
+      `<tr><td style="padding:28px 28px 8px">` +
+      `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:${primary}">${esc(subject)}</h1>` +
+      `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">${esc(intro)}</p>` +
+      `<p style="margin:0 0 20px"><a href="${esc(link)}" style="display:inline-block;background:${primary};color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 24px;border-radius:8px">${esc(cta)}</a></p>` +
+      `<p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#666">${esc(vence)}<br>${esc(ignorar)}</p>` +
+      `<p style="margin:0 0 4px;font-size:15px">— Equipo de ${esc(orgName)}</p>` +
+      `</td></tr>` +
+      `<tr><td style="padding:16px 28px 24px;font-size:12px;color:#888">${platformFooter ? PLATFORM_FOOTER : "&nbsp;"}</td></tr>` +
+      `</table></body></html>`;
+    return {
+      subject,
+      html,
+      text: `${intro}\n\n${cta}: ${link}\n\n${vence}\n${ignorar}\n\n— Equipo de ${orgName}${platformFooter ? `\n${PLATFORM_FOOTER}` : ""}`,
+    };
+  }
   return {
     subject,
     text: `${intro}\n\n${cta}: ${link}\n\n${vence}\n${ignorar}\n\n— ${orgName}${platformFooter ? `\n${PLATFORM_FOOTER}` : ""}`,
@@ -79,7 +111,6 @@ export type WelcomeSignedInput = {
   ink: string;
   platformFooter?: boolean;
 };
-const HEX = /^#[0-9a-f]{6}$/i;
 
 /** Bienvenida al socio al firmar la declaración jurada. La copia firmada va como PDF adjunto (la arma quien envía). */
 export function welcomeSignedEmail(i: WelcomeSignedInput): EmailContent {

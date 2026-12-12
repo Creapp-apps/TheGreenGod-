@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Role } from "@/lib/auth/permissions";
 import { getMailer } from "@/lib/mail/mailer";
 import { inviteEmail } from "@/lib/mail/templates";
+import { emailBrand } from "@/lib/mail/brand";
 import { createPlatformClient } from "@/lib/platform/db";
 import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 import { getTenantDb } from "@/lib/tenant/db";
@@ -160,7 +161,7 @@ export async function createTenantUser(tenantId: string, input: CreateTenantUser
 async function sendInvite(tenantId: string, loginEmail: string, link: string): Promise<boolean> {
   const orgName = await orgDisplayName(tenantId);
   try {
-    const mail = inviteEmail({ orgName, link, expiresHours: 24 });
+    const mail = inviteEmail({ orgName, link, expiresHours: 24, brand: await emailBrand(tenantId) });
     return (await getMailer().send({ to: loginEmail, fromName: orgName, ...mail })).ok;
   } catch (e) {
     console.error("[users] falló el envío de la invitación", { message: (e as Error).message });

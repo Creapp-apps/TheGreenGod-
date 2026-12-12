@@ -5,7 +5,7 @@ import type { TenantDb } from "@/lib/tenant/db";
 import { resolveTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
-import type { Availability, TimeOff, ApptSpan } from "@/lib/turnos/types";
+import { activeAvailability, type Availability, type TimeOff, type ApptSpan } from "@/lib/turnos/types";
 
 // Cliente de datos de UNA ONG (getTenantDb): toda consulta e insert queda acotada a su tenant_id.
 type Db = Pick<TenantDb, "from">;
@@ -36,6 +36,10 @@ export type BookInput = {
   email: string;
   /** Ya normalizado. Obligatorio en la web (lo exige el schema); el bot no lo manda. */
   codigoVinculacion?: string;
+  /** Comprobante de pago adjuntado en la web (ya validado). */
+  paymentProof?: import("@/lib/turnos/payment-proof").PaymentProof;
+  /** Historia clínica ya validada por el servidor. */
+  intake?: import("@/lib/turnos/intake").Intake;
   origin: "web" | "whatsapp";
   consentKind: "booking_web" | "booking_whatsapp";
 };
@@ -71,13 +75,17 @@ export async function listBookableDoctors(db: Db): Promise<PublicDoctor[]> {
   }));
 }
 
+const missingColumn = (e: { code?: string } | null | undefined) => e?.code === "42703";
+
 export async function loadSchedule(db: Db, doctorId: string, fromIso: string, toIso: string) {
-  const [av, off, appts] = await Promise.all([
-    db
-      .from("doctor_availability")
-      .select("weekday,start_time,end_time,slot_minutes")
-      .eq("doctor_id", doctorId)
-      .eq("active", true),
+  // Con una migración pendiente (columna inexistente, 42703) se lee como antes: horario semanal, sin romper la reserva.
+  const loadAv = async () => {
+    const r = await db.from("doctor_availability").select("weekday,start_time,end_time,slot_minutes,date").eq("doctor_id", doctorId).eq("active", true);
+    if (!missingColumn(r.error)) return r;
+    return db.from("doctor_availability").select("weekday,start_time,end_time,slot_minutes").eq("doctor_id", doctorId).eq("active", true);
+  };
+  const [av, off, appts, mode] = await Promise.all([
+    loadAv(),
     db.from("doctor_time_off").select("date,start_time,end_time").eq("doctor_id", doctorId),
     db
       .from("appointments")
@@ -87,9 +95,10 @@ export async function loadSchedule(db: Db, doctorId: string, fromIso: string, to
       .gte("starts_at", fromIso)
       .lt("starts_at", toIso)
       .order("starts_at"),
+    db.from("doctors").select("schedule_mode").eq("id", doctorId).maybeSingle(),
   ]);
   const norm = (t: string) => t.slice(0, 5);
-  const availability = ((av.data ?? []) as Availability[]).map((a) => ({
+  const availability = activeAvailability((av.data ?? []) as Availability[], (mode.data as { schedule_mode?: string } | null)?.schedule_mode).map((a) => ({
     ...a,
     start_time: norm(a.start_time),
     end_time: norm(a.end_time),
@@ -100,7 +109,7 @@ export async function loadSchedule(db: Db, doctorId: string, fromIso: string, to
     end_time: o.end_time ? norm(o.end_time) : null,
   }));
   return {
-    failed: !!(av.error || off.error || appts.error),
+    failed: !!(av.error || off.error || appts.error || (mode.error && !missingColumn(mode.error))),
     availability,
     timeOff,
     appointments: (appts.data ?? []) as ApptSpan[],
@@ -172,6 +181,7 @@ export type BookResult = {
   error?: "slot_invalido" | "slot_ocupado" | "limite_turnos" | "error";
   leadId?: string;
   contactId?: string;
+  appointmentId?: string;
 };
 
 /**
@@ -300,20 +310,20 @@ export async function bookAppointmentCore(
   if (ce) return { ok: false, error: "error" };
 
   const notes = `DNI: ${v.dni.trim()}`;
-  const { data: appt, error } = await db
-    .from("appointments")
-    .insert({
-      doctor_id: v.doctorId,
-      contact_id: c.contactId,
-      starts_at: new Date(startMs).toISOString(),
-      ends_at: new Date(startMs + v.durationMin * 60_000).toISOString(),
-      status: "pendiente_pago",
-      origin: v.origin,
-      notes,
-      fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
-    })
-    .select("id")
-    .single();
+  const apptRow = {
+    doctor_id: v.doctorId,
+    contact_id: c.contactId,
+    starts_at: new Date(startMs).toISOString(),
+    ends_at: new Date(startMs + v.durationMin * 60_000).toISOString(),
+    status: "pendiente_pago",
+    origin: v.origin,
+    notes,
+    fee_amount: (doctor as { fee_amount: number | null }).fee_amount ?? null,
+  };
+  const insertAppt = (row: object) => db.from("appointments").insert(row as never).select("id").single();
+  let { data: appt, error } = await insertAppt({ ...apptRow, ...(v.paymentProof ? { payment_proof: v.paymentProof } : {}), ...(v.intake ? { intake: v.intake } : {}) });
+  // Migración del comprobante o de la ficha pendiente (42703): se reserva igual, sin adjuntarlos.
+  if (error && (error as { code?: string }).code === "42703" && (v.paymentProof || v.intake)) ({ data: appt, error } = await insertAppt(apptRow));
   if (error) {
     return { ok: false, error: (error as { code?: string }).code === PG_EXCLUSION_VIOLATION ? "slot_ocupado" : "error" };
   }
@@ -338,10 +348,10 @@ export async function bookAppointmentCore(
   // null a propósito: el turno ya existe y es el dato crítico; si el lead falla se loguea.
   const { data: lead, error: le } = await db
     .from("leads")
-    .insert({ contact_id: c.contactId, channel_source: v.origin === "web" ? "web" : "whatsapp", notes })
+    .insert({ contact_id: c.contactId, channel_source: v.origin === "web" ? "web" : "whatsapp", notes: `Solicitud de turno · ${notes}` })
     .select("id")
     .single();
   if (le) console.error("bookAppointmentCore: lead insert failed", le);
   const leadId = le ? undefined : (lead as { id?: string } | null)?.id;
-  return { ok: true, leadId, contactId: c.contactId };
+  return { ok: true, leadId, contactId: c.contactId, appointmentId };
 }

@@ -3,6 +3,7 @@ import { validatePassword } from "@/lib/auth/password-rules";
 import { getBrandingForDocument } from "@/lib/brand/branding";
 import { getMailer } from "@/lib/mail/mailer";
 import { resetEmail } from "@/lib/mail/templates";
+import { emailBrand } from "@/lib/mail/brand";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPlatformClient } from "@/lib/platform/db";
 import { getTenantDb } from "@/lib/tenant/db";
@@ -213,11 +214,36 @@ async function issueReset(tenantId: string, rawEmail: string, ip: string, base: 
 
   const orgName = await orgDisplayName(tenantId);
   try {
-    const mail = resetEmail({ orgName, link: fresh.link, expiresHours: 1 });
+    const mail = resetEmail({ orgName, link: fresh.link, expiresHours: 1, brand: await emailBrand(tenantId) });
     const { ok } = await getMailer().send({ to: loginEmail, fromName: orgName, ...mail });
     if (!ok) console.error("[reset] no salió el mail de recuperación");
   } catch (e) {
     console.error("[reset] falló el envío del mail de recuperación", { message: (e as Error).message });
+  }
+}
+
+export type TokenStatus = "ok" | "used" | "expired" | "invalid";
+
+/**
+ * Estado de un enlace SIN gastarlo, para que la página no ofrezca el formulario con un enlace que ya no sirve.
+ * Un enlace de otra ONG o inexistente es "invalid" (no revela nada de otra ONG). Solo lo ve quien tiene el token.
+ */
+export async function peekToken(token: string): Promise<TokenStatus> {
+  if (!TOKEN_RE.test(token)) return "invalid";
+  try {
+    const requestTenantId = (await getTenant()).id;
+    const { data } = await createPlatformClient()
+      .from("password_resets")
+      .select("tenant_id, expires_at, used_at")
+      .eq("token_hash", hashToken(token))
+      .maybeSingle();
+    const r = data as { tenant_id: string; expires_at: string; used_at: string | null } | null;
+    if (!r || r.tenant_id !== requestTenantId) return "invalid";
+    if (r.used_at) return "used";
+    if (new Date(r.expires_at).getTime() <= Date.now()) return "expired";
+    return "ok";
+  } catch {
+    return "ok"; // ante un fallo de lectura se muestra el formulario: el POST valida igual
   }
 }
 

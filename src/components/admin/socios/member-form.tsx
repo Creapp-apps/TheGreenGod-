@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -178,7 +179,7 @@ export function MemberForm({ defaultValues, mode, onSubmit }: Props) {
           {serverError}
         </p>
       )}
-      {saved && <p className="text-sm text-green-700">Cambios guardados.</p>}
+      <SuccessModal open={saved} onClose={() => setSaved(false)} message="¡Cambios guardados!" />
 
       <button
         type="submit"

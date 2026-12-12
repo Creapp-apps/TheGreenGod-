@@ -7,7 +7,7 @@ const WEB_SOURCES = ["web", "asociacion"];
 export type NavCounts = {
   /** Formularios web nuevos + conversaciones con mensajes sin leer. */
   bandeja: number;
-  /** Turnos reservados a futuro que siguen pendientes de pago. */
+  /** Solicitudes de turno a verificar: siguen contando hasta que se confirman o cancelan, aunque la fecha ya haya pasado. */
   turnos: number;
   /** Expedientes nuevos, sin avanzar. */
   expedientes: number;
@@ -16,11 +16,10 @@ export type NavCounts = {
 // Conteos livianos (head + count exacto) para los badges del menú. Corren con el usuario
 // logueado, así que RLS decide qué ve. Si una consulta falla, ese badge queda en 0.
 export async function getNavCounts(db: Db): Promise<NavCounts & { leadsNuevos: number; sinLeer: number }> {
-  const nowIso = new Date().toISOString();
   const [leads, convs, turnos, exps] = await Promise.all([
     db.from("leads").select("id", { count: "exact", head: true }).in("channel_source", WEB_SOURCES).eq("status", "nuevo"),
     db.from("conversations").select("id", { count: "exact", head: true }).gt("unread", 0),
-    db.from("appointments").select("id", { count: "exact", head: true }).eq("status", "pendiente_pago").gte("starts_at", nowIso),
+    db.from("appointments").select("id", { count: "exact", head: true }).eq("status", "pendiente_pago"),
     db.from("reprocann_cases").select("id", { count: "exact", head: true }).eq("status", "nuevo"),
   ]);
   const leadsNuevos = leads.count ?? 0;

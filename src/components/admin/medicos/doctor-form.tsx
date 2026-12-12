@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -141,7 +142,7 @@ export function DoctorForm({ defaultValues, mode, doctorId, avatarUrl = null, on
           {serverError}
         </p>
       )}
-      {saved && <p className="text-sm text-green-700">Cambios guardados.</p>}
+      <SuccessModal open={saved} onClose={() => setSaved(false)} message="¡Cambios guardados!" />
 
       <button
         type="submit"

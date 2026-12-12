@@ -133,9 +133,9 @@ export function layoutOverlaps<T extends Span>(items: T[]): { item: T; col: numb
 }
 
 export const STATUS_STYLE: Record<ApptStatus, string> = {
-  pendiente_pago: "border-amber-300 bg-amber-100 text-amber-900",
-  confirmado: "border-emerald-300 bg-emerald-100 text-emerald-900",
-  atendido: "border-slate-300 bg-slate-100 text-slate-700",
+  pendiente_pago: "border-amber-500 bg-amber-400 font-medium text-amber-950",
+  confirmado: "border-emerald-700 bg-emerald-600 text-white",
+  atendido: "border-slate-400 bg-slate-200 text-slate-800",
   cancelado: "border-neutral-200 bg-neutral-100 text-neutral-500 line-through",
   ausente: "border-neutral-200 bg-neutral-100 text-neutral-500",
 };

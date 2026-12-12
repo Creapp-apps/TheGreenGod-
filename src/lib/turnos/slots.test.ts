@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { generateSlots, canBookSlot } from "./slots";
-import type { Availability, TimeOff, ApptSpan } from "./types";
+import { activeAvailability, type Availability, type TimeOff, type ApptSpan } from "./types";
 
 const TZ = "America/Argentina/Buenos_Aires"; // UTC-3 fijo
 // 2026-03-02 es lunes (weekday 1)
@@ -134,5 +134,33 @@ describe("canBookSlot", () => {
   });
   it("startsAt inválido", () => {
     expect(canBookSlot({ ...p, startsAt: "nope", durationMin: 20 }).ok).toBe(false);
+  });
+});
+
+describe("agenda a medida (rangos por fecha)", () => {
+  const custom: Availability = { weekday: 1, date: "2026-03-02", start_time: "15:00", end_time: "15:40", slot_minutes: 20 };
+  it("un día con rangos propios pisa el horario semanal", () => {
+    const s = generateSlots({ ...base, availability: [mon, custom] });
+    expect(s.map((x) => x.starts_at)).toEqual(["2026-03-02T18:00:00.000Z", "2026-03-02T18:20:00.000Z"]);
+  });
+  it("el rango de un día no afecta a otras fechas ni se repite cada semana", () => {
+    const s = generateSlots({ ...base, availability: [mon, custom], dateRange: { from: "2026-03-09", to: "2026-03-09" } });
+    expect(s.map((x) => x.starts_at)).toEqual(["2026-03-09T12:00:00.000Z", "2026-03-09T12:20:00.000Z", "2026-03-09T12:40:00.000Z"]);
+  });
+  it("un día suelto sin horario semanal también ofrece turnos", () => {
+    const s = generateSlots({ ...base, availability: [custom] });
+    expect(s).toHaveLength(2);
+  });
+});
+
+describe("modo de agenda (semanal o mensual, excluyentes)", () => {
+  const rows: Availability[] = [mon, { weekday: 1, date: "2026-03-09", start_time: "15:00", end_time: "16:00", slot_minutes: 20 }];
+  it("modo semanal ignora los días a medida y viceversa", () => {
+    expect(activeAvailability(rows, "semanal")).toEqual([mon]);
+    expect(activeAvailability(rows, undefined)).toEqual([mon]);
+    expect(activeAvailability(rows, "mensual")).toEqual([rows[1]]);
+  });
+  it("en modo mensual un día sin rangos no tiene turnos", () => {
+    expect(generateSlots({ ...base, availability: activeAvailability(rows, "mensual") })).toEqual([]);
   });
 });

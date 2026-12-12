@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AtSign,
   Bot,
+  CalendarCheck,
   Clock,
   Globe,
   Inbox as InboxIcon,
@@ -16,6 +17,7 @@ import {
   Star,
   Trash2,
   User,
+  UserPlus,
 } from "lucide-react";
 import Link from "next/link";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, type Transition } from "motion/react";
@@ -59,7 +61,7 @@ import {
 import { withSignature } from "@/lib/inbox/signature";
 import type { LeadFilters } from "@/lib/leads/filters";
 import { buildLeadsQuery } from "@/lib/leads/query";
-import { channelLabel, statusLabel } from "@/lib/leads/labels";
+import { statusLabel } from "@/lib/leads/labels";
 import { LEAD_STATUSES } from "@/lib/leads/status";
 import { ATTENTION_BADGE, ATTENTION_BANNER } from "./inbox-copy";
 
@@ -846,9 +848,10 @@ function LeadRow({
       onFocus={warm}
       style={staggerStyle(listStaggerIndex(index))}
       className={cn(
-        "relative flex w-full items-start gap-3 border-b border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        "relative flex w-full items-start gap-3 border-b border-l-4 border-neutral-100 px-3 py-3 text-left hover:bg-neutral-50",
+        LEAD_THEME[l.source].stripe,
         cascade && "tgg-cascade",
-        isNew && !active && "bg-emerald-50/60",
+        isNew && !active && LEAD_THEME[l.source].fresh,
         active && "bg-neutral-100",
         removing && "tgg-row-out",
       )}
@@ -859,14 +862,17 @@ function LeadRow({
           className="tgg-breathe absolute top-3 left-1 size-2 rounded-full bg-red-600"
         />
       ) : null}
-      <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-100">
-        <Globe className="size-4 text-emerald-700" />
+      <span className={cn("mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full", LEAD_THEME[l.source].icon)}>
+        {(() => {
+          const Icon = LEAD_THEME[l.source].Icon;
+          return <Icon className="size-4" />;
+        })()}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className={cn("truncate", isNew ? "font-semibold" : "font-medium")}>{l.name}</span>
-          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
-            {channelLabel(l.channel_source)}
+          <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide", LEAD_THEME[l.source].tag)}>
+            {LEAD_THEME[l.source].label}
           </span>
           <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-700">
             {statusLabel(l.status)}
@@ -878,6 +884,14 @@ function LeadRow({
     </button>
   );
 }
+
+// Las solicitudes web (turnos, asociaciones y formularios) se distinguen a simple vista de las conversaciones de chat:
+// franja de color a la izquierda, ícono propio y etiqueta en mayúsculas.
+const LEAD_THEME: Record<Extract<InboxItem, { kind: "lead" }>["source"], { label: string; stripe: string; fresh: string; icon: string; tag: string; Icon: typeof Globe }> = {
+  turno: { label: "Turno web", stripe: "border-l-teal-500", fresh: "bg-teal-50/70", icon: "bg-teal-100 text-teal-800", tag: "bg-teal-600 text-white", Icon: CalendarCheck },
+  asociacion: { label: "Asociación", stripe: "border-l-violet-500", fresh: "bg-violet-50/70", icon: "bg-violet-100 text-violet-800", tag: "bg-violet-600 text-white", Icon: UserPlus },
+  formulario: { label: "Formulario web", stripe: "border-l-sky-500", fresh: "bg-sky-50/70", icon: "bg-sky-100 text-sky-800", tag: "bg-sky-600 text-white", Icon: Globe },
+};
 
 function Thread({
   conversation,

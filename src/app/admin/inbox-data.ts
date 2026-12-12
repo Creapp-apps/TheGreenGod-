@@ -46,7 +46,7 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
   let leadQuery = supabase
     .from("leads")
     .select(
-      `id,status,classification,channel_source,created_at,converted_member_id,${contactEmbed},assignee:profiles!leads_assigned_to_fkey(id,full_name)`,
+      `id,status,classification,channel_source,notes,created_at,converted_member_id,${contactEmbed},assignee:profiles!leads_assigned_to_fkey(id,full_name)`,
       { count: "exact" },
     )
     .in("channel_source", WEB_SOURCES);

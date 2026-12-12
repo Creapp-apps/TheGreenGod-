@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessFlash } from "@/components/admin/ui/success-flash";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -94,11 +95,12 @@ export function AccessPortalPanel({ initial, capacityMax }: { initial: AdminStat
         <a href="/portal?vista=1" target="_blank" rel="noreferrer" className="text-sm text-neutral-600 underline underline-offset-2 hover:text-neutral-900">
           Ver vista previa del portal
         </a>
-        {msg && (
-          <p role="status" className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>
+        {msg && !msg.ok && (
+          <p role="alert" className="text-sm text-red-600">
             {msg.text}
           </p>
         )}
+        <SuccessFlash msg={msg} />
       </div>
 
       <section className="space-y-2">

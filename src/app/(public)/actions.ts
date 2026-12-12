@@ -7,11 +7,20 @@ import { rateLimit } from "@/lib/publico/rate-limit";
 import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
+import { BOT_FAQ_KEY, parseBotFaq } from "@/lib/bot/faq-config";
+import { asPaymentInfo, type PaymentInfo } from "@/lib/clinica/payment-info";
+import { PUBLIC_PROFILE_COLUMNS, PUBLIC_PROFILE_COLUMNS_BASE, toPublicProfile, type PublicDoctorProfile } from "@/lib/clinica/public-profile";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { signTicket, verifyTicket, type BookingTicket } from "@/lib/turnos/booking-ticket";
+import { isValidLinkCode, normalizeLinkCode } from "@/lib/reprocann/link-code";
+import { parseIntake } from "@/lib/turnos/intake";
+import { checkProof } from "@/lib/turnos/proof-check";
+import { cleanProofName, parsePaymentProof, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_DIR, PROOF_MAX_BYTES, proofPath, proofSigText, sniffProof, type PaymentProof } from "@/lib/turnos/payment-proof";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
-import { bookAppointmentCore, listBookableDoctors, listSlotsInRange } from "@/lib/turnos/public-booking";
+import { bookAppointmentCore, listBookableDoctors, listSlotsInRange, saveLinkCode } from "@/lib/turnos/public-booking";
 
 type PublicDoctor = Awaited<ReturnType<typeof listBookableDoctors>>[number];
 
@@ -20,10 +29,34 @@ export async function getPublicDoctors(): Promise<PublicDoctor[]> {
 }
 
 /** Doctores + zona horaria para el toast de reserva (cliente). */
-export async function getPublicBookingSetup(): Promise<{ doctors: PublicDoctor[]; tz: string }> {
+export type DoctorPayment = PaymentInfo & { doctorId: string; doctorName: string };
+
+export async function getPublicBookingSetup(): Promise<{ doctors: PublicDoctor[]; tz: string; consulta: string; payments: DoctorPayment[] }> {
   const db = await requestTenantDb();
-  const [doctors, tz] = await Promise.all([listBookableDoctors(db), getClubTz(db)]);
-  return { doctors, tz };
+  const [doctors, tz, faq] = await Promise.all([
+    listBookableDoctors(db),
+    getClubTz(db),
+    // «Valor consulta médica» cargado en Ajustes: es el único valor que se le muestra a la persona (si falla, no se muestra).
+    Promise.resolve(db.from("business_settings").select("value").eq("key", BOT_FAQ_KEY).maybeSingle()).catch(() => null),
+  ]);
+  // Datos de cobro que cada médico cargó en Configuración (sin la columna aún migrada, no hay paso de pago).
+  const pay = await Promise.resolve(db.from("doctors").select("id,full_name,payment_info").eq("active", true).order("full_name")).catch(() => null);
+  const payments: DoctorPayment[] = [];
+  for (const r of (pay?.data ?? []) as { id: string; full_name: string; payment_info: unknown }[]) {
+    const info = asPaymentInfo(r.payment_info);
+    if (info) payments.push({ doctorId: r.id, doctorName: r.full_name, ...info });
+  }
+  return { doctors, tz, consulta: parseBotFaq(faq?.data?.value).consulta, payments };
+}
+
+/** Ficha pública del profesional (formación y registros, sin datos sensibles) para que el paciente sepa con quién se atiende. */
+export async function getPublicDoctorProfile(doctorId: string): Promise<PublicDoctorProfile | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(doctorId ?? "")) return null;
+  const db = await requestTenantDb();
+  let res: { data: unknown; error?: { code?: string } | null } | null = await Promise.resolve(db.from("doctors").select(PUBLIC_PROFILE_COLUMNS).eq("id", doctorId).eq("active", true).maybeSingle()).catch(() => null);
+  // Migración de `credentials` pendiente (42703): se muestra la ficha sin los títulos extra.
+  if (res?.error?.code === "42703") res = await Promise.resolve(db.from("doctors").select(PUBLIC_PROFILE_COLUMNS_BASE).eq("id", doctorId).eq("active", true).maybeSingle()).catch(() => null);
+  return res?.data ? toPublicProfile(res.data as unknown as Record<string, unknown>) : null;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -107,7 +140,54 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   return { ok: res.ok, error: res.error };
 }
 
-export async function publicBookAppointment(input: unknown): Promise<{ ok: boolean; error?: string }> {
+/**
+ * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Sube el comprobante de pago al bucket privado y devuelve solo su nombre.
+ * Es un endpoint público, así que no confía en nada de lo que manda el navegador: el tipo sale de los bytes, el peso del archivo
+ * real, el nombre lo genera el servidor y hay topes por IP y por ONG.
+ */
+export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; proof: PaymentProof } | { ok: false; error: string }> {
+  const file = form.get("file");
+  const doctorId = String(form.get("doctorId") ?? "");
+  if (!isUuidStr(doctorId)) return { ok: false, error: "archivo_invalido" };
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
+  if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = sniffProof(bytes);
+  if (!kind) return { ok: false, error: "tipo_no_permitido" };
+  if (kind.mime === "application/pdf" && pdfHasActiveContent(bytes)) return { ok: false, error: "tipo_no_permitido" };
+  if (await rateLimit("proof", await clientIpHash(), null)) return { ok: false, error: "demasiados_intentos" };
+  const db = await requestTenantDb();
+  const tenantId = db.tenantId;
+  if (!tenantId) return { ok: false, error: "error" };
+  // Tope diario de la ONG entera (ataque desde muchas IP): rateLimit ya registró este intento.
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "proof").gte("created_at", since);
+  if ((count ?? 0) > PROOF_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
+  // Revisión automática: ¿es un comprobante y el destino es la cuenta de ESTA profesional? Un archivo que no lo es no se guarda.
+  const expected = await doctorPaymentInfo(db, doctorId);
+  if (!expected) return { ok: false, error: "error" };
+  const verdict = await checkProof(bytes, kind.mime, expected);
+  if (!verdict.ok) return { ok: false, error: verdict.reason };
+  const name = `${crypto.randomUUID()}.${kind.ext}`;
+  try {
+    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `${PROOF_DIR}/${name}`, new Blob([bytes as BlobPart], { type: kind.mime }), { contentType: kind.mime, upsert: false });
+  } catch (e) {
+    console.error("[turnos] uploadPaymentProof falló", e);
+    return { ok: false, error: "error_subir" };
+  }
+  const { check } = verdict;
+  return { ok: true, proof: { file: name, name: cleanProofName(file instanceof File ? file.name : ""), check: { ...check, sig: hashId(proofSigText(tenantId, name, check.status)) } } };
+}
+
+const isUuidStr = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+/** Datos de cobro del médico (null si no tiene o la columna aún no existe). */
+async function doctorPaymentInfo(db: Awaited<ReturnType<typeof requestTenantDb>>, doctorId: string) {
+  const r = await Promise.resolve(db.from("doctors").select("payment_info").eq("id", doctorId).eq("active", true).maybeSingle()).catch(() => null);
+  return asPaymentInfo((r?.data as { payment_info?: unknown } | null)?.payment_info);
+}
+
+export async function publicBookAppointment(input: unknown): Promise<{ ok: boolean; error?: string; ticket?: BookingTicket }> {
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = publicBookingSchema.safeParse(input);
@@ -124,7 +204,24 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     return { ok: false, error: "demasiados_intentos" };
   }
 
-  const r = await bookAppointmentCore(await requestTenantDb(), {
+  const bookDb = await requestTenantDb();
+  // El comprobante solo se adjunta si de verdad lo subió este servidor a ESTA ONG (el nombre es un UUID, pero se comprueba).
+  let proof = parsePaymentProof(v.paymentProof);
+  const tid = bookDb.tenantId;
+  if (proof && tid) {
+    const info = await getTenantStorage(tid).stat(PROOF_BUCKET, proofPath(tid, proof.file)).catch(() => null);
+    // La revisión viaja firmada por este servidor: sin firma válida (o sin archivo) el comprobante no cuenta.
+    const sig = proof.check?.sig;
+    const valid = !!(info && proof.check && sig && sig === hashId(proofSigText(tid, proof.file, proof.check.status)));
+    if (!valid) proof = null;
+    else if (proof.check) proof = { ...proof, check: { ...proof.check, sig: undefined } };
+  }
+  // La historia clínica es obligatoria: se valida de nuevo acá, el navegador no es de fiar.
+  const intake = parseIntake(v.intake);
+  if (!intake) return { ok: false, error: "ficha_requerida" };
+  // Si la profesional cobra por transferencia, no se reserva sin un comprobante revisado por el servidor.
+  if (!proof && (await doctorPaymentInfo(bookDb, v.doctorId))) return { ok: false, error: "comprobante_requerido" };
+  const r = await bookAppointmentCore(bookDb, {
     doctorId: v.doctorId,
     startsAt: v.startsAt,
     durationMin: v.durationMin,
@@ -133,9 +230,32 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
     telefono: v.telefono,
     email: v.email,
     codigoVinculacion: v.codigoVinculacion,
+    paymentProof: proof ?? undefined,
+    intake,
     origin: "web",
     consentKind: "booking_web",
   });
   // Solo ok/error al navegador: leadId/contactId son internos y no deben serializarse al público.
-  return r.ok ? { ok: true } : { ok: false, error: r.error };
+  // El ticket firmado permite cargar el código de vinculación después de reservar (ver submitLinkCodeLater).
+  return r.ok ? { ok: true, ...(r.appointmentId && tid ? { ticket: signTicket(tid, r.appointmentId) } : {}) } : { ok: false, error: r.error };
+}
+
+/**
+ * Carga el código de vinculación DESPUÉS de reservar (quien empieza el trámite todavía no lo tiene al reservar).
+ * Sin cuenta: se exige el ticket firmado que devolvió la reserva, solo vale para ese turno y por 48 h.
+ * Como siempre, no pisa un código ya cargado.
+ */
+export async function submitLinkCodeLater(input: { ticket?: unknown; code?: unknown }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const code = normalizeLinkCode(typeof input?.code === "string" ? input.code : "");
+  if (!isValidLinkCode(code)) return { ok: false, error: "codigo_invalido" };
+  const t = (input?.ticket ?? {}) as { id?: unknown; sig?: unknown };
+  const db = await requestTenantDb();
+  const tid = db.tenantId;
+  if (!tid || !verifyTicket(tid, t)) return { ok: false, error: "no_autorizado" };
+  if (await rateLimit("linkcode", await clientIpHash(), hashId(String(t.id)))) return { ok: false, error: "demasiados_intentos" };
+  const { data } = await db.from("appointments").select("contact_id,doctor_id,created_at").eq("id", String(t.id)).maybeSingle();
+  const row = data as { contact_id: string; doctor_id: string; created_at: string } | null;
+  if (!row || Date.now() - Date.parse(row.created_at) > 48 * 3_600_000) return { ok: false, error: "no_autorizado" };
+  await saveLinkCode(db, { contactId: row.contact_id, doctorId: row.doctor_id, appointmentId: String(t.id), code });
+  return { ok: true };
 }

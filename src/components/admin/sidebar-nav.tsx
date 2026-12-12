@@ -78,6 +78,13 @@ export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGro
   // Destino del clic: se resalta al instante, sin esperar a que cargue la página nueva.
   // Solo vale mientras no cambió la ruta (from === pathname): al llegar, manda la ruta real.
   const [target, setTarget] = useState<{ href: string; from: string } | null>(null);
+  // Al cambiar la ruta (por el menú o por un enlace de la página) el destino optimista ya no corresponde:
+  // si no se descarta, volver a una ruta anterior reactivaba un resaltado viejo.
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    setTarget(null);
+  }
 
   const load = useCallback(async () => {
     try {

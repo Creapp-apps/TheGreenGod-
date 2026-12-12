@@ -32,7 +32,7 @@ export default async function TurnosPage({
       <div className="space-y-4">
         <h1 className="text-lg font-semibold">Turnos</h1>
         <p className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500">
-          Tu cuenta todavía no está vinculada a una ficha de médico. Pedile al Presidente que la vincule en Ajustes → Roles de la ONG.
+          Esta sección es para usuarios con rol Médico. Si tenés que atender, pedile al Presidente que te asigne ese rol en Ajustes → Roles de la ONG.
         </p>
       </div>
     );

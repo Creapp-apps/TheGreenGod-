@@ -8,6 +8,9 @@ import { ROLE_HOME } from "@/lib/auth/permissions";
 import { countMissingOrgDocs, TOTAL_ORG_DOCS } from "@/lib/org/documents-status";
 import { getClubTz } from "@/lib/time/zone";
 import { getDashboard, type DashboardData } from "@/lib/admin/summary";
+import { getPipeline } from "@/lib/admin/pipeline";
+import { PatientPipeline } from "@/components/admin/patient-pipeline";
+import { LiveRefresh } from "@/components/admin/live-refresh";
 import { countOverdueCards } from "./incorporacion/actions";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +76,7 @@ export default async function PanoramaPage() {
   const db = await createServerClient();
   const data: DashboardData = await getDashboard(db, tz);
   const { counts } = data;
+  const pipeline = await getPipeline(db);
   const missingDocs = await countMissingOrgDocs(db, profile?.role === "presidente");
   // Incorporaciones: va por el cliente de la ONG (member_onboarding no se lee con la sesión). Los roles del Panorama pueden editar socios.
   const overdueOnboarding = await countOverdueCards();
@@ -98,6 +102,7 @@ export default async function PanoramaPage() {
 
   return (
     <div className="space-y-5">
+      <LiveRefresh />
       <header>
         <h1 className="text-2xl font-semibold">Panorama</h1>
         <p className="text-sm text-neutral-500">
@@ -135,10 +140,12 @@ export default async function PanoramaPage() {
         </Link>
       ) : null}
 
+      <PatientPipeline data={pipeline} tz={tz} />
+
       <div className="tgg-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile href="/admin/leads" label="Formularios nuevos" value={counts.leadsNuevos} hint="Solicitudes web sin atender" Icon={Globe} alert />
         <Tile href="/admin/leads" label="Mensajes sin leer" value={counts.sinLeer} hint="Instagram, Messenger, WhatsApp" Icon={MessageCircle} alert />
-        <Tile href="/admin/turnos" label="Turnos por cobrar" value={counts.turnos} hint={`${data.turnosHoy} hoy · próximos 7 días`} Icon={CalendarDays} alert />
+        <Tile href="/admin/turnos" label="Pagos a verificar" value={counts.turnos} hint={`${data.turnosHoy} hoy · próximos 7 días`} Icon={CalendarDays} alert />
         <Tile href="/admin/expedientes" label="Expedientes nuevos" value={counts.expedientes} hint={`${data.socios} socios en total`} Icon={FileCheck} alert />
       </div>
 
@@ -202,7 +209,7 @@ export default async function PanoramaPage() {
                   <span className="block truncate text-xs text-neutral-500">{a.doctor}</span>
                 </span>
                 {a.status === "pendiente_pago" ? (
-                  <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Por cobrar</span>
+                  <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">A verificar pago</span>
                 ) : (
                   <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">Confirmado</span>
                 )}

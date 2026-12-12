@@ -42,6 +42,10 @@ export function BookingFlow({
   tz = DEFAULT_TZ,
   compact = false,
   initialCode = "",
+  initialDoctorId,
+  paymentProof,
+  intake,
+  onBooked,
   onDone,
 }: {
   doctors: BookingDoctor[];
@@ -49,6 +53,14 @@ export function BookingFlow({
   compact?: boolean;
   /** Código de vinculación ya ingresado en el asistente previo. */
   initialCode?: string;
+  /** Profesional ya elegido (y abonado) en el paso previo: arranca con su agenda cargada. */
+  initialDoctorId?: string;
+  /** Comprobante de pago ya subido en el paso previo. */
+  paymentProof?: import("@/lib/turnos/payment-proof").PaymentProof;
+  /** Historia clínica completada en el paso previo; se guarda junto con el turno. */
+  intake?: Record<string, string>;
+  /** Si se pasa, al reservar se le entrega el control (con el ticket firmado) en vez de mostrar la pantalla final propia. */
+  onBooked?: (ticket?: import("@/lib/turnos/booking-ticket").BookingTicket) => void;
   /** Se llama ~5s después de reservar. Sin esto, redirige a la home. */
   onDone?: () => void;
 }) {
@@ -64,6 +76,9 @@ export function BookingFlow({
   const reqId = useRef(0);
   const slotsHeadingRef = useRef<HTMLHeadingElement>(null);
   const dataHeadingRef = useRef<HTMLHeadingElement>(null);
+  const dataSectionRef = useRef<HTMLElement>(null);
+  // Teléfono ya ingresado en la historia clínica: se muestra y se puede cambiar, sin pedirlo de nuevo.
+  const [phoneLocked, setPhoneLocked] = useState(!!intake?.whatsapp);
 
   const {
     register,
@@ -74,11 +89,11 @@ export function BookingFlow({
     resolver: zodResolver(publicBookingSchema),
     shouldFocusError: true,
     defaultValues: {
-      nombre: "",
-      dni: "",
+      nombre: intake?.nombre ?? "",
+      dni: intake?.dni ?? "",
       codigoVinculacion: initialCode,
-      telefono: "",
-      email: "",
+      telefono: intake?.whatsapp ?? "",
+      email: intake?.email ?? "",
       website: "",
       doctorId: "",
       startsAt: "",
@@ -128,16 +143,23 @@ export function BookingFlow({
     setServerError(null);
     setValue("startsAt", slot.starts_at, { shouldValidate: false });
     setValue("durationMin", slotDurationMin(slot), { shouldValidate: false });
-    // Foco al paso siguiente una vez renderizado.
-    setTimeout(() => dataHeadingRef.current?.focus(), 0);
+    // Primera elección: el formulario aparece con su animación y recién después el panel baja hasta él, suave (sin salto).
+    // Más adelante, al cambiar de horario, no se mueve nada.
+    if (!selected) {
+      setTimeout(() => {
+        dataHeadingRef.current?.focus({ preventScroll: true });
+        dataSectionRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      }, 380);
+    }
   }
 
   async function onSubmit(values: FormOut) {
     setServerError(null);
     try {
-      const res = await publicBookAppointment(values);
+      const res = await publicBookAppointment({ ...values, paymentProof, intake: intake ? { values: intake, consent: true } : undefined });
       if (res.ok) {
-        setDone(true);
+        if (onBooked) onBooked(res.ticket);
+        else setDone(true);
         return;
       }
       setServerError(bookingErrorMessage(res.error));
@@ -150,6 +172,12 @@ export function BookingFlow({
       setServerError(bookingErrorMessage("error"));
     }
   }
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga única de la agenda del profesional ya elegido
+    if (initialDoctorId) onDoctorChange(initialDoctorId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar
+  }, []);
 
   // Ref al callback: un onDone inline cambia en cada render del padre y reiniciaría el timer.
   const onDoneRef = useRef(onDone);
@@ -240,18 +268,29 @@ export function BookingFlow({
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ duration: 0.28, delay: Math.min(slotIndex++, 24) * 0.045 }}
                         >
-                          <button
+                          <motion.button
                             type="button"
                             aria-pressed={on}
                             onClick={() => pick(slot)}
-                            className={`min-h-11 min-w-20 rounded-full border px-4 text-base font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-pub-green-700/15 active:translate-y-0 active:duration-100 ${focus} ${
+                            whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+                            transition={{ type: "spring", stiffness: 500, damping: 28 }}
+                            className={`relative min-h-11 min-w-20 rounded-full border px-4 text-base font-medium transition-[border-color,color,background-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-lg hover:shadow-pub-green-700/15 ${focus} ${
                               on
-                                ? "border-pub-green-700 bg-pub-green-700 text-white shadow-md shadow-pub-green-700/25"
+                                ? "border-pub-green-700 text-white"
                                 : "border-pub-line bg-white text-pub-ink hover:border-pub-green-600 hover:bg-pub-mist"
                             }`}
                           >
-                            {time}
-                          </button>
+                            {/* Fondo compartido: al elegir otro horario la «pastilla» se desliza hasta él en vez de apagarse y encenderse. */}
+                            {on && (
+                              <motion.span
+                                layoutId="slot-pill"
+                                aria-hidden="true"
+                                className="absolute -inset-px rounded-full bg-pub-green-700 shadow-md shadow-pub-green-700/25"
+                                transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 380, damping: 32, mass: 0.9 }}
+                              />
+                            )}
+                            <span className="relative z-10">{time}</span>
+                          </motion.button>
                         </motion.li>
                       );
                     })}
@@ -264,7 +303,14 @@ export function BookingFlow({
       )}
 
       {selected && (
-        <section aria-labelledby="paso-datos">
+        <motion.section
+          ref={dataSectionRef}
+          aria-labelledby="paso-datos"
+          className="scroll-mt-4"
+          initial={reduceMotion ? false : { opacity: 0, x: 36 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+        >
           <h2 id="paso-datos" ref={dataHeadingRef} tabIndex={-1} className={h2Cls}>
             Tus datos
           </h2>
@@ -302,7 +348,7 @@ export function BookingFlow({
 
             <div>
               <label htmlFor="bk-codigo" className={labelCls}>
-                Código de vinculación REPROCANN
+                Código de vinculación REPROCANN <span className="font-normal text-pub-ink/60">(opcional)</span>
               </label>
               <input
                 id="bk-codigo"
@@ -325,15 +371,15 @@ export function BookingFlow({
                 </p>
               ) : (
                 <p id="bk-codigo-help" className="mt-1 max-md:px-1 max-md:text-left text-sm text-pub-ink/70">
-                  Lo necesitamos para tu consulta.{" "}
+                  Si todavía no lo tenés, no te preocupes: te guiamos para conseguirlo.{" "}
                   <a href="/guias/reprocann" target="_blank" rel="noreferrer" className="font-medium underline">
-                    ¿No lo tenés? Te guiamos paso a paso
+                    Ver la guía paso a paso
                   </a>
                 </p>
               )}
             </div>
 
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+            <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${compact ? "" : "sm:grid-cols-2"}`}>
               <div>
                 <label htmlFor="bk-dni" className={labelCls}>
                   DNI
@@ -363,12 +409,28 @@ export function BookingFlow({
                 <label htmlFor="bk-telefono" className={labelCls}>
                   Teléfono
                 </label>
-                <PhoneField
-                  id="bk-telefono"
-                  invalid={!!errors.telefono}
-                  describedBy={errors.telefono ? "bk-telefono-err" : "bk-telefono-help"}
-                  onValue={(v) => setValue("telefono", v, { shouldValidate: !!errors.telefono })}
-                />
+                {phoneLocked && intake?.whatsapp ? (
+                  <div className="flex min-h-12 items-center justify-between gap-3 rounded-md border border-pub-line bg-white px-4 text-base text-pub-ink">
+                    <span className="font-medium">{intake.whatsapp.replace("+549", "+54 9 ")}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhoneLocked(false);
+                        setValue("telefono", "");
+                      }}
+                      className={`rounded-md border border-pub-line px-3 py-1 text-sm font-medium hover:border-pub-green-600 hover:bg-pub-mist ${focus}`}
+                    >
+                      Cambiar
+                    </button>
+                  </div>
+                ) : (
+                  <PhoneField
+                    id="bk-telefono"
+                    invalid={!!errors.telefono}
+                    describedBy={errors.telefono ? "bk-telefono-err" : "bk-telefono-help"}
+                    onValue={(v) => setValue("telefono", v, { shouldValidate: !!errors.telefono })}
+                  />
+                )}
                 <input type="hidden" {...register("telefono")} />
                 {errors.telefono ? (
                   <p id="bk-telefono-err" className={errCls}>
@@ -453,7 +515,7 @@ export function BookingFlow({
               {isSubmitting ? "Reservando…" : "Reservar consulta"}
             </button>
           </form>
-        </section>
+        </motion.section>
       )}
 
       {/* Error de slot ocupado cuando el formulario ya se cerró. */}

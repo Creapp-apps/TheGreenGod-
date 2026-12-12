@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessFlash } from "@/components/admin/ui/success-flash";
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -349,9 +350,12 @@ export function BrandEditor({ initial, maxLogoBytes }: { initial: BrandEditorIni
             {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
             Guardar cambios
           </button>
-          <p role="status" aria-live="polite" className={status?.type === "error" ? "text-sm text-red-700" : "text-sm text-emerald-700"}>
-            {status?.text}
-          </p>
+          {status?.type === "error" && (
+            <p role="alert" className="text-sm text-red-700">
+              {status.text}
+            </p>
+          )}
+          <SuccessFlash msg={status} ok={status?.type === "ok"} />
         </div>
       </div>
 

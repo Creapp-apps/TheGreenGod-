@@ -2,14 +2,15 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { saveMyProfile, type MyProfile } from "@/app/admin/configuracion/actions";
 import { CuitInput } from "@/components/admin/ui/cuit-input";
 import { DatePicker } from "@/components/admin/ui/date-picker";
+import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { clinicaError, inputCls, labelCls, primaryBtn } from "./messages";
 
 type F = Record<string, string>;
-const KEYS = ["full_name", "dni", "cuit", "birth_date", "email", "phone", "address", "city", "province", "especialidad", "degree_title", "university", "graduation_year", "matricula", "matricula_jurisdiction", "refeps", "reprocann_prescriber", "bio"] as const;
+const KEYS = ["full_name", "dni", "cuit", "birth_date", "email", "phone", "especialidad", "degree_title", "university", "graduation_year", "matricula", "matricula_jurisdiction", "refeps", "reprocann_prescriber", "bio"] as const;
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -24,7 +25,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 }
 
 /** Ficha profesional del médico. Todo nace vacío; se guarda de una vez. */
-export function ProfileForm({ initial }: { initial: MyProfile["profile"] }) {
+export function ProfileForm({ initial, afterFormacion }: { initial: MyProfile["profile"]; afterFormacion?: React.ReactNode }) {
   const router = useRouter();
   const [f, setF] = useState<F>(() => Object.fromEntries(KEYS.map((k) => [k, initial[k] == null ? "" : String(initial[k])])));
   const [pending, start] = useTransition();
@@ -70,18 +71,14 @@ export function ProfileForm({ initial }: { initial: MyProfile["profile"] }) {
         <div className="sm:col-span-2">{text("email", "Email profesional", { type: "email", maxLength: 200 })}</div>
       </Section>
 
-      <Section title="Domicilio profesional">
-        <div className="sm:col-span-2">{text("address", "Dirección del consultorio", { maxLength: 300 })}</div>
-        {text("city", "Ciudad", { maxLength: 120 })}
-        {text("province", "Provincia", { maxLength: 120 })}
-      </Section>
-
-      <Section title="Formación" hint="Lo que figura en tu título.">
+      <Section title="Formación" hint="Tu título principal, tal como figura en el diploma. Más abajo podés sumar todos tus títulos y certificaciones.">
         {text("especialidad", "Especialidad", { maxLength: 120 })}
         {text("degree_title", "Título", { maxLength: 200, placeholder: "Ej.: Médica cirujana" })}
         {text("university", "Universidad", { maxLength: 200 })}
         {text("graduation_year", "Año de egreso", { inputMode: "numeric", maxLength: 4 })}
       </Section>
+
+      {afterFormacion}
 
       <Section title="Matrícula y registros" hint="Datos que se imprimen en tus recetas y certificados.">
         {text("matricula", "Matrícula profesional", { maxLength: 60 })}
@@ -105,12 +102,8 @@ export function ProfileForm({ initial }: { initial: MyProfile["profile"] }) {
         <button type="submit" disabled={pending} className={primaryBtn}>
           {pending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Guardar datos
         </button>
-        {saved && (
-          <span role="status" className="inline-flex items-center gap-1.5 text-sm text-emerald-700">
-            <Check className="size-4" aria-hidden="true" /> Guardado
-          </span>
-        )}
       </div>
+      <SuccessModal open={saved} onClose={() => setSaved(false)} message="¡Tus datos profesionales han sido guardados correctamente!" />
     </form>
   );
 }

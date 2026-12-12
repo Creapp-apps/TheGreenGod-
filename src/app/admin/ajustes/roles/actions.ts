@@ -75,7 +75,7 @@ const clean = (v?: string) => (v && v.trim() !== "" ? v.trim() : null);
 async function ensureDoctorFor(
   db: Db,
   tenantId: string,
-  p: { fullName: string; extras?: DoctorExtras; users: ProfileRow[] },
+  p: { fullName: string; extras?: DoctorExtras; email?: string; users: ProfileRow[] },
 ): Promise<{ id: string; reused: boolean } | null> {
   const { data: candidates } = await db
     .from("doctors")
@@ -86,7 +86,7 @@ async function ensureDoctorFor(
   const linked = new Set(p.users.map((u) => u.doctor_id).filter(Boolean));
   const reusable = ((candidates ?? []) as { id: string }[]).find((d) => !linked.has(d.id));
   if (reusable) {
-    const { error } = await db.from("doctors").update({ active: true }).eq("id", reusable.id).eq("tenant_id", tenantId);
+    const { error } = await db.from("doctors").update({ active: true, ...(p.email ? { email: p.email } : {}) }).eq("id", reusable.id).eq("tenant_id", tenantId);
     return error ? null : { id: reusable.id, reused: true };
   }
   const { data, error } = await db
@@ -96,6 +96,7 @@ async function ensureDoctorFor(
       matricula: clean(p.extras?.matricula),
       refeps: clean(p.extras?.refeps),
       especialidad: clean(p.extras?.especialidad),
+      email: p.email ?? null,
       active: true,
       tenant_id: tenantId,
     })
@@ -110,6 +111,16 @@ async function setDoctorActiveFlag(db: Db, tenantId: string, doctorId: string | 
   if (!doctorId) return;
   const { error } = await db.from("doctors").update({ active }).eq("id", doctorId).eq("tenant_id", tenantId);
   if (error) console.error("[roles] no se pudo actualizar la ficha del médico", { code: error.code });
+}
+
+/**
+ * Borra de verdad la ficha del médico al eliminar su cuenta. Solo si tiene turnos registrados la base lo impide
+ * (FK restrict): ahí queda desactivada para conservar el historial y no recibe turnos nuevos.
+ */
+async function removeDoctorRecord(db: Db, tenantId: string, doctorId: string | null) {
+  if (!doctorId) return;
+  const { error } = await db.from("doctors").delete().eq("id", doctorId).eq("tenant_id", tenantId);
+  if (error) await setDoctorActiveFlag(db, tenantId, doctorId, false);
 }
 
 export async function listOrgUsers(): Promise<OrgUser[]> {
@@ -173,7 +184,7 @@ export async function createUser(input: {
     input.role === "medico"
       ? async () => {
           const users = await loadProfiles(db, tenantId);
-          const doc = await ensureDoctorFor(db, tenantId, { fullName: full_name, extras: input.doctor, users });
+          const doc = await ensureDoctorFor(db, tenantId, { fullName: full_name, extras: input.doctor, email, users });
           if (!doc) return null;
           return {
             doctorId: doc.id,
@@ -222,8 +233,9 @@ export async function updateUserDetails(
     return { ok: false, error: "error" };
   }
   // El nombre del médico en la agenda y en los turnos es el de su cuenta.
-  if (target.doctor_id && full_name) {
-    await db.from("doctors").update({ full_name }).eq("id", target.doctor_id).eq("tenant_id", tenantId);
+  // Y su email profesional es siempre el de ingreso: nunca puede haber dos distintos.
+  if (target.doctor_id) {
+    await db.from("doctors").update({ ...(full_name ? { full_name } : {}), email }).eq("id", target.doctor_id).eq("tenant_id", tenantId);
   }
   revalidatePath("/admin/ajustes/roles");
   revalidatePath("/admin/medicos");
@@ -257,7 +269,7 @@ export async function deleteUser(userId: string): Promise<RoleActionResult> {
   const doctorId = users.find((u) => u.id === userId)?.doctor_id ?? null;
   const res = await deleteTenantUser(me.tenantId, userId);
   if (!res.ok) return res;
-  await setDoctorActiveFlag(db, me.tenantId, doctorId, false); // su historial de turnos queda, pero ya no recibe nuevos
+  await removeDoctorRecord(db, me.tenantId, doctorId);
   revalidatePath("/admin/ajustes/roles");
   revalidatePath("/admin/medicos");
   return { ok: true };
@@ -279,11 +291,12 @@ export async function setUserRole(userId: string, role: Role): Promise<RoleActio
   }
 
   let doctorId: string | null = null;
+  const loginEmail = role === "medico" ? ((await tenantUserDirectory(me.tenantId)).get(userId)?.loginEmail ?? undefined) : undefined;
   if (role === "medico") {
     if (target.doctor_id) doctorId = target.doctor_id;
     else {
       if (!target.full_name?.trim()) return { ok: false, error: "medico_requiere_nombre" };
-      const doc = await ensureDoctorFor(db, me.tenantId, { fullName: target.full_name.trim(), users });
+      const doc = await ensureDoctorFor(db, me.tenantId, { fullName: target.full_name.trim(), email: loginEmail, users });
       if (!doc) return { ok: false, error: "error" };
       doctorId = doc.id;
     }
@@ -300,7 +313,10 @@ export async function setUserRole(userId: string, role: Role): Promise<RoleActio
   }
   // Deja de ser Médico: su ficha se desactiva (el historial queda, pero no recibe turnos nuevos).
   if (role !== "medico" && target.doctor_id) await setDoctorActiveFlag(db, me.tenantId, target.doctor_id, false);
-  if (role === "medico") await setDoctorActiveFlag(db, me.tenantId, doctorId, target.active);
+  if (role === "medico") {
+    await setDoctorActiveFlag(db, me.tenantId, doctorId, target.active);
+    if (doctorId && loginEmail) await db.from("doctors").update({ email: loginEmail }).eq("id", doctorId).eq("tenant_id", me.tenantId);
+  }
   revalidatePath("/admin/ajustes/roles");
   revalidatePath("/admin/medicos");
   return { ok: true };

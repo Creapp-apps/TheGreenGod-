@@ -134,7 +134,7 @@ export const GUIAS: Guide[] = [
         { t: "Usuario y contraseña de Mi Argentina", d: "Los mismos que usás habitualmente." },
         { t: "Tu DNI", d: "Vas a cargar tus datos personales." },
         { t: "Tu domicilio y el del lugar de cultivo", d: "Provincia, localidad, calle y número de cada uno." },
-        { t: "El comprobante de pago", d: "Lo enviás junto con tu código; te indicamos cómo al coordinar." },
+        { t: "Un lápiz y papel, o el bloc de notas", d: "Para anotar o copiar tu código de vinculación cuando aparezca." },
         { t: "Una computadora o un celular", d: "Con opción de hacer capturas de pantalla." },
       ],
     },
@@ -143,10 +143,10 @@ export const GUIAS: Guide[] = [
         title: "Iniciá sesión en Mi Argentina",
         body: [
           "Entrá a mi.argentina.gob.ar e ingresá con tu usuario y contraseña.",
-          "Esperá a ver tu perfil activo. Recién ahí pasá al paso 2.",
+          "Poné tu CUIL y tu contraseña, como cuando abrís tu carnet de vacunación. Esperá a ver tu perfil activo y recién ahí pasá al paso 2.",
         ],
         mock: "ma-login",
-        callout: { kind: "tip", text: "Si no te acordás la contraseña, recuperala desde Mi Argentina antes de continuar." },
+        callout: { kind: "tip", text: "¿No tenés cuenta? Creala en argentina.gob.ar/miargentina (es gratis). Si no te acordás la contraseña, recuperala desde Mi Argentina antes de continuar. Si algo se complica, escribinos: te acompañamos." },
         link: { label: "Ir a Mi Argentina", href: "https://mi.argentina.gob.ar" },
       },
       {
@@ -166,22 +166,22 @@ export const GUIAS: Guide[] = [
         title: "Elegí “Paciente y/o Autocultivador” y completá el formulario",
         body: [
           "Hacé clic en la tarjeta “Paciente y/o Autocultivador”. Se abre el “Registro de paciente”: completá todas las secciones, de arriba hacia abajo.",
-          "Identificación: verificá que tus datos personales sean correctos.",
-          "Domicilio: provincia, departamento, localidad, código postal, calle y número.",
-          "Cobertura: tu obra social, si corresponde.",
+          "Identificación: tu nombre completo, sexo, fecha de nacimiento y DNI, igual que en tu documento.",
+          "Domicilio: donde vivís de verdad (provincia, departamento, localidad, código postal, calle y número). Tiene que coincidir si hay una inspección.",
+          "Cobertura: elegí tu obra social o prepaga del menú. Si no tenés, dejalo vacío o poné “sin cobertura”.",
           "Datos de contacto: correo electrónico y celular (obligatorios). El teléfono fijo es opcional.",
         ],
         mock: "rp-registro",
         callout: {
           kind: "importante",
-          text: "Los datos de este formulario tienen carácter de Declaración Jurada: tienen que ser correctos y completos. Los campos con asterisco rojo (*) son obligatorios.",
+          text: "Todo tiene que ser real y estar igual que en tu DNI: si no, el trámite se puede trabar. Tiene carácter de Declaración Jurada. Los campos con asterisco rojo (*) son obligatorios.",
         },
       },
       {
         title: "Registrá el cultivo: tipo, lugar y capacidad",
         body: [
           "En “Tipo de cultivo”, abrí la lista y elegí “Autocultivo”. No elijas “Otro”: delega el cultivo en un tercero o una ONG y el trámite queda trabado, sin poder vincularse.",
-          "Al elegir “Autocultivo” se abre la ventana “Registrar Lugar de Cultivo”: completá provincia, departamento, localidad, código postal, calle y número (y piso o departamento si corresponde).",
+          "Al elegir “Autocultivo” se abre la ventana “Registrar Lugar de Cultivo”: completá provincia, departamento, localidad, código postal, calle y número (y piso o departamento si corresponde). Si cultivás en tu casa, es tu dirección; si te cultivan en un club u ONG, es la dirección del club (confirmala bien con ellos antes).",
           "Más abajo, en la sección “Cultivo”, indicá la capacidad: 9 plantas en floración.",
         ],
         mock: "rp-cultivo",
@@ -201,14 +201,14 @@ export const GUIAS: Guide[] = [
       {
         title: "Obtené y enviános tu código de vinculación",
         body: [
-          "Al finalizar, el sistema muestra tu código de vinculación. También lo ves en “Identificación”, dentro de tu registro.",
-          "Hacé una captura de pantalla del código.",
-          "Enviánosla junto con el comprobante de pago.",
+          "Al finalizar, entrá a la sección “Mis Datos”. En la primera parte, “Identificación”, está tu código de vinculación.",
+          "Copialo tal cual figura, respetando mayúsculas y minúsculas. Si podés, hacé también una captura de pantalla.",
+          "En el próximo paso lo pegás acá y seguimos con tu turno.",
         ],
         mock: "rp-codigo",
         callout: {
           kind: "tip",
-          text: "Guardá la captura: es lo que tenés que enviarnos, junto con el comprobante, para coordinar tu consulta médica.",
+          text: "Guardá el código y la captura: lo necesitamos para coordinar tu consulta médica y para que la médica firme tu vinculación.",
         },
       },
       {
@@ -231,7 +231,7 @@ export const GUIAS: Guide[] = [
         good: "Con Mi Argentina abierta, pegar el enlace a mano en la barra de direcciones.",
       },
       { bad: "Indicar otra cantidad de plantas.", good: "Cargar 9 plantas en floración." },
-      { bad: "Enviar solo el comprobante de pago.", good: "Enviar el código de vinculación junto con el comprobante." },
+      { bad: "Escribir el código a mano y cambiar mayúsculas por minúsculas.", good: "Copiarlo y pegarlo tal cual figura en “Mis Datos”." },
     ],
     checklist: [
       "Inicié sesión en Mi Argentina y vi mi perfil activo",
@@ -239,7 +239,7 @@ export const GUIAS: Guide[] = [
       "Elegí “Paciente y/o Autocultivador” y completé mis datos",
       "Elegí “Autocultivo”, registré el lugar de cultivo y cargué 9 plantas en floración",
       "Presioné “Registrar” y finalicé la carga inicial",
-      "Hice captura del código de vinculación y la envié con el comprobante de pago",
+      "Copié mi código de vinculación desde “Mis Datos” y lo guardé",
     ],
     next: "ley-27350",
   },

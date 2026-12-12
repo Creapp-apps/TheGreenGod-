@@ -6,20 +6,23 @@ import { getSignatureState } from "../clinica/actions";
 import { getMyProfile } from "./actions";
 import { ConfigTabs } from "@/components/admin/clinica/config-tabs";
 import { ProfileForm } from "@/components/admin/clinica/profile-form";
+import { MyCredentials } from "@/components/admin/clinica/my-credentials";
 import { MyDocuments } from "@/components/admin/clinica/my-documents";
+import { MyPhoto } from "@/components/admin/clinica/my-photo";
+import { PaymentForm } from "@/components/admin/clinica/payment-form";
 import { SignaturePad } from "@/components/admin/clinica/signature-pad";
 import { fmtDay } from "@/components/admin/clinica/messages";
 
 export const dynamic = "force-dynamic";
 
-const TABS = ["datos", "documentacion", "firma"];
+const TABS = ["datos", "documentacion", "cobros", "firma"];
 
 export default async function ConfiguracionPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   await requirePermission("clinica.escribir");
   const { tab: tabParam } = await searchParams;
   const tab = TABS.find((t) => t === tabParam) ?? "datos";
-  const me = await getMyProfile();
-  const today = todayInTz(new Date(), await getClubTz());
+  const [me, sig, tz] = await Promise.all([getMyProfile(), getSignatureState(), getClubTz()]);
+  const today = todayInTz(new Date(), tz);
   const c = me.completion;
   const complete = c.percent === 100 && me.hasSignature;
 
@@ -27,7 +30,7 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Configuración</h1>
-        <p className="text-sm text-neutral-500">Tus datos profesionales, tu documentación y tu firma: todo lo que necesitás para operar como prescriptor.</p>
+        <p className="text-sm text-neutral-500">Tus datos profesionales, tu documentación, tus datos de cobro y tu firma: todo lo que necesitás para operar como prescriptor.</p>
       </div>
 
       {!me.hasDoctor ? null : (
@@ -54,19 +57,23 @@ export default async function ConfiguracionPage({ searchParams }: { searchParams
             </div>
           </div>
 
-          <ConfigTabs current={tab} pending={{ datos: c.missingFields.length, documentacion: c.missingDocs.length, firma: me.hasSignature ? 0 : 1 }} />
-          <div key={tab} className="tgg-tab-in">
-            {tab === "datos" && <ProfileForm initial={me.profile} />}
-            {tab === "documentacion" && <MyDocuments documents={me.documents} today={today} />}
-            {tab === "firma" && <FirmaTab />}
-          </div>
+          <ConfigTabs
+            initial={tab}
+            pending={{ datos: c.missingFields.length, documentacion: c.missingDocs.length, cobros: me.payment ? 0 : 1, firma: me.hasSignature ? 0 : 1 }}
+            panels={{
+              datos: (
+                <div className="space-y-4">
+                  <MyPhoto url={me.avatarUrl} name={String(me.profile.full_name ?? "")} />
+                  <ProfileForm initial={me.profile} afterFormacion={<MyCredentials credentials={me.credentials} />} />
+                </div>
+              ),
+              documentacion: <MyDocuments documents={me.documents} today={today} />,
+              cobros: <PaymentForm initial={me.payment} />,
+              firma: <SignaturePad currentUrl={sig.url} hasDoctor={sig.hasDoctor} />,
+            }}
+          />
         </>
       )}
     </div>
   );
-}
-
-async function FirmaTab() {
-  const s = await getSignatureState();
-  return <SignaturePad currentUrl={s.url} hasDoctor={s.hasDoctor} />;
 }

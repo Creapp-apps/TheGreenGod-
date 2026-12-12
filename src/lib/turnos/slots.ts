@@ -53,8 +53,10 @@ export function generateSlots(p: {
       .filter((o) => o.date === date)
       .map((o) => (o.start_time == null || o.end_time == null ? [0, 24 * 60] : [toMin(o.start_time), toMin(o.end_time)]));
 
-    for (const av of p.availability) {
-      if (av.weekday !== weekday) continue;
+    // Un día con rangos propios (agenda a medida) ofrece solo esos; si no, rige el horario semanal.
+    const custom = p.availability.filter((a) => a.date === date);
+    const ofDay = custom.length > 0 ? custom : p.availability.filter((a) => !a.date && a.weekday === weekday);
+    for (const av of ofDay) {
       const start = toMin(av.start_time);
       const end = toMin(av.end_time);
       const step = av.slot_minutes;

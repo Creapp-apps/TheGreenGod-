@@ -108,6 +108,14 @@ const lead = (over: Record<string, unknown> = {}) => ({
   consentimiento: true,
   ...over,
 });
+const INTAKE = {
+  consent: true,
+  values: {
+    nombre: "Ana Gómez", dni: "30111222", whatsapp: "+5491155550000", sexo: "Femenino", nacimiento: "1990-05-20",
+    domicilio: "Calle 123", cp: "1900", localidad: "La Plata", provincia: "Buenos Aires", email: "ana@x.com", obraSocial: "sin cobertura",
+    altura: "170", peso: "70", estudios: "Grado completo", ocupacion: "Docente",
+  },
+};
 const booking = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
   dni: "30111222",
@@ -118,6 +126,7 @@ const booking = (over: Record<string, unknown> = {}) => ({
   doctorId: "7b0f6c7e-5a52-4a52-9a3c-1f1d3c1f2a11",
   startsAt: OK_START,
   durationMin: 20,
+  intake: INTAKE,
   ...over,
 });
 
@@ -300,7 +309,8 @@ describe("publicBookAppointment", () => {
 
   test("el resultado no expone leadId/contactId (ok ni error)", async () => {
     const ok = await publicBookAppointment(booking());
-    expect(ok).toEqual({ ok: true });
+    expect(ok).toMatchObject({ ok: true });
+    expect(Object.keys(ok).sort()).toEqual(["ok", "ticket"]); // solo el ticket firmado: ni lead ni contacto
     expect(Object.keys(ok)).not.toContain("leadId");
     expect(Object.keys(ok)).not.toContain("contactId");
     state.apptInsertError = { code: "23P01" };
@@ -329,12 +339,17 @@ describe("teléfono estricto en formularios web", () => {
   });
 });
 
+describe("historia clínica", () => {
+  test("sin ficha o sin aceptación expresa -> ficha_requerida, sin turno", async () => {
+    expect(await publicBookAppointment(booking({ intake: undefined }))).toEqual({ ok: false, error: "ficha_requerida" });
+    expect(await publicBookAppointment(booking({ intake: { ...INTAKE, consent: false } }))).toEqual({ ok: false, error: "ficha_requerida" });
+    expect(await publicBookAppointment(booking({ intake: { consent: true, values: { ...INTAKE.values, dni: "1" } } }))).toEqual({ ok: false, error: "ficha_requerida" });
+    expect(writes("appointments")).toHaveLength(0);
+  });
+});
+
 describe("código de vinculación", () => {
-  test("sin código o inválido -> codigo_invalido, sin turno", async () => {
-    expect(await publicBookAppointment(booking({ codigoVinculacion: undefined }))).toEqual({
-      ok: false,
-      error: "codigo_invalido",
-    });
+  test("código inválido -> codigo_invalido, sin turno (el código es opcional: quien empieza el trámite aún no lo tiene)", async () => {
     expect(await publicBookAppointment(booking({ codigoVinculacion: "A$" }))).toEqual({
       ok: false,
       error: "codigo_invalido",
@@ -422,7 +437,7 @@ describe("fix round 1", () => {
   test("DNI en notes de turno y lead; lead despues del turno", async () => {
     await publicBookAppointment(booking());
     expect(writes("appointments")[0].payload).toMatchObject({ notes: "DNI: 30111222" });
-    expect(writes("leads")[0].payload).toMatchObject({ notes: "DNI: 30111222" });
+    expect(writes("leads")[0].payload).toMatchObject({ notes: "Solicitud de turno · DNI: 30111222" });
     const order = calls.filter((c) => c.op === "insert").map((c) => c.table);
     expect(order.indexOf("consents")).toBeLessThan(order.indexOf("appointments"));
     expect(order.indexOf("appointments")).toBeLessThan(order.indexOf("leads"));
