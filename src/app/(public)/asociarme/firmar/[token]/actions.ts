@@ -10,7 +10,7 @@ import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declar
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, verifyAccessCode } from "@/lib/asociacion/borrador";
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
-import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
+import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 
 // Nunca se loguea el token, el borrador ni el diagnóstico.
 // Todos los fallos del token (desconocido, vencido, usado, malformado) son indistinguibles.
@@ -95,6 +95,7 @@ export async function submitByToken(token: string, firma: string, code?: string)
     console.error("[asociacion] no se pudo consumir el borrador");
   }
   await closeBotSession(db, claim.conversationId);
+  if (res.leadId && res.contactId) await linkSignedLead(db, claim.conversationId, res.leadId, res.contactId);
   // Best-effort: el envío nunca cambia el resultado de la firma.
   try {
     await enviarConfirmacionFirma(db, claim.conversationId);

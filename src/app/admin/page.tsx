@@ -11,7 +11,7 @@ import { getDashboard, type DashboardData } from "@/lib/admin/summary";
 import { getPipeline } from "@/lib/admin/pipeline";
 import { PatientPipeline } from "@/components/admin/patient-pipeline";
 import { LiveRefresh } from "@/components/admin/live-refresh";
-import { countOverdueCards } from "./incorporacion/actions";
+import { countOverdueCards, listSignedCards } from "./incorporacion/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +80,7 @@ export default async function PanoramaPage() {
   const missingDocs = await countMissingOrgDocs(db, profile?.role === "presidente");
   // Incorporaciones: va por el cliente de la ONG (member_onboarding no se lee con la sesión). Los roles del Panorama pueden editar socios.
   const overdueOnboarding = await countOverdueCards();
+  const signed = await listSignedCards();
   // El email de Auth es un alias interno: se saluda con el email de ingreso real; si no hay, sin email.
   const email = profile ? await loginEmailOf(profile.tenantId, profile.id) : null;
 
@@ -124,6 +125,25 @@ export default async function PanoramaPage() {
             <span className="block text-sm text-red-700">Faltan {missingDocs} de {TOTAL_ORG_DOCS} documentos. Cargalos en Ajustes → Documentos.</span>
           </span>
           <span className="text-sm font-medium text-red-800">Cargar →</span>
+        </Link>
+      ) : null}
+
+      {signed.length > 0 ? (
+        <Link
+          href="/admin/incorporacion"
+          role="status"
+          className="tgg-breathe-emerald flex items-center gap-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3 transition hover:bg-emerald-100/70"
+        >
+          <FileCheck className="size-5 shrink-0 text-emerald-700" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-emerald-950">
+              {signed.length === 1 ? `${signed[0].name} firmó la declaración jurada` : `${signed.length} personas firmaron la declaración jurada`}
+            </span>
+            <span className="block truncate text-sm text-emerald-900">
+              {signed.length === 1 ? "Falta finalizar su gestión." : `${signed.slice(0, 3).map((x) => x.name).join(", ")}${signed.length > 3 ? "…" : ""} · falta finalizar su gestión.`}
+            </span>
+          </span>
+          <span className="text-sm font-medium text-emerald-900">Finalizar →</span>
         </Link>
       ) : null}
 

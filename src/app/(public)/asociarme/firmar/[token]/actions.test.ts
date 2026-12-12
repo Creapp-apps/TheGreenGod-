@@ -188,10 +188,13 @@ describe("submitByToken", () => {
 
   test("éxito: la sesión del bot de esa conversación pasa a fin", async () => {
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
-    expect(st.convUpdates).toHaveLength(1);
-    expect(st.convUpdates[0].filters).toEqual({ id: "conv1" });
-    expect(JSON.parse(st.convUpdates[0].patch.bot_state as string)).toMatchObject({ state: "fin", retries: 0, answers: {} });
-    expect(st.convUpdates[0].patch).toMatchObject({ bot_waiting_since: null, bot_nudged_at: null });
+    const bot = st.convUpdates.filter((u) => "bot_state" in u.patch);
+    expect(bot).toHaveLength(1);
+    expect(bot[0].filters).toEqual({ id: "conv1" });
+    expect(JSON.parse(bot[0].patch.bot_state as string)).toMatchObject({ state: "fin", retries: 0, answers: {} });
+    expect(bot[0].patch).toMatchObject({ bot_waiting_since: null, bot_nudged_at: null });
+    // la conversación queda enlazada a la solicitud firmada (para que la tarjeta de Incorporación muestre «DJ firmada»)
+    expect(st.convUpdates.some((u) => "lead_id" in u.patch && u.filters.id === "conv1")).toBe(true);
   });
 
   test("éxito con falla al cerrar la sesión del bot: igual ok, sin datos en el log", async () => {

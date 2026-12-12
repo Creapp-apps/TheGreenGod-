@@ -26,12 +26,30 @@ export const toPatient = (v: {
   diagnostico: v.diagnostico,
 });
 
+/**
+ * La firma por enlace crea una solicitud NUEVA (con la declaración y los datos). La persona ya estaba en Incorporación con otra
+ * solicitud (la de su chat): se pasa el chat y la tarjeta a la solicitud firmada, para que la tarjeta muestre «DJ firmada» y sus datos.
+ * Mejor esfuerzo: nunca cambia el resultado de la firma.
+ */
+export async function linkSignedLead(db: Db, conversationId: string, leadId: string, contactId: string): Promise<void> {
+  try {
+    const { data: conv } = await db.from("conversations").select("lead_id").eq("id", conversationId).maybeSingle();
+    const oldLead = (conv as { lead_id: string | null } | null)?.lead_id ?? null;
+    await db.from("conversations").update({ lead_id: leadId, contact_id: contactId }).eq("id", conversationId);
+    if (!oldLead || oldLead === leadId) return;
+    const { data: has } = await db.from("member_onboarding").select("id").eq("lead_id", leadId).maybeSingle();
+    if (!has) await db.from("member_onboarding").update({ lead_id: leadId } as never).eq("lead_id", oldLead);
+  } catch {
+    console.error("[asociacion] no se pudo enlazar la firma con la tarjeta de incorporación");
+  }
+}
+
 export async function createAsociacionLead(
   db: Db,
   v: AsociacionDatosInput,
   firma: string,
   signedAt: Date,
-): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada }> {
+): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada; leadId?: string; contactId?: string }> {
   // El texto firmado se vuelve a armar en el servidor: es lo que queda como evidencia.
   const built = buildDeclaracionJurada(toPatient(v), await loadOrg(db), signedAt);
   if (!built.ok) {
@@ -53,7 +71,7 @@ export async function createAsociacionLead(
   });
   if (ce) return { ok: false, error: "error" };
   const dj_hash = createHash("sha256").update(texto).update(firma).digest("hex");
-  const { error: le } = await db
+  const { data: created, error: le } = await db
     .from("leads")
     .insert({
       contact_id: c.contactId,
@@ -88,6 +106,8 @@ export async function createAsociacionLead(
   }
   return {
     ok: true,
+    leadId: (created as { id: string } | null)?.id,
+    contactId: c.contactId,
     copia: { email: v.email, nombre: v.nombre, texto, firma, firmadaAt: signedAt.toISOString(), version: built.doc.version, hash: dj_hash },
   };
 }

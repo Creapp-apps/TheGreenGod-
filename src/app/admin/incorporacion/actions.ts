@@ -478,6 +478,21 @@ export async function listAssignees(): Promise<{ id: string; full_name: string |
 }
 
 /** Cantidad de tarjetas del tablero con el vencimiento pasado (aviso del Panorama). */
+/** Personas en Incorporación que ya firmaron su declaración jurada y esperan que el equipo finalice su gestión. */
+export async function listSignedCards(): Promise<{ id: string; name: string }[]> {
+  const { tenantId } = await requirePermission("socios.editar");
+  const db = getTenantDb(tenantId);
+  const { data } = await db
+    .from("member_onboarding")
+    .select("id,lead:leads!member_onboarding_lead_fk(dj_firmada_at,contacts(display_name))")
+    .in("step", [...BOARD_STEPS])
+    .limit(200);
+  type R = { id: string; lead: { dj_firmada_at: string | null; contacts: { display_name: string | null } | null } | null };
+  return ((data ?? []) as unknown as R[])
+    .filter((r) => !!r.lead?.dj_firmada_at)
+    .map((r) => ({ id: r.id, name: r.lead?.contacts?.display_name?.trim() || "Sin nombre" }));
+}
+
 export async function countOverdueCards(): Promise<number> {
   const { tenantId } = await requirePermission("socios.editar");
   return countOverdue(tenantId);
