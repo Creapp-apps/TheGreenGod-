@@ -1,4 +1,6 @@
 import { requirePermission } from "@/lib/auth/roles";
+import { LiveRefresh } from "@/components/admin/live-refresh";
+import { DjOverview } from "@/components/admin/incorporacion/dj-estado-ui";
 import { Board } from "@/components/admin/incorporacion/board";
 import { getBoardPlan, listAssignees, listBoard } from "./actions";
 
@@ -17,6 +19,8 @@ export default async function IncorporacionPage() {
         </p>
       </div>
 
+      <LiveRefresh />
+      <DjOverview cards={cards} />
       <Board initialCards={cards} assignees={assignees} plan={plan} />
     </div>
   );

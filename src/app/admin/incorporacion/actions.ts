@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { resolveContactId } from "@/lib/socios/contacts";
-import { createSigningToken, readDraft } from "@/lib/asociacion/borrador";
+import { createSigningToken, readDraft, revokeSigningLink } from "@/lib/asociacion/borrador";
+import { djLinkStatus, type DjLinkRow, type DjLinkStatus } from "@/lib/asociacion/dj-estado";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada } from "@/lib/asociacion/declaracion-jurada";
 import { djMensaje } from "@/lib/asociacion/dj-mensaje";
@@ -43,6 +44,8 @@ export type BoardCard = {
   email: string | null;
   /** ¿Firmó la Declaración Jurada? */
   dj_firmada: boolean;
+  /** Estado del enlace de firma: vigente, vencido, firmado, dado de baja… con su historial. */
+  dj_link: DjLinkStatus;
   /** Datos del trámite cargados en el bot y los que faltan (solo rótulos: nunca valores sensibles). */
   datos_completos: number;
   datos_total: number;
@@ -92,7 +95,8 @@ export async function listBoard(): Promise<BoardCard[]> {
   const leadIds = [...new Set(rows.map((r) => r.lead_id))];
   type Conv = { id: string; lead_id: string; channel: string; external_id: string; contact_name: string | null; contact_handle: string | null };
   const convByLead = new Map<string, Conv>();
-  const leadInfo = new Map<string, { dj: boolean; email: string | null }>();
+  const leadInfo = new Map<string, { dj: boolean; djAt: string | null; email: string | null }>();
+  const links = new Map<string, DjLinkRow>();
   const drafts = new Map<string, Record<string, string>>();
   if (leadIds.length) {
     const [convs, leads] = await Promise.all([
@@ -101,13 +105,21 @@ export async function listBoard(): Promise<BoardCard[]> {
     ]);
     for (const c of (convs.data ?? []) as unknown as Conv[]) if (!convByLead.has(c.lead_id)) convByLead.set(c.lead_id, c);
     for (const l of (leads.data ?? []) as unknown as { id: string; dj_firmada_at: string | null; contacts: { email: string | null } | null }[]) {
-      leadInfo.set(l.id, { dj: !!l.dj_firmada_at, email: l.contacts?.email ?? null });
+      leadInfo.set(l.id, { dj: !!l.dj_firmada_at, djAt: l.dj_firmada_at, email: l.contacts?.email ?? null });
     }
     const convIds = [...convByLead.values()].map((c) => c.id);
     if (convIds.length) {
-      const { data } = await db.from("asociacion_borradores").select("conversation_id,data,used_at").in("conversation_id", convIds);
-      for (const d of (data ?? []) as unknown as { conversation_id: string; data: Record<string, string> | null; used_at: string | null }[]) {
+      const { data } = await db.from("asociacion_borradores").select("conversation_id,data,used_at,token_hash,expires_at,code_attempts").in("conversation_id", convIds);
+      for (const d of (data ?? []) as unknown as { conversation_id: string; data: Record<string, string> | null; used_at: string | null; token_hash: string | null; expires_at: string | null; code_attempts: number | null }[]) {
         if (!d.used_at && d.data) drafts.set(d.conversation_id, d.data);
+        links.set(d.conversation_id, { token_hash: d.token_hash, expires_at: d.expires_at, used_at: d.used_at, code_attempts: d.code_attempts });
+      }
+      // Registro del enlace (migración 0077): consulta aparte, para que sin la migración el tablero siga funcionando.
+      const { data: reg, error: regErr } = await db.from("asociacion_borradores").select("conversation_id,link_issued_at,link_revoked_at,link_log").in("conversation_id", convIds);
+      if (!regErr) {
+        for (const d of (reg ?? []) as unknown as { conversation_id: string; link_issued_at: string | null; link_revoked_at: string | null; link_log: unknown }[]) {
+          links.set(d.conversation_id, { ...(links.get(d.conversation_id) ?? {}), link_issued_at: d.link_issued_at, link_revoked_at: d.link_revoked_at, link_log: d.link_log });
+        }
       }
     }
   }
@@ -140,6 +152,7 @@ export async function listBoard(): Promise<BoardCard[]> {
     handle: conv?.contact_handle ?? null,
     email: draft?.email?.trim() || info?.email || null,
     dj_firmada: dj,
+    dj_link: djLinkStatus(conv ? links.get(conv.id) : null, info?.djAt ?? null, now),
     datos_completos: tramite ? tramite.filas.filter((f) => f.value !== null && !NO_PEDIR.has(f.label)).length : 0,
     datos_total: tramite ? tramite.filas.filter((f) => !NO_PEDIR.has(f.label)).length : 0,
     faltan: tramite ? tramite.filas.filter((f) => f.value === null && !NO_PEDIR.has(f.label)).map((f) => f.label) : [],
@@ -270,7 +283,7 @@ export type DjLinkResult =
  * (misma firma que el link del bot). El código se muestra una sola vez: en la base queda su hash. Cada link nuevo anula el anterior.
  */
 export async function generateDeclaracionJurada(conversationId: string): Promise<DjLinkResult> {
-  const { tenantId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId } = await requirePermission("socios.editar");
   if (!UUID.test(conversationId)) return { ok: false, error: "conversacion_inexistente" };
   const db = getTenantDb(tenantId);
   const { data: conv } = await db.from("conversations").select("id,channel").eq("id", conversationId).maybeSingle();
@@ -289,11 +302,25 @@ export async function generateDeclaracionJurada(conversationId: string): Promise
 
   const siteBase = await getTenantSiteBase(tenantId);
   if (!siteBase) return { ok: false, error: "sin_enlace" };
-  const t = await createSigningToken(db, conversationId, new Date(), { withCode: true });
+  const t = await createSigningToken(db, conversationId, new Date(), { withCode: true, by: userId });
   if (!t.ok) return { ok: false, error: "demasiados_links" };
   if (!t.code) return { ok: false, error: "error" };
   const url = `${siteBase}/asociarme/firmar/${t.token}`;
   return { ok: true, url, code: t.code, expiresAt: t.expiresAt.toISOString(), mensaje: djMensaje({ nombre: datos.nombre, url, code: t.code, horas: 48 }) };
+}
+
+/** «Dar de baja»: el enlace de firma vigente deja de servir de inmediato (el historial guarda quién y cuándo). */
+export async function revokeDeclaracionJurada(conversationId: string): Promise<{ ok: boolean; error?: "conversacion_inexistente" | "sin_enlace_vigente" | "error" }> {
+  const { tenantId, id: userId } = await requirePermission("socios.editar");
+  if (!UUID.test(conversationId)) return { ok: false, error: "conversacion_inexistente" };
+  try {
+    const done = await revokeSigningLink(getTenantDb(tenantId), conversationId, userId);
+    if (!done) return { ok: false, error: "sin_enlace_vigente" };
+  } catch {
+    return { ok: false, error: "error" };
+  }
+  revalidatePath(PAGE);
+  return { ok: true };
 }
 
 /** Columna en la que está un lead dentro de Incorporación (null si todavía no se envió). */

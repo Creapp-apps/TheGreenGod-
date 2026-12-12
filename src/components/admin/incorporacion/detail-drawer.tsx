@@ -13,6 +13,7 @@ import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
 import { cn } from "@/lib/utils";
 import { STEP_LABEL, daysIn } from "@/components/admin/incorporacion/card";
+import { DjHistorial, DjResumen, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
 
 const TIMELINE: OnboardingStep[] = [...BOARD_STEPS, "activa"];
 
@@ -163,10 +164,23 @@ export function DetailDrawer({
           {open && !card.member_id && (
             <section className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm" aria-label="Declaración jurada">
               {card.dj_firmada ? (
-                <p className="font-medium text-emerald-700">✓ Declaración jurada firmada. Lista para darse de alta.</p>
+                <div className="space-y-1.5">
+                  <p className="font-medium text-emerald-700">✓ Declaración jurada firmada. Lista para darse de alta.</p>
+                  <DjResumen link={card.dj_link} />
+                  <DjHistorial link={card.dj_link} />
+                </div>
               ) : (
                 <>
                   <p className="font-medium text-amber-700">Falta la declaración jurada</p>
+                  {card.dj_link.estado !== "sin_generar" && (
+                    <div className="space-y-2 rounded-lg border border-neutral-200 bg-white p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Enlace de firma</p>
+                      <DjResumen link={card.dj_link} />
+                      {card.dj_link.estado === "vigente" && !dj && <p className="text-xs text-neutral-500">El código se muestra solo al generar el enlace. Si lo perdiste, generá uno nuevo (anula este).</p>}
+                      {card.dj_link.estado === "vigente" && card.conversation_id && <RevokeButton conversationId={card.conversation_id} />}
+                      <DjHistorial link={card.dj_link} />
+                    </div>
+                  )}
                   {card.datos_total > 0 && (
                     <p className="text-neutral-600">
                       Datos: {card.datos_completos} de {card.datos_total}

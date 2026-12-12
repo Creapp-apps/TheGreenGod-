@@ -3,6 +3,7 @@ import type { TenantDb } from "@/lib/tenant/db";
 // Solo se guarda el hash SHA-256 del token; el token nunca se loguea.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { normalizeDni } from "@/lib/socios/rules";
+import { appendLog, type DjEvento } from "./dj-estado";
 
 type Db = Pick<TenantDb, "from">;
 type Draft = Record<string, string>;
@@ -36,7 +37,18 @@ async function getRow(db: Db, conversationId: string) {
     used_at: string | null;
     links_issued: number | null;
     links_window_start: string | null;
+    link_log?: unknown;
   } | null;
+}
+
+/**
+ * Actualiza el enlace y suma un evento al historial. Los campos del registro (link_*) viven en la migración 0077: si todavía
+ * no está aplicada (42703) se guarda igual lo esencial, sin historial.
+ */
+async function updateRow(db: Db, conversationId: string, core: Record<string, unknown>, extra: Record<string, unknown>) {
+  const { error } = await db.from(TABLE).update({ ...core, ...extra } as never).eq("conversation_id", conversationId);
+  if (error && (error as { code?: string }).code === "42703") return db.from(TABLE).update(core as never).eq("conversation_id", conversationId);
+  return { error };
 }
 
 type TokenRow = { conversation_id: string; data: Draft | null; used_at: string | null; expires_at: string | null; code_hash: string | null; code_attempts: number | null };
@@ -67,10 +79,12 @@ export async function verifyAccessCode(db: Db, token: string, code: string, now:
   if ((row.code_attempts ?? 0) >= MAX_CODE_ATTEMPTS) return "bloqueado";
   if (codeMatches(token, code, row.code_hash)) return "ok";
   const attempts = (row.code_attempts ?? 0) + 1;
-  await db
-    .from(TABLE)
-    .update(attempts >= MAX_CODE_ATTEMPTS ? { code_attempts: attempts, token_hash: null, code_hash: null } : { code_attempts: attempts })
-    .eq("conversation_id", row.conversation_id);
+  if (attempts >= MAX_CODE_ATTEMPTS) {
+    const cur = await getRow(db, row.conversation_id).catch(() => null);
+    await updateRow(db, row.conversation_id, { code_attempts: attempts, token_hash: null, code_hash: null }, { link_log: appendLog(cur?.link_log, { e: "bloqueado", at: now.toISOString() }) });
+  } else {
+    await db.from(TABLE).update({ code_attempts: attempts }).eq("conversation_id", row.conversation_id);
+  }
   return attempts >= MAX_CODE_ATTEMPTS ? "bloqueado" : "incorrecto";
 }
 
@@ -108,7 +122,7 @@ export async function createSigningToken(
   conversationId: string,
   now: Date = new Date(),
   /** `withCode`: el link pide un código de ingreso de 6 dígitos (se devuelve una sola vez; en la base queda su hash). */
-  opts: { withCode?: boolean } = {},
+  opts: { withCode?: boolean; by?: string | null } = {},
 ): Promise<
   { ok: true; token: string; expiresAt: Date; code?: string } | { ok: false; error: "demasiados_links" }
 > {
@@ -130,10 +144,15 @@ export async function createSigningToken(
     links_issued: issued + 1,
     links_window_start: (inWindow ? start! : now).toISOString(),
   };
-  const q = row
-    ? db.from(TABLE).update(patch).eq("conversation_id", conversationId)
-    : db.from(TABLE).insert({ conversation_id: conversationId, data: {}, ...patch });
-  const { error } = await q;
+  // Registro (migración 0077): cuándo se generó, quién y el historial. Un enlace nuevo anula el anterior y limpia la baja previa.
+  const entry: DjEvento = { e: "generado", at: now.toISOString(), by: opts.by ?? null, exp: expiresAt.toISOString() };
+  const extra = { link_issued_at: now.toISOString(), link_revoked_at: null, link_log: appendLog(row?.link_log, entry) };
+  let error: { message?: string } | null;
+  if (row) ({ error } = await updateRow(db, conversationId, patch, extra));
+  else {
+    ({ error } = await db.from(TABLE).insert({ conversation_id: conversationId, data: {}, ...patch, ...extra } as never));
+    if (error && (error as { code?: string }).code === "42703") ({ error } = await db.from(TABLE).insert({ conversation_id: conversationId, data: {}, ...patch } as never));
+  }
   if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
   return { ok: true, token, expiresAt, ...(code ? { code } : {}) };
 }
@@ -183,11 +202,27 @@ export async function releaseDraft(db: Db, conversationId: string): Promise<void
 }
 
 export async function consumeDraft(db: Db, conversationId: string): Promise<void> {
-  const { error } = await db
-    .from(TABLE)
-    .update({ data: {}, token_hash: null, used_at: new Date().toISOString() })
-    .eq("conversation_id", conversationId);
+  const cur = await getRow(db, conversationId).catch(() => null);
+  const at = new Date().toISOString();
+  const { error } = await updateRow(db, conversationId, { data: {}, token_hash: null, used_at: at }, { link_log: appendLog(cur?.link_log, { e: "firmada", at }) });
   if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
+}
+
+/**
+ * Da de baja el enlace vigente: deja de servir aunque no haya vencido. Devuelve false si no había un enlace activo.
+ * El historial conserva quién y cuándo.
+ */
+export async function revokeSigningLink(db: Db, conversationId: string, by: string | null, now: Date = new Date()): Promise<boolean> {
+  const row = await getRow(db, conversationId);
+  const { data: active } = await db.from(TABLE).select("token_hash,used_at").eq("conversation_id", conversationId).maybeSingle();
+  const a = active as { token_hash: string | null; used_at: string | null } | null;
+  if (!row || !a?.token_hash || a.used_at) return false;
+  const { error } = await updateRow(db, conversationId, { token_hash: null, code_hash: null }, {
+    link_revoked_at: now.toISOString(),
+    link_log: appendLog(row.link_log, { e: "dado_de_baja", at: now.toISOString(), by }),
+  });
+  if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
+  return true;
 }
 
 export async function findExistingApplicant(
