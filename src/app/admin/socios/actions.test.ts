@@ -268,7 +268,7 @@ describe("Médico: solo sus pacientes", () => {
     results["reprocann_cases.select"] = { data: [{ contact_id: "c2" }] };
     results["members.select"] = { data: [] };
     await listMembers();
-    const q = calls.find((c) => c.table === "members");
+    const q = calls.filter((c) => c.table === "members").at(-1);
     expect(q?.filters).toContainEqual(["in", "contact_id", ["c1", "c2"]]);
   });
   test("sin ficha o sin pacientes -> lista vacía y no consulta socios", async () => {
@@ -278,7 +278,8 @@ describe("Médico: solo sus pacientes", () => {
     results["appointments.select"] = { data: [] };
     results["reprocann_cases.select"] = { data: [] };
     expect(await listMembers()).toEqual([]);
-    expect(calls.some((c) => c.table === "members")).toBe(false);
+    // Se consulta quién es «médico tratante» de alguien, pero no se lista ningún socio.
+    expect(calls.some((c) => c.table === "members" && c.filters.some((f) => f[0] === "in"))).toBe(false);
   });
   test("getMember de un socio que no es su paciente -> null", async () => {
     medico("d1");

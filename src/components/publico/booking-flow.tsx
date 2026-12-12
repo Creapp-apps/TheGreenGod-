@@ -77,6 +77,8 @@ export function BookingFlow({
   const slotsHeadingRef = useRef<HTMLHeadingElement>(null);
   const dataHeadingRef = useRef<HTMLHeadingElement>(null);
   const dataSectionRef = useRef<HTMLElement>(null);
+  // Con la historia clínica completa, nombre, DNI, teléfono y email ya están: se muestran como resumen, sin campos editables.
+  const fromIntake = !!(intake?.nombre && intake.dni && intake.email && intake.whatsapp);
   // Teléfono ya ingresado en la historia clínica: se muestra y se puede cambiar, sin pedirlo de nuevo.
   const [phoneLocked, setPhoneLocked] = useState(!!intake?.whatsapp);
 
@@ -312,7 +314,7 @@ export function BookingFlow({
           transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
         >
           <h2 id="paso-datos" ref={dataHeadingRef} tabIndex={-1} className={h2Cls}>
-            Tus datos
+            {fromIntake ? "Confirmá tu turno" : "Tus datos"}
           </h2>
           <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="mt-4 space-y-4">
             {/* Honeypot: fuera de pantalla (no display:none) para que los bots lo completen. */}
@@ -327,6 +329,24 @@ export function BookingFlow({
               </label>
             </div>
 
+            {fromIntake && (
+              <div className="rounded-xl border border-pub-line bg-white/5 p-4 text-sm">
+                <p className="font-semibold">Reservás a nombre de</p>
+                <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+                  <dt className="text-pub-ink/60">Nombre</dt>
+                  <dd className="font-medium">{intake?.nombre}</dd>
+                  <dt className="text-pub-ink/60">DNI</dt>
+                  <dd className="font-medium">{intake?.dni}</dd>
+                  <dt className="text-pub-ink/60">WhatsApp</dt>
+                  <dd className="font-medium">{intake?.whatsapp?.replace("+549", "+54 9 ")}</dd>
+                  <dt className="text-pub-ink/60">Email</dt>
+                  <dd className="break-all font-medium">{intake?.email}</dd>
+                </dl>
+                <p className="mt-2 text-xs text-pub-ink/60">Son los datos que ya completaste en tu historia clínica.</p>
+              </div>
+            )}
+            {!fromIntake && (
+              <>
             <div>
               <label htmlFor="bk-nombre" className={labelCls}>
                 Nombre y apellido
@@ -346,6 +366,8 @@ export function BookingFlow({
               )}
             </div>
 
+              </>
+            )}
             <div>
               <label htmlFor="bk-codigo" className={labelCls}>
                 Código de vinculación REPROCANN <span className="font-normal text-pub-ink/60">(opcional)</span>
@@ -379,6 +401,8 @@ export function BookingFlow({
               )}
             </div>
 
+            {!fromIntake && (
+              <>
             <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${compact ? "" : "sm:grid-cols-2"}`}>
               <div>
                 <label htmlFor="bk-dni" className={labelCls}>
@@ -464,6 +488,8 @@ export function BookingFlow({
               )}
             </div>
 
+              </>
+            )}
             <div>
               <div className="flex items-start gap-3">
                 <input

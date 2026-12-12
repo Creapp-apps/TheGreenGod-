@@ -16,6 +16,7 @@ import {
 } from "@/lib/socios/contacts";
 import { importIntakeToAdmission } from "@/lib/turnos/import-intake";
 import { importConsultationToAdmission } from "@/lib/turnos/import-consultation";
+import { assignTreatingDoctor } from "@/lib/turnos/treating-doctor";
 import type { MemberInput } from "./actions";
 
 type Tables = Database["public"]["Tables"];
@@ -180,6 +181,7 @@ export async function convertLeadToMember(
   // La historia clínica que completó al reservar su turno pasa a la admisión clínica (best effort: el socio ya existe).
   await importIntakeToAdmission(supabase, tenantId, memberId, contactId, userId);
   await importConsultationToAdmission(supabase, tenantId, memberId, contactId, userId);
+  await assignTreatingDoctor(supabase, memberId, contactId);
   revalidatePath("/admin/socios");
   revalidatePath("/admin/incorporacion");
   revalidatePath("/admin");

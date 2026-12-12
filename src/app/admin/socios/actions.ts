@@ -68,6 +68,8 @@ export type MemberDetail = {
   last_payment_at: string | null;
   cultivation_active: boolean;
   notes: string | null;
+  /** Médico tratante (por defecto, el que lo atendió). */
+  treating_doctor_id?: string | null;
   contact: {
     id: string;
     display_name: string | null;

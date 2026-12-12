@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BadgeCheck, CalendarCheck, Hourglass, UserPlus } from "lucide-react";
+import { AltaCard } from "@/components/admin/alta-dialog";
 import type { Pipeline, PipelineItem, PipelineStage } from "@/lib/admin/pipeline";
 
 const COLS: { stage: PipelineStage; title: string; hint: string; Icon: typeof Hourglass; box: string; head: string; chip: string; empty: string; breathe?: boolean }[] = [
@@ -8,8 +9,7 @@ const COLS: { stage: PipelineStage; title: string; hint: string; Icon: typeof Ho
   { stage: "alta", title: "Listos para el alta", hint: "Consulta realizada; falta asociarlos", Icon: UserPlus, box: "border-emerald-500 bg-emerald-50", head: "text-emerald-950", chip: "bg-emerald-600 text-white", empty: "Nadie esperando el alta.", breathe: true },
 ];
 
-function hrefFor(i: PipelineItem, day: string): string {
-  if (i.stage === "alta") return i.leadId ? `/admin/leads?chat=${i.leadId}` : "/admin/socios/nuevo";
+function hrefFor(_i: PipelineItem, day: string): string {
   return `/admin/turnos?fecha=${day}`;
 }
 
@@ -46,14 +46,17 @@ export function PatientPipeline({ data, tz }: { data: Pipeline; tz: string }) {
                 <ul className="space-y-2">
                   {items.map((i) => (
                     <li key={i.id}>
-                      <Link href={hrefFor(i, ymd.format(new Date(i.startsAt)))} className="block rounded-xl border border-white bg-white px-3 py-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                        <span className="block truncate text-sm font-semibold">{i.patient}</span>
-                        <span className="block truncate text-xs text-neutral-600">
-                          {i.doctor} · <span className="capitalize">{when.format(new Date(i.startsAt))}</span>
-                        </span>
-                        {i.stage === "alta" && <span className="mt-1 inline-block text-xs font-semibold text-emerald-700">Continuar con el alta →</span>}
-                        {i.stage === "verificar" && !i.hasProof && <span className="mt-1 inline-block text-xs text-amber-800">Sin comprobante adjunto</span>}
-                      </Link>
+                      {i.stage === "alta" ? (
+                        <AltaCard appointmentId={i.id} patient={i.patient} subtitle={`${i.doctor} · ${when.format(new Date(i.startsAt))}`} />
+                      ) : (
+                        <Link href={hrefFor(i, ymd.format(new Date(i.startsAt)))} className="block rounded-xl border border-white bg-white px-3 py-2.5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                          <span className="block truncate text-sm font-semibold">{i.patient}</span>
+                          <span className="block truncate text-xs text-neutral-600">
+                            {i.doctor} · <span className="capitalize">{when.format(new Date(i.startsAt))}</span>
+                          </span>
+                          {i.stage === "verificar" && !i.hasProof && <span className="mt-1 inline-block text-xs text-amber-800">Sin comprobante adjunto</span>}
+                        </Link>
+                      )}
                     </li>
                   ))}
                 </ul>

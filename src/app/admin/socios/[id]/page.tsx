@@ -20,6 +20,8 @@ import { getMemberExtras } from "../extras-actions";
 import { Bar } from "@/components/admin/ui/skeleton";
 import { initialsOf } from "@/components/admin/socios/members-table";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { TreatingDoctor } from "@/components/admin/socios/treating-doctor";
+import { listDoctors } from "../../medicos/actions";
 import { MemberActions } from "@/components/admin/socios/member-actions";
 import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { MemberForm } from "@/components/admin/socios/member-form";
@@ -57,6 +59,7 @@ export default async function SocioDetallePage({
   const { id } = await params;
   const { error, tab: tabParam } = await searchParams;
   const m = await getMember(id);
+  const doctors = (await listDoctors().catch(() => [])).map((d) => ({ id: d.id, full_name: d.full_name, active: d.active }));
   if (!m) notFound();
 
   async function onSubmit(values: MemberInput) {
@@ -119,6 +122,7 @@ export default async function SocioDetallePage({
               <Row k={<span className="inline-flex items-center gap-1.5"><Mail className="size-3.5" />Email</span>} v={<span className="break-all">{m.contact?.email ?? "—"}</span>} />
               <Row k={<span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />Dirección</span>} v={[m.address, m.province].filter(Boolean).join(", ") || "—"} />
             </div>
+            <TreatingDoctor memberId={m.id} current={m.treating_doctor_id ?? null} doctors={doctors} canEdit={canEdit} />
             <div className="pt-1.5">
               <Row k="Cuota" v={formatFee(m.fee_amount, m.fee_period)} />
               <Row k="Próxima cuota" v={formatDate(m.next_due_date)} />
