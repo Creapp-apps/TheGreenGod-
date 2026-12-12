@@ -7,9 +7,10 @@ import { resolveContactId } from "@/lib/socios/contacts";
 import type { AsociacionDatosInput } from "@/lib/publico/schemas";
 import type { CopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { TenantDb } from "@/lib/tenant/db";
+import { notifyPush } from "@/lib/push/send";
 
 /** Cliente de datos de UNA ONG (getTenantDb): solo `from`. */
-type Db = Pick<TenantDb, "from">;
+type Db = Pick<TenantDb, "from"> & { tenantId?: string };
 
 export async function loadOrg(db: Db) {
   const { data } = await db.from("business_settings").select("value").eq("key", ORG_SETTINGS_KEY).maybeSingle();
@@ -75,6 +76,16 @@ export async function createAsociacionLead(
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };
+  // Aviso al equipo: la persona firmó online, su trámite queda listo para finalizar. Mejor esfuerzo (nunca rompe la firma).
+  // El texto lleva solo el nombre: la pantalla bloqueada no debe mostrar más datos.
+  if (db.tenantId) {
+    await notifyPush(db.tenantId, "firma", {
+      title: "Declaración jurada firmada",
+      body: `${v.nombre} ${v.apellido} ha firmado la declaración jurada. Tocá acá para finalizar su gestión.`,
+      url: "/admin/incorporacion",
+      tag: `dj-${dj_hash.slice(0, 12)}`,
+    });
+  }
   return {
     ok: true,
     copia: { email: v.email, nombre: v.nombre, texto, firma, firmadaAt: signedAt.toISOString(), version: built.doc.version, hash: dj_hash },
