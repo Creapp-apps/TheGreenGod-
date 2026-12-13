@@ -40,8 +40,26 @@ export async function linkSignedLead(db: Db, conversationId: string, leadId: str
     if (!oldLead || oldLead === leadId) return;
     const { data: has } = await db.from("member_onboarding").select("id").eq("lead_id", leadId).maybeSingle();
     if (!has) await db.from("member_onboarding").update({ lead_id: leadId } as never).eq("lead_id", oldLead);
+    // La solicitud firmada ya entró sola a «En proceso»: la tarjeta vieja del chat se unifica con ella (queda descartada, no duplicada).
+    else await db.from("member_onboarding").update({ step: "descartada", step_changed_at: new Date().toISOString(), notes: "Unificada con su solicitud completa" } as never).eq("lead_id", oldLead).in("step", ["en_proceso", "en_revision_medica", "reprocann_tramite"]);
   } catch {
     console.error("[asociacion] no se pudo enlazar la firma con la tarjeta de incorporación");
+  }
+}
+
+/**
+ * Una solicitud firmada entra sola al tablero de Incorporación en «En proceso»: el equipo no tiene que enviarla a mano.
+ * No lo hace si la persona ya es socia. Mejor esfuerzo: nunca cambia el resultado de la firma.
+ */
+async function startOnboarding(db: Db, leadId: string, contactId: string): Promise<void> {
+  try {
+    const { data: member } = await db.from("members").select("id").eq("contact_id", contactId).maybeSingle();
+    if (member) return;
+    const { data: has } = await db.from("member_onboarding").select("id").eq("lead_id", leadId).maybeSingle();
+    if (has) return;
+    await db.from("member_onboarding").insert({ lead_id: leadId, step: "en_proceso", step_changed_at: new Date().toISOString() } as never);
+  } catch {
+    console.error("[asociacion] no se pudo iniciar la incorporación");
   }
 }
 
@@ -96,6 +114,8 @@ export async function createAsociacionLead(
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };
+  const newLeadId = (created as { id: string } | null)?.id;
+  if (newLeadId) await startOnboarding(db, newLeadId, c.contactId);
   // Aviso al equipo: la persona firmó online, su trámite queda listo para finalizar. Mejor esfuerzo (nunca rompe la firma).
   // El texto lleva solo el nombre: la pantalla bloqueada no debe mostrar más datos.
   if (db.tenantId) {

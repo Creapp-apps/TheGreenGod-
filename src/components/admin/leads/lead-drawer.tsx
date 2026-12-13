@@ -1,5 +1,6 @@
 "use client";
 
+import { SendLeadToOnboardingButton } from "@/components/admin/incorporacion/send-button";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -402,6 +403,7 @@ export function LeadDrawer({
                   Convertir a socio
                 </button>
               ) : null}
+              {cta.kind === "convert" && <SendLeadToOnboardingButton leadId={detail.id} />}
             </section>
 
             <section>

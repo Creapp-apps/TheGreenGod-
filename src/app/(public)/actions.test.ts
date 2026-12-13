@@ -497,11 +497,18 @@ describe("submitAsociacion (delegado a createAsociacionLead)", () => {
   test("mismo orden de escrituras y mismo lead que antes: consent y luego lead", async () => {
     state.tables.business_settings = { data: { value: ORG } };
     await submitAsociacion(asoc());
-    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads"].filter((t) => writes().some((c) => c.table === t)));
+    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads", "member_onboarding"].filter((t) => writes().some((c) => c.table === t)));
     const l = writes("leads")[0].payload as Record<string, unknown>;
     expect(l.channel_source).toBe("asociacion");
     expect(l.dj_firma).toBe(asoc().firma);
     expect(l.dj_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("la solicitud firmada entra sola a Incorporación en «En proceso»", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    await submitAsociacion(asoc());
+    const o = writes("member_onboarding")[0]?.payload as Record<string, unknown> | undefined;
+    expect(o?.step).toBe("en_proceso");
   });
 });
 
