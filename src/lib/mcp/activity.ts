@@ -13,3 +13,8 @@ export async function getActivity(tenantId: string, userId: string, sessionId: s
   const at = (data as { last_seen_at: string } | null)?.last_seen_at;
   return at ? new Date(at) : null;
 }
+
+/** Borra el rastro de actividad de la sesión (al cerrarla): sin fila, ninguna conexión atada a ella es válida. */
+export async function clearActivity(tenantId: string, userId: string, sessionId: string): Promise<void> {
+  await getTenantDb(tenantId).from("panel_activity").delete().eq("user_id", userId).eq("session_id", sessionId);
+}

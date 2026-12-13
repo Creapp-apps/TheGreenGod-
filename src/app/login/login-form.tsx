@@ -20,7 +20,7 @@ const DEV_LOGIN =
       }
     : { email: "", password: "" };
 
-export function LoginForm({ brand }: { brand: BrandLogoProps }) {
+export function LoginForm({ brand, notice }: { brand: BrandLogoProps; notice?: string }) {
   const [state, action, pending] = useActionState(signIn, undefined);
   const router = useRouter();
   const leaving = Boolean(state?.success);
@@ -83,6 +83,12 @@ export function LoginForm({ brand }: { brand: BrandLogoProps }) {
             aria-label="Contraseña"
             required
           />
+
+          {notice ? (
+            <p role="status" className="rounded-xl border border-pub-line bg-white/60 px-4 py-3 text-sm text-pub-ink">
+              {notice}
+            </p>
+          ) : null}
 
           {state?.error ? (
             <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

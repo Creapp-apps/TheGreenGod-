@@ -20,7 +20,14 @@ export type Profile = {
   tenantId: string;
 };
 
-export type SessionUser = { id: string; email: string | null; /** ONG de la sesión: siempre igual a la del pedido (getTenant). */ tenantId: string };
+export type SessionUser = {
+  id: string;
+  email: string | null;
+  /** ONG de la sesión: siempre igual a la del pedido (getTenant). */
+  tenantId: string;
+  /** Id de la sesión de Auth (claim `session_id` del JWT): ata las conexiones MCP a esta sesión web. */
+  sessionId?: string | null;
+};
 
 const DENIED = "/acceso-denegado";
 
@@ -77,6 +84,7 @@ const checkSession = cache(async (): Promise<SessionCheck> => {
       // El email del JWT es el alias de Auth (ver identity/alias.ts): nunca se expone.
       email: typeof claims.email === "string" && !isAlias(claims.email) ? claims.email : null,
       tenantId,
+      sessionId: typeof claims.session_id === "string" ? claims.session_id : null,
     },
   };
 });
@@ -153,6 +161,11 @@ export async function getSessionProfile(): Promise<Profile | null> {
 export async function getVerifiedProfile(): Promise<Profile | null> {
   const user = await getVerifiedSession();
   return user ? getProfile(user.id, user.tenantId) : null;
+}
+
+/** Id de la sesión web verificada (null si no hay sesión válida para esta ONG). */
+export async function getSessionId(): Promise<string | null> {
+  return (await getVerifiedSession())?.sessionId ?? null;
 }
 
 /** Cualquier cuenta de staff activa (todo rol salvo Paciente). */

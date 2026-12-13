@@ -282,8 +282,8 @@ create policy tenant_service_update on public.messages as permissive for update 
   using (tenant_id = (select public.current_tenant_id()))
   with check (tenant_id = (select public.current_tenant_id()));
 
--- panel_activity: select, insert, update
-grant select, insert, update on public.panel_activity to tenant_service;
+-- panel_activity: select, insert, update, delete
+grant select, insert, update, delete on public.panel_activity to tenant_service;
 create policy tenant_service_select on public.panel_activity as permissive for select to tenant_service
   using (tenant_id = (select public.current_tenant_id()));
 create policy tenant_service_insert on public.panel_activity as permissive for insert to tenant_service
@@ -291,6 +291,8 @@ create policy tenant_service_insert on public.panel_activity as permissive for i
 create policy tenant_service_update on public.panel_activity as permissive for update to tenant_service
   using (tenant_id = (select public.current_tenant_id()))
   with check (tenant_id = (select public.current_tenant_id()));
+create policy tenant_service_delete on public.panel_activity as permissive for delete to tenant_service
+  using (tenant_id = (select public.current_tenant_id()));
 
 -- profiles: select, update
 grant select, update on public.profiles to tenant_service;

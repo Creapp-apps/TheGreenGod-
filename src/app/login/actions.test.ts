@@ -36,7 +36,16 @@ const T = "00000000-0000-4000-8000-000000000001";
 const resolveRequestTenant = vi.fn();
 vi.mock("@/lib/tenant/resolve", () => ({ resolveRequestTenant: () => resolveRequestTenant() }));
 
-import { signIn } from "./actions";
+const order: string[] = [];
+const closePanelSession = vi.fn(async (...args: unknown[]) => {
+  void args;
+  order.push("revoca");
+});
+vi.mock("@/lib/mcp/session-guard", () => ({ closePanelSession: (a: unknown) => closePanelSession(a) }));
+const getVerifiedSession = vi.fn();
+vi.mock("@/lib/auth/roles", () => ({ getVerifiedSession: () => getVerifiedSession() }));
+
+import { signIn, signOut as signOutAction } from "./actions";
 
 const CRED = "Email o contraseña incorrectos.";
 const BLOCK = "Demasiados intentos. Probá de nuevo en unos minutos.";
@@ -145,5 +154,36 @@ describe("signIn (server action)", () => {
     authenticate.mockResolvedValue({ ok: true });
     await signIn(undefined, form("a@b.com", "pw"));
     expect(authenticate).toHaveBeenCalledWith({ email: "a@b.com", password: "pw", ip: "0.0.0.0" });
+  });
+});
+
+describe("signOut (server action)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    order.length = 0;
+    signOut.mockImplementation(async () => {
+      order.push("signOut");
+    });
+    getVerifiedSession.mockResolvedValue({ id: "u1", email: null, tenantId: T, sessionId: "s1" });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("revoca las conexiones MCP de la persona ANTES de cerrar la sesión y va al login", async () => {
+    await expect(signOutAction()).rejects.toThrow("REDIRECT:/login");
+    expect(closePanelSession).toHaveBeenCalledWith({ tenantId: T, userId: "u1", sessionId: "s1", reason: "cierre_sesion" });
+    expect(order).toEqual(["revoca", "signOut"]);
+  });
+
+  it("sin sesión verificada igual cierra y redirige", async () => {
+    getVerifiedSession.mockResolvedValue(null);
+    await expect(signOutAction()).rejects.toThrow("REDIRECT:/login");
+    expect(closePanelSession).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalled();
+  });
+
+  it("si la revocación falla, la sesión se cierra igual (no se deja al usuario adentro)", async () => {
+    closePanelSession.mockRejectedValueOnce(new Error("db"));
+    await expect(signOutAction()).rejects.toThrow("REDIRECT:/login");
+    expect(signOut).toHaveBeenCalled();
   });
 });

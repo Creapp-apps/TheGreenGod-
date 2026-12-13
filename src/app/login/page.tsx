@@ -13,12 +13,18 @@ export async function generateMetadata(): Promise<Metadata> {
   return authPageMetadata(await getBranding(), "Ingresar");
 }
 
-export default async function LoginPage() {
-  const brand = await getBranding();
+const NOTICES: Record<string, string> = {
+  inactividad: "Cerramos tu sesión por inactividad. Las conexiones con asistentes (MCP) se cortaron: hay que volver a conectarlas.",
+  "sesion-cerrada": "Cerraste sesión. Las conexiones con asistentes (MCP) se cortaron.",
+};
+
+export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ aviso?: string }> } = {}) {
+  const [brand, sp] = await Promise.all([getBranding(), searchParams]);
+  const notice = sp?.aviso ? NOTICES[sp.aviso] : undefined;
   return (
     <>
       <BrandStyle />
-      <LoginForm brand={brandIdentity(brand)} />
+      <LoginForm brand={brandIdentity(brand)} notice={notice} />
     </>
   );
 }

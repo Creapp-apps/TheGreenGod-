@@ -26,7 +26,7 @@
   "member_payments": ["select"],
   "members": ["select", "insert", "update", "delete"],
   "messages": ["select", "insert", "update"],
-  "panel_activity": ["select", "insert", "update"],
+  "panel_activity": ["select", "insert", "update", "delete"],
   "profiles": ["select", "update"],
   "public_submissions": ["select", "insert"],
   "purchase_items": ["select"],

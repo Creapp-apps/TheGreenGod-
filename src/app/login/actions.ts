@@ -2,7 +2,9 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getVerifiedSession } from "@/lib/auth/roles";
 import { authenticate, clientIp, closeLocalSession } from "@/lib/identity/login";
+import { closePanelSession } from "@/lib/mcp/session-guard";
 import { createServerClient } from "@/lib/supabase/server";
 import { resolveRequestTenant } from "@/lib/tenant/resolve";
 
@@ -59,6 +61,14 @@ export async function signIn(
 }
 
 export async function signOut(): Promise<void> {
+  // Cerrar sesión corta las conexiones MCP de la persona ANTES de cerrar: no quedan conectadas a ningún asistente.
+  // Si la revocación falla, la sesión se cierra igual y el vencimiento por inactividad cubre el resto.
+  try {
+    const session = await getVerifiedSession();
+    if (session) await closePanelSession({ tenantId: session.tenantId, userId: session.id, sessionId: session.sessionId ?? null, reason: "cierre_sesion" });
+  } catch {
+    console.error("[login] no se pudieron revocar las conexiones MCP al cerrar sesión");
+  }
   const supabase = await createServerClient();
   await supabase.auth.signOut();
   redirect("/login");

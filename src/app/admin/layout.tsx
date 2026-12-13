@@ -7,7 +7,10 @@ import { MobileTableLabels } from "@/components/admin/mobile-table-labels";
 import { AdminDial } from "@/components/admin/admin-dial";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { navFor } from "@/components/admin/nav-config";
-import { getSessionProfile, requireStaff } from "@/lib/auth/roles";
+import { redirect } from "next/navigation";
+import { IdleGuard } from "@/components/admin/idle-guard";
+import { getSessionId, getSessionProfile, requireStaff } from "@/lib/auth/roles";
+import { checkPanelActivity } from "@/lib/mcp/session-guard";
 import { loginEmailOf } from "@/lib/identity/users";
 import { getBranding } from "@/lib/brand/branding";
 import { brandIdentity } from "@/lib/brand/identity";
@@ -39,7 +42,19 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  await requireStaff();
+  const staff = await requireStaff();
+  // Inactividad de la sesión, medida en el servidor: pasado el límite se cierra la sesión (y se cortan las conexiones MCP).
+  // `redirect` va fuera de todo try/catch.
+  let redirectIdle = false;
+  let idleMin = 30;
+  try {
+    const r = await checkPanelActivity({ tenantId: staff.tenantId, userId: staff.id, sessionId: await getSessionId(), touch: true });
+    idleMin = r.sessionIdleMin;
+    if (r.expired) redirectIdle = true;
+  } catch {
+    console.error("[admin] no se pudo comprobar la actividad del panel");
+  }
+  if (redirectIdle) redirect("/api/panel/cerrar-sesion?motivo=inactividad");
   const brand = brandIdentity(await getBranding());
   const profile = await getSessionProfile();
   // El email de Auth es un alias interno: se muestra el email de ingreso real (tenant_users); si no hay, ninguno.
@@ -56,6 +71,7 @@ export default async function AdminLayout({
       <BrandStyle />
       <AdminSidebar brandName={brand.name} markUrl={brand.markUrl} email={email} groups={groups} signOut={signOut} stamp={Date.now()} />
       <MobileTableLabels />
+      <IdleGuard limitMin={idleMin} />
       <PwaRegister />
       <InstallPrompt />
       <ResumeRefresh />
