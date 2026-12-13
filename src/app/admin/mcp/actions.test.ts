@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   enabled: true,
   conn: null as null | { id: string; user_id: string; status: string },
   calls: [] as [string, unknown[]][],
+  live: 0,
 }));
 const rec = (name: string) => (...a: unknown[]) => {
   h.calls.push([name, a]);
@@ -32,6 +33,8 @@ vi.mock("@/lib/identity/login", () => ({ clientIp: () => "1.2.3.4" }));
 const auth = vi.hoisted(() => ({ result: "ok" as string }));
 vi.mock("@/lib/mcp/store", () => ({
   authorizeConnection: async (a: unknown) => (rec("authorize")(a), auth.result),
+  countLiveConnections: async () => h.live,
+  MAX_LIVE_CONNECTIONS: 5,
   createPendingConnection: async (a: unknown) => (rec("create")(a), { id: "c1", token: "tgg_mcp_" + "A".repeat(43), pendingExpiresAt: "x" }),
   getConnection: async () => h.conn,
   endConnection: (a: unknown) => rec("endConnection")(a),
@@ -49,6 +52,7 @@ beforeEach(() => {
   h.enabled = true;
   h.conn = null;
   h.calls = [];
+  h.live = 0;
   auth.result = "ok";
 });
 
@@ -94,6 +98,11 @@ describe("crear conexión", () => {
     expect(r.masterPrompt).toContain("https://tgg.test/api/mcp");
     expect(r.connectUrl).toBe("https://tgg.test/admin/mcp/conexion/c1");
     expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude" });
+  });
+  test("con 5 conexiones vivas no deja crear otra", async () => {
+    h.live = 5;
+    expect(await createConnectionAction({ label: "Claude" })).toEqual({ ok: false, error: "demasiadas" });
+    expect(names()).not.toContain("create");
   });
   test("etiqueta vacía → «Asistente»", async () => {
     await createConnectionAction({ label: "   " });

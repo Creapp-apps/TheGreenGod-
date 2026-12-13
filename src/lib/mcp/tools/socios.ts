@@ -40,6 +40,11 @@ export const sociosBuscar = defineTool({
     const scope = await contactScope(ctx, "socios");
     let q = ctx.db.from("members").select("*");
     if (i.estado) q = q.eq("status", i.estado);
+    // El alcance del médico se aplica en la consulta (antes del tope de filas), no después.
+    if (scope) {
+      if (scope.size === 0) return { data: [], rowCount: 0 };
+      q = q.in("contact_id", [...scope]);
+    }
     const { data } = await q.order("last_name", { ascending: true }).limit(2000);
     const rows = ((Array.isArray(data) ? data : []) as Member[])
       .filter((m) => !scope || (m.contact_id && scope.has(m.contact_id)))

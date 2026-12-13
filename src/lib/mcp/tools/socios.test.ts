@@ -36,6 +36,14 @@ describe("socios_buscar", () => {
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ nombre: "Juan Pérez", dni: "111", telefono: "+5491111", cuota: 1000, proximo_vencimiento: "2026-12-20" });
   });
+  test("Médico: el alcance se aplica antes del tope de 2000 filas (un paciente al final del orden aparece)", async () => {
+    const base = seed();
+    const filler = Array.from({ length: 2100 }, (_, n) => ({ id: `f${n}`, contact_id: `kf${n}`, first_name: "A", last_name: `A${String(n).padStart(5, "0")}`, dni: `9${n}`, status: "activo" }));
+    const members = [...filler, { ...base.members[0], last_name: "Zeta" }];
+    const { ctx } = ctxFor("medico", { ...base, members }, DOC);
+    const r = (await call(sociosBuscar, ctx, {})).data as { id: string }[];
+    expect(r.map((x) => x.id)).toEqual([M1]);
+  });
   test("Médico con ficha: solo sus pacientes; sin ficha: denegado", async () => {
     const { ctx } = ctxFor("medico", seed(), DOC);
     expect(((await call(sociosBuscar, ctx, {})).data as { id: string }[]).map((x) => x.id)).toEqual([M1]);

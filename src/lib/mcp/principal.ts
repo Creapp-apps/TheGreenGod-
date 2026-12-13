@@ -51,6 +51,10 @@ export async function authenticate(a: { tenantId: string; authorization: string 
   }
 
   const profile = await loadProfile(a.tenantId, conn.user_id);
-  if (!profile || !profile.active || profile.role === "paciente") return { ok: false, status: 403, code: "cuenta_inactiva" };
+  if (!profile || !profile.active || profile.role === "paciente") {
+    // La cuenta ya no puede usar la plataforma: la conexión termina (no queda «activa» rechazando cada llamada).
+    await endConnection({ tenantId: a.tenantId, id: conn.id, reason: "desactivado", endedBy: null });
+    return { ok: false, status: 403, code: "cuenta_inactiva" };
+  }
   return { ok: true, principal: { tenantId: a.tenantId, connectionId: conn.id, profile }, connection: conn };
 }

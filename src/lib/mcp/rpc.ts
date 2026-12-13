@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { runTool } from "./guard";
+import { auditOnly, runTool } from "./guard";
 import type { AuthResult } from "./principal";
 import { toolAllowedFor, type ToolDef } from "./registry";
 
@@ -53,9 +53,18 @@ async function one(msg: unknown, a: { auth: AuthResult; tools: ToolDef[]; ip: st
       });
     }
     case "tools/call": {
-      if (pending) return ok(id, { content: [{ type: "text", text: `Falta autorizar la conexión en el navegador: ${a.connectUrl}` }], isError: true });
+      const toolName = typeof params.name === "string" ? params.name : "(sin nombre)";
+      if (pending) {
+        const c = (a.auth as Extract<AuthResult, { ok: false }>).connection;
+        if (c) await auditOnly({ tenantId: c.tenant_id, connectionId: c.id, userId: c.user_id, tool: toolName, result: "denegado", ip: a.ip });
+        return ok(id, { content: [{ type: "text", text: `Falta autorizar la conexión en el navegador: ${a.connectUrl}` }], isError: true });
+      }
       const tool = a.tools.find((t) => t.name === params.name);
-      if (!tool) return err(id, -32602, "Herramienta desconocida");
+      if (!tool) {
+        const pr = (a.auth as Extract<AuthResult, { ok: true }>).principal;
+        await auditOnly({ tenantId: pr.tenantId, connectionId: pr.connectionId, userId: pr.profile.id, tool: toolName, result: "error", ip: a.ip });
+        return err(id, -32602, "Herramienta desconocida");
+      }
       const r = await runTool({ tool, rawInput: params.arguments ?? {}, principal: (a.auth as Extract<AuthResult, { ok: true }>).principal, ip: a.ip, client: a.client });
       return ok(id, { content: [{ type: "text", text: r.text }], isError: !r.ok });
     }

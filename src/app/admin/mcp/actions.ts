@@ -8,7 +8,7 @@ import { clientIp } from "@/lib/identity/login";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 import { buildMasterPrompt } from "@/lib/mcp/master-prompt";
 import { getMcpSettings, setLimits, setMcpEnabled } from "@/lib/mcp/settings";
-import { authorizeConnection, createPendingConnection, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
+import { authorizeConnection, countLiveConnections, createPendingConnection, MAX_LIVE_CONNECTIONS, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
 
 // Sección MCP del panel. Conectar y revocar las propias lo puede todo el staff; activar, límites y revocar las de otros, solo Presidencia.
 
@@ -42,6 +42,7 @@ export async function createConnectionAction(a: { label: string }): Promise<{ ok
   const settings = await getMcpSettings(me.tenantId);
   if (!settings.enabled) return { ok: false, error: "mcp_apagado" };
   if (!(await getSessionId())) return { ok: false, error: "sin_sesion" };
+  if ((await countLiveConnections(me.tenantId, me.id)) >= MAX_LIVE_CONNECTIONS) return { ok: false, error: "demasiadas" };
   const label = a.label.trim().slice(0, 60) || "Asistente";
   const conn = await createPendingConnection({ tenantId: me.tenantId, userId: me.id, label });
   const base = await origin();

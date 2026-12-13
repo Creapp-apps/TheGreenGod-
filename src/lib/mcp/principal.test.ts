@@ -95,6 +95,8 @@ describe("authenticate", () => {
       h.mem = mem;
       const c = await connect(o);
       expect(await call(c.token)).toMatchObject({ ok: false, status: 403, code: "cuenta_inactiva" });
+      // la conexión no queda «activa»: termina y se ve el motivo
+      expect(mem.tables.mcp_connections[0]).toMatchObject({ status: "revocada", end_reason: "desactivado" });
     }
   });
 });

@@ -59,7 +59,11 @@ export async function authorizeConnection(a: {
     .eq("user_id", a.userId)
     .eq("status", "pendiente")
     .select("id");
-  return Array.isArray(done) && done.length === 1 ? "ok" : "ya_autorizada";
+  if (Array.isArray(done) && done.length === 1) return "ok";
+  // Perdió una carrera: se vuelve a leer para no mostrar éxito si la revocaron o venció en el medio.
+  const { data: again } = await db.from("mcp_connections").select("*").eq("id", a.id).eq("user_id", a.userId).maybeSingle();
+  const now2 = (again as ConnectionRow | null)?.status;
+  return now2 === "activa" ? "ya_autorizada" : "vencida";
 }
 
 export async function findConnectionByToken(tenantId: string, token: string): Promise<ConnectionRow | null> {
@@ -107,6 +111,14 @@ export async function getConnection(tenantId: string, id: string): Promise<Conne
   const { data } = await getTenantDb(tenantId).from("mcp_connections").select("*").eq("id", id).maybeSingle();
   return (data as ConnectionRow | null) ?? null;
 }
+
+/** Conexiones vivas (pendientes o activas) de la persona: tope para que no se acumulen credenciales. */
+export async function countLiveConnections(tenantId: string, userId: string): Promise<number> {
+  const { data } = await getTenantDb(tenantId).from("mcp_connections").select("id").eq("user_id", userId).in("status", ["pendiente", "activa"]);
+  return Array.isArray(data) ? data.length : 0;
+}
+
+export const MAX_LIVE_CONNECTIONS = 5;
 
 export async function listConnections(tenantId: string, filter: { userId?: string } = {}): Promise<ConnectionRow[]> {
   let q = getTenantDb(tenantId).from("mcp_connections").select("*");

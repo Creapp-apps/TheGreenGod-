@@ -21,6 +21,7 @@ const card = "space-y-3 rounded-xl border border-neutral-200 bg-white p-4";
 const btn = "rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
 const ERRORS: Record<string, string> = {
   mcp_apagado: "El MCP está apagado: pedile a Presidencia que lo active.",
+  demasiadas: "Ya tenés 5 conexiones vivas: revocá alguna antes de crear otra.",
   sin_sesion: "No pudimos identificar tu sesión. Cerrá sesión y volvé a entrar.",
   falta_aceptar: "Tenés que aceptar el aviso para activarlo.",
 };

@@ -14,7 +14,7 @@ export const END_REASON_LABEL: Record<EndReason, string> = {
   manual: "Revocada por la persona",
   presidencia: "Revocada por Presidencia",
   vida_maxima: "Llegó a las 8 h",
-  desactivado: "MCP desactivado",
+  desactivado: "MCP o cuenta desactivados",
 };
 
 export const RESULT_LABEL = { ok: "Correcto", denegado: "Denegado", error: "Error" } as const;

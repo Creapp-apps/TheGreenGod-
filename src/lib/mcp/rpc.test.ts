@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
-const h = vi.hoisted(() => ({ run: vi.fn() }));
-vi.mock("./guard", () => ({ runTool: (a: unknown) => h.run(a) }));
+const h = vi.hoisted(() => ({ run: vi.fn(), audit: vi.fn() }));
+vi.mock("./guard", () => ({ runTool: (a: unknown) => h.run(a), auditOnly: (a: unknown) => h.audit(a) }));
 
 import { handleRpc, PROTOCOL_VERSION } from "./rpc";
 import { defineTool } from "./registry";
 import type { AuthResult } from "./principal";
 import type { ConnectionRow } from "./types";
 
-const conn = { id: "c1" } as ConnectionRow;
+const conn = { id: "c1", tenant_id: "t1", user_id: "u1" } as ConnectionRow;
 const profile = (role: string) => ({ id: "u1", role, full_name: null, doctor_id: null, active: true, tenantId: "t1" });
 const okAuth = (role = "presidente"): AuthResult => ({ ok: true, principal: { tenantId: "t1", connectionId: "c1", profile: profile(role) as never }, connection: conn });
 const pending: AuthResult = { ok: false, status: 403, code: "pendiente", connection: conn };
@@ -21,7 +21,10 @@ const CONNECT = "https://x.test/admin/mcp/conexion/c1";
 const rpc = (body: unknown, auth: AuthResult = okAuth()) => handleRpc({ body, auth, tools, ip: "1.1.1.1", connectUrl: CONNECT });
 // id `null` = notificación (sin id)
 const req = (method: string, params?: unknown, id: number | string | null = 1) => ({ jsonrpc: "2.0", method, params, ...(id === null ? {} : { id }) });
-beforeEach(() => h.run.mockReset());
+beforeEach(() => {
+  h.run.mockReset();
+  h.audit.mockReset();
+});
 
 describe("handleRpc", () => {
   test("initialize: versión de protocolo, capacidad de herramientas e info del servidor (también pendiente)", async () => {
@@ -81,5 +84,16 @@ describe("handleRpc", () => {
     const r = await rpc([req("ping", undefined, 1), req("notifications/initialized", undefined, null), req("ping", undefined, 2)]);
     expect((r.json as unknown[]).length).toBe(2);
     expect((await rpc(Array.from({ length: 11 }, (_, i) => req("ping", undefined, i)))).json).toMatchObject({ error: { code: -32600 } });
+  });
+});
+
+describe("auditoría de pedidos que no llegan a una herramienta", () => {
+  test("herramienta inexistente se audita como error", async () => {
+    await rpc(req("tools/call", { name: "no_existe", arguments: {} }));
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ tool: "no_existe", result: "error", connectionId: "c1", userId: "u1" }));
+  });
+  test("llamada con la conexión pendiente se audita como denegada", async () => {
+    await rpc(req("tools/call", { name: "bandeja_demo" }), pending);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ tool: "bandeja_demo", result: "denegado", userId: "u1" }));
   });
 });

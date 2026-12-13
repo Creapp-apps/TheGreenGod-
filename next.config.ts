@@ -44,6 +44,8 @@ const nextConfig: NextConfig = {
     return [
       // El service worker no se guarda en caché (se actualiza apenas se publica) y puede controlar todo el sitio.
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] },
+      // El panel no se puede incrustar en otro sitio (clickjacking), en especial la pantalla «MCP Conexión».
+      { source: "/admin/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] },
       { source: "/recuperar", headers: noLeak },
       { source: "/invitacion/:token*", headers: noLeak },
       { source: "/plataforma", headers: platform },

@@ -9,7 +9,9 @@ import { getTenant } from "@/lib/tenant/current";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY = 100_000;
-const limiter = createLimiter(60, 60_000);
+const limiter = createLimiter(60, 60_000); // llamadas por conexión (un lote de N suma N)
+const ipLimiter = createLimiter(240, 60_000); // pedidos por IP, antes de tocar la base
+const failLimiter = createLimiter(20, 60_000); // credenciales inválidas por IP
 
 const HEADERS = { "Cache-Control": "no-store", Vary: "Host, Authorization" };
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...HEADERS, ...extra } });
@@ -31,12 +33,16 @@ export async function POST(request: Request): Promise<Response> {
     return json({ error: "no_encontrado" }, 404);
   }
 
+  const ip = clientIp(request.headers) ?? "sin-ip";
+  const tooMany = () => json({ error: "demasiados_pedidos", message: "Demasiados pedidos: esperá un momento." }, 429, { "Retry-After": "30" });
+  if (!ipLimiter.allow(`${tenantId}:${ip}`) || failLimiter.over(`${tenantId}:${ip}`)) return tooMany();
+
   const auth = await authenticate({ tenantId, authorization: request.headers.get("authorization") });
   if (!auth.ok && auth.code !== "pendiente") {
+    if (auth.code === "no_autorizado") failLimiter.allow(`${tenantId}:${ip}`);
     return json({ error: auth.code, message: MESSAGES[auth.code] }, auth.status, auth.status === 401 ? { "WWW-Authenticate": 'Bearer realm="mcp"' } : {});
   }
   const connectionId = auth.ok ? auth.connection.id : (auth.connection?.id ?? "");
-  if (!limiter.allow(connectionId || "anon")) return json({ error: "demasiados_pedidos", message: "Demasiados pedidos: esperá un momento." }, 429, { "Retry-After": "30" });
 
   const raw = await request.text();
   if (raw.length > MAX_BODY) return json({ error: "demasiado_grande" }, 413);
@@ -46,6 +52,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON inválido" } }, 400);
   }
+  if (!limiter.allow(connectionId || "anon", Date.now(), Array.isArray(body) ? Math.max(1, body.length) : 1)) return tooMany();
 
   const origin = new URL(request.url).origin;
   const connectUrl = `${origin}/admin/mcp/conexion/${auth.ok ? auth.connection.id : (auth.connection?.id ?? "")}`;

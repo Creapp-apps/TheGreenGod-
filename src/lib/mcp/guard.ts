@@ -8,6 +8,15 @@ import { wrapUntrusted } from "./untrusted";
 export const MAX_ROWS = 50;
 export const MAX_BYTES = 60_000;
 
+/** Registra un pedido que no llega a una herramienta (herramienta inexistente, conexión sin autorizar). Mejor esfuerzo: no hay datos que retener. */
+export async function auditOnly(a: { tenantId: string; connectionId: string; userId: string; tool: string; result: "denegado" | "error"; ip: string | null }): Promise<void> {
+  try {
+    await recordAudit({ tenantId: a.tenantId, connectionId: a.connectionId, userId: a.userId, tool: a.tool.slice(0, 80), argsSummary: {}, result: a.result, rowCount: 0, durationMs: 0, ip: a.ip });
+  } catch {
+    console.error("[mcp] no se pudo auditar un pedido sin herramienta");
+  }
+}
+
 export type RunResult = { ok: true; text: string } | { ok: false; text: string };
 
 const NOTE = "\n\nResultado recortado: afiná la búsqueda para ver el resto.";

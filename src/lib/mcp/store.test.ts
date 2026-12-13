@@ -93,6 +93,27 @@ describe("auditoría", () => {
     expect((await listAudit(T, { tool: "clinica_admision" }))[0].result).toBe("denegado");
     expect(await listAudit(T, { result: "ok" })).toHaveLength(1);
   });
+  test("authorizeConnection: si la revocan justo en el medio no devuelve éxito", async () => {
+    const c = await createPendingConnection({ tenantId: T, userId: U, label: "x", now: NOW });
+    const orig = mem.db.from.bind(mem.db);
+    let first = true;
+    (mem.db as { from: unknown }).from = (t: string) => {
+      const q = orig(t as never) as { update: (...a: unknown[]) => unknown };
+      if (t === "mcp_connections" && first) {
+        const upd = q.update.bind(q);
+        q.update = (...a: unknown[]) => {
+          if (first && (a[0] as { status?: string })?.status === "activa") {
+            first = false;
+            const row = mem.tables.mcp_connections.find((r) => r.id === c.id)!;
+            row.status = "revocada"; // la revocan antes de que corra el update condicionado
+          }
+          return upd(...a);
+        };
+      }
+      return q;
+    };
+    expect(await auth(c.id)).toBe("vencida");
+  });
   test("summarizeArgs redacta datos sensibles y recorta", () => {
     const s = summarizeArgs({ dni: "123", diagnostico: "x", q: "x".repeat(200), n: 5 });
     expect(s.dni).toBe("[omitido]");

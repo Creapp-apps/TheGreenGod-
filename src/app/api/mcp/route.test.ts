@@ -73,6 +73,25 @@ describe("POST /api/mcp", () => {
     for (let i = 0; i < 61; i++) last = (await post({ jsonrpc: "2.0", id: i, method: "ping" })).status;
     expect(last).toBe(429);
   });
+  test("un lote de 10 llamadas cuenta como 10 contra el límite de la conexión", async () => {
+    h.auth.mockResolvedValue(authFor("c-batch"));
+    const batch = Array.from({ length: 10 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" }));
+    const s: number[] = [];
+    for (let i = 0; i < 7; i++) s.push((await post(batch)).status);
+    expect(s.slice(0, 6)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(s[6]).toBe(429);
+  });
+  test("muchas credenciales inválidas desde una IP → 429 sin consultar más la base", async () => {
+    h.auth.mockResolvedValue({ ok: false, status: 401, code: "no_autorizado" });
+    const hdr = { authorization: `Bearer ${TOKEN}`, "x-forwarded-for": "9.9.9.9" };
+    const s: number[] = [];
+    for (let i = 0; i < 22; i++) s.push((await post({}, hdr)).status);
+    expect(s.slice(0, 20).every((x) => x === 401)).toBe(true);
+    expect(s[21]).toBe(429);
+    const calls = h.auth.mock.calls.length;
+    await post({}, hdr);
+    expect(h.auth.mock.calls.length).toBe(calls);
+  });
   test("sin ONG resuelta → 404 uniforme", async () => {
     h.tenant.mockRejectedValue(new Error("x"));
     expect((await post({})).status).toBe(404);
