@@ -17,6 +17,10 @@
       "schedule": "0 5 * * *"
     },
     {
+      "path": "/api/cron/mcp-barrido",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/seguimiento",
       "schedule": "0 12 * * *"
     }
