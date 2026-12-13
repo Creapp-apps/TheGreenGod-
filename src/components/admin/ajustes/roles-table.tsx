@@ -173,7 +173,7 @@ export function RolesTable({ users, currentUserId }: { users: OrgUser[]; current
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-neutral-600">
-          Creá las cuentas del equipo y asigná el rol de cada persona. Por defecto le mandamos una invitación por email para que elija su contraseña. Los cambios rigen desde su próximo movimiento en el sistema.
+          Creá las cuentas del equipo y asigná el rol de cada persona. Por defecto le mandamos una invitación por email para que elija su contraseña (si no la ve en su bandeja de entrada, que revise SPAM o PROMOCIONES). Los cambios rigen desde su próximo movimiento en el sistema.
         </p>
         <button
           type="button"
@@ -384,7 +384,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
           )}
           {created.kind === "invited" && (
             <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
-              Listo: le mandamos la invitación a <span className="font-medium">{created.email}</span>. Tiene 24 horas para elegir su contraseña desde el enlace.
+              Listo: le mandamos la invitación a <span className="font-medium">{created.email}</span>. Tiene 24 horas para elegir su contraseña desde el enlace. Si no lo ve en su bandeja de entrada, que revise las carpetas SPAM o PROMOCIONES.
             </p>
           )}
           {created.kind === "link" && (
@@ -495,7 +495,7 @@ function EditUserDialog({ user, onClose }: { user: OrgUser; onClose: () => void 
         if (res.inviteLink) {
           setInviteLink(res.inviteLink);
           setMsg({ ok: true, text: "Datos guardados. Le generamos una invitación nueva para el email nuevo." });
-        } else if (res.reinvited) setMsg({ ok: true, text: "Datos guardados. Le mandamos una invitación nueva al email nuevo." });
+        } else if (res.reinvited) setMsg({ ok: true, text: "Datos guardados. Le mandamos una invitación nueva al email nuevo. Si no la ve en su bandeja de entrada, que revise SPAM o PROMOCIONES." });
         else setMsg({ ok: true, text: okText });
         after?.();
         router.refresh();

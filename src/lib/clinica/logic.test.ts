@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { cleanTemplateData, daysBetween, followUpDate, followUpStatus, improvementPercent, renderBody, safeFileName, type TemplateField } from "./logic";
 
 describe("improvementPercent", () => {
@@ -57,4 +57,15 @@ test("renderBody reemplaza claves y vacía las desconocidas", () => {
 test("safeFileName", () => {
   expect(safeFileName("../Estudio de sangre (1).pdf")).toBe("Estudio-de-sangre-1.pdf");
   expect(safeFileName("???")).toBe("archivo");
+});
+
+describe("controlDateFromChoice / CONTROL_ALERT_DAYS", () => {
+  it("convierte «En N meses» en la fecha del control", async () => {
+    const { controlDateFromChoice, CONTROL_ALERT_DAYS } = await import("./logic");
+    expect(controlDateFromChoice("En 1 mes", "2026-01-31")).toBe("2026-02-28");
+    expect(controlDateFromChoice("En 6 meses", "2026-12-13")).toBe("2027-06-13");
+    expect(controlDateFromChoice("nunca", "2026-12-13")).toBeNull();
+    expect(controlDateFromChoice(undefined, "2026-12-13")).toBeNull();
+    expect(CONTROL_ALERT_DAYS).toBe(10);
+  });
 });

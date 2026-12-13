@@ -52,7 +52,7 @@ export async function notifyPush(tenantId: string, kind: PushKind, payload: Push
       if (!p || !p.active) return false;
       const role = normalizeRole(p.role);
       if (!role || !pushKindsFor(role).includes(kind)) return false;
-      return kind !== "turno" || role !== "medico" || (!!opts?.doctorId && p.doctor_id === opts.doctorId);
+      return (kind !== "turno" && kind !== "control") || role !== "medico" || (!!opts?.doctorId && p.doctor_id === opts.doctorId);
     });
     const results = await Promise.all(targets.map(async (s) => [s, await sendToSub(s, payload)] as const));
     const gone = new Set(results.filter(([, r]) => r === "gone").map(([s]) => s.endpoint));

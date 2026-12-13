@@ -12,7 +12,7 @@ const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 // Menú lateral colapsable: expandido (con textos y secciones plegables) o compacto, solo íconos,
 // para ganar espacio de pantalla. Se recuerda en este navegador. Atajo: Cmd/Ctrl + B.
 // En móvil no se colapsa: sigue siendo la barra superior de siempre.
-export function AdminSidebar({ brandName, markUrl, email, groups, signOut }: { brandName: string; markUrl: string | null; email: string | null; groups: NavGroup[]; signOut: () => Promise<void> }) {
+export function AdminSidebar({ brandName, markUrl, email, groups, signOut, stamp }: { brandName: string; markUrl: string | null; email: string | null; groups: NavGroup[]; signOut: () => Promise<void>; stamp?: number }) {
   const [mode, setMode] = usePersistentString("tgg-sidebar", "open");
   const rail = mode === "rail";
   const toggle = () => setMode(rail ? "open" : "rail");
@@ -59,7 +59,7 @@ export function AdminSidebar({ brandName, markUrl, email, groups, signOut }: { b
         </button>
       </div>
 
-      <SidebarNav groups={groups} rail={rail} brandName={brandName} />
+      <SidebarNav groups={groups} rail={rail} brandName={brandName} stamp={stamp} />
 
       <form action={signOut} style={d(0.7)} className="tgg-rise md:mt-3 md:border-t md:border-pub-line-dark md:pt-2">
         <button

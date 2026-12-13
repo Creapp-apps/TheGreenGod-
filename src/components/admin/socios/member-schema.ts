@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LEGAJO_MAX_CHARS } from "@/lib/socios/legajo";
 
 /** "" / undefined → null, para que los opcionales vacíos nunca viajen como "". */
 const emptyToNull = (v: unknown) =>
@@ -34,6 +35,8 @@ export const memberSchema = z.object({
   next_due_date: optText,
   cultivation_active: z.boolean().optional(),
   notes: optText,
+  joined_at: optText,
+  legajo: z.record(z.string(), z.string().max(LEGAJO_MAX_CHARS).optional()).optional(),
 });
 
 export type MemberFormInput = z.input<typeof memberSchema>;

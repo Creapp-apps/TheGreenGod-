@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   advanceCaseStatus,
+  resendTermsNotice,
   updateCaseDetails,
 } from "@/app/admin/expedientes/actions";
 import { nextCaseStatus } from "@/lib/expedientes/status";
@@ -34,6 +35,7 @@ const ERRORS: Record<string, string> = {
   transicion_invalida: "Ese cambio de estado no está permitido.",
   no_autorizado: "Tu sesión expiró. Volvé a iniciar sesión.",
   no_encontrado: "No encontramos el expediente.",
+  no_enviado: "No pudimos enviar el aviso (sin mail ni WhatsApp disponibles). Contactá a la persona a mano.",
 };
 
 const input =
@@ -44,6 +46,7 @@ export function CaseActions({ c }: { c: ReprocannCase }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [f, setF] = useState({
     codigo_vinculacion: c.codigo_vinculacion ?? "",
     approved_at: c.approved_at?.slice(0, 10) ?? "",
@@ -74,6 +77,32 @@ export function CaseActions({ c }: { c: ReprocannCase }) {
 
   return (
     <div className="space-y-6">
+      {c.status === "consentimiento" && (
+        <div role="note" className="space-y-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950">
+          <p className="font-semibold">Falta que la persona acepte los términos en su cuenta de REPROCANN</p>
+          <p className="text-sm">
+            El trámite no avanza hasta que lo haga ella: entra a REPROCANN, va a «Mis trámites», toca el ojo azul, baja hasta el final y acepta los términos y condiciones. Se le avisó por mail y WhatsApp, y se le recuerda a las 24 y 72 horas.
+            Cuando confirme, tocá «Ya aceptó los términos».
+          </p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setError(null);
+              start(async () => {
+                const r = await resendTermsNotice(c.id);
+                if (!r.ok) return setError(ERRORS[r.error ?? ""] ?? "No pudimos enviar el aviso.");
+                setNotice(r.email && r.whatsapp ? "Aviso enviado por mail y WhatsApp." : r.email ? "Aviso enviado por mail (WhatsApp no disponible)." : "Aviso enviado por WhatsApp (mail no disponible).");
+                router.refresh();
+              });
+            }}
+            className="rounded-md border border-amber-600 bg-white px-3 py-2 text-sm font-medium hover:bg-amber-100 disabled:opacity-50"
+          >
+            Reenviar aviso
+          </button>
+          {notice && <p className="text-sm font-medium">{notice}</p>}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {allowed.length === 0 && (
           <p className="text-sm text-neutral-500">Este expediente no admite más cambios de estado.</p>
@@ -90,7 +119,7 @@ export function CaseActions({ c }: { c: ReprocannCase }) {
                 : "rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
             }
           >
-            {label}
+            {c.status === "consentimiento" && event === "avanzar" ? "Ya aceptó los términos" : label}
           </button>
         ))}
       </div>

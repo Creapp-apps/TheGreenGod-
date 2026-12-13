@@ -6,6 +6,7 @@ import { getCaseStatusByContact } from "../expedientes/actions";
 import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { MembersTable } from "@/components/admin/socios/members-table";
 import type { MemberStatus } from "@/lib/socios/types";
+import { getTransferContext } from "./transfer-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ export default async function SociosPage({
     estado === "activo" || estado === "inactivo" || estado === "en_alta" ? estado : undefined;
   const members = await listMembers({ status, q });
   const cases = await getCaseStatusByContact(members.map((m) => m.contact_id));
+  // Traslado de pacientes entre médicos: solo Presidencia y Administración.
+  const transfer = canEdit ? await getTransferContext().catch(() => null) : null;
 
   return (
     <div className="space-y-4">
@@ -72,7 +75,7 @@ export default async function SociosPage({
         options={TABS.map((t) => ({ value: t.value ?? "", label: t.label }))}
       />
 
-      <MembersTable members={members} cases={cases} canEdit={canEdit} canDelete={canDelete} />
+      <MembersTable members={members} cases={cases} canEdit={canEdit} canDelete={canDelete} transfer={transfer} />
     </div>
   );
 }

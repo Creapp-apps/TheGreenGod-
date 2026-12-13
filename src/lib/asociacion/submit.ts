@@ -23,7 +23,8 @@ export const toPatient = (v: {
 }): DjPatient => ({
   nombre: v.nombre, apellido: v.apellido, dni: v.dni, domicilio: v.domicilio, localidad: v.localidad,
   provincia: v.provincia, medico_tratante: v.medico_tratante, medico_matricula: v.medico_matricula,
-  diagnostico: v.diagnostico,
+  // Con el consentimiento adjunto puede venir vacío: la declaración remite al documento firmado por el profesional.
+  diagnostico: v.diagnostico.trim() || "las patologías consignadas en el consentimiento informado adjunto",
 });
 
 /**
@@ -90,7 +91,8 @@ export async function createAsociacionLead(
       dj_version: built.doc.version,
       dj_texto: texto,
       dj_hash,
-    })
+      ...(v.consentimiento_doc ? { consentimiento_doc: v.consentimiento_doc } : {}),
+    } as never)
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };

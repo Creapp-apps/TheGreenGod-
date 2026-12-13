@@ -1,7 +1,7 @@
 // Notas y archivos adjuntos de la ficha de socio (columnas members.notes_log y members.files, migración 0063).
 
 export type MemberNote = { id: string; text: string; by: string | null; by_name: string | null; at: string };
-export type MemberFile = { id: string; name: string; path: string; mime: string; size: number; by: string | null; at: string };
+export type MemberFile = { id: string; name: string; path: string; mime: string; size: number; by: string | null; at: string; /** Documento del legajo (dni_frente, credencial…); sin valor = adjunto común. */ kind?: string };
 
 export const NOTE_MAX_CHARS = 2000;
 export const MAX_NOTES = 200;
@@ -33,7 +33,7 @@ export function parseFiles(v: unknown): MemberFile[] {
     if (!f || typeof f !== "object") continue;
     const r = f as Record<string, unknown>;
     if (!isStr(r.id) || !isStr(r.name) || !isStr(r.path) || !isStr(r.mime) || typeof r.size !== "number" || !isStr(r.at)) continue;
-    out.push({ id: r.id, name: r.name, path: r.path, mime: r.mime, size: r.size, by: isStr(r.by) ? r.by : null, at: r.at });
+    out.push({ id: r.id, name: r.name, path: r.path, mime: r.mime, size: r.size, by: isStr(r.by) ? r.by : null, at: r.at, ...(isStr(r.kind) ? { kind: r.kind } : {}) });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }

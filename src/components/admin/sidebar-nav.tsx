@@ -50,13 +50,15 @@ export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; b
 export type NavGroup = { label: string; items: NavItem[] };
 type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number; configuracion?: number; incorporacion?: number };
 
-const POLL_MS = 20_000;
+const POLL_MS = 10_000;
+/** Evento para pedir los números del menú al instante (tras «marcar como visto», abrir un chat, etc.). */
+export const BADGES_REFRESH_EVENT = "tgg:badges-refresh";
 const BASE_TITLE_RE = /^\(\d+\)\s+/;
 
 // Menú lateral con badges numéricos rojos (animación "breathe") en las secciones con algo sin
 // atender. Se actualiza solo: sondea cada 20 s, al volver a la pestaña y al navegar. Si entran
 // formularios o mensajes nuevos mientras estás en la Bandeja, refresca la lista.
-export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGroup[]; rail?: boolean; brandName: string }) {
+export function SidebarNav({ groups, rail = false, brandName, stamp }: { groups: NavGroup[]; rail?: boolean; brandName: string; stamp?: number }) {
   const pathname = usePathname();
   const router = useRouter();
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -115,6 +117,17 @@ export function SidebarNav({ groups, rail = false, brandName }: { groups: NavGro
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load, pathname]);
+
+  // Cada vez que el servidor vuelve a armar el panel (router.refresh o una acción con revalidatePath) llega un `stamp`
+  // nuevo: los números se piden de nuevo en ese momento en vez de esperar al próximo sondeo.
+  useEffect(() => {
+    if (stamp !== undefined) void load();
+  }, [stamp, load]);
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener(BADGES_REFRESH_EVENT, on);
+    return () => window.removeEventListener(BADGES_REFRESH_EVENT, on);
+  }, [load]);
 
   // Contador total en la pestaña del navegador: "(3) <nombre de la ONG>".
   const total = counts ? counts.bandeja + counts.turnos + counts.expedientes : 0;

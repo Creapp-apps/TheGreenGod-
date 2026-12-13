@@ -39,3 +39,7 @@ export const fmtDay = (ymd: string | null | undefined): string => {
   const [y, m, d] = ymd.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 };
+
+const dtFmt = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+/** «13/12/2026, 10:24 h» (hora de Argentina). Para mostrar cuándo se escribió algo. */
+export const fmtDateTime = (iso: string | null | undefined): string => (iso ? `${dtFmt.format(new Date(iso))} h` : "—");

@@ -38,7 +38,7 @@ export function ProvisionForm({ plans }: { plans: PlanRecord[] }) {
         <Field label="Nombre del Presidente">
           <input name="presidentName" required className={inputCls} />
         </Field>
-        <Field label="Email del Presidente" hint="Recibe la invitación para elegir su contraseña.">
+        <Field label="Email del Presidente" hint="Recibe la invitación para elegir su contraseña. Si no la ve, que revise SPAM o PROMOCIONES.">
           <input name="presidentEmail" type="email" required className={inputCls} />
         </Field>
         <Field label="Plan">

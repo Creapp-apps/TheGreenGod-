@@ -381,6 +381,7 @@ export function Inbox({
     const r = await markLeadsSeen(ids);
     if (!r.ok) setSeenIds((prev) => new Set([...prev].filter((x) => !targets.includes(x))));
     router.refresh();
+    window.dispatchEvent(new Event("tgg:badges-refresh")); // el número del menú baja al instante
   }
   const newWeb = items.filter((i) => i.kind === "lead" && i.status === "nuevo" && !seenIds.has(i.id)).length;
 

@@ -13,6 +13,8 @@ import {
   resolveContactId,
   splitInput,
 } from "@/lib/socios/contacts";
+import { parseLegajo, hasLegajoData, type Legajo } from "@/lib/socios/legajo";
+import { syncLegajo } from "@/lib/socios/legajo-sync";
 import type { FeePeriod, MemberOrigin, MemberStatus } from "@/lib/socios/types";
 
 export type MemberInput = {
@@ -30,6 +32,10 @@ export type MemberInput = {
   next_due_date?: string | null;
   cultivation_active?: boolean;
   notes?: string | null;
+  /** Fecha de alta (vacío = hoy). */
+  joined_at?: string | null;
+  /** Ficha de alta ampliada (migración 0080). */
+  legajo?: Legajo;
 };
 
 export type MemberRow = {
@@ -68,6 +74,7 @@ export type MemberDetail = {
   last_payment_at: string | null;
   cultivation_active: boolean;
   notes: string | null;
+  legajo: Legajo;
   /** Médico tratante (por defecto, el que lo atendió). */
   treating_doctor_id?: string | null;
   contact: {
@@ -86,7 +93,7 @@ const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 export async function createMember(
   input: MemberInput,
 ): Promise<{ ok: boolean; memberId?: string; error?: string }> {
-  const { tenantId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId } = await requirePermission("socios.editar");
   const supabase = getTenantDb(tenantId);
   input = pickMemberInput(input) as MemberInput;
 
@@ -132,15 +139,17 @@ export async function createMember(
   if (error) {
     return { ok: false, error: memberErrorCode(error) };
   }
+  const memberId = (data as { id: string }).id;
+  if (input.legajo && hasLegajoData(input.legajo)) await syncLegajo(supabase, tenantId, { memberId, contactId, userId }, input.legajo);
   revalidatePath("/admin/socios");
-  return { ok: true, memberId: (data as { id: string }).id };
+  return { ok: true, memberId };
 }
 
 export async function updateMember(
   memberId: string,
   input: Partial<MemberInput>,
 ): Promise<{ ok: boolean; error?: string }> {
-  const { tenantId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId } = await requirePermission("socios.editar");
   if (!UUID.test(memberId)) return NOT_FOUND;
   const supabase = getTenantDb(tenantId);
 
@@ -148,7 +157,8 @@ export async function updateMember(
   const { data: own } = await supabase.from("members").select("id,contact_id").eq("id", memberId).maybeSingle();
   if (!own) return NOT_FOUND;
 
-  const { contact, member } = splitInput(pickMemberInput(input));
+  const picked = pickMemberInput(input);
+  const { contact, member } = splitInput(picked);
 
   if (Object.keys(member).length) {
     const { error } = await supabase.from("members").update(member as never).eq("id", memberId);
@@ -162,6 +172,7 @@ export async function updateMember(
     if (error) return { ok: false, error: "contacto_error" };
   }
 
+  if (picked.legajo && hasLegajoData(picked.legajo)) await syncLegajo(supabase, tenantId, { memberId, contactId: own.contact_id, userId }, picked.legajo);
   revalidatePath("/admin/socios");
   revalidatePath(`/admin/socios/${memberId}`);
   return { ok: true };
@@ -257,7 +268,7 @@ export async function getMember(
   if (scope !== "all" && !(await patientContactIds(supabase, scope)).has((data as { contact_id: string }).contact_id)) {
     return null;
   }
-  return { ...m, lead: m.source_lead_id ? { id: m.source_lead_id } : null };
+  return { ...m, legajo: parseLegajo((data as { legajo?: unknown }).legajo), lead: m.source_lead_id ? { id: m.source_lead_id } : null };
 }
 
 /**

@@ -156,3 +156,42 @@ export function welcomeSignedEmail(i: WelcomeSignedInput): EmailContent {
   const text = `${titulo}\n\n${saludo}\n\n${parrafos.join("\n\n")}\n\n${cierre}\n— Equipo de ${orgName}\n\nTu información se trata con confidencialidad y respeto.${footer ? `\n${PLATFORM_FOOTER}` : ""}`;
   return { subject, html, text };
 }
+
+/** Aviso obligatorio: la persona debe aceptar los términos en su cuenta de REPROCANN. Con la marca de la ONG; sin ella, versión simple. */
+export function reprocannTermsEmail(i: { orgName: string; intro: string; steps: readonly string[]; platformFooter?: boolean; brand?: EmailBrand }): EmailContent {
+  const orgName = safeOrgName(i.orgName);
+  const footer = i.platformFooter ?? true;
+  const subject = "Tu trámite REPROCANN no avanza hasta que aceptes los términos";
+  const outro = "Cuando lo hagas, respondé este correo o escribinos por WhatsApp así seguimos con tu trámite.";
+  const text = `${i.intro}\n\n${i.steps.map((t, n) => `${n + 1}. ${t}`).join("\n")}\n\n${outro}\n\n— Equipo de ${orgName}${footer ? `\n${PLATFORM_FOOTER}` : ""}`;
+  const b = i.brand;
+  if (!b) {
+    return {
+      subject,
+      text,
+      html: `<p><strong>${esc(i.intro)}</strong></p><ol>${i.steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ol><p>${esc(outro)}</p><p>— ${esc(orgName)}</p>${footer ? `<p style="color:#666;font-size:12px">${PLATFORM_FOOTER}</p>` : ""}`,
+    };
+  }
+  const c = (v: string, d: string) => (HEX.test(v) ? v : d);
+  const primary = c(b.primary, "#2f5d46");
+  const tint = c(b.tint, "#f3f7f4");
+  const ink = c(b.ink, "#1f2a24");
+  const logo = b.logoUrl && /^https?:\/\//i.test(b.logoUrl) ? b.logoUrl : null;
+  const header = logo
+    ? `<img src="${esc(logo)}" alt="${esc(orgName)}" height="64" style="display:block;margin:0 auto;max-height:64px;width:auto;border:0">`
+    : `<span style="font-size:22px;font-weight:700;color:${primary}">${esc(orgName)}</span>`;
+  const html =
+    `<!doctype html><html lang="es"><body style="margin:0;padding:24px 12px;background:${tint};font-family:Arial,Helvetica,sans-serif;color:${ink}">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden">` +
+    `<tr><td align="center" style="background:#ffffff;border-bottom:4px solid ${primary};padding:24px 20px">${header}</td></tr>` +
+    `<tr><td style="padding:28px 28px 8px">` +
+    `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:${primary}">${esc(subject)}</h1>` +
+    `<div style="margin:0 0 20px;padding:12px 16px;background:${tint};border-left:4px solid ${primary};font-size:15px;line-height:1.5"><strong>Importante:</strong> ${esc(i.intro)}</div>` +
+    `<ol style="margin:0 0 20px;padding-left:22px;font-size:15px;line-height:1.7">${i.steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>` +
+    `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;color:#666">${esc(outro)}</p>` +
+    `<p style="margin:0 0 4px;font-size:15px">— Equipo de ${esc(orgName)}</p>` +
+    `</td></tr>` +
+    `<tr><td style="padding:16px 28px 24px;font-size:12px;color:#888">${footer ? PLATFORM_FOOTER : "&nbsp;"}</td></tr>` +
+    `</table></body></html>`;
+  return { subject, html, text };
+}

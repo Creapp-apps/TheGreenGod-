@@ -14,5 +14,11 @@ export async function patientContactIds(db: Db, doctorId: string): Promise<Set<s
   for (const r of [...((appts.data ?? []) as { contact_id: string }[]), ...((cases.data ?? []) as { contact_id: string }[]), ...(Array.isArray(treated.data) ? (treated.data as { contact_id: string }[]) : [])]) {
     if (r.contact_id) ids.add(r.contact_id);
   }
+  // Pacientes que le trasladaron a otro médico (renuncia, baja): los delegó por completo y no los vuelve a ver.
+  if (ids.size > 0) {
+    // Sin la migración 0079 la columna no existe: la consulta falla, `data` no es una lista y no se quita a nadie.
+    const { data: gone } = await db.from("members").select("contact_id,delegated_doctor_ids");
+    if (Array.isArray(gone)) for (const r of gone as { contact_id: string; delegated_doctor_ids: string[] | null }[]) if (r.delegated_doctor_ids?.includes(doctorId)) ids.delete(r.contact_id);
+  }
   return ids;
 }

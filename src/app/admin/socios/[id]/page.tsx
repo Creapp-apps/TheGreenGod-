@@ -11,7 +11,7 @@ import { ClinicalTab } from "@/components/admin/clinica/clinical-tab";
 import { DocumentsTab } from "@/components/admin/clinica/documents-tab";
 import { getClubTz } from "@/lib/time/zone";
 import { todayInTz } from "@/lib/expedientes/dates";
-import { ArrowLeft, Mail, MapPin, MessageSquare, Phone, Plus } from "lucide-react";
+import { ArrowLeft, FileDown, Mail, MapPin, MessageSquare, Phone, Plus } from "lucide-react";
 import { NavVeil } from "@/components/admin/ui/nav-veil";
 import { MemberTabs } from "@/components/admin/socios/member-tabs";
 import { MemberFilesPanel } from "@/components/admin/socios/member-files-panel";
@@ -130,6 +130,13 @@ export default async function SocioDetallePage({
             </div>
           </dl>
 
+          <a
+            href={`/admin/legajo-socio/${id}?descargar=1`}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50 hover:text-neutral-900"
+          >
+            <FileDown className="size-4" aria-hidden="true" /> Descargar legajo (PDF)
+          </a>
+
           {m.lead && (
             <Link
               href="/admin/leads"
@@ -225,7 +232,7 @@ async function TabBody({
           []) as { id: string; period: string; amount: number; credit_applied: number; paid_on: string }[])
       : [];
 
-  const extras = tab === "documentos" || tab === "notas" ? await getMemberExtras(id) : null;
+  const extras = tab === "documentos" || tab === "notas" || tab === "editar" ? await getMemberExtras(id) : null;
 
   if (tab === "clinica" || (tab === "documentos" && canClinical)) {
     const file = await getClinicalFile(id);
@@ -339,6 +346,8 @@ async function TabBody({
                 <MemberForm
                   mode="edicion"
                   onSubmit={onSubmit}
+                  memberId={id}
+                  files={extras?.files ?? []}
                   defaultValues={{
                     first_name: m.first_name,
                     last_name: m.last_name,
@@ -354,6 +363,8 @@ async function TabBody({
                     next_due_date: m.next_due_date,
                     cultivation_active: m.cultivation_active,
                     notes: m.notes,
+                    joined_at: m.joined_at,
+                    legajo: m.legajo,
                   }}
                 />
               </div>

@@ -19,6 +19,15 @@ export function followUpDate(from: string, months: number): string {
   return target.toISOString().slice(0, 10);
 }
 
+/** Días de anticipación con que se avisa al profesional que un control necesita renovarse. */
+export const CONTROL_ALERT_DAYS = 10;
+
+/** «En 3 meses» → fecha del control a partir del día de la consulta; null si la opción no es válida. */
+export function controlDateFromChoice(choice: string | undefined, from: string): string | null {
+  const m = /^En (\d{1,2}) mes(?:es)?$/.exec(choice ?? "");
+  return m ? followUpDate(from, Number(m[1])) : null;
+}
+
 export type FollowUpStatus = "vencido" | "por_vencer" | "ok" | "sin_fecha";
 
 /** Estado del control: vencido (ya pasó), por vencer (dentro de EXPIRING_DAYS) u ok. `today` = YYYY-MM-DD de la zona del club. */

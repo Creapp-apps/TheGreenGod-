@@ -253,6 +253,7 @@ export function LeadDrawer({
               detail.domicilio ||
               detail.medico_tratante ||
               detail.diagnostico ||
+              detail.consentimiento_doc ||
               detail.dj_firma) && (
               <section>
                 <h3 className="mb-1 font-medium">Datos REPROCANN</h3>
@@ -274,6 +275,22 @@ export function LeadDrawer({
                   </dd>
                   <dt className="text-neutral-600">Diagnóstico</dt>
                   <dd className="whitespace-pre-wrap">{detail.diagnostico || "—"}</dd>
+                  {detail.consentimiento_doc && (
+                    <>
+                      <dt className="text-neutral-600">Consentimiento informado</dt>
+                      <dd>
+                        <a
+                          href={`/admin/leads/${detail.id}/consentimiento`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
+                        >
+                          <FileText className="size-3.5" aria-hidden="true" />
+                          Ver documento{detail.consentimiento_doc.name ? ` (${detail.consentimiento_doc.name})` : ""}
+                        </a>
+                      </dd>
+                    </>
+                  )}
                   <dt className="text-neutral-600">Declaración jurada</dt>
                   <dd>
                     {detail.dj_firma && detail.dj_firmada_at ? (

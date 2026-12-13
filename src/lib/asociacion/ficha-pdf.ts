@@ -28,12 +28,12 @@ const SECCIONES: { titulo: string; pasos: string[] }[] = [
   { titulo: "Médico tratante y diagnóstico", pasos: ["a_medico", "a_matricula", "a_diagnostico"] },
 ];
 
-function hexToRgb(hex: string) {
+export function hexToRgb(hex: string) {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
   return m ? rgb(parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255) : rgb(0.18, 0.36, 0.27);
 }
 
-function wrap(text: string, font: PDFFont, size: number, maxW: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, maxW: number): string[] {
   const out: string[] = [];
   for (const para of text.split(/\r?\n/)) {
     let line = "";

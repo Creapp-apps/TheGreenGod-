@@ -4,7 +4,7 @@ import { markIntegrationError, markIntegrationOk } from "@/lib/integrations/serv
 import { bumpUsage, peekUsage } from "@/lib/usage/usage";
 import type { OutMessage } from "../bot/out-message";
 import { isCredentialFailure } from "./graph-errors";
-import { sendMessage, sendReaction, sendText, type Reaction, type SendResult } from "./send";
+import { sendMessage, sendReaction, sendText, sendWhatsAppTemplate, type Reaction, type SendResult } from "./send";
 import type { Channel } from "./types";
 
 export type TenantSendResult = SendResult | { ok: false; error: "integration_missing" | "limit_reached" };
@@ -50,3 +50,6 @@ export const sendMessageForTenant = (tenantId: string, channel: Channel, recipie
 
 export const sendReactionForTenant = (tenantId: string, channel: Channel, recipient: string, targetMessageId: string, emoji: Reaction | null) =>
   run(tenantId, (creds) => sendReaction(creds, channel, recipient, targetMessageId, emoji));
+
+export const sendTemplateForTenant = (tenantId: string, recipient: string, template: { name: string; language: string; params: string[] }) =>
+  run(tenantId, (creds) => sendWhatsAppTemplate(creds, recipient, template));

@@ -54,7 +54,7 @@ export default async function AdminLayout({
   return (
     <div className="admin-theme flex min-h-dvh flex-col md:flex-row">
       <BrandStyle />
-      <AdminSidebar brandName={brand.name} markUrl={brand.markUrl} email={email} groups={groups} signOut={signOut} />
+      <AdminSidebar brandName={brand.name} markUrl={brand.markUrl} email={email} groups={groups} signOut={signOut} stamp={Date.now()} />
       <MobileTableLabels />
       <PwaRegister />
       <InstallPrompt />

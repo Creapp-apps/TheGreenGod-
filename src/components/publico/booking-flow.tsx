@@ -3,7 +3,7 @@
 import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { GreenLoader } from "@/components/publico/green-loader";
 import { AsociacionSuccess } from "@/components/publico/asociacion/asociacion-success";
 import { useForm } from "react-hook-form";
@@ -67,6 +67,12 @@ export function BookingFlow({
   const brand = useBrandIdentity();
   const router = useRouter();
   const reduceMotion = useReducedMotion();
+  const [consentToast, setConsentToast] = useState(false);
+  useEffect(() => {
+    if (!consentToast) return;
+    const t = setTimeout(() => setConsentToast(false), 5000);
+    return () => clearTimeout(t);
+  }, [consentToast]);
   const [doctorId, setDoctorId] = useState("");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [status, setStatus] = useState<Status>("idle");
@@ -316,7 +322,7 @@ export function BookingFlow({
           <h2 id="paso-datos" ref={dataHeadingRef} tabIndex={-1} className={h2Cls}>
             {fromIntake ? "Confirmá tu turno" : "Tus datos"}
           </h2>
-          <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="mt-4 space-y-4">
+          <form onSubmit={(e) => void handleSubmit(onSubmit, (errs) => { if (errs.consentimiento) setConsentToast(true); })(e)} noValidate className="mt-4 space-y-4">
             {/* Honeypot: fuera de pantalla (no display:none) para que los bots lo completen. */}
             <div
               aria-hidden="true"
@@ -543,6 +549,35 @@ export function BookingFlow({
           </form>
         </motion.section>
       )}
+
+      {/* Aviso central flotante: sin aceptar el consentimiento no se puede confirmar la reserva. */}
+      <AnimatePresence>
+        {consentToast && (
+          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              role="alert"
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 48, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.98 }}
+              transition={{ type: "spring", stiffness: 260, damping: 26 }}
+              className="pointer-events-auto flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-pub-green-700 bg-white p-5 text-pub-ink shadow-2xl shadow-black/30"
+            >
+              <p className="text-base font-semibold">Falta tu consentimiento</p>
+              <p className="text-sm leading-relaxed">Tenés que aceptar el consentimiento para poder confirmar la reserva de tu turno.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setConsentToast(false);
+                  document.getElementById("bk-consent")?.focus();
+                }}
+                className={`self-end rounded-md bg-pub-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-pub-green-800 ${focus}`}
+              >
+                Entendido
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Error de slot ocupado cuando el formulario ya se cerró. */}
       {!selected && serverError && (

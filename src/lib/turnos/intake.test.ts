@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_FIELDS, parseIntake, validateField, type IntakeValues } from "./intake";
+import { ALL_FIELDS, SECTIONS, parseIntake, validateField, type IntakeValues } from "./intake";
 
 const ok: IntakeValues = {
   nombre: "Ana María Gómez", dni: "30123456", whatsapp: "+5491123456789", sexo: "Femenino", nacimiento: "1990-05-20",
@@ -25,9 +25,9 @@ describe("validateField", () => {
     expect(validateField(f("nacimiento"), "1990-05-20")).toBeNull();
   });
   it("fecha inexistente", () => expect(validateField(f("nacimiento"), "2026-02-31")).not.toBeNull());
-  it("teléfono adicional: solo dígitos, 8 a 15", () => {
-    expect(validateField(f("telefonoAdicional"), "11 5555-1234")).toBeNull();
-    expect(validateField(f("telefonoAdicional"), "1199440504949333333333333333")).not.toBeNull();
+  it("el teléfono se pide una sola vez (WhatsApp), sin teléfono adicional", () => {
+    expect(ALL_FIELDS.some((x) => x.id === "telefonoAdicional")).toBe(false);
+    expect(SECTIONS[0].fields.map((x) => x.id)).toEqual(expect.arrayContaining(["email", "obraSocial"]));
   });
   it("números con rango y coma decimal", () => {
     expect(validateField(f("peso"), "70,5")).toBeNull();

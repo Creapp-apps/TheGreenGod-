@@ -63,6 +63,9 @@ export const publicBookingSchema = z.object({
   intake: z.unknown().optional(),
 });
 
+export const CONSENT_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|jpg|png|webp)$/;
+const consentDoc = z.object({ file: z.string().regex(CONSENT_FILE_RE), name: z.string().trim().max(120) });
+
 const reqStr = (msg: string) => z.string().trim().min(1, msg);
 
 // Camino A: solicitud de asociación de quien ya tiene REPROCANN activo.
@@ -87,6 +90,8 @@ export const asociacionDatosSchema = z.object({
   medico_tratante: z.string().trim().max(120).default(""),
   medico_matricula: z.string().trim().max(40).default(""),
   diagnostico: reqStr("Ingresá tu diagnóstico.").max(600),
+  // Consentimiento informado subido por la persona (nombre generado por el servidor); reemplaza a los datos del tratamiento.
+  consentimiento_doc: consentDoc.nullish(),
   consentimiento,
   website: honeypot,
 });
@@ -103,9 +108,16 @@ export const asociacionSchema = asociacionDatosSchema.extend({
 /** Formulario web de asociación: teléfono estricto (+549…). El schema base queda permisivo porque lo comparten los borradores del bot. */
 export const asociacionWebDatosSchema = asociacionDatosSchema.extend({
   telefono: z.string().trim().min(1, "Ingresá tu teléfono.").refine(isValidArPhone, strictPhoneMsg),
-  medico_tratante: reqStr("Ingresá el nombre de tu médico tratante.").max(120),
-  medico_matricula: reqStr("Ingresá la matrícula de tu médico.").max(40),
+  // Con el consentimiento adjunto no hace falta tipear los datos del tratamiento (salen del documento firmado).
+  medico_tratante: z.string().trim().max(120).default(""),
+  medico_matricula: z.string().trim().max(40).default(""),
+  diagnostico: z.string().trim().max(600).default(""),
 });
+
+/** Sin consentimiento adjunto, el médico, la matrícula y el diagnóstico se piden a mano. */
+export function missingManualTreatment(v: { consentimiento_doc?: unknown; medico_tratante?: string; medico_matricula?: string; diagnostico?: string }): boolean {
+  return !v.consentimiento_doc && !(v.medico_tratante?.trim() && v.medico_matricula?.trim() && v.diagnostico?.trim());
+}
 export const asociacionWebSchema = asociacionWebDatosSchema.extend({ firma: asociacionSchema.shape.firma });
 
 export type LeadFormInput = z.infer<typeof leadFormSchema>;

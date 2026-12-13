@@ -7,8 +7,12 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, type Variants } from "motion/react";
 import type { z } from "zod";
-import { previewDeclaracion, submitAsociacion } from "@/app/(public)/actions";
-import { asociacionWebDatosSchema as asociacionDatosSchema } from "@/lib/publico/schemas";
+import { previewDeclaracion, submitAsociacion, uploadConsentimiento } from "@/app/(public)/actions";
+import { asociacionWebDatosSchema as asociacionDatosSchema, missingManualTreatment } from "@/lib/publico/schemas";
+import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
+import { useUploadItems } from "@/components/ui/use-upload-items";
+import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
+import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
 import { PhoneField } from "@/components/publico/phone-field";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
@@ -25,7 +29,7 @@ const field =
 const labelCls = "mb-1 block max-md:px-1 max-md:text-left text-sm font-medium text-pub-on-night";
 const errCls = "mt-1 max-md:px-1 max-md:text-left text-sm text-red-400";
 
-function HelpTip({ text }: { text: string }) {
+function HelpTip({ text, href, linkLabel }: { text: string; href?: string; linkLabel?: string }) {
   return (
     <span className="group relative inline-flex align-middle">
       <button
@@ -35,11 +39,19 @@ function HelpTip({ text }: { text: string }) {
       >
         <HelpCircle className="size-4" aria-hidden="true" />
       </button>
+      {/* pb-2 (no mb-2): el puente invisible deja pasar el mouse al enlace sin que se cierre el globo. */}
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-60 -translate-x-1/2 rounded-lg border border-pub-line-dark bg-pub-night-2 p-3 text-left text-xs font-normal leading-relaxed text-pub-on-night-dim opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+        className="invisible absolute bottom-full left-1/2 z-30 w-60 -translate-x-1/2 pb-2 opacity-0 transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
       >
-        {text}
+        <span className="block rounded-lg border border-pub-line-dark bg-pub-night-2 p-3 text-left text-xs font-normal leading-relaxed text-pub-on-night-dim shadow-xl">
+          {text}
+          {href && (
+            <a href={href} target="_blank" rel="noopener noreferrer" className="mt-2 block font-semibold text-pub-lime underline underline-offset-2">
+              {linkLabel ?? "Ver la guía"} →
+            </a>
+          )}
+        </span>
       </span>
     </span>
   );
@@ -71,6 +83,12 @@ export function AsociacionForm() {
   const [doc, setDoc] = useState<DjDocument | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
+  // Consentimiento informado subido (reemplaza a los datos del tratamiento) o carga manual.
+  const up = useUploadItems();
+  const [consent, setConsent] = useState<{ file: string; name: string } | null>(null);
+  const [consentError, setConsentError] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const [manualError, setManualError] = useState(false);
   const {
     register,
     handleSubmit,
@@ -95,14 +113,58 @@ export function AsociacionForm() {
     }
   }, [setValue]);
 
+  async function pickConsent(f: File | undefined) {
+    setConsentError(null);
+    setManualError(false);
+    up.clear();
+    setConsent(null);
+    if (!f) return;
+    if (!matchesAccept(f, PROOF_ACCEPT)) return void up.add(f, { status: "error", errorMessage: "Subí un PDF o una imagen (JPG, PNG, WebP)." });
+    if (f.size > PROOF_PICK_MAX_BYTES) return void up.add(f, { status: "error", errorMessage: "El archivo pesa demasiado. Elegí uno de menos de 30 MB." });
+    const id = up.add(f, { progress: 10 });
+    let toSend = f;
+    if (f.size > PROOF_MAX_BYTES) {
+      up.patch(id, { progress: 20, message: "Comprimiendo para que entre en el límite…" });
+      try {
+        toSend = (await compressForUpload(f, PROOF_MAX_BYTES, undefined, (x) => up.patch(id, { progress: 20 + Math.round(x * 30) }))).file;
+      } catch (e) {
+        return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
+      }
+    }
+    up.patch(id, { progress: 60, message: "Subiendo…" });
+    const fd = new FormData();
+    fd.set("file", toSend);
+    try {
+      const r = await uploadConsentimiento(fd);
+      if (r.ok) {
+        up.patch(id, { status: "completed", progress: 100, message: undefined });
+        setConsent(r.doc);
+      } else {
+        up.patch(id, { status: "error", errorMessage: r.error === "demasiados_intentos" ? "Hiciste demasiados intentos. Esperá un rato y probá de nuevo." : r.error === "tipo_no_permitido" ? "Ese archivo no es válido. Subí un PDF o una imagen." : "No pudimos subir el documento. Probá de nuevo." });
+      }
+    } catch {
+      up.patch(id, { status: "error", errorMessage: "No pudimos subir el documento. Probá de nuevo." });
+    }
+  }
+
   // Paso 1 -> 2: arma la declaración jurada con los datos cargados y abre la hoja para firmar.
   async function onContinue(values: FormOut) {
     setServerError(null);
     setSignError(null);
+    setManualError(false);
+    if (up.items.some((i) => i.status === "uploading")) return setConsentError("Esperá a que termine de subir el documento.");
+    const withDoc = { ...values, consentimiento_doc: consent };
+    if (missingManualTreatment(withDoc)) {
+      setManual(true);
+      setManualError(true);
+      setConsentError("Subí tu consentimiento informado o cargá los datos de tu tratamiento a mano.");
+      return;
+    }
+    setConsentError(null);
     try {
-      const res = await previewDeclaracion(values);
+      const res = await previewDeclaracion(withDoc);
       if (res.ok) {
-        setDatos(values);
+        setDatos(withDoc);
         setDoc(res.doc);
       } else {
         setServerError(leadErrorMessage(res.error));
@@ -224,11 +286,14 @@ export function AsociacionForm() {
               <div>
                 <label htmlFor="as-codigo" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
                   Código de vinculación
-                  <HelpTip text="Son 13 caracteres (letras y números), p.ej. geQaSJR596596. Lo encontrás en tu constancia o perfil del REPROCANN, junto a los datos de tu vinculación." />
+                  <HelpTip text="Son 13 caracteres (letras y números), p.ej. geQaSJR596596. Lo encontrás en tu constancia o perfil del REPROCANN, junto a los datos de tu vinculación." href="/guias/codigo-vinculacion" linkLabel="Guía paso a paso" />
                 </label>
                 <input id="as-codigo" maxLength={13} className={field}
                   aria-invalid={errors.codigo_vinculacion ? true : undefined} {...register("codigo_vinculacion")} />
                 {errors.codigo_vinculacion && <p className={errCls}>{errors.codigo_vinculacion.message}</p>}
+                <a href="/guias/codigo-vinculacion" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 max-md:px-1 text-sm font-medium text-pub-lime underline underline-offset-2">
+                  ¿Cómo obtengo mi código? Ver la guía paso a paso
+                </a>
               </div>
             </div>
           </fieldset>
@@ -263,28 +328,57 @@ export function AsociacionForm() {
         <Item>
           <fieldset className="rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="as-medico" className={labelCls}>Médico tratante</label>
-                <input id="as-medico" className={field}
-                  aria-invalid={errors.medico_tratante ? true : undefined} {...register("medico_tratante")} />
-                {errors.medico_tratante && <p className={errCls}>{errors.medico_tratante.message}</p>}
-              </div>
-              <div>
-                <label htmlFor="as-matricula" className={labelCls}>Matrícula del médico</label>
-                <input id="as-matricula" className={field}
-                  aria-invalid={errors.medico_matricula ? true : undefined} {...register("medico_matricula")} />
-                {errors.medico_matricula && <p className={errCls}>{errors.medico_matricula.message}</p>}
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor="as-diagnostico" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
-                  Diagnóstico
-                  <HelpTip text="El diagnóstico que fundamenta tu tratamiento, tal como figura en tu historia clínica o receta. Solo lo ve el personal de la asociación." />
-                </label>
-                <textarea id="as-diagnostico" rows={3} maxLength={600} className={field}
-                  aria-invalid={errors.diagnostico ? true : undefined} {...register("diagnostico")} />
-                {errors.diagnostico && <p className={errCls}>{errors.diagnostico.message}</p>}
-              </div>
+            <div className="space-y-4">
+              <p className="max-md:text-center text-sm leading-relaxed text-pub-on-night-dim">
+                Subí tu <strong className="text-pub-on-night">Consentimiento Informado</strong>: el documento firmado por tu médico tratante, que ya tenés si tenés REPROCANN.
+                De ahí tomamos tu médico, su matrícula y tu diagnóstico.
+              </p>
+              <FileUploadCard
+                compact
+                tone="dark"
+                ariaLabel="Adjuntar el consentimiento informado"
+                dropLabel="Elegí tu consentimiento informado o arrastralo acá."
+                hint="PDF, JPG, PNG o WebP. Si pesa mucho, se comprime solo."
+                accept={PROOF_ACCEPT}
+                files={up.items}
+                onFilesChange={(fs) => void pickConsent(fs[0])}
+                onFileRemove={() => {
+                  up.clear();
+                  setConsent(null);
+                }}
+              />
+              {consentError && <p role="alert" className={errCls}>{consentError}</p>}
+              {!consent && !manual && (
+                <button type="button" onClick={() => setManual(true)} className="text-sm font-medium text-pub-lime underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
+                  No lo tengo a mano: cargar los datos a mano
+                </button>
+              )}
+              {!consent && manual && (
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="as-medico" className={labelCls}>Médico tratante</label>
+                    <input id="as-medico" className={field}
+                      aria-invalid={errors.medico_tratante || manualError ? true : undefined} {...register("medico_tratante")} />
+                    {errors.medico_tratante && <p className={errCls}>{errors.medico_tratante.message}</p>}
+                  </div>
+                  <div>
+                    <label htmlFor="as-matricula" className={labelCls}>Matrícula del médico</label>
+                    <input id="as-matricula" className={field}
+                      aria-invalid={errors.medico_matricula || manualError ? true : undefined} {...register("medico_matricula")} />
+                    {errors.medico_matricula && <p className={errCls}>{errors.medico_matricula.message}</p>}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label htmlFor="as-diagnostico" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
+                      Diagnóstico
+                      <HelpTip text="El diagnóstico que fundamenta tu tratamiento, tal como figura en tu historia clínica o receta. Solo lo ve el personal de la asociación." />
+                    </label>
+                    <textarea id="as-diagnostico" rows={3} maxLength={600} className={field}
+                      aria-invalid={errors.diagnostico || manualError ? true : undefined} {...register("diagnostico")} />
+                    {errors.diagnostico && <p className={errCls}>{errors.diagnostico.message}</p>}
+                  </div>
+                  {manualError && <p role="alert" className={`${errCls} sm:col-span-2`}>Completá médico, matrícula y diagnóstico, o subí tu consentimiento informado.</p>}
+                </div>
+              )}
             </div>
           </fieldset>
         </Item>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asociacionDatosSchema, asociacionSchema, asociacionWebDatosSchema } from "./schemas";
+import { asociacionDatosSchema, asociacionSchema, asociacionWebDatosSchema, missingManualTreatment } from "./schemas";
 
 const base = {
   nombre: "Ana",
@@ -47,10 +47,18 @@ describe("médico y matrícula", () => {
     expect(res.success).toBe(true);
     expect(res.success && res.data.medico_tratante).toBe("");
   });
-  it.each(["medico_tratante", "medico_matricula"] as const)("el formulario web sigue exigiendo %s", (campo) => {
+  it.each(["medico_tratante", "medico_matricula", "diagnostico"] as const)("sin consentimiento adjunto se piden los datos a mano (%s)", (campo) => {
     const web = { ...base, telefono: "+5491122334455" };
-    expect(asociacionWebDatosSchema.safeParse(web).success).toBe(true); // con todo, el control es válido
-    expect(asociacionWebDatosSchema.safeParse({ ...web, [campo]: "   " }).success).toBe(false);
+    const ok = asociacionWebDatosSchema.parse(web);
+    expect(missingManualTreatment(ok)).toBe(false); // con todo, el control es válido
+    const sin = asociacionWebDatosSchema.parse({ ...web, [campo]: "   " });
+    expect(missingManualTreatment(sin)).toBe(true);
+  });
+  it("con el consentimiento adjunto no hace falta tipear el tratamiento", () => {
+    const web = { ...base, telefono: "+5491122334455", medico_tratante: "", medico_matricula: "", diagnostico: "", consentimiento_doc: { file: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f.pdf", name: "consentimiento.pdf" } };
+    const res = asociacionWebDatosSchema.safeParse(web);
+    expect(res.success && missingManualTreatment(res.data)).toBe(false);
+    expect(asociacionWebDatosSchema.safeParse({ ...web, consentimiento_doc: { file: "../../x.pdf", name: "x" } }).success).toBe(false);
   });
 });
 

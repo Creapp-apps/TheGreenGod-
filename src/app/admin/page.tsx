@@ -12,10 +12,27 @@ import { getPipeline } from "@/lib/admin/pipeline";
 import { PatientPipeline } from "@/components/admin/patient-pipeline";
 import { LiveRefresh } from "@/components/admin/live-refresh";
 import { countOverdueCards, listSignedCards } from "./incorporacion/actions";
+import { getTenantDb } from "@/lib/tenant/db";
+import { listControlsDue } from "@/lib/clinica/control-alerts";
+import { CONTROL_ALERT_DAYS } from "@/lib/clinica/logic";
+import { todayInTz } from "@/lib/expedientes/dates";
 
 export const dynamic = "force-dynamic";
 
 const CHANNEL_ICON = { instagram: AtSign, messenger: MessageSquare, whatsapp: MessageCircle } as const;
+
+/** Seguimiento clínico del Panorama. Mejor esfuerzo: si algo falla, el Panorama sigue sin esos avisos. */
+async function loadFollowUps(tenantId: string | undefined, tz: string) {
+  if (!tenantId) return { controls: [], waitingTerms: 0 };
+  try {
+    const tdb = getTenantDb(tenantId);
+    const controls = await listControlsDue(tdb, todayInTz(new Date(), tz), CONTROL_ALERT_DAYS, { includeOverdue: true });
+    const waitingTerms = (await tdb.from("reprocann_cases").select("id", { count: "exact", head: true }).eq("status", "consentimiento")).count ?? 0;
+    return { controls, waitingTerms };
+  } catch {
+    return { controls: [], waitingTerms: 0 };
+  }
+}
 
 function Badge({ n }: { n: number }) {
   if (n <= 0) return null;
@@ -81,6 +98,8 @@ export default async function PanoramaPage() {
   // Incorporaciones: va por el cliente de la ONG (member_onboarding no se lee con la sesión). Los roles del Panorama pueden editar socios.
   const overdueOnboarding = await countOverdueCards();
   const signed = await listSignedCards();
+  // Controles clínicos por renovar (≤10 días o ya vencidos) y trámites REPROCANN detenidos hasta que la persona acepte los términos.
+  const { controls, waitingTerms } = await loadFollowUps(profile?.tenantId, tz);
   // El email de Auth es un alias interno: se saluda con el email de ingreso real; si no hay, sin email.
   const email = profile ? await loginEmailOf(profile.tenantId, profile.id) : null;
 
@@ -126,6 +145,30 @@ export default async function PanoramaPage() {
           </span>
           <span className="text-sm font-medium text-red-800">Cargar →</span>
         </Link>
+      ) : null}
+
+      {waitingTerms > 0 ? (
+        <Link href="/admin/expedientes" className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 transition hover:border-amber-300 hover:bg-amber-100/60">
+          <AlertTriangle className="size-5 shrink-0 text-amber-600" />
+          <span className="min-w-0 flex-1 text-sm font-semibold text-amber-900">
+            {waitingTerms === 1 ? "1 trámite espera que la persona acepte los términos en REPROCANN" : `${waitingTerms} trámites esperan que la persona acepte los términos en REPROCANN`}
+          </span>
+          <span className="text-sm font-medium text-amber-900">Ver trámites →</span>
+        </Link>
+      ) : null}
+
+      {controls.length > 0 ? (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3" aria-label="Controles por renovar">
+          <h2 className="text-sm font-semibold text-amber-900">Controles por renovar ({controls.length})</h2>
+          <ul className="mt-1 space-y-0.5 text-sm text-amber-900">
+            {controls.slice(0, 6).map((c) => (
+              <li key={c.key}>
+                El control de <strong>{c.name}</strong> necesita renovarse · {c.daysLeft < 0 ? `venció hace ${-c.daysLeft} d` : c.daysLeft === 0 ? "vence hoy" : `vence en ${c.daysLeft} d`} ({c.date.split("-").reverse().join("/")})
+              </li>
+            ))}
+          </ul>
+          {controls.length > 6 ? <p className="mt-1 text-xs text-amber-800">y {controls.length - 6} más</p> : null}
+        </section>
       ) : null}
 
       {signed.length > 0 ? (

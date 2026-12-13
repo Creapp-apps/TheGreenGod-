@@ -37,6 +37,8 @@ export const SECTIONS: Section[] = [
       { id: "whatsapp", label: "WhatsApp", help: "El número donde te contactamos. Código de área sin 0 y número sin 15.", kind: "phone", required: true },
       { id: "sexo", label: "Sexo", help: "Como figura en el DNI.", kind: "radio", required: true, options: ["Femenino", "Masculino"], other: true, max: 40 },
       { id: "nacimiento", label: "Fecha de nacimiento", kind: "date", required: true },
+      { id: "email", label: "Correo electrónico", help: "Que esté activo: puede llegarte información por acá.", kind: "email", required: true, max: 120, autoComplete: "email" },
+      { id: "obraSocial", label: "Obra social o prepaga", help: "Si no tenés, escribí «sin cobertura».", kind: "text", required: true, max: 80 },
     ],
   },
   {
@@ -49,16 +51,6 @@ export const SECTIONS: Section[] = [
       { id: "localidad", label: "Localidad", kind: "text", required: true, max: 80, autoComplete: "address-level2" },
       { id: "provincia", label: "Provincia", kind: "text", required: true, max: 80, autoComplete: "address-level1" },
       { id: "domicilioCultivo", label: "Domicilio de cultivo", help: "Solo si es distinto del domicilio real. Escribí calle, número, código postal y localidad. Si te cultivan en un club, es la dirección del club.", kind: "text", required: false, max: 200 },
-    ],
-  },
-  {
-    id: "contacto",
-    title: "Contacto y cobertura",
-    intro: "Que estén activos: puede llegarte información por acá.",
-    fields: [
-      { id: "email", label: "Correo electrónico", kind: "email", required: true, max: 120, autoComplete: "email" },
-      { id: "telefonoAdicional", label: "Teléfono de contacto adicional", help: "No es obligatorio. Con código de área, solo números.", kind: "tel", required: false, autoComplete: "tel" },
-      { id: "obraSocial", label: "Obra social o prepaga", help: "Si no tenés, escribí «sin cobertura».", kind: "text", required: true, max: 80 },
     ],
   },
   {

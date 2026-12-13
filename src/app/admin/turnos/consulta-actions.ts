@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 import { getTenantDb } from "@/lib/tenant/db";
 import { requireAnyPermission } from "@/lib/auth/roles";
 import { allowsDoctor, scopeDoctorId } from "@/lib/auth/scope";
-import { parseConsultation } from "@/lib/turnos/consultation";
+import { parseConsultation, type Consultation } from "@/lib/turnos/consultation";
+import { controlDateFromChoice } from "@/lib/clinica/logic";
+import { getClubTz } from "@/lib/time/zone";
+import { todayInTz } from "@/lib/expedientes/dates";
 import { importConsultationToAdmission } from "@/lib/turnos/import-consultation";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,7 +34,12 @@ export async function saveConsultation(appointmentId: string, values: unknown, f
   const consultation = parseConsultation(values, finish === true);
   if (!consultation) return { ok: false, error: "datos_invalidos" };
 
-  const patch: Record<string, unknown> = { consultation };
+  const withControl: Consultation = { ...consultation };
+  if (finish) {
+    const on = controlDateFromChoice(consultation.values.proximoControl, todayInTz(new Date(), await getClubTz(db)));
+    if (on) withControl.controlOn = on;
+  }
+  const patch: Record<string, unknown> = { consultation: withControl };
   if (finish && appt.status === "confirmado") patch.status = "atendido";
   const { error } = await db.from("appointments").update(patch as never).eq("id", appointmentId);
   if (error) return { ok: false, error: error.code === "42703" ? "migracion_pendiente" : "error" };

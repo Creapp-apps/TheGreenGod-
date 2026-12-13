@@ -47,3 +47,19 @@ describe("patientContactIds", () => {
     expect([...(await patientContactIds(db as never, "d1"))].sort()).toEqual(["c1", "c2", "c3"]);
   });
 });
+
+describe("patientContactIds: pacientes trasladados", () => {
+  test("el médico que delegó al paciente ya no lo ve, aunque tenga turnos con él", async () => {
+    const tables: Record<string, unknown[]> = {
+      appointments: [{ contact_id: "c1" }, { contact_id: "c2" }],
+      reprocann_cases: [],
+      members: [{ contact_id: "c1", delegated_doctor_ids: ["d1"] }, { contact_id: "c2", delegated_doctor_ids: ["d9"] }],
+    };
+    const q = (t: string) => {
+      const p = Promise.resolve({ data: tables[t], error: null });
+      return Object.assign(p, { eq: () => p });
+    };
+    const db = { from: (t: string) => ({ select: () => q(t) }) };
+    expect([...(await patientContactIds(db as never, "d1"))]).toEqual(["c2"]);
+  });
+});

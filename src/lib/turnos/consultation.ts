@@ -20,19 +20,12 @@ export type ConsultStep = { id: string; title: string; intro: string; fields: Co
 export const CONSULT_STEPS: ConsultStep[] = [
   {
     id: "motivo",
-    title: "Motivo de consulta",
-    intro: "Qué trae a la persona y desde cuándo.",
+    title: "Motivo y diagnóstico",
+    intro: "Qué trae a la persona, qué indica la historia clínica y desde cuándo.",
     fields: [
       { id: "motivo", label: "Motivo de consulta", help: "Con las palabras de la persona, lo más fiel posible.", kind: "textarea", required: true, max: 2000 },
-      { id: "evolucion", label: "Tiempo de evolución", help: "Desde cuándo tiene estos síntomas.", kind: "text", max: 200, placeholder: "Ej: hace 3 años" },
-    ],
-  },
-  {
-    id: "diagnostico",
-    title: "Diagnóstico y antecedentes",
-    intro: "Lo que indica la historia clínica y lo que cuenta la persona.",
-    fields: [
       { id: "diagnostico", label: "Diagnóstico", kind: "textarea", required: true, max: 4000 },
+      { id: "evolucion", label: "Tiempo de evolución", help: "Desde cuándo tiene estos síntomas.", kind: "text", max: 200, placeholder: "Ej: hace 3 años" },
       { id: "antecedentes", label: "Antecedentes relevantes", help: "Personales, familiares, cirugías, alergias.", kind: "textarea", max: 4000 },
     ],
   },
@@ -43,25 +36,17 @@ export const CONSULT_STEPS: ConsultStep[] = [
     fields: [
       { id: "medicacion", label: "Medicación actual", help: "Fármaco, dosis y frecuencia.", kind: "textarea", max: 4000 },
       { id: "tratamientosPrevios", label: "Tratamientos previos y resultado", kind: "textarea", max: 4000 },
-      { id: "cannabis", label: "Experiencia con cannabis", kind: "choice", options: ["Nunca consumió", "Consumió alguna vez", "Consume actualmente"] },
-    ],
-  },
-  {
-    id: "dolor",
-    title: "Dolor y calidad de vida",
-    intro: "Línea base para medir la evolución en los próximos controles.",
-    fields: [
-      { id: "dolorPromedio", label: "Dolor promedio (0 = sin dolor, 10 = el peor)", kind: "scale10" },
-      { id: "dolorPeor", label: "Peor dolor reciente", kind: "scale10" },
-      { id: "calidadVida", label: "Calidad de vida percibida (0 a 100)", help: "100 es la mejor calidad de vida.", kind: "scale100" },
+      { id: "cannabis", label: "Experiencia con cannabis", help: "Si consumió, cuándo, cómo y con qué resultado.", kind: "textarea", max: 2000 },
     ],
   },
   {
     id: "plan",
-    title: "Evaluación y plan",
-    intro: "Impresión de la médica y qué se indica.",
+    title: "Indicaciones y plan",
+    intro: "Qué se indica y cuándo se controla.",
     fields: [
-      { id: "evaluacion", label: "Evaluación", kind: "textarea", required: true, max: 4000 },
+      { id: "sintomas", label: "Síntomas", kind: "textarea", max: 4000 },
+      { id: "productoIndicado", label: "Producto indicado", kind: "textarea", max: 4000 },
+      { id: "justificacionEsquema", label: "Justificación del esquema", kind: "textarea", max: 4000 },
       { id: "indicaciones", label: "Indicaciones y plan de tratamiento", kind: "textarea", required: true, max: 4000 },
       { id: "proximoControl", label: "Próximo control", kind: "choice", options: ["En 1 mes", "En 3 meses", "En 6 meses", "En 12 meses"] },
     ],
@@ -71,7 +56,6 @@ export const CONSULT_STEPS: ConsultStep[] = [
     title: "Cierre",
     intro: "Últimos datos antes de terminar la consulta.",
     fields: [
-      { id: "reprocann", label: "¿Corresponde iniciar el trámite REPROCANN?", kind: "choice", required: true, options: ["Sí", "No", "A evaluar"] },
       { id: "observaciones", label: "Observaciones", kind: "textarea", max: 4000 },
     ],
   },
@@ -79,7 +63,8 @@ export const CONSULT_STEPS: ConsultStep[] = [
 
 export const CONSULT_FIELDS: ConsultField[] = CONSULT_STEPS.flatMap((s) => s.fields);
 export type ConsultValues = Record<string, string>;
-export type Consultation = { v: 1; values: ConsultValues; at: string; done: boolean };
+/** `controlOn`: fecha (YYYY-MM-DD) del próximo control, calculada al finalizar la consulta; de ahí sale el aviso de renovación. */
+export type Consultation = { v: 1; values: ConsultValues; at: string; done: boolean; controlOn?: string };
 
 export function cleanConsultValue(f: ConsultField, raw: unknown): string {
   const s = typeof raw === "string" ? raw.replace(/\r\n/g, "\n").trim() : "";
@@ -125,10 +110,11 @@ export function consultationToAdmission(c: Consultation) {
     v.antecedentes ? `Antecedentes: ${v.antecedentes}` : null,
     v.tratamientosPrevios ? `Tratamientos previos: ${v.tratamientosPrevios}` : null,
     v.cannabis ? `Cannabis: ${v.cannabis}` : null,
-    v.evaluacion ? `Evaluación: ${v.evaluacion}` : null,
+    v.sintomas ? `Síntomas: ${v.sintomas}` : null,
+    v.productoIndicado ? `Producto indicado: ${v.productoIndicado}` : null,
+    v.justificacionEsquema ? `Justificación del esquema: ${v.justificacionEsquema}` : null,
     v.indicaciones ? `Indicaciones: ${v.indicaciones}` : null,
     v.proximoControl ? `Próximo control: ${v.proximoControl}` : null,
-    v.reprocann ? `Trámite REPROCANN: ${v.reprocann}` : null,
     v.observaciones ? `Observaciones: ${v.observaciones}` : null,
   ];
   return {

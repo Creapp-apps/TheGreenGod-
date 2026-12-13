@@ -8,7 +8,7 @@ import { createDocument, type ClinicalFile, type ClinicalDocument } from "@/app/
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { Select } from "@/components/admin/ui/select";
 import { BODY_VARS, renderBody } from "@/lib/clinica/logic";
-import { clinicaError, fmtDay, ghostBtn, inputCls, labelCls, primaryBtn } from "./messages";
+import { clinicaError, fmtDateTime, fmtDay, ghostBtn, inputCls, labelCls, primaryBtn } from "./messages";
 
 const KIND_LABEL: Record<ClinicalDocument["kind"], string> = { receta: "Receta", certificado: "Certificado", indicaciones: "Indicaciones" };
 
@@ -130,6 +130,7 @@ export function DocumentsTab({ memberId, file, vars }: { memberId: string; file:
                 <p className="text-xs text-neutral-500">
                   {KIND_LABEL[d.kind]} · {fmtDay(d.issued_on)}
                   {d.doctor_name && ` · ${d.doctor_name}`}
+                  {` · escrito el ${fmtDateTime(d.created_at)}`}
                 </p>
               </div>
               <a href={`/admin/clinica/documentos/${d.id}/pdf`} target="_blank" rel="noopener noreferrer" className={ghostBtn}>

@@ -1,8 +1,10 @@
 "use server";
 
+import { listControlsDue } from "@/lib/clinica/control-alerts";
 import { revalidatePath } from "next/cache";
 import { canProfile, requireAnyPermission, requirePermission, type Profile } from "@/lib/auth/roles";
 import { patientContactIds } from "@/lib/auth/patients";
+import { asTransferLog, type TransferEntry } from "@/lib/clinica/transfer";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { getClubTz } from "@/lib/time/zone";
@@ -11,6 +13,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_TYPES,
   cleanTemplateData,
+  EXPIRING_DAYS,
   followUpDate,
   followUpStatus,
   improvementPercent,
@@ -114,6 +117,8 @@ export type ClinicalFile = {
   admission: Admission | null;
   /** Hay una ficha de turno (historia clínica web) todavía sin volcar a la admisión. */
   intakePending: boolean;
+  /** Traslados del paciente entre médicos (los ve el médico que lo recibe). */
+  transfers: TransferEntry[];
   evolutions: Evolution[];
   documents: ClinicalDocument[];
   templates: ClinicalTemplate[];
@@ -134,6 +139,9 @@ export async function getClinicalFile(memberId: string): Promise<ClinicalFile | 
     c.profile.doctor_id ? c.db.from("doctors").select("signature_path").eq("id", c.profile.doctor_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const names = new Map(((doctors.data ?? []) as { id: string; full_name: string }[]).map((d) => [d.id, d.full_name]));
+  // Sin la migración 0079 la columna no existe: la consulta falla y simplemente no hay traslados que mostrar.
+  const { data: tlogRow } = await c.db.from("members").select("transfer_log").eq("id", memberId).maybeSingle();
+  const tlog = (tlogRow as { transfer_log?: unknown } | null)?.transfer_log;
   const templates = ((tpls.data ?? []) as unknown as ClinicalTemplate[]).map((t) => ({ ...t, fields: (t.fields ?? []) as TemplateField[] }));
   const { aiConfigured } = await import("@/lib/clinica/audio-ai");
   return {
@@ -142,6 +150,7 @@ export async function getClinicalFile(memberId: string): Promise<ClinicalFile | 
     hasSignature: !!(me.data as { signature_path: string | null } | null)?.signature_path,
     admission: (adm.data as Admission | null) ?? null,
     intakePending: c.canWrite && !(adm.data as Admission | null)?.notes?.includes(INTAKE_MARK) && !!(await latestIntake(c.db, member.contact_id)),
+    transfers: asTransferLog(tlog),
     evolutions: ((evo.data ?? []) as Record<string, unknown>[]).map((e) => ({
       id: e.id as string,
       doctor_id: (e.doctor_id as string | null) ?? null,
@@ -502,6 +511,12 @@ export async function getPanelData(): Promise<PanelData> {
     const item = { member_id: e.member_id, name: nameOf.get(e.member_id) ?? "", date: e.next_follow_up_on ?? "" };
     if (st === "vencido") overdue.push(item);
     else if (st === "por_vencer") expiring.push(item);
+  }
+  // Socios sin evoluciones cuyo próximo control salió de la consulta inicial.
+  const have = new Set([...overdue, ...expiring].map((i) => i.member_id));
+  for (const d of await listControlsDue(c.db, today, EXPIRING_DAYS, { includeOverdue: true }).catch(() => [])) {
+    if (!d.key.startsWith("c:") || !d.memberId || d.doctorId !== c.profile.doctor_id || have.has(d.memberId)) continue;
+    (d.daysLeft < 0 ? overdue : expiring).push({ member_id: d.memberId, name: nameOf.get(d.memberId) ?? d.name, date: d.date });
   }
   const byDate = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date);
   return {

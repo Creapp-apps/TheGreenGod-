@@ -4,7 +4,7 @@ import { requestTenantDb } from "@/lib/tenant/request-db";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
-import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
+import { asociacionWebDatosSchema, asociacionWebSchema, missingManualTreatment, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
 import { BOT_FAQ_KEY, parseBotFaq } from "@/lib/bot/faq-config";
@@ -110,7 +110,7 @@ export async function previewDeclaracion(
   input: unknown,
 ): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: string }> {
   const parsed = asociacionWebDatosSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success || missingManualTreatment(parsed.data)) return { ok: false, error: "datos_invalidos" };
   const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(await requestTenantDb()), new Date());
   if (!built.ok) {
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
@@ -126,7 +126,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = asociacionWebSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success || missingManualTreatment(parsed.data)) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
 
   const ident = (v.telefono || v.email || "").toLowerCase();
@@ -135,6 +135,12 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   }
 
   const db = await requestTenantDb();
+  // El archivo lo subió este mismo flujo: se confirma que existe en la carpeta de esta ONG antes de enlazarlo al trámite.
+  if (v.consentimiento_doc) {
+    if (!db.tenantId) return { ok: false, error: "error" };
+    const info = await getTenantStorage(db.tenantId).stat(PROOF_BUCKET, `${db.tenantId}/consentimientos/${v.consentimiento_doc.file}`).catch(() => null);
+    if (!info) return { ok: false, error: "datos_invalidos" };
+  }
   const res = await createAsociacionLead(db, v, v.firma, new Date());
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
   return { ok: res.ok, error: res.error };
@@ -177,6 +183,35 @@ export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; pr
   }
   const { check } = verdict;
   return { ok: true, proof: { file: name, name: cleanProofName(file instanceof File ? file.name : ""), check: { ...check, sig: hashId(proofSigText(tenantId, name, check.status)) } } };
+}
+
+/**
+ * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Guarda el consentimiento informado que sube la persona
+ * en el formulario de asociación. Endpoint público: el tipo sale de los bytes, el nombre lo genera el servidor, hay topes por IP y por ONG.
+ */
+export async function uploadConsentimiento(form: FormData): Promise<{ ok: true; doc: { file: string; name: string } } | { ok: false; error: string }> {
+  const file = form.get("file");
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
+  if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = sniffProof(bytes);
+  if (!kind) return { ok: false, error: "tipo_no_permitido" };
+  if (kind.mime === "application/pdf" && pdfHasActiveContent(bytes)) return { ok: false, error: "tipo_no_permitido" };
+  if (await rateLimit("consent_doc", await clientIpHash(), null)) return { ok: false, error: "demasiados_intentos" };
+  const db = await requestTenantDb();
+  const tenantId = db.tenantId;
+  if (!tenantId) return { ok: false, error: "error" };
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "consent_doc").gte("created_at", since);
+  if ((count ?? 0) > PROOF_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
+  const name = `${crypto.randomUUID()}.${kind.ext}`;
+  try {
+    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `consentimientos/${name}`, new Blob([bytes as BlobPart], { type: kind.mime }), { contentType: kind.mime, upsert: false });
+  } catch (e) {
+    console.error("[asociacion] uploadConsentimiento falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error_subir" };
+  }
+  return { ok: true, doc: { file: name, name: cleanProofName(file instanceof File ? file.name : "") } };
 }
 
 const isUuidStr = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);

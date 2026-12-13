@@ -8,6 +8,7 @@ import { MemberActions } from "@/components/admin/socios/member-actions";
 import { CaseStatusBadge } from "@/components/admin/expedientes/cases-table";
 import type { CaseStatus } from "@/lib/expedientes/types";
 import type { MemberStatus } from "@/lib/socios/types";
+import { RowCheck, TransferBar, TransferProvider } from "@/components/admin/socios/transfer-selection";
 
 const STATUS_BADGE: Record<MemberStatus, { label: string; className: string }> = {
   activo: { label: "Activo", className: "bg-green-100 text-green-700" },
@@ -52,7 +53,10 @@ export function MembersTable({
   cases = {},
   canEdit = true,
   canDelete = true,
+  transfer,
 }: {
+  /** Solo Presidencia y Administración: con esto aparecen las casillas y la barra de traslado de pacientes. */
+  transfer?: { doctors: { id: string; full_name: string }[]; treating: Record<string, string | null> } | null;
   members: MemberRow[];
   cases?: Record<string, CaseInfo>;
   canEdit?: boolean;
@@ -66,7 +70,7 @@ export function MembersTable({
       </p>
     );
   }
-  return (
+  const list = (
     <ul className="space-y-3">
       {members.map((m) => {
         const c = cases[m.contact_id];
@@ -79,6 +83,7 @@ export function MembersTable({
               m.status !== "activo" && "bg-neutral-50/80",
             )}
           >
+            {transfer && <RowCheck id={m.id} name={`${m.first_name} ${m.last_name}`} />}
             <span className="grid size-12 shrink-0 place-items-center rounded-full bg-neutral-100 text-sm font-semibold text-neutral-700">
               {initialsOf(m.first_name, m.last_name)}
             </span>
@@ -93,7 +98,10 @@ export function MembersTable({
                 </Link>
                 {m.status !== "activo" && <StatusBadge status={m.status} />}
               </div>
-              <p className="text-sm text-neutral-500">DNI {m.dni}</p>
+              <p className="text-sm text-neutral-500">
+                DNI {m.dni}
+                {transfer && <> · {transfer.doctors.find((d) => d.id === transfer.treating[m.id])?.full_name ?? "Sin médico"}</>}
+              </p>
             </div>
             <div className="hidden min-w-0 items-center gap-4 text-sm text-neutral-600 md:flex">
               {m.phone && (
@@ -126,5 +134,14 @@ export function MembersTable({
         );
       })}
     </ul>
+  );
+  if (!transfer) return list;
+  return (
+    <TransferProvider doctors={transfer.doctors} treating={transfer.treating} visibleIds={members.map((m) => m.id)}>
+      <div className="space-y-3">
+        <TransferBar />
+        {list}
+      </div>
+    </TransferProvider>
   );
 }

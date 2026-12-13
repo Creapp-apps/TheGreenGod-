@@ -1,5 +1,9 @@
 "use server";
 
+import { hasLegajoData, type Legajo } from "@/lib/socios/legajo";
+import { CONSENT_FILE_RE } from "@/lib/publico/schemas";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { syncLegajo } from "@/lib/socios/legajo-sync";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
@@ -164,6 +168,9 @@ export async function convertLeadToMember(
     return { ok: false, error: memberErrorCode(memberError) };
   }
   const memberId = (member as { id: string }).id;
+  await attachLeadConsent(supabase, tenantId, leadId, memberId, userId);
+  const legajo = (memberData as { legajo?: Legajo }).legajo;
+  if (legajo && hasLegajoData(legajo)) await syncLegajo(supabase, tenantId, { memberId, contactId, userId }, legajo);
 
   // Sincronizar datos de contacto (best effort: el member ya existe).
   if (Object.keys(contactData).length) {
@@ -215,4 +222,28 @@ export async function getConvertPrefill(leadId: string): Promise<{
     contact_id: row.contact_id,
     dni: /DNI:\s*([\w.\-]+)/i.exec(row.notes ?? "")?.[1]?.replace(/\D/g, "") || null,
   };
+}
+
+/**
+ * El consentimiento informado que subió la persona pasa a los documentos del legajo del socio (tipo «consent_reprocann»).
+ * Se referencia el mismo archivo (no se copia). Mejor esfuerzo: nunca cambia el resultado de la conversión.
+ */
+async function attachLeadConsent(db: TenantDb, tenantId: string, leadId: string, memberId: string, userId: string): Promise<void> {
+  try {
+    const { data } = await db.from("leads").select("consentimiento_doc" as never).eq("id", leadId).maybeSingle();
+    const doc = (data as { consentimiento_doc?: { file?: unknown; name?: unknown } | null } | null)?.consentimiento_doc;
+    if (!doc || typeof doc.file !== "string" || !CONSENT_FILE_RE.test(doc.file)) return;
+    const ext = doc.file.split(".").pop() ?? "pdf";
+    const mime = ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+    const path = `${tenantId}/consentimientos/${doc.file}`;
+    const info = await getTenantStorage(tenantId).stat("org-documents", path).catch(() => null);
+    if (!info) return;
+    const name = typeof doc.name === "string" && doc.name ? doc.name : `Consentimiento informado.${ext}`;
+    const entry = { id: crypto.randomUUID(), name, path, mime, size: info.size, by: userId, at: new Date().toISOString(), kind: "consent_reprocann" };
+    const { data: cur } = await db.from("members").select("files").eq("id", memberId).maybeSingle();
+    const files = Array.isArray((cur as unknown as { files?: unknown } | null)?.files) ? ((cur as unknown as { files: unknown[] }).files) : [];
+    await db.from("members").update({ files: [...files, entry] } as never).eq("id", memberId);
+  } catch {
+    /* sin detalle */
+  }
 }

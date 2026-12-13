@@ -16,6 +16,7 @@ import {
   todayInTz,
 } from "@/lib/expedientes/dates";
 import { caseEventMessage } from "@/lib/expedientes/messages";
+import { sendTermsNotice } from "@/lib/expedientes/terms-notice";
 import type {
   CaseEvent,
   CaseEventRow,
@@ -129,14 +130,14 @@ export async function createCase(input: {
 /** Alcance sobre Expedientes: "all" (gestión), la ficha del médico (solo los suyos) o null. */
 async function casesScope() {
   const profile = await requireAnyPermission("expedientes.todos", "expedientes.propios");
-  return { scope: scopeDoctorId(profile, "expedientes"), db: getTenantDb(profile.tenantId) };
+  return { scope: scopeDoctorId(profile, "expedientes"), db: getTenantDb(profile.tenantId), tenantId: profile.tenantId };
 }
 
 export async function advanceCaseStatus(
   caseId: string,
   event: CaseEvent,
 ): Promise<{ ok: boolean; error?: string }> {
-  const { scope, db } = await casesScope();
+  const { scope, db, tenantId } = await casesScope();
   if (scope === null) return NOT_FOUND;
 
   const { data, error: selErr } = await db
@@ -189,9 +190,25 @@ export async function advanceCaseStatus(
   });
   if (error) return { ok: false, error: "error" };
 
+  // Etapa de consentimiento: la persona tiene que aceptar los términos en su cuenta de REPROCANN; se le avisa por mail y WhatsApp.
+  if (next === "consentimiento") await sendTermsNotice(db, tenantId, caseId, "inicial");
+
   revalidatePath("/admin/expedientes");
   revalidatePath(`/admin/expedientes/${caseId}`);
   return { ok: true };
+}
+
+/** Reenvía a mano el aviso de «aceptá los términos en REPROCANN» (solo con el trámite en consentimiento). */
+export async function resendTermsNotice(caseId: string): Promise<{ ok: boolean; email?: boolean; whatsapp?: boolean; error?: string }> {
+  const { scope, db, tenantId } = await casesScope();
+  if (scope === null) return NOT_FOUND;
+  const { data } = await db.from("reprocann_cases").select("status,doctor_id").eq("id", caseId).maybeSingle();
+  const row = data as { status: CaseStatus; doctor_id: string | null } | null;
+  if (!row || !allowsDoctor(scope, row.doctor_id ?? "")) return NOT_FOUND;
+  if (row.status !== "consentimiento") return { ok: false, error: "transicion_invalida" };
+  const r = await sendTermsNotice(db, tenantId, caseId, "manual");
+  revalidatePath(`/admin/expedientes/${caseId}`);
+  return r.email || r.whatsapp ? { ok: true, ...r } : { ok: false, error: "no_enviado" };
 }
 
 export async function updateCaseDetails(

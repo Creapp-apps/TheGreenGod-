@@ -30,7 +30,8 @@ export function PhoneField({
   describedBy?: string;
   tone?: keyof typeof BOX;
 }) {
-  const box = BOX[tone];
+  // Sin el relleno ancho de móvil (px-4): en una columna angosta dejaba el número aplastado e ilegible. El relleno va por campo.
+  const box = BOX[tone].replace("max-md:px-4 ", "").replace("px-3 ", "");
   const [area, setArea] = useState("");
   const [num, setNum] = useState("");
 
@@ -42,9 +43,9 @@ export function PhoneField({
   };
 
   return (
-    <div className="flex items-stretch gap-2" role="group" aria-label="Teléfono celular">
+    <div className="flex min-w-0 items-stretch gap-1.5" role="group" aria-label="Teléfono celular">
       <span
-        className={`${box} flex shrink-0 select-none items-center text-pub-muted`}
+        className={`${box} flex shrink-0 select-none items-center whitespace-nowrap px-3 text-pub-muted max-md:text-[15px]`}
         aria-label="Prefijo de Argentina, celular"
         title="Argentina, celular"
       >
@@ -62,7 +63,7 @@ export function PhoneField({
         aria-describedby={describedBy}
         value={area}
         onChange={(e) => update(digitsOnly(e.target.value).replace(/^0+/, "").slice(0, 4), num)}
-        className={`${box} w-20 text-center`}
+        className={`${box} w-[4.5rem] shrink-0 px-1 text-center`}
       />
       <input
         type="tel"
@@ -75,7 +76,7 @@ export function PhoneField({
         aria-describedby={describedBy}
         value={num}
         onChange={(e) => update(area, digitsOnly(e.target.value).slice(0, 8))}
-        className={`${box} min-w-0 flex-1`}
+        className={`${box} min-w-[6.5rem] flex-1 px-3`}
       />
     </div>
   );

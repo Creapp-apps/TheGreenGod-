@@ -21,6 +21,7 @@ vi.mock("@/lib/tenant/db", () => ({
     return fake.client();
   },
 }));
+vi.mock("@/lib/expedientes/terms-notice", () => ({ sendTermsNotice: vi.fn(async () => ({ email: false, whatsapp: false })) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/time/zone", () => ({ getClubTz: async () => "America/Argentina/Buenos_Aires" }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => fake.client() }));

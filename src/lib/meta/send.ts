@@ -89,6 +89,30 @@ export async function sendText(
   }, signal);
 }
 
+/**
+ * Plantilla de WhatsApp (aprobada en Meta): única forma de escribir a alguien fuera de la ventana de 24 h.
+ * Los parámetros van sin saltos de línea ni tabulaciones (Meta los rechaza).
+ */
+export async function sendWhatsAppTemplate(
+  creds: MetaCreds,
+  recipientExternalId: string,
+  template: { name: string; language: string; params: string[] },
+  signal?: AbortSignal,
+): Promise<SendResult> {
+  if (!creds.phoneNumberId) return { ok: false, error: "Falta el número de WhatsApp de la integración" };
+  const clean = (v: string) => v.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, 120) || "-";
+  return graph(creds, `${creds.phoneNumberId}/messages`, {
+    messaging_product: "whatsapp",
+    to: normalizeWaRecipient(recipientExternalId),
+    type: "template",
+    template: {
+      name: template.name,
+      language: { code: template.language },
+      ...(template.params.length ? { components: [{ type: "body", parameters: template.params.map((t) => ({ type: "text", text: clean(t) })) }] } : {}),
+    },
+  }, signal);
+}
+
 // Envía un mensaje estructurado. WhatsApp: interactivo, con reintento a texto
 // plano si Graph lo rechaza. Otros canales: texto plano.
 export async function sendMessage(

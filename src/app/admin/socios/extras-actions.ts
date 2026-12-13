@@ -8,6 +8,7 @@ import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { safeFileName } from "@/lib/org/documents";
 import { QuotaError, QUOTA_MESSAGES } from "@/lib/usage/quotas";
+import { isDocKind } from "@/lib/socios/legajo";
 import {
   MAX_MEMBER_FILES,
   MAX_NOTES,
@@ -99,7 +100,7 @@ const filePath = (tenantId: string, memberId: string, ext: string) => new RegExp
  * Paso 1 de la subida de un adjunto: valida y devuelve un permiso de subida directa a Storage. El archivo NO pasa por
  * la función (Vercel corta con 413 los pedidos de más de ~4,5 MB). PDF/JPG/PNG/WebP, hasta 10 MB.
  */
-export async function prepareMemberFileUpload(input: { member_id: string; mime: string; size: number }): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
+export async function prepareMemberFileUpload(input: { member_id: string; mime: string; size: number; kind?: string }): Promise<{ ok: true; path: string; token: string } | { ok: false; error: string }> {
   const c = await ctx();
   if (!c.canWrite) return { ok: false, error: "sin_permiso" };
   const ext = MEMBER_FILE_LIMITS.types[String(input?.mime ?? "")];
@@ -109,7 +110,10 @@ export async function prepareMemberFileUpload(input: { member_id: string; mime: 
   if (size > MEMBER_FILE_LIMITS.maxBytes) return { ok: false, error: "El archivo pesa más de 10 MB." };
   const row = await loadRow(c, String(input?.member_id ?? ""));
   if (!row) return { ok: false, error: "no_encontrado" };
-  if (parseFiles(row.files).length >= MAX_MEMBER_FILES) return { ok: false, error: `Ya hay ${MAX_MEMBER_FILES} archivos en esta ficha. Eliminá alguno para subir otro.` };
+  if (input?.kind !== undefined && !isDocKind(input.kind)) return { ok: false, error: "Documento inválido." };
+  // Un documento del legajo reemplaza al anterior del mismo tipo: no cuenta contra el tope.
+  const replaces = input?.kind ? parseFiles(row.files).some((f) => f.kind === input.kind) : false;
+  if (!replaces && parseFiles(row.files).length >= MAX_MEMBER_FILES) return { ok: false, error: `Ya hay ${MAX_MEMBER_FILES} archivos en esta ficha. Eliminá alguno para subir otro.` };
   try {
     const up = await getTenantStorage(c.profile.tenantId).createUploadUrl(BUCKET, `members/${row.id}/${crypto.randomUUID()}.${ext}`, size);
     return { ok: true, ...up };
@@ -121,7 +125,7 @@ export async function prepareMemberFileUpload(input: { member_id: string; mime: 
 }
 
 /** Paso 2: el navegador ya subió el archivo; se verifica que exista, su tamaño real, y se agrega a la ficha. */
-export async function confirmMemberFileUpload(input: { member_id: string; path: string; name: string; mime: string }): Promise<Result> {
+export async function confirmMemberFileUpload(input: { member_id: string; path: string; name: string; mime: string; kind?: string }): Promise<Result> {
   const c = await ctx();
   if (!c.canWrite) return { ok: false, error: "sin_permiso" };
   const memberId = String(input?.member_id ?? "");
@@ -139,12 +143,24 @@ export async function confirmMemberFileUpload(input: { member_id: string; path: 
     await storage.remove(BUCKET, [path]).catch(() => {});
     return { ok: false, error: "El archivo pesa más de 10 MB." };
   }
-  const entry: MemberFile = { id: crypto.randomUUID(), name: safeFileName(String(input?.name ?? "")), path, mime, size: info.size, by: c.profile.id, at: new Date().toISOString() };
-  const res = await mutate(c, memberId, "files", (cur) => (cur.length >= MAX_MEMBER_FILES ? null : [...cur, entry]));
+  if (input?.kind !== undefined && !isDocKind(input.kind)) {
+    await storage.remove(BUCKET, [path]).catch(() => {});
+    return { ok: false, error: "Documento inválido." };
+  }
+  const kind = input?.kind;
+  const entry: MemberFile = { id: crypto.randomUUID(), name: safeFileName(String(input?.name ?? "")), path, mime, size: info.size, by: c.profile.id, at: new Date().toISOString(), ...(kind ? { kind } : {}) };
+  const replaced: string[] = [];
+  const res = await mutate(c, memberId, "files", (cur) => {
+    replaced.length = 0;
+    const keep = kind ? cur.filter((f) => ((f as { kind?: unknown })?.kind === kind ? (replaced.push(String((f as { path?: unknown }).path)), false) : true)) : cur;
+    return keep.length >= MAX_MEMBER_FILES ? null : [...keep, entry];
+  });
   if (!res.ok) {
     await storage.remove(BUCKET, [path]).catch(() => {});
     return { ok: false, error: "No se pudo guardar el archivo." };
   }
+  // El documento anterior del mismo tipo ya no está en la ficha: se borra el objeto (getTenantStorage rechaza rutas ajenas).
+  if (replaced.length) await storage.remove(BUCKET, replaced).catch(() => {});
   return { ok: true };
 }
 

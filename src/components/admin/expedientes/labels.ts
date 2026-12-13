@@ -6,7 +6,7 @@ export const CASE_STATUS_LABEL: Record<CaseStatus, string> = {
   vinculacion: "Vinculación",
   consulta: "Consulta",
   cargado: "Cargado",
-  consentimiento: "Consentimiento",
+  consentimiento: "Esperando aceptación del paciente",
   en_evaluacion: "En evaluación",
   aprobado: "Aprobado",
   vencido: "Vencido",

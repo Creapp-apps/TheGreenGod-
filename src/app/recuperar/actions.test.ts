@@ -45,7 +45,7 @@ describe("requestPasswordReset (server action)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("mensaje fijo exacto", () => {
-    expect(RESET_SENT_MESSAGE).toBe("Si el email existe, te mandamos un enlace para restablecer tu contraseña.");
+    expect(RESET_SENT_MESSAGE).toBe("Si el email existe, te mandamos un enlace para restablecer tu contraseña. Si no lo ves en tu bandeja de entrada, revisá las carpetas SPAM o PROMOCIONES.");
   });
 
   it("email vacío: pide completarlo, sin pedido", async () => {

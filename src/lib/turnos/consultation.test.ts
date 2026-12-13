@@ -4,9 +4,7 @@ import { CONSULT_MARK, consultationToAdmission, parseConsultation } from "./cons
 const full = {
   motivo: "Dolor lumbar",
   diagnostico: "Lumbalgia crónica",
-  evaluacion: "Candidato",
   indicaciones: "Aceite 2 veces por día",
-  reprocann: "Sí",
 };
 
 describe("parseConsultation", () => {
@@ -19,12 +17,16 @@ describe("parseConsultation", () => {
     expect(parseConsultation({ motivo: "x" }, true)).toBeNull();
     expect(parseConsultation(full, true)?.done).toBe(true);
   });
-  it("escalas fuera de rango y opciones inválidas se descartan", () => {
-    const c = parseConsultation({ ...full, dolorPromedio: "11", calidadVida: "80", proximoControl: "nunca", cannabis: "Nunca consumió" }, true);
-    expect(c?.values.dolorPromedio).toBeUndefined();
-    expect(c?.values.calidadVida).toBe("80");
+  it("opciones inválidas se descartan y la experiencia con cannabis es texto libre", () => {
+    const c = parseConsultation({ ...full, proximoControl: "nunca", cannabis: "Probó aceite hace 2 años, sin efectos adversos" }, true);
     expect(c?.values.proximoControl).toBeUndefined();
-    expect(c?.values.cannabis).toBe("Nunca consumió");
+    expect(c?.values.cannabis).toBe("Probó aceite hace 2 años, sin efectos adversos");
+  });
+  it("no pide evaluación ni dolor/calidad de vida", () => {
+    const c = parseConsultation({ ...full, evaluacion: "x", dolorPromedio: "7", calidadVida: "40" }, true);
+    expect(c?.values).not.toHaveProperty("evaluacion");
+    expect(c?.values).not.toHaveProperty("dolorPromedio");
+    expect(c?.values).not.toHaveProperty("calidadVida");
   });
   it("rechaza lo que no es un objeto", () => {
     expect(parseConsultation("x", false)).toBeNull();
@@ -34,9 +36,9 @@ describe("parseConsultation", () => {
 
 describe("consultationToAdmission", () => {
   it("mapea columnas de la admisión y deja el resto en las notas con marca", () => {
-    const c = parseConsultation({ ...full, dolorPromedio: "7", dolorPeor: "9", calidadVida: "40", medicacion: "Ibuprofeno" }, true)!;
+    const c = parseConsultation({ ...full, medicacion: "Ibuprofeno" }, true)!;
     const a = consultationToAdmission(c);
-    expect(a).toMatchObject({ diagnosis: "Lumbalgia crónica", medications: "Ibuprofeno", baseline_pain_avg: 7, baseline_pain_worst: 9, baseline_qol: 40 });
+    expect(a).toMatchObject({ diagnosis: "Lumbalgia crónica", medications: "Ibuprofeno", baseline_pain_avg: null, baseline_pain_worst: null, baseline_qol: null });
     expect(a.notes).toContain(CONSULT_MARK);
     expect(a.notes).toContain("Motivo: Dolor lumbar");
   });

@@ -16,7 +16,7 @@ import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { followUpStatus, type FollowUpStatus } from "@/lib/clinica/logic";
 import { cn } from "@/lib/utils";
 import { EvolutionDialog } from "./evolution-dialog";
-import { clinicaError, fmtDay, ghostBtn, inputCls, labelCls, primaryBtn } from "./messages";
+import { clinicaError, fmtDateTime, fmtDay, ghostBtn, inputCls, labelCls, primaryBtn } from "./messages";
 
 const FOLLOW_TONE: Record<FollowUpStatus, string> = {
   vencido: "bg-red-100 text-red-700",
@@ -152,6 +152,7 @@ function EvolutionCard({ e, file, today, onEdit }: { e: Evolution; file: Clinica
           <p className="text-xs text-neutral-500">
             {fmtDay(e.evolved_on)}
             {e.doctor_name && ` · ${e.doctor_name}`}
+            {` · escrito el ${fmtDateTime(e.created_at)}`}
           </p>
           <h3 className="font-semibold">{e.title}</h3>
         </div>
@@ -268,6 +269,20 @@ export function ClinicalTab({ memberId, file, today }: { memberId: string; file:
 
   return (
     <div className="space-y-6">
+      {file.transfers.length > 0 && (
+        <section role="note" className="space-y-1 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
+          <h2 className="font-semibold">Paciente trasladado</h2>
+          <ul className="space-y-0.5">
+            {file.transfers.map((t, i) => (
+              <li key={i}>
+                {fmtDateTime(t.at)} · {t.from_name ? `de ${t.from_name} ` : ""}a {t.to_name ?? "otro médico"}
+                {t.by_name ? ` · por ${t.by_name}` : ""}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-sky-900">Toda la historia anterior sigue acá: cada evolución muestra quién la escribió y cuándo.</p>
+        </section>
+      )}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-semibold">
