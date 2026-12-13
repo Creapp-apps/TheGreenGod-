@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { memoryDb, type MemoryDb } from "./testing/memory-db";
 
 vi.mock("server-only", () => ({}));
-const h = vi.hoisted(() => ({ mem: null as unknown, run: vi.fn(), connStatus: "activa" as string }));
+const h = vi.hoisted(() => ({ mem: null as unknown, run: vi.fn(), audit: vi.fn(), connStatus: "activa" as string }));
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: () => (h.mem as MemoryDb).db }));
-vi.mock("./store", () => ({ getConnection: async () => (h.connStatus ? { id: "c1", status: h.connStatus } : null) }));
+vi.mock("./store", () => ({ getConnection: async () => (h.connStatus ? { id: "c1", status: h.connStatus } : null), recordAudit: (a: unknown) => h.audit(a) }));
+vi.mock("./settings", () => ({ getMcpSettings: async () => ({ limits: {} }) }));
+vi.mock("./activity", () => ({ getActivity: async () => null }));
+vi.mock("./lifecycle", () => ({ checkConnection: () => ({ ok: h.connStatus === "activa" }) }));
 vi.mock("./executors", async () => {
   const { z } = await import("zod");
-  const schema = z.object({ id: z.string().uuid() });
+  const schema = z.object({ id: z.string().uuid() }).passthrough();
   const ex = (permissions: string[]) => ({ schema, permissions, run: (a: unknown) => h.run(a) });
   return { EXECUTORS: { "turno.confirmar": ex(["turnos.todos"]), "turno.cancelar": ex(["turnos.todos"]), "incorporacion.mover": ex(["socios.editar"]), "incorporacion.nota": ex(["socios.editar"]), "socio.estado": ex(["socios.editar"]) } };
 });
@@ -24,6 +27,7 @@ beforeEach(() => {
   mem = memoryDb(T);
   h.mem = mem;
   h.run.mockReset();
+  h.audit.mockReset();
   h.run.mockResolvedValue({ ok: true });
   h.connStatus = "activa";
 });
@@ -42,6 +46,13 @@ describe("createProposal", () => {
     expect(await mk({ role: "tesoreria" as never })).toEqual({ ok: false, error: "sin_permiso" });
     expect(await mk({ args: { id: "x" } })).toEqual({ ok: false, error: "argumentos" });
     expect(mem.tables.mcp_proposals ?? []).toHaveLength(0);
+  });
+  test("el dedupe no depende del orden de las claves (jsonb las reordena)", async () => {
+    const A = { id: ID, a: "en_revision_medica", nota: "x" };
+    const a = await mk({ action: "incorporacion.mover", args: A });
+    mem.tables.mcp_proposals[0].args = { a: A.a, id: A.id, nota: A.nota };
+    const b = await mk({ action: "incorporacion.mover", args: A });
+    expect(b).toMatchObject({ duplicate: true, id: (a as { id: string }).id });
   });
   test("una igual y vigente se reutiliza; a las 10 pendientes se frena", async () => {
     const a = await mk();
@@ -65,6 +76,19 @@ describe("decideProposal", () => {
     expect(await decide(id)).toEqual({ ok: false, error: "ya_decidida" });
     expect(h.run).toHaveBeenCalledTimes(1);
     expect(mem.tables.mcp_proposals[0]).toMatchObject({ status: "aprobada", decided_by: U });
+  });
+  test("la decisión queda en la auditoría con el id de la propuesta", async () => {
+    const id = await make();
+    await decide(id);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ tool: "propuesta_aprobada", proposalId: id, userId: U }));
+    const id2 = ((await mk({ args: { id: "66666666-6666-4666-8666-666666666666" } })) as { id: string }).id;
+    await decide(id2, { approve: false });
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ tool: "propuesta_rechazada", proposalId: id2 }));
+  });
+  test("la conexión «activa» pero ya vencida por vigencia tampoco ejecuta (checkConnection)", async () => {
+    const id = await make();
+    h.connStatus = "vencida-en-reloj";
+    expect(await decide(id)).toEqual({ ok: false, error: "conexion_terminada" });
   });
   test("vencida: no ejecuta y queda marcada", async () => {
     const id = await make();

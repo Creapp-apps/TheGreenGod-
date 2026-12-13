@@ -9,6 +9,21 @@ import { getTenantDb } from "@/lib/tenant/db";
 
 export const dynamic = "force-dynamic";
 
+const FALLAS: Record<string, string> = {
+  transicion_invalida: "el turno ya no admite ese cambio",
+  no_encontrada: "ya no existe",
+  no_autorizado: "sin permiso",
+  cupo_socios: "no hay cupo de socios",
+  cambio_concurrente: "cambió mientras tanto",
+  paso_cerrado: "la solicitud ya está cerrada",
+  salto_invalido: "ese paso no corresponde",
+};
+/** Texto libre que escribió el asistente (se muestra completo y rotulado en la pantalla de aprobación). */
+const textoDe = (args: unknown): string | null => {
+  const n = (args as { nota?: unknown } | null)?.nota;
+  return typeof n === "string" && n ? n : null;
+};
+
 const RESULTS = ["ok", "denegado", "error"];
 
 export default async function McpPage({ searchParams }: { searchParams: Promise<{ persona?: string; herramienta?: string; resultado?: string }> }) {
@@ -67,7 +82,7 @@ export default async function McpPage({ searchParams }: { searchParams: Promise<
       limits={{ sessionIdleMin: settings.limits.sessionIdleMin, connectionIdleMin: settings.limits.connectionIdleMin }}
       connections={connections}
       audit={auditView}
-      proposals={proposalRows.map((r) => ({ id: r.id, resumen: r.summary, estado: r.status, creada: r.created_at, vence: r.expires_at, detalle: r.status === "fallida" ? (r.result?.error ?? null) : null }))}
+      proposals={proposalRows.map((r) => ({ id: r.id, resumen: r.summary, estado: r.status, creada: r.created_at, vence: r.expires_at, detalle: r.status === "fallida" ? (FALLAS[r.result?.error ?? ""] ?? "No se pudo hacer") : null, nota: textoDe(r.args) }))}
       people={people}
       filters={sp}
     />

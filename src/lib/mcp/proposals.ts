@@ -3,7 +3,10 @@ import type { ZodType } from "zod";
 import { canAny, type Permission, type Role } from "@/lib/auth/permissions";
 import { getTenantDb } from "@/lib/tenant/db";
 import { EXECUTORS, type ActionId } from "./executors";
-import { getConnection } from "./store";
+import { getActivity } from "./activity";
+import { checkConnection } from "./lifecycle";
+import { getMcpSettings } from "./settings";
+import { getConnection, recordAudit } from "./store";
 
 export type { ActionId } from "./executors";
 
@@ -27,6 +30,9 @@ export type ProposalRow = {
   result: { ok?: boolean; error?: string } | null;
 };
 
+/** JSON con las claves ordenadas: jsonb no conserva el orden y no se puede comparar a ojo. */
+const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as object).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
 export type CreateResult = { ok: true; id: string; duplicate: boolean } | { ok: false; error: "sin_permiso" | "argumentos" | "demasiadas_pendientes" | "error" };
 
 /**
@@ -43,7 +49,7 @@ export async function createProposal(a: { tenantId: string; connectionId: string
   const db = getTenantDb(a.tenantId);
   const { data: live } = await db.from("mcp_proposals").select("*").eq("user_id", a.userId).eq("status", "pendiente").gt("expires_at", now.toISOString());
   const pend = (Array.isArray(live) ? live : []) as ProposalRow[];
-  const same = pend.find((p) => p.action === a.action && JSON.stringify(p.args) === JSON.stringify(parsed.data));
+  const same = pend.find((p) => p.action === a.action && stable(p.args) === stable(parsed.data));
   if (same) return { ok: true, id: same.id, duplicate: true };
   if (pend.length >= MAX_PENDING_PROPOSALS) return { ok: false, error: "demasiadas_pendientes" };
   const { data, error } = await db
@@ -53,7 +59,7 @@ export async function createProposal(a: { tenantId: string; connectionId: string
       user_id: a.userId,
       action: a.action,
       args: parsed.data as never,
-      summary: a.summary.slice(0, 300),
+      summary: [...a.summary].slice(0, 280).join(""),
       expires_at: new Date(now.getTime() + PROPOSAL_TTL_MIN * 60_000).toISOString(),
     })
     .select("id")
@@ -84,18 +90,24 @@ export async function decideProposal(a: { tenantId: string; userId: string; role
   }
   if (!a.approve) {
     const { data: r } = await db.from("mcp_proposals").update({ status: "rechazada", ...stamp }).eq("id", p.id).eq("status", "pendiente").select("id");
-    return Array.isArray(r) && r.length === 1 ? { ok: true } : { ok: false, error: "ya_decidida" };
+    if (Array.isArray(r) && r.length === 1) {
+      await auditDecision(a, p, "rechazada");
+      return { ok: true };
+    }
+    return { ok: false, error: "ya_decidida" };
   }
   const ex = EXECUTORS[p.action];
   // La conexión que la propuso tiene que seguir viva: si se cerró sesión o se revocó, nada se ejecuta.
   const conn = await getConnection(a.tenantId, p.connection_id);
-  if (!ex || !conn || conn.status !== "activa") {
+  const { limits } = await getMcpSettings(a.tenantId);
+  const webSeen = conn?.web_session_id ? await getActivity(a.tenantId, conn.user_id, conn.web_session_id) : null;
+  if (!ex || !conn || !checkConnection(conn, webSeen, now, limits).ok) {
     await db.from("mcp_proposals").update({ status: "vencida", ...stamp }).eq("id", p.id).eq("status", "pendiente");
     return { ok: false, error: "conexion_terminada" };
   }
   if (!canAny(a.role, ex.permissions as Permission[])) return { ok: false, error: "sin_permiso" };
   const parsed = (ex.schema as ZodType<unknown>).safeParse(p.args);
-  const { data: claimed } = await db.from("mcp_proposals").update({ status: "aprobada", ...stamp }).eq("id", p.id).eq("status", "pendiente").select("id");
+  const { data: claimed } = await db.from("mcp_proposals").update({ status: "aprobada", ...stamp }).eq("id", p.id).eq("status", "pendiente").gt("expires_at", now.toISOString()).select("id");
   if (!Array.isArray(claimed) || claimed.length !== 1) return { ok: false, error: "ya_decidida" };
   let out: { ok: boolean; error?: string };
   try {
@@ -104,7 +116,17 @@ export async function decideProposal(a: { tenantId: string; userId: string; role
     out = { ok: false, error: "error" };
   }
   await db.from("mcp_proposals").update({ status: out.ok ? "aprobada" : "fallida", result: out as never }).eq("id", p.id);
+  await auditDecision(a, p, out.ok ? "aprobada" : "fallida");
   return out.ok ? { ok: true } : { ok: true, failed: true };
+}
+
+/** La decisión de la persona también queda en la auditoría (mcp_proposals.decided_by se puede editar; esto no). */
+async function auditDecision(a: { tenantId: string; userId: string }, p: ProposalRow, result: "aprobada" | "rechazada" | "fallida"): Promise<void> {
+  try {
+    await recordAudit({ tenantId: a.tenantId, connectionId: p.connection_id, userId: a.userId, tool: `propuesta_${result}`, argsSummary: { accion: p.action }, result: result === "fallida" ? "error" : "ok", rowCount: 0, durationMs: 0, ip: null, proposalId: p.id });
+  } catch {
+    console.error("[mcp] no se pudo auditar la decisión de una propuesta");
+  }
 }
 
 export async function listProposals(tenantId: string, userId: string, now: Date = new Date()): Promise<ProposalRow[]> {

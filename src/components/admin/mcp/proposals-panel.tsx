@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { approveProposalAction, rejectProposalAction } from "@/app/admin/mcp/actions";
 import { fmt } from "./labels";
 
-export type ProposalView = { id: string; resumen: string; estado: "pendiente" | "aprobada" | "rechazada" | "vencida" | "fallida"; creada: string; vence: string; detalle: string | null };
+export type ProposalView = { id: string; resumen: string; estado: "pendiente" | "aprobada" | "rechazada" | "vencida" | "fallida"; creada: string; vence: string; detalle: string | null; nota: string | null };
 
 const ESTADO: Record<ProposalView["estado"], string> = { pendiente: "Esperando tu respuesta", aprobada: "Aprobada y hecha", rechazada: "Rechazada", vencida: "Venció sin respuesta", fallida: "Aprobada pero no se pudo hacer" };
 const ERR: Record<string, string> = {
@@ -38,6 +38,12 @@ export function ProposalsPanel({ rows }: { rows: ProposalView[] }) {
           {open.map((r) => (
             <li key={r.id} className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p className="text-sm font-medium">{r.resumen}</p>
+              {r.nota ? (
+                <div className="rounded-md border border-neutral-300 bg-white p-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Texto que escribió el asistente (se guardaría tal cual)</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm">{r.nota}</p>
+                </div>
+              ) : null}
               <p className="text-xs text-neutral-500">Vence {fmt(r.vence)}</p>
               <div className="flex gap-2">
                 <button type="button" disabled={pending} onClick={() => act(r.id, true)} className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">

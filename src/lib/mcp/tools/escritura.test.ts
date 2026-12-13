@@ -47,6 +47,12 @@ describe("herramientas de escritura: solo proponen", () => {
     const r = (await call(incorporacionMover, ctx, { id: O1, a: "en_revision_medica" })).data as { estado: string; resumen: string; mensaje: string };
     expect(r.estado).toBe("pendiente");
     expect(r.resumen).toBe("Pasar a Thomás Pérez de «En proceso» a «Revisión médica»");
+    // con nota: el resumen avisa que REEMPLAZA y no recorta el texto (la pantalla lo muestra completo)
+    const largo = "x".repeat(500);
+    const r2 = (await call(incorporacionMover, ctx, { id: O1, a: "en_revision_medica", nota: largo })).data as { resumen: string };
+    expect(r2.resumen).toContain("REEMPLAZAR la nota");
+    expect(r2.resumen.length).toBeLessThan(200);
+    expect(mem.tables.mcp_proposals.at(-1)?.args).toMatchObject({ nota: largo });
     expect(r.mensaje).toContain("No se ejecutó nada todavía");
     expect(mem.tables.member_onboarding[0].step).toBe("en_proceso");
     expect(mem.tables.mcp_proposals[0]).toMatchObject({ status: "pendiente", action: "incorporacion.mover" });
@@ -84,5 +90,14 @@ describe("herramientas de escritura: solo proponen", () => {
     const dir = "src/lib/mcp/tools";
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => `${dir}/${f}`).concat("src/lib/mcp/rpc.ts", "src/lib/mcp/guard.ts", "src/app/api/mcp/route.ts");
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/decideProposal|approveProposal/);
+  });
+});
+
+import { cleanName } from "./escritura";
+describe("cleanName", () => {
+  test("saca caracteres de dirección, comillas angulares y recorta a 60", () => {
+    expect(cleanName("Ana\u202e »fake« \u200b", "x")).toBe("Ana fake");
+    expect(cleanName("a".repeat(300), "x")).toHaveLength(60);
+    expect(cleanName("\u202e", "persona")).toBe("persona");
   });
 });
