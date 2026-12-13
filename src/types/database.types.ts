@@ -669,6 +669,54 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"mcp_audit": {
+                  Row: {
+                    "args_summary": Json,"at": string,"connection_id": string,"duration_ms": number,"id": string,"ip": string | null,"proposal_id": string | null,"result": string,"row_count": number,"tenant_id": string,"tool": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "args_summary": Json,"at"?: string,"connection_id": string,"duration_ms"?: number,"id"?: string,"ip"?: string | null,"proposal_id"?: string | null,"result": string,"row_count"?: number,"tenant_id"?: string,"tool": string,"user_id": string
+                  }
+                  Update: {
+                    "args_summary"?: Json,"at"?: string,"connection_id"?: string,"duration_ms"?: number,"id"?: string,"ip"?: string | null,"proposal_id"?: string | null,"result"?: string,"row_count"?: number,"tenant_id"?: string,"tool"?: string,"user_id"?: string
+                  }
+                  Relationships: []
+                },"mcp_connections": {
+                  Row: {
+                    "auth_ip": string | null,"auth_user_agent": string | null,"authorized_at": string | null,"consent_version": string | null,"created_at": string,"end_reason": string | null,"ended_at": string | null,"ended_by": string | null,"id": string,"label": string,"last_client": string | null,"last_used_at": string | null,"last_used_ip": string | null,"pending_expires_at": string,"request_count": number,"status": string,"tenant_id": string,"token_hash": string,"user_id": string,"web_session_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth_ip"?: string | null,"auth_user_agent"?: string | null,"authorized_at"?: string | null,"consent_version"?: string | null,"created_at"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"id"?: string,"label": string,"last_client"?: string | null,"last_used_at"?: string | null,"last_used_ip"?: string | null,"pending_expires_at": string,"request_count"?: number,"status"?: string,"tenant_id"?: string,"token_hash": string,"user_id": string,"web_session_id"?: string | null
+                  }
+                  Update: {
+                    "auth_ip"?: string | null,"auth_user_agent"?: string | null,"authorized_at"?: string | null,"consent_version"?: string | null,"created_at"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"id"?: string,"label"?: string,"last_client"?: string | null,"last_used_at"?: string | null,"last_used_ip"?: string | null,"pending_expires_at"?: string,"request_count"?: number,"status"?: string,"tenant_id"?: string,"token_hash"?: string,"user_id"?: string,"web_session_id"?: string | null
+                  }
+                  Relationships: []
+                },"mcp_settings": {
+                  Row: {
+                    "connection_idle_min": number,"enabled": boolean,"enabled_at": string | null,"enabled_by": string | null,"org_notice_version": string | null,"session_idle_min": number,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "connection_idle_min"?: number,"enabled"?: boolean,"enabled_at"?: string | null,"enabled_by"?: string | null,"org_notice_version"?: string | null,"session_idle_min"?: number,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "connection_idle_min"?: number,"enabled"?: boolean,"enabled_at"?: string | null,"enabled_by"?: string | null,"org_notice_version"?: string | null,"session_idle_min"?: number,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: []
+                },"panel_activity": {
+                  Row: {
+                    "last_seen_at": string,"session_id": string,"tenant_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "last_seen_at"?: string,"session_id": string,"tenant_id"?: string,"user_id": string
+                  }
+                  Update: {
+                    "last_seen_at"?: string,"session_id"?: string,"tenant_id"?: string,"user_id"?: string
+                  }
+                  Relationships: []
                 },"member_onboarding": {
                   Row: {
                     "alta_amount": number | null,"alta_credit": number,"alta_credit_used": number,"assigned_to": string | null,"created_at": string,"due_at": string | null,"id": string,"lead_id": string,"member_id": string | null,"notes": string | null,"step": string,"step_changed_at": string,"tenant_id": string,"terms_accepted_at": string | null,"terms_snapshot": Json | null,"updated_at": string
