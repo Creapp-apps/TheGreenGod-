@@ -6,7 +6,7 @@ import { defineTool, ToolDenied } from "../registry";
 import { doctorScope, rangeCheck, rangeShape, RANGE_MESSAGE } from "./common";
 
 const DAY = 86_400_000;
-const ESTADOS = ["pendiente_pago", "confirmado", "completado", "cancelado", "ausente"] as const;
+const ESTADOS = ["pendiente_pago", "confirmado", "atendido", "cancelado", "ausente"] as const;
 
 const localDate = (iso: string, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(iso));
 const localTime = (iso: string, tz: string) => new Intl.DateTimeFormat("es-AR", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
@@ -27,7 +27,7 @@ type Appt = {
 export const turnosListar = defineTool({
   name: "turnos_listar",
   description:
-    "Lista los turnos médicos de un rango de fechas (hasta 92 días), con médico, paciente, estado (pendiente_pago, confirmado, completado, cancelado, ausente), origen y si tiene comprobante de pago. Úsala para «¿quién tiene turnos mañana?» o «¿qué turnos esperan verificación de pago?». El médico solo ve los suyos.",
+    "Lista los turnos médicos de un rango de fechas (hasta 92 días), con médico, paciente, estado (pendiente_pago, confirmado, atendido, cancelado, ausente), origen y si tiene comprobante de pago. Úsala para «¿quién tiene turnos mañana?» o «¿qué turnos esperan verificación de pago?». El médico solo ve los suyos.",
   input: z.object({ ...rangeShape, medico_id: z.string().uuid().optional(), estado: z.enum(ESTADOS).optional() }).refine(rangeCheck, RANGE_MESSAGE),
   permissions: ["turnos.todos", "turnos.propios"],
   kind: "lectura",
