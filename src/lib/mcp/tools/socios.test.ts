@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { toolAllowedFor } from "../registry";
-import { call, ctxFor, DOC } from "./testing";
+import { call, ctxFor, DOC } from "../testing/tools";
 import { socioDetalle, sociosBuscar } from "./socios";
 
 const M1 = "a1111111-1111-4111-8111-111111111111";

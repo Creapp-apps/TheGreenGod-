@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 import { toolAllowedFor } from "../registry";
 import { clinicaAdmision, clinicaEvoluciones } from "./clinica";
 import { expedienteDetalle, expedientesListar } from "./expedientes";
-import { call, ctxFor, DOC } from "./testing";
+import { call, ctxFor, DOC } from "../testing/tools";
 
 const M1 = "a1111111-1111-4111-8111-111111111111";
 const M2 = "a2222222-2222-4222-8222-222222222222";

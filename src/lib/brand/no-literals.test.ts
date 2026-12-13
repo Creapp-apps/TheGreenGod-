@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NO_LITERAL_ALLOWED, NO_LITERAL_PENDING } from "./no-literals.pending";
 
 // Cero literales de una ONG en el código: el nombre y el logo salen de getBranding().
-const LITERAL = /green[\s_-]?god/i; // cubre "The Green God", greengod, thegreengod, green_god, the-green-god
+const LITERAL = /green[\s_-]?god/i; // cubre "The Green God", greengod, plataforma, green_god, the-green-god
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src");
 const SKIP_DIR = (rel: string) => rel === "src/lib/tenant/testing";

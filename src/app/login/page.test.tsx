@@ -25,7 +25,7 @@ describe("/login", () => {
     const html = renderToStaticMarkup(await page.default());
     expect(html).toContain('alt="ONG A"');
     expect(html).toContain(bucketUrl);
-    expect(html).not.toMatch(/Green God|logo-thegreengod/);
+    expect(html).not.toMatch(/Green God|logo-plataforma/);
   });
 
   test("un logo que no es del bucket de la ONG no se muestra; el nombre sale saneado", async () => {

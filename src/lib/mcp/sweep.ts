@@ -1,5 +1,5 @@
 import "server-only";
-import { createPlatformClient } from "@/lib/platform/db";
+import { listActiveTenantIds } from "@/lib/cron/active-tenants";
 import { getTenantDb } from "@/lib/tenant/db";
 import { checkConnection } from "./lifecycle";
 import { getMcpSettings } from "./settings";
@@ -33,9 +33,5 @@ export async function sweepTenant(tenantId: string, now: Date = new Date()): Pro
   return { ended };
 }
 
-/** ONG activas (cliente de plataforma): el barrido corre aislado en cada una. */
-export async function listSweepTenantIds(): Promise<string[]> {
-  const { data, error } = await createPlatformClient().from("tenants").select("id").eq("status", "active");
-  if (error) throw new Error("mcp_sweep_list_failed");
-  return ((data ?? []) as { id: string }[]).map((t) => t.id);
-}
+/** ONG activas: el barrido corre aislado en cada una. */
+export const listSweepTenantIds = (): Promise<string[]> => listActiveTenantIds();

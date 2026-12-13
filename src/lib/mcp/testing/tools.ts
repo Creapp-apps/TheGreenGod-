@@ -1,5 +1,5 @@
 import type { ToolCtx, ToolDef } from "../registry";
-import { memoryDb, type MemoryDb } from "../testing";
+import { memoryDb, type MemoryDb } from "./memory-db";
 
 export const T = "11111111-1111-4111-8111-111111111111";
 export const UID = "22222222-2222-4222-8222-222222222222";

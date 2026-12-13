@@ -3,13 +3,13 @@
 
 type Args = { serverUrl: string; token: string; connectUrl: string; label: string };
 
-/** La credencial va una sola vez (en `exportToken`); los demás fragmentos la leen de la variable TGG_MCP_TOKEN. */
+/** La credencial va una sola vez (en `exportToken`); los demás fragmentos la leen de la variable PLATAFORMA_MCP_TOKEN. */
 export function clientSnippets(a: Pick<Args, "serverUrl" | "token">): { exportToken: string; claudeCode: string; codex: string; generico: string } {
   return {
-    exportToken: `export TGG_MCP_TOKEN="${a.token}"`,
-    claudeCode: `claude mcp add --transport http thegreengod ${a.serverUrl} --header "Authorization: Bearer $TGG_MCP_TOKEN"`,
-    codex: ["# En ~/.codex/config.toml:", "[mcp_servers.thegreengod]", `url = "${a.serverUrl}"`, 'bearer_token_env_var = "TGG_MCP_TOKEN"'].join("\n"),
-    generico: `URL del servidor MCP (HTTP): ${a.serverUrl}\nCabecera: Authorization: Bearer $TGG_MCP_TOKEN`,
+    exportToken: `export PLATAFORMA_MCP_TOKEN="${a.token}"`,
+    claudeCode: `claude mcp add --transport http plataforma ${a.serverUrl} --header "Authorization: Bearer $PLATAFORMA_MCP_TOKEN"`,
+    codex: ["# En ~/.codex/config.toml:", "[mcp_servers.plataforma]", `url = "${a.serverUrl}"`, 'bearer_token_env_var = "PLATAFORMA_MCP_TOKEN"'].join("\n"),
+    generico: `URL del servidor MCP (HTTP): ${a.serverUrl}\nCabecera: Authorization: Bearer $PLATAFORMA_MCP_TOKEN`,
   };
 }
 

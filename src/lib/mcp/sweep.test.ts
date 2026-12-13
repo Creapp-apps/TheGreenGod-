@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { memoryDb, type MemoryDb } from "./testing";
+import { memoryDb, type MemoryDb } from "./testing/memory-db";
 
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ mem: null as unknown }));

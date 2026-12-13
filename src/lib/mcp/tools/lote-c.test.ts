@@ -8,7 +8,7 @@ import { catalogoListar, dispensarioMovimientos } from "./catalogo";
 import { cuotasPendientes, finanzasResumen } from "./finanzas";
 import { incorporacionTablero, incorporacionTarjeta } from "./incorporacion";
 import { panoramaResumen } from "./panorama";
-import { call, ctxFor, DOC } from "./testing";
+import { call, ctxFor, DOC } from "../testing/tools";
 
 const O1 = "a1111111-1111-4111-8111-111111111111";
 const C1 = "c1111111-1111-4111-8111-111111111111";
