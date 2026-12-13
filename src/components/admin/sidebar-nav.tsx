@@ -20,6 +20,7 @@ import {
   Wallet,
   ClipboardList,
   Columns3,
+  HeartPulse,
   type LucideIcon,
 } from "lucide-react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
@@ -30,6 +31,7 @@ const ICONS: Record<string, LucideIcon> = {
   panorama: LayoutDashboard,
   bandeja: Inbox,
   socios: Users,
+  pacientes: HeartPulse,
   incorporacion: Columns3,
   medicos: Stethoscope,
   turnos: CalendarDays,
