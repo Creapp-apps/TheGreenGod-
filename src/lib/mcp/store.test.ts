@@ -97,7 +97,8 @@ describe("auditoría", () => {
     const s = summarizeArgs({ dni: "123", diagnostico: "x", q: "x".repeat(200), n: 5 });
     expect(s.dni).toBe("[omitido]");
     expect(s.diagnostico).toBe("[omitido]");
-    expect((s.q as string).length).toBeLessThanOrEqual(81);
+    expect(s.q).toBe("[texto, 200 car.]");
+    expect(summarizeArgs({ q: "Juan Pérez", estado: "aprobado", desde: "2026-12-01", id: "11111111-1111-4111-8111-111111111111" })).toEqual({ q: "[texto, 10 car.]", estado: "aprobado", desde: "2026-12-01", id: "11111111-1111-4111-8111-111111111111" });
     expect(s.n).toBe(5);
     expect(summarizeArgs(null)).toEqual({});
   });

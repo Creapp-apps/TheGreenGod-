@@ -1,7 +1,7 @@
 import "server-only";
 import { clearActivity, getActivity, touchActivity } from "./activity";
 import { getMcpSettings } from "./settings";
-import { endUserConnections } from "./store";
+import { endSessionConnections, endUserConnections } from "./store";
 import type { EndReason } from "./types";
 
 const TOUCH_EVERY_MS = 20_000;
@@ -22,7 +22,7 @@ export async function checkPanelActivity(a: { tenantId: string; userId: string; 
   }
   const idleMs = now.getTime() - last.getTime();
   if (idleMs > limits.sessionIdleMin * 60_000) {
-    await endUserConnections(a.tenantId, a.userId, "inactividad_web");
+    await endSessionConnections(a.tenantId, a.userId, a.sessionId, "inactividad_web");
     return { expired: true, sessionIdleMin: limits.sessionIdleMin };
   }
   if (a.touch && idleMs >= TOUCH_EVERY_MS) await touchActivity({ tenantId: a.tenantId, userId: a.userId, sessionId: a.sessionId, now });
@@ -31,6 +31,8 @@ export async function checkPanelActivity(a: { tenantId: string; userId: string; 
 
 /** Cierre de sesión (manual o por inactividad): termina las conexiones MCP de la persona y borra el rastro de actividad. */
 export async function closePanelSession(a: { tenantId: string; userId: string; sessionId: string | null; reason: EndReason }): Promise<void> {
-  await endUserConnections(a.tenantId, a.userId, a.reason);
+  // Por inactividad solo se cortan las de esta sesión; al cerrar sesión a mano, todas las de la persona.
+  if (a.reason === "inactividad_web" && a.sessionId) await endSessionConnections(a.tenantId, a.userId, a.sessionId, a.reason);
+  else await endUserConnections(a.tenantId, a.userId, a.reason);
   if (a.sessionId) await clearActivity(a.tenantId, a.userId, a.sessionId);
 }

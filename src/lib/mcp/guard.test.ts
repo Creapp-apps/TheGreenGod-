@@ -69,6 +69,7 @@ describe("runTool", () => {
     if (r.ok) {
       expect(r.text.length).toBeLessThanOrEqual(MAX_BYTES + 400);
       expect(r.text).toContain("Resultado recortado");
+      expect(r.text).toContain("</datos>"); // el cierre de los datos no se pierde al recortar
     }
   });
   test("ToolDenied del handler → denegado (por ejemplo, médico sin ficha)", async () => {

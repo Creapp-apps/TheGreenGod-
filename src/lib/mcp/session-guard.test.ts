@@ -17,7 +17,7 @@ beforeEach(() => {
   h.mem = mem;
 });
 const seed = (min: number) => (mem.tables.panel_activity = [{ tenant_id: T, user_id: U, session_id: "s1", last_seen_at: ago(min) }]);
-const conn = () => (mem.tables.mcp_connections = [{ id: "c1", tenant_id: T, user_id: U, status: "activa", label: "A" }]);
+const conn = () => (mem.tables.mcp_connections = [{ id: "c1", tenant_id: T, user_id: U, status: "activa", label: "A", web_session_id: "s1" }]);
 const run = (o: Partial<Parameters<typeof checkPanelActivity>[0]> = {}) => checkPanelActivity({ tenantId: T, userId: U, sessionId: "s1", touch: true, now: NOW, ...o });
 
 describe("checkPanelActivity", () => {
@@ -44,6 +44,15 @@ describe("checkPanelActivity", () => {
     expect((await run()).expired).toBe(true);
     expect(mem.tables.panel_activity[0].last_seen_at).toBe(ago(31));
     expect(mem.tables.mcp_connections[0]).toMatchObject({ status: "vencida", end_reason: "inactividad_web" });
+  });
+  test("vencida una sesión: solo se cortan las conexiones atadas a ella", async () => {
+    seed(31);
+    mem.tables.mcp_connections = [
+      { id: "c1", tenant_id: T, user_id: U, status: "activa", label: "A", web_session_id: "s1" },
+      { id: "c2", tenant_id: T, user_id: U, status: "activa", label: "B", web_session_id: "otra" },
+    ];
+    await run();
+    expect(mem.tables.mcp_connections.map((c) => c.status)).toEqual(["vencida", "activa"]);
   });
   test("el límite sale de los ajustes de la ONG", async () => {
     mem.tables.mcp_settings = [{ tenant_id: T, enabled: true, session_idle_min: 10, connection_idle_min: 15 }];

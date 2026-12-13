@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { can } from "@/lib/auth/permissions";
 import { getSessionId, requirePermission, requireStaff } from "@/lib/auth/roles";
 import { clientIp } from "@/lib/identity/login";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
@@ -54,7 +55,7 @@ export async function revokeConnectionAction(id: string): Promise<{ ok: boolean 
   const c = await getConnection(me.tenantId, id);
   if (!c) return { ok: false };
   const mine = c.user_id === me.id;
-  if (!mine && me.role !== "presidente") return { ok: false };
+  if (!mine && !can(me.role, "ajustes")) return { ok: false };
   await endConnection({ tenantId: me.tenantId, id: c.id, reason: mine ? "manual" : "presidencia", endedBy: me.id });
   refresh();
   return { ok: true };

@@ -92,6 +92,12 @@ export async function endUserConnections(tenantId: string, userId: string, reaso
   return Array.isArray(data) ? data.length : 0;
 }
 
+/** Termina solo las conexiones atadas a esa sesión web (la inactividad de un dispositivo no corta las de otro). */
+export async function endSessionConnections(tenantId: string, userId: string, sessionId: string, reason: EndReason): Promise<number> {
+  const { data } = await getTenantDb(tenantId).from("mcp_connections").update(endPatch(reason, null)).eq("user_id", userId).eq("web_session_id", sessionId).in("status", ["pendiente", "activa"]).select("id");
+  return Array.isArray(data) ? data.length : 0;
+}
+
 export async function endTenantConnections(tenantId: string, reason: EndReason, endedBy: string | null): Promise<number> {
   const { data } = await getTenantDb(tenantId).from("mcp_connections").update(endPatch(reason, endedBy)).in("status", ["pendiente", "activa"]).select("id");
   return Array.isArray(data) ? data.length : 0;
@@ -149,6 +155,8 @@ export async function listAudit(tenantId: string, f: { userId?: string; tool?: s
   return (Array.isArray(data) ? data : []) as AuditRow[];
 }
 
+// Solo valores que no pueden ser datos personales: ids, fechas, y palabras clave (estado, paso, rol…). El resto, solo el largo.
+const SAFE_STRING = /^(?:[0-9a-f-]{36}|\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?|[a-z_]{1,24})$/;
 const SENSITIVE = /dni|documento|diagn|nota|texto|mail|tel|nombre/i;
 
 /** Argumentos de un pedido para la auditoría: claves visibles, valores cortos y sin datos personales. */
@@ -157,7 +165,7 @@ export function summarizeArgs(args: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args as Record<string, unknown>)) {
     if (SENSITIVE.test(k)) out[k] = "[omitido]";
-    else if (typeof v === "string") out[k] = v.length > 80 ? `${v.slice(0, 80)}…` : v;
+    else if (typeof v === "string") out[k] = SAFE_STRING.test(v) ? v : `[texto, ${v.length} car.]`;
     else if (typeof v === "number" || typeof v === "boolean" || v === null) out[k] = v;
     else out[k] = "[objeto]";
   }

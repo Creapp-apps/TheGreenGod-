@@ -60,7 +60,10 @@ export async function runTool(a: { tool: ToolDef<unknown>; rawInput: unknown; pr
   }
   let text = wrapUntrusted(tool.name, data);
   if (text.length > MAX_BYTES) {
-    text = text.slice(0, MAX_BYTES);
+    // Se recorta el contenido y se vuelve a envolver: la etiqueta de cierre nunca se pierde.
+    let cut = JSON.stringify(data).slice(0, MAX_BYTES - 400);
+    cut = cut.replace(/\\u?[0-9a-fA-F]{0,3}$|\\$/, "");
+    text = wrapUntrusted(tool.name, cut);
     trimmed = true;
   }
   if (trimmed) text += NOTE;

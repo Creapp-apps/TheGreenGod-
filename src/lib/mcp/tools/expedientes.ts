@@ -33,7 +33,7 @@ export const expedientesListar = defineTool({
   name: "expedientes_listar",
   description:
     "Lista los expedientes REPROCANN con paciente, médico, estado (nuevo, datos_mi_argentina, vinculacion, consulta, cargado, consentimiento, en_evaluacion, aprobado, vencido, rechazado), código de vinculación y fechas de envío, aprobación y vencimiento. El médico solo ve los suyos.",
-  input: z.object({ estado: z.string().max(30).optional(), limite: z.number().int().min(1).max(50).optional() }),
+  input: z.object({ estado: z.enum(ESTADOS).optional(), limite: z.number().int().min(1).max(50).optional() }),
   permissions: ["expedientes.todos", "expedientes.propios"],
   kind: "lectura",
   health: false,

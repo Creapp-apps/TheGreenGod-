@@ -29,7 +29,7 @@ export async function sweepTenant(tenantId: string, now: Date = new Date()): Pro
       ended++;
     }
   }
-  await getTenantDb(tenantId).from("panel_activity").delete().lt("last_seen_at", new Date(now.getTime() - 2 * DAY).toISOString());
+  await getTenantDb(tenantId).from("panel_activity").delete().lt("last_seen_at", new Date(now.getTime() - 30 * DAY).toISOString());
   return { ended };
 }
 

@@ -48,7 +48,7 @@ export default async function AdminLayout({
   let redirectIdle = false;
   let idleMin = 30;
   try {
-    const r = await checkPanelActivity({ tenantId: staff.tenantId, userId: staff.id, sessionId: await getSessionId(), touch: true });
+    const r = await checkPanelActivity({ tenantId: staff.tenantId, userId: staff.id, sessionId: await getSessionId(), touch: false });
     idleMin = r.sessionIdleMin;
     if (r.expired) redirectIdle = true;
   } catch {

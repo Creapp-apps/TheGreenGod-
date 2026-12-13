@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { idleState, shouldSendHeartbeat } from "@/lib/mcp/idle-timer";
 
 const LOGOUT_URL = "/api/panel/cerrar-sesion?motivo=inactividad";
+const SHARED_KEY = "panel:ultima-actividad";
 const EVENTS = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
 
 /**
@@ -46,10 +47,22 @@ export function IdleGuard({ limitMin, warnSeconds = 60 }: { limitMin: number; wa
       if (warning.current) return; // con el aviso abierto solo cuenta «Seguir conectado»
       const now = Date.now();
       lastActivity.current = now;
+      try {
+        localStorage.setItem(SHARED_KEY, String(now)); // otras pestañas del panel ven esta actividad
+      } catch {
+        // sin almacenamiento: cada pestaña cuenta la suya
+      }
       if (shouldSendHeartbeat(lastBeat.current, now)) void beat();
     };
     for (const e of EVENTS) window.addEventListener(e, onActivity, { passive: true });
     const timer = window.setInterval(() => {
+      let shared = 0;
+      try {
+        shared = Number(localStorage.getItem(SHARED_KEY)) || 0;
+      } catch {
+        // ver arriba
+      }
+      if (shared > lastActivity.current && !warning.current) lastActivity.current = shared;
       const s = idleState({ lastActivityMs: lastActivity.current, nowMs: Date.now(), limitMin, warnSec: warnSeconds });
       if (s.phase === "expired") goLogout();
       else if (s.phase === "warning") {

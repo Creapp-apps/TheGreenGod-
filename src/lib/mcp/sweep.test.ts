@@ -45,8 +45,8 @@ describe("sweepTenant", () => {
     expect(mem.tables.mcp_connections[0]).toMatchObject({ status: "revocada", end_reason: "desactivado" });
     expect(r.ended).toBe(1);
   });
-  test("borra la actividad de panel de hace más de 2 días", async () => {
-    mem.tables.panel_activity.push({ tenant_id: T, user_id: "u", session_id: "vieja", last_seen_at: ago(60 * 24 * 3) });
+  test("borra la actividad de panel de hace más de 30 días", async () => {
+    mem.tables.panel_activity.push({ tenant_id: T, user_id: "u", session_id: "vieja", last_seen_at: ago(60 * 24 * 40) });
     await sweepTenant(T, NOW);
     expect(mem.tables.panel_activity.map((a) => a.session_id)).toEqual(["s1"]);
   });
