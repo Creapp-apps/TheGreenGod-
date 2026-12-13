@@ -6,10 +6,12 @@ import {
   GRANTS_0043_PATH,
   GRANTS_0045_PATH,
   GRANTS_0052_PATH,
+  GRANTS_0059_PATH,
   LATEST_GENERATED,
   MIGRATION_0043,
   MIGRATION_0045,
   MIGRATION_0052,
+  MIGRATION_0059,
   MIGRATION_PATH,
   MIGRATIONS_DIR,
   renderTenantServiceRegen,
@@ -62,7 +64,7 @@ describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0
   });
 
   test("la última migración generada (LATEST_GENERATED) sale del JSON actual y es la más nueva que toca tenant_service", () => {
-    expect(LATEST_GENERATED).toBe("0059_tenant_service_onboarding.sql");
+    expect(LATEST_GENERATED).toBe("0085_tenant_service_mcp.sql");
     expect(readFileSync(path.join(MIGRATIONS_DIR, LATEST_GENERATED), "utf8")).toBe(renderTenantServiceRegen(granted(), LATEST_GENERATED));
     // ninguna migración posterior cambia políticas o privilegios de tenant_service por fuera del generador
     // (un `revoke … tenant_service` solo quita acceso, como en las tablas de plataforma, y no cuenta; los comentarios tampoco)
@@ -121,7 +123,18 @@ describe("matriz de tenant_service (código ↔ tenant-service-grants.json ↔ 0
     const runbook = readFileSync(path.resolve("docs/runbooks/tenancy-rollback.md"), "utf8");
     const m = /```sql rollback-0059\n([\s\S]*?)\n```/.exec(runbook);
     expect(m, "falta el bloque rollback-0059").not.toBeNull();
-    expect(m![1]).toBe(renderTenantServiceRollback(JSON.parse(readFileSync(GRANTS_0052_PATH, "utf8")), LATEST_GENERATED, "0052"));
+    expect(m![1]).toBe(renderTenantServiceRollback(JSON.parse(readFileSync(GRANTS_0052_PATH, "utf8")), MIGRATION_0059, "0052"));
+  });
+
+  test("0059 quedó fija: coincide con tenant-service-grants.0059.json (el JSON de incorporación)", () => {
+    expect(readFileSync(path.join(MIGRATIONS_DIR, MIGRATION_0059), "utf8")).toBe(renderTenantServiceRegen(JSON.parse(readFileSync(GRANTS_0059_PATH, "utf8")), MIGRATION_0059));
+  });
+
+  test("el bloque rollback-0085 del runbook vuelve a los permisos de 0059 (generado, igual al del generador)", () => {
+    const runbook = readFileSync(path.resolve("docs/runbooks/tenancy-rollback.md"), "utf8");
+    const m = /```sql rollback-0085\n([\s\S]*?)\n```/.exec(runbook);
+    expect(m, "falta el bloque rollback-0085").not.toBeNull();
+    expect(m![1]).toBe(renderTenantServiceRollback(JSON.parse(readFileSync(GRANTS_0059_PATH, "utf8")), LATEST_GENERATED, "0059"));
   });
 
   test("el generador rechaza comandos desconocidos, nombres raros y listas vacías", () => {
