@@ -184,6 +184,15 @@ export const COPY = {
   },
   /** Reserva de turno por chat (Tarea 9). */
   turno: {
+    /** La reserva se hace en la web: allí se elige profesional y horario, se paga y se carga la historia clínica. */
+    web: {
+      body:
+        "🌿 ¡Gracias por tu conformidad! Para reservar tu consulta médica, hacelo desde nuestro sitio en unos pasos:\n\n" +
+        "1️⃣ Elegís profesional y horario\n2️⃣ Hacés el pago de la consulta\n3️⃣ Completás tu historia clínica\n\n" +
+        "Tu turno queda confirmado cuando termines 👇",
+      cta: "Reservar mi turno",
+      sinEnlace: "Ingresá a nuestro sitio web y entrá a la sección de turnos.",
+    },
     medico: {
       body: "🩺 ¡Gracias por tu conformidad! Elegí con qué profesional querés atenderte 👇",
       cta: "Ver profesionales",

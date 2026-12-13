@@ -147,11 +147,17 @@ describe("advance", () => {
     expect(o.session.consent).toBe(true);
   });
 
-  test("consentimiento acepto con flujo turno -> consent booking_whatsapp, t_medico sin out", () => {
-    const o = advance(s("consentimiento", { answers: { flujo: "turno" } }), { kind: "option", optionId: "acepto" }, ctx);
+  test("consentimiento acepto con flujo turno -> consent booking_whatsapp y deriva a la reserva web (fin, con enlace)", () => {
+    const o = advance(s("consentimiento", { answers: { flujo: "turno" } }), { kind: "option", optionId: "acepto" }, { ...ctx, siteBase: "https://ong.example" });
     expect(o.effects).toEqual([{ type: "consent", kind: "booking_whatsapp" }]);
-    expect(o.session.state).toBe("t_medico");
-    expect(o.out).toEqual([]);
+    expect(o.session.state).toBe("fin");
+    expect(o.out).toHaveLength(1);
+    expect(o.out[0].link?.url).toBe("https://ong.example/turnos");
+  });
+  test("sin sitio configurado, la derivación al turno web va sin enlace pero lo explica", () => {
+    const o = advance(s("consentimiento", { answers: { flujo: "turno" } }), { kind: "option", optionId: "acepto" }, { ...ctx, siteBase: null });
+    expect(o.out[0].link).toBeUndefined();
+    expect(o.out[0].body).toContain("sitio web");
   });
 
   test("consentimiento no_acepto -> fin, sin efectos", () => {

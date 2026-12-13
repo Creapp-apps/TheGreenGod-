@@ -97,6 +97,12 @@ export function toHandoff(session: BotSession, reply: string = COPY.handoff): Bo
 }
 
 /** Transición exitosa (resetea retries); envía el mensaje del destino. */
+/** Derivación a la reserva web: el enlace lleva a elegir profesional y horario, pagar y cargar la historia clínica. */
+export function turnoWebMessage(siteBase: string | null): OutMessage {
+  const base = { body: COPY.turno.web.body };
+  return siteBase ? { ...base, link: { label: COPY.turno.web.cta, url: `${siteBase}/turnos` } } : { body: `${COPY.turno.web.body}\n\n${COPY.turno.web.sinEnlace}` };
+}
+
 function go(
   session: BotSession,
   next: BotStateId,
@@ -381,11 +387,20 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
       if (id === "no_acepto") return go(session, "fin", ctx.channel, { consent: false });
       const flujo = session.answers.flujo as Flujo | undefined;
       if (flujo !== "asociacion" && flujo !== "turno") return toMenu(session, ctx.channel);
-      const next: BotStateId = flujo === "asociacion" ? "a_datos" : "t_medico";
+      // Turno: toda la reserva (profesional, horario, pago e historia clínica) se hace en el flujo web, para que el turno
+      // llegue completo al equipo. El bot no crea turnos: deriva con el enlace y cierra.
+      if (flujo === "turno") {
+        return {
+          session: { ...session, consent: true, state: "fin", retries: 0, answers: {} },
+          out: [turnoWebMessage(ctx.siteBase ?? null)],
+          effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
+        };
+      }
+      const next: BotStateId = "a_datos";
       return {
         session: { ...session, consent: true, state: next, retries: 0 },
         // Primer mensaje del flujo de asociación; el de turno lo renderiza la Tarea 10 (t_*).
-        out: flujo === "asociacion" ? [nodeMessage("a_datos", ctx.channel)] : [],
+        out: [nodeMessage("a_datos", ctx.channel)],
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };
     }

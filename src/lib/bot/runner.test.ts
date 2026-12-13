@@ -406,18 +406,19 @@ describe("runBot", () => {
     expect(db.tables[BORRADORES][0].data).toEqual({ telefono: "5491100000000" });
   });
 
-  test("aceptar consentimiento (turno): manda la lista de médicos y registra booking_whatsapp", async () => {
+  test("aceptar consentimiento (turno): deriva a la reserva web (sin lista de médicos) y registra booking_whatsapp", async () => {
     seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "turno" } }) });
     const turno = fakeTurno();
     await runBot(TID, "c1", null, "acepto", { turno });
-    expect(turno.listDoctors).toHaveBeenCalled();
+    expect(turno.listDoctors).not.toHaveBeenCalled();
     const msgs = sentMsgs();
     expect(msgs).toHaveLength(1);
-    expect(msgs[0].list?.rows.map((r) => r.id)).toEqual(["doc:d1"]);
+    expect(msgs[0].list).toBeUndefined();
+    expect(msgs[0].body).toContain("historia clínica");
     expect(db.tables.consents).toHaveLength(1);
     expect(db.tables.consents[0].kind).toBe("booking_whatsapp");
     expect(db.tables.leads).toHaveLength(0);
-    expect(botState().state).toBe("t_medico");
+    expect(botState().state).toBe("fin");
     expect(db.tables[BORRADORES]).toHaveLength(0);
   });
 
@@ -1615,7 +1616,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
     test.each([
       ["asoc_estado (a medias)", session(), "asociarme", true],
       ["a_nombre (a medias)", session({ state: "consentimiento", answers: { flujo: "asociacion" } }), "acepto", true],
-      ["t_medico (a medias)", session({ state: "consentimiento", answers: { flujo: "turno" } }), "acepto", true],
+      ["fin (turno derivado a la web)", session({ state: "consentimiento", answers: { flujo: "turno" } }), "acepto", false],
       ["guias (también espera)", session(), "guias", true],
       ["fin", session({ state: "consentimiento", answers: { flujo: "asociacion" } }), "no_acepto", false],
       ["menu (también espera)", session({ state: "guias" }), null, true],
