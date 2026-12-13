@@ -403,7 +403,7 @@ export function LeadDrawer({
                   Convertir a socio
                 </button>
               ) : null}
-              {cta.kind === "convert" && <SendLeadToOnboardingButton leadId={detail.id} />}
+              {cta.kind === "convert" && <SendLeadToOnboardingButton key={detail.id} leadId={detail.id} />}
             </section>
 
             <section>

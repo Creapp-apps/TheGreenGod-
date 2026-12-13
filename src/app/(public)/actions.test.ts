@@ -56,6 +56,8 @@ function makeClient() {
 }
 
 vi.mock("server-only", () => ({}));
+// El consentimiento adjunto se verifica en Storage antes de enlazarlo al trámite.
+vi.mock("@/lib/tenant/storage", () => ({ getTenantStorage: () => ({ stat: async () => ({ size: 1, contentType: "application/pdf" }) }) }));
 // La ONG sale del Host firmado (getOngTenant) y los datos por getTenantDb: ya no hay cliente admin. Si una action
 // tocara la base sin pasar por getTenantDb, el test falla (no hay otro cliente que mockear).
 vi.mock("@/lib/tenant/current", async () => (await import("@/lib/tenant/testing/request-ctx")).currentMock);
@@ -195,6 +197,7 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   medico_tratante: "Dra. Prueba",
   medico_matricula: "12345",
   diagnostico: "Dolor crónico",
+  consentimiento_doc: { file: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f.pdf", name: "consentimiento.pdf" },
   firma: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
   consentimiento: true,
   ...over,

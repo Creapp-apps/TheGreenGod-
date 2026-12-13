@@ -79,8 +79,6 @@ export function SendLeadToOnboardingButton({ leadId }: { leadId: string }) {
 
   useEffect(() => {
     let alive = true;
-    setStep(null);
-    setError(null);
     getLeadOnboardingStep(leadId)
       .then((s) => alive && setStep(s))
       .catch(() => {});

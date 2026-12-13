@@ -8,7 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, type Variants } from "motion/react";
 import type { z } from "zod";
 import { previewDeclaracion, submitAsociacion, uploadConsentimiento } from "@/app/(public)/actions";
-import { asociacionWebDatosSchema as asociacionDatosSchema, missingManualTreatment } from "@/lib/publico/schemas";
+import { asociacionWebDatosSchema as asociacionDatosSchema, missingConsentDoc } from "@/lib/publico/schemas";
 import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
 import { useUploadItems } from "@/components/ui/use-upload-items";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
@@ -83,12 +83,10 @@ export function AsociacionForm() {
   const [doc, setDoc] = useState<DjDocument | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
-  // Consentimiento informado subido (reemplaza a los datos del tratamiento) o carga manual.
+  // Consentimiento informado firmado (obligatorio): de ahí salen el médico, la matrícula y el diagnóstico.
   const up = useUploadItems();
   const [consent, setConsent] = useState<{ file: string; name: string } | null>(null);
   const [consentError, setConsentError] = useState<string | null>(null);
-  const [manual, setManual] = useState(false);
-  const [manualError, setManualError] = useState(false);
   const {
     register,
     handleSubmit,
@@ -115,7 +113,6 @@ export function AsociacionForm() {
 
   async function pickConsent(f: File | undefined) {
     setConsentError(null);
-    setManualError(false);
     up.clear();
     setConsent(null);
     if (!f) return;
@@ -151,16 +148,13 @@ export function AsociacionForm() {
   async function onContinue(values: FormOut) {
     setServerError(null);
     setSignError(null);
-    setManualError(false);
     if (up.items.some((i) => i.status === "uploading")) return setConsentError("Esperá a que termine de subir el documento.");
-    const withDoc = { ...values, consentimiento_doc: consent };
-    if (missingManualTreatment(withDoc)) {
-      setManual(true);
-      setManualError(true);
-      setConsentError("Subí tu consentimiento informado o cargá los datos de tu tratamiento a mano.");
+    if (missingConsentDoc({ consentimiento_doc: consent }) || !consent) {
+      setConsentError("Subí tu consentimiento informado firmado para continuar: es la documentación que necesitamos para tu alta.");
       return;
     }
     setConsentError(null);
+    const withDoc = { ...values, consentimiento_doc: consent };
     try {
       const res = await previewDeclaracion(withDoc);
       if (res.ok) {
@@ -240,6 +234,7 @@ export function AsociacionForm() {
                 onChange={(d) => {
                   setDob(d);
                   setValue("edad", ageFromDate(d), { shouldValidate: true });
+                  setValue("fecha_nacimiento", `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
                 }}
               />
               {errors.edad && <p id="as-edad-err" className={errCls}>Elegí tu fecha de nacimiento.</p>}
@@ -331,7 +326,7 @@ export function AsociacionForm() {
             <div className="space-y-4">
               <p className="max-md:text-center text-sm leading-relaxed text-pub-on-night-dim">
                 Subí tu <strong className="text-pub-on-night">Consentimiento Informado</strong>: el documento firmado por tu médico tratante, que ya tenés si tenés REPROCANN.
-                De ahí tomamos tu médico, su matrícula y tu diagnóstico.
+                Es obligatorio: de ahí tomamos tu médico, su matrícula y tu diagnóstico.
               </p>
               <FileUploadCard
                 compact
@@ -348,37 +343,6 @@ export function AsociacionForm() {
                 }}
               />
               {consentError && <p role="alert" className={errCls}>{consentError}</p>}
-              {!consent && !manual && (
-                <button type="button" onClick={() => setManual(true)} className="text-sm font-medium text-pub-lime underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
-                  No lo tengo a mano: cargar los datos a mano
-                </button>
-              )}
-              {!consent && manual && (
-                <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="as-medico" className={labelCls}>Médico tratante</label>
-                    <input id="as-medico" className={field}
-                      aria-invalid={errors.medico_tratante || manualError ? true : undefined} {...register("medico_tratante")} />
-                    {errors.medico_tratante && <p className={errCls}>{errors.medico_tratante.message}</p>}
-                  </div>
-                  <div>
-                    <label htmlFor="as-matricula" className={labelCls}>Matrícula del médico</label>
-                    <input id="as-matricula" className={field}
-                      aria-invalid={errors.medico_matricula || manualError ? true : undefined} {...register("medico_matricula")} />
-                    {errors.medico_matricula && <p className={errCls}>{errors.medico_matricula.message}</p>}
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor="as-diagnostico" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
-                      Diagnóstico
-                      <HelpTip text="El diagnóstico que fundamenta tu tratamiento, tal como figura en tu historia clínica o receta. Solo lo ve el personal de la asociación." />
-                    </label>
-                    <textarea id="as-diagnostico" rows={3} maxLength={600} className={field}
-                      aria-invalid={errors.diagnostico || manualError ? true : undefined} {...register("diagnostico")} />
-                    {errors.diagnostico && <p className={errCls}>{errors.diagnostico.message}</p>}
-                  </div>
-                  {manualError && <p role="alert" className={`${errCls} sm:col-span-2`}>Completá médico, matrícula y diagnóstico, o subí tu consentimiento informado.</p>}
-                </div>
-              )}
             </div>
           </fieldset>
         </Item>

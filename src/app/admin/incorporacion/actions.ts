@@ -386,6 +386,57 @@ export async function revokeDeclaracionJurada(conversationId: string): Promise<{
   return { ok: true };
 }
 
+export type RequestRow = { label: string; value: string | null };
+export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string };
+
+/**
+ * Todos los datos que la persona cargó en su solicitud (formulario web, o firma por enlace del bot) para darla de alta en
+ * REPROCANN sin ir a buscarlos a otro lado. Null si la solicitud no trae datos.
+ */
+export async function getCardRequestData(cardId: string): Promise<CardRequestData | null> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(cardId)) return null;
+  const db = getTenantDb(tenantId);
+  const { data: card } = await db.from("member_onboarding").select("lead_id").eq("id", cardId).maybeSingle();
+  const leadId = (card as { lead_id: string } | null)?.lead_id;
+  if (!leadId) return null;
+  const { data } = await db
+    .from("leads")
+    .select("dni,edad,domicilio,localidad,provincia,codigo_vinculacion,medico_tratante,medico_matricula,diagnostico,dj_firmada_at,contacts(display_name,phone,email)")
+    .eq("id", leadId)
+    .maybeSingle();
+  const l = data as unknown as {
+    dni: string | null; edad: number | null; domicilio: string | null; localidad: string | null; provincia: string | null;
+    codigo_vinculacion: string | null; medico_tratante: string | null; medico_matricula: string | null; diagnostico: string | null;
+    dj_firmada_at: string | null; contacts: { display_name: string | null; phone: string | null; email: string | null } | null;
+  } | null;
+  if (!l) return null;
+  // Aparte y de mejor esfuerzo: sin la migración 0081 el resto de los datos se ve igual.
+  const docRes = await Promise.resolve(db.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).catch(() => null);
+  const hasConsent = Boolean((docRes?.data as { consentimiento_doc?: unknown } | null)?.consentimiento_doc);
+  const nacRes = await Promise.resolve(db.from("leads").select("fecha_nacimiento").eq("id", leadId).maybeSingle()).catch(() => null);
+  const nac = (nacRes?.data as { fecha_nacimiento?: string | null } | null)?.fecha_nacimiento ?? null;
+  const nacFmt = nac && /^\d{4}-\d{2}-\d{2}$/.test(nac) ? nac.split("-").reverse().join("/") : null;
+  const v = (x: string | number | null | undefined) => (x === null || x === undefined || String(x).trim() === "" ? null : String(x).trim());
+  const rows: RequestRow[] = [
+    { label: "Nombre y apellido", value: v(l.contacts?.display_name) },
+    { label: "DNI", value: v(l.dni) },
+    { label: "Fecha de nacimiento", value: nacFmt },
+    { label: "Edad", value: l.edad != null ? `${l.edad} años` : null },
+    { label: "Teléfono", value: v(l.contacts?.phone) },
+    { label: "Email", value: v(l.contacts?.email) },
+    { label: "Código de vinculación", value: v(l.codigo_vinculacion) },
+    { label: "Domicilio", value: v(l.domicilio) },
+    { label: "Localidad", value: v(l.localidad) },
+    { label: "Provincia", value: v(l.provincia) },
+    { label: "Médico tratante", value: v(l.medico_tratante) },
+    { label: "Matrícula", value: v(l.medico_matricula) },
+    { label: "Diagnóstico", value: v(l.diagnostico) },
+  ];
+  if (!rows.slice(1).some((r) => r.value) && !hasConsent) return null;
+  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n") };
+}
+
 export type CardTwin = { djFirmadaAt: string | null } | null;
 
 async function twinOfCard(db: TenantDb, cardId: string) {

@@ -13,6 +13,7 @@ import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
 import { cn } from "@/lib/utils";
 import { STEP_LABEL, daysIn } from "@/components/admin/incorporacion/card";
+import { RequestData } from "@/components/admin/incorporacion/request-data";
 import { DjHistorial, DjResumen, RevealLink, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
 
 const TIMELINE: OnboardingStep[] = [...BOARD_STEPS, "activa"];
@@ -193,6 +194,8 @@ export function DetailDrawer({
               </button>
             </div>
           )}
+
+          <RequestData key={card.id} cardId={card.id} />
 
           {open && !card.member_id && (
             <section className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm" aria-label="Declaración jurada">

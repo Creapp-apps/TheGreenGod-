@@ -285,6 +285,10 @@ describe("getConvertPrefill", () => {
       email: "a@b.c",
       contact_id: "C1",
       dni: "30111222",
+      birth_date: null,
+      address: null,
+      province: null,
+      legajo: {},
     });
   });
 });

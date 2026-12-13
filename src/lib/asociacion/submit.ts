@@ -110,6 +110,7 @@ export async function createAsociacionLead(
       dj_texto: texto,
       dj_hash,
       ...(v.consentimiento_doc ? { consentimiento_doc: v.consentimiento_doc } : {}),
+      ...(v.fecha_nacimiento ? { fecha_nacimiento: v.fecha_nacimiento } : {}),
     } as never)
     .select("id")
     .single();

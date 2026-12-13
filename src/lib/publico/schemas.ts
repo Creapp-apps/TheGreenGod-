@@ -75,6 +75,8 @@ export const asociacionDatosSchema = z.object({
   nombre,
   apellido: reqStr("Ingresá tu apellido."),
   edad: z.coerce.number().int("Ingresá una edad válida.").positive("Ingresá una edad válida."),
+  // Fecha exacta (AAAA-MM-DD): se guarda con la solicitud para dar de alta sin volver a pedirla.
+  fecha_nacimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   telefono: reqStr("Ingresá tu teléfono."),
   email: z.string().trim().email("Ingresá un email válido."),
   dni: reqStr("Ingresá tu DNI."),
@@ -108,15 +110,17 @@ export const asociacionSchema = asociacionDatosSchema.extend({
 /** Formulario web de asociación: teléfono estricto (+549…). El schema base queda permisivo porque lo comparten los borradores del bot. */
 export const asociacionWebDatosSchema = asociacionDatosSchema.extend({
   telefono: z.string().trim().min(1, "Ingresá tu teléfono.").refine(isValidArPhone, strictPhoneMsg),
-  // Con el consentimiento adjunto no hace falta tipear los datos del tratamiento (salen del documento firmado).
+  // El consentimiento informado firmado es obligatorio (es la documentación para el alta en REPROCANN): de ahí salen el médico,
+  // la matrícula y el diagnóstico, que ya no se tipean.
   medico_tratante: z.string().trim().max(120).default(""),
   medico_matricula: z.string().trim().max(40).default(""),
   diagnostico: z.string().trim().max(600).default(""),
+  consentimiento_doc: consentDoc,
 });
 
-/** Sin consentimiento adjunto, el médico, la matrícula y el diagnóstico se piden a mano. */
-export function missingManualTreatment(v: { consentimiento_doc?: unknown; medico_tratante?: string; medico_matricula?: string; diagnostico?: string }): boolean {
-  return !v.consentimiento_doc && !(v.medico_tratante?.trim() && v.medico_matricula?.trim() && v.diagnostico?.trim());
+/** Sin el consentimiento informado adjunto no se puede continuar. */
+export function missingConsentDoc(v: { consentimiento_doc?: unknown }): boolean {
+  return !v.consentimiento_doc;
 }
 export const asociacionWebSchema = asociacionWebDatosSchema.extend({ firma: asociacionSchema.shape.firma });
 

@@ -37,6 +37,10 @@ export function ConvertDialog({
         phone: p.phone ?? "",
         email: p.email ?? "",
         dni: p.dni ?? "",
+        birth_date: p.birth_date,
+        address: p.address,
+        province: p.province,
+        legajo: p.legajo,
       });
     });
     return () => {

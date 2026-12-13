@@ -4,7 +4,7 @@ import { requestTenantDb } from "@/lib/tenant/request-db";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
-import { asociacionWebDatosSchema, asociacionWebSchema, missingManualTreatment, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
+import { asociacionWebDatosSchema, asociacionWebSchema, missingConsentDoc, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
 import { BOT_FAQ_KEY, parseBotFaq } from "@/lib/bot/faq-config";
@@ -110,7 +110,7 @@ export async function previewDeclaracion(
   input: unknown,
 ): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: string }> {
   const parsed = asociacionWebDatosSchema.safeParse(input);
-  if (!parsed.success || missingManualTreatment(parsed.data)) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success || missingConsentDoc(parsed.data)) return { ok: false, error: "datos_invalidos" };
   const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(await requestTenantDb()), new Date());
   if (!built.ok) {
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
@@ -126,7 +126,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = asociacionWebSchema.safeParse(input);
-  if (!parsed.success || missingManualTreatment(parsed.data)) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success || missingConsentDoc(parsed.data)) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
 
   const ident = (v.telefono || v.email || "").toLowerCase();

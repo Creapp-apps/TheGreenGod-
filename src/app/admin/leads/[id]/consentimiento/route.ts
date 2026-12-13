@@ -13,7 +13,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { tenantId } = await requirePermission("bandeja");
   const { id } = await params;
   if (!UUID.test(id)) return new Response("Not found", { status: 404 });
-  const { data } = await getTenantDb(tenantId).from("leads").select("consentimiento_doc" as never).eq("id", id).maybeSingle();
+  const { data } = await getTenantDb(tenantId).from("leads").select("consentimiento_doc").eq("id", id).maybeSingle();
   const doc = (data as { consentimiento_doc?: { file?: unknown } | null } | null)?.consentimiento_doc;
   if (!doc || typeof doc.file !== "string" || !CONSENT_FILE_RE.test(doc.file)) return new Response("Not found", { status: 404 });
   try {

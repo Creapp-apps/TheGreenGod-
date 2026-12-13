@@ -195,7 +195,7 @@ async function fetchLeadDetail(
     console.error("[leads-lista] lead_events falló", { leadId, error: events.error });
 
   // Aparte y de mejor esfuerzo: si la migración 0081 no está aplicada, el panel sigue funcionando.
-  const docRes = await Promise.resolve(supabase.from("leads").select("consentimiento_doc" as never).eq("id", leadId).maybeSingle()).catch(() => null);
+  const docRes = await Promise.resolve(supabase.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).catch(() => null);
   const cd = (docRes?.data as { consentimiento_doc?: { file?: unknown; name?: unknown } | null } | null)?.consentimiento_doc;
   const consentimiento_doc = cd && typeof cd.file === "string" ? { file: cd.file, name: typeof cd.name === "string" ? cd.name : "" } : null;
 

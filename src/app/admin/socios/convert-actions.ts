@@ -1,6 +1,6 @@
 "use server";
 
-import { hasLegajoData, type Legajo } from "@/lib/socios/legajo";
+import { hasLegajoData, parseLegajo, type Legajo } from "@/lib/socios/legajo";
 import { CONSENT_FILE_RE } from "@/lib/publico/schemas";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { syncLegajo } from "@/lib/socios/legajo-sync";
@@ -201,9 +201,14 @@ export async function getConvertPrefill(leadId: string): Promise<{
   email: string | null;
   contact_id: string | null;
   dni: string | null;
+  /** Lo que la persona cargó en su solicitud (web o firma por enlace): llega precargado al alta. */
+  birth_date: string | null;
+  address: string | null;
+  province: string | null;
+  legajo: Legajo;
 }> {
   const { tenantId } = await requirePermission("socios.editar");
-  const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null };
+  const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null, birth_date: null, address: null, province: null, legajo: {} as Legajo };
   const { data } = await getTenantDb(tenantId)
     .from("leads")
     .select("contact_id,notes,contact:contacts(display_name,phone,email)")
@@ -215,12 +220,22 @@ export async function getConvertPrefill(leadId: string): Promise<{
     contact: { display_name: string | null; phone: string | null; email: string | null } | null;
   } | null;
   if (!row) return empty;
+  // Datos de la solicitud (mejor esfuerzo: las columnas nuevas pueden no existir todavía).
+  const reqRes = await Promise.resolve(getTenantDb(tenantId).from("leads").select("dni,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico,fecha_nacimiento").eq("id", leadId).maybeSingle()).catch(() => null);
+  const req = reqRes?.data as { dni?: string | null; domicilio?: string | null; localidad?: string | null; provincia?: string | null; medico_tratante?: string | null; medico_matricula?: string | null; diagnostico?: string | null; fecha_nacimiento?: string | null } | null;
+  const base = await Promise.resolve(getTenantDb(tenantId).from("leads").select("dni,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico").eq("id", leadId).maybeSingle()).catch(() => null);
+  const r = (req ?? (base?.data as typeof req)) ?? null;
+  const legajo = parseLegajo({ localidad: r?.localidad, medico: r?.medico_tratante, matricula: r?.medico_matricula, diagnostico: r?.diagnostico });
   return {
+    birth_date: r?.fecha_nacimiento ?? null,
+    address: r?.domicilio ?? null,
+    province: r?.provincia ?? null,
+    legajo,
     display_name: row.contact?.display_name ?? null,
     phone: row.contact?.phone ?? null,
     email: row.contact?.email ?? null,
     contact_id: row.contact_id,
-    dni: /DNI:\s*([\w.\-]+)/i.exec(row.notes ?? "")?.[1]?.replace(/\D/g, "") || null,
+    dni: r?.dni?.replace(/\D/g, "") || /DNI:\s*([\w.\-]+)/i.exec(row.notes ?? "")?.[1]?.replace(/\D/g, "") || null,
   };
 }
 
@@ -230,7 +245,7 @@ export async function getConvertPrefill(leadId: string): Promise<{
  */
 async function attachLeadConsent(db: TenantDb, tenantId: string, leadId: string, memberId: string, userId: string): Promise<void> {
   try {
-    const { data } = await db.from("leads").select("consentimiento_doc" as never).eq("id", leadId).maybeSingle();
+    const { data } = await db.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle();
     const doc = (data as { consentimiento_doc?: { file?: unknown; name?: unknown } | null } | null)?.consentimiento_doc;
     if (!doc || typeof doc.file !== "string" || !CONSENT_FILE_RE.test(doc.file)) return;
     const ext = doc.file.split(".").pop() ?? "pdf";

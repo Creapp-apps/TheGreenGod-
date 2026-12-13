@@ -217,7 +217,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           <Field label="Domicilio de cultivo (solo si es distinto)" hint="Es el «lugar de cultivo» de la credencial REPROCANN. Vacío = el mismo domicilio.">
             <input className={input} {...L("cultivo_domicilio")} />
           </Field>
-          {mode === "edicion" && <Field label="Domicilio (texto libre)" error={errors.address?.message} hint="Si cargás la calle arriba, este texto se arma solo al guardar."><input className={input} {...register("address")} /></Field>}
+          {mode !== "alta" && <Field label="Domicilio (texto libre)" error={errors.address?.message} hint="Si cargás la calle arriba, este texto se arma solo al guardar."><input className={input} {...register("address")} /></Field>}
         </div>
       )}
 
