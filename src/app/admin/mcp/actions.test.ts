@@ -34,7 +34,7 @@ const auth = vi.hoisted(() => ({ result: "ok" as string }));
 vi.mock("@/lib/mcp/store", () => ({
   authorizeConnection: async (a: unknown) => (rec("authorize")(a), auth.result),
   countLiveConnections: async () => h.live,
-  MAX_LIVE_CONNECTIONS: 5,
+  MAX_LIVE_CONNECTIONS: 3,
   createPendingConnection: async (a: unknown) => (rec("create")(a), { id: "c1", token: "tgg_mcp_" + "A".repeat(43), pendingExpiresAt: "x" }),
   getConnection: async () => h.conn,
   endConnection: (a: unknown) => rec("endConnection")(a),
@@ -99,8 +99,8 @@ describe("crear conexión", () => {
     expect(r.connectUrl).toBe("https://tgg.test/admin/mcp/conexion/c1");
     expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude" });
   });
-  test("con 5 conexiones vivas no deja crear otra", async () => {
-    h.live = 5;
+  test("con 3 conexiones vivas no deja crear otra", async () => {
+    h.live = 3;
     expect(await createConnectionAction({ label: "Claude" })).toEqual({ ok: false, error: "demasiadas" });
     expect(names()).not.toContain("create");
   });

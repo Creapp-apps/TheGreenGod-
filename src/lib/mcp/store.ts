@@ -118,7 +118,7 @@ export async function countLiveConnections(tenantId: string, userId: string): Pr
   return Array.isArray(data) ? data.length : 0;
 }
 
-export const MAX_LIVE_CONNECTIONS = 5;
+export const MAX_LIVE_CONNECTIONS = 3;
 
 export async function listConnections(tenantId: string, filter: { userId?: string } = {}): Promise<ConnectionRow[]> {
   let q = getTenantDb(tenantId).from("mcp_connections").select("*");
