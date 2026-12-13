@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("@/app/admin/mcp/actions", () => ({
   createConnectionAction: vi.fn(),
+  approveProposalAction: vi.fn(),
+  rejectProposalAction: vi.fn(),
   revokeAllAction: vi.fn(),
   revokeAllMineAction: vi.fn(),
   revokeConnectionAction: vi.fn(),
@@ -12,7 +14,7 @@ vi.mock("@/app/admin/mcp/actions", () => ({
 
 import { McpPanel, type McpPanelProps } from "./mcp-panel";
 
-const base: McpPanelProps = { isPresident: true, enabled: false, orgNotice: "AVISO DE ORGANIZACIÓN datos de salud", limits: { sessionIdleMin: 30, connectionIdleMin: 15 }, connections: [], audit: [], people: [], filters: {} };
+const base: McpPanelProps = { isPresident: true, enabled: false, orgNotice: "AVISO DE ORGANIZACIÓN datos de salud", limits: { sessionIdleMin: 30, connectionIdleMin: 15 }, connections: [], audit: [], proposals: [], people: [], filters: {} };
 const conn = { id: "c1", persona: "Ana", mia: true, etiqueta: "Claude", estado: "activa" as const, creada: "2026-12-13T10:00:00Z", autorizada: "2026-12-13T10:01:00Z", ultimoUso: null, cliente: null, ip: null, pedidos: 3, terminada: null, motivo: null };
 
 describe("McpPanel", () => {

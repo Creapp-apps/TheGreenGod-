@@ -31,10 +31,11 @@ export async function runTool(a: { tool: ToolDef<unknown>; rawInput: unknown; pr
   const argsSummary = { ...summarizeArgs(a.rawInput), ...(tool.health ? { _salud: true } : {}) };
   const base = { tenantId: principal.tenantId, connectionId: principal.connectionId, userId: principal.profile.id, tool: tool.name, argsSummary, ip: a.ip };
 
+  const link: { proposalId?: string } = {};
   const finish = async (result: "ok" | "denegado" | "error", rowCount: number, ok: RunResult): Promise<RunResult> => {
     try {
       await touchConnection({ tenantId: principal.tenantId, id: principal.connectionId, ip: a.ip, client: a.client ?? null });
-      await recordAudit({ ...base, result, rowCount, durationMs: Date.now() - started });
+      await recordAudit({ ...base, result, rowCount, durationMs: Date.now() - started, proposalId: link.proposalId });
     } catch {
       return { ok: false, text: "No pudimos completar el pedido." };
     }
@@ -50,7 +51,7 @@ export async function runTool(a: { tool: ToolDef<unknown>; rawInput: unknown; pr
     return finish("error", 0, { ok: false, text: `Parámetros inválidos: ${why}` });
   }
 
-  let out: { data: unknown; rowCount: number };
+  let out: { data: unknown; rowCount: number; proposalId?: string };
   try {
     out = await tool.handler({ principal, db: getTenantDb(principal.tenantId) }, parsed.data);
   } catch (e) {
@@ -59,6 +60,7 @@ export async function runTool(a: { tool: ToolDef<unknown>; rawInput: unknown; pr
     return finish("error", 0, { ok: false, text: "No pudimos completar el pedido." });
   }
 
+  link.proposalId = out.proposalId;
   let data = out.data;
   let rowCount = out.rowCount;
   let trimmed = false;

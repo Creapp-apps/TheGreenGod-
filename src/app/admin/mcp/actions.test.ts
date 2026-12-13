@@ -31,6 +31,7 @@ vi.mock("@/lib/mcp/settings", () => ({
 }));
 vi.mock("@/lib/identity/login", () => ({ clientIp: () => "1.2.3.4" }));
 const auth = vi.hoisted(() => ({ result: "ok" as string }));
+vi.mock("@/lib/mcp/proposals", () => ({ decideProposal: async (a: unknown) => (rec("decide")(a), { ok: true }) }));
 vi.mock("@/lib/mcp/store", () => ({
   authorizeConnection: async (a: unknown) => (rec("authorize")(a), auth.result),
   countLiveConnections: async () => h.live,
@@ -42,7 +43,7 @@ vi.mock("@/lib/mcp/store", () => ({
   endTenantConnections: async (...a: unknown[]) => (rec("endTenant")(...a), 3),
 }));
 
-import { authorizeConnectionAction, createConnectionAction, revokeAllAction, revokeAllMineAction, revokeConnectionAction, saveLimitsAction, setMcpEnabledAction } from "./actions";
+import { approveProposalAction, authorizeConnectionAction, rejectProposalAction, createConnectionAction, revokeAllAction, revokeAllMineAction, revokeConnectionAction, saveLimitsAction, setMcpEnabledAction } from "./actions";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 
 const names = () => h.calls.map((c) => c[0]);
@@ -166,5 +167,15 @@ describe("authorizeConnectionAction", () => {
     expect(await go()).toEqual({ ok: false, error: "vencida" });
     auth.result = "ya_autorizada";
     expect(await go()).toEqual({ ok: true });
+  });
+});
+
+describe("aprobar y rechazar propuestas", () => {
+  test("usa la identidad y el rol de quien está en sesión, nunca datos del cliente", async () => {
+    h.role = "administracion";
+    await approveProposalAction("p1");
+    await rejectProposalAction("p2");
+    expect(h.calls[0][1][0]).toEqual({ tenantId: "t1", userId: "u1", role: "administracion", id: "p1", approve: true });
+    expect(h.calls[1][1][0]).toMatchObject({ id: "p2", approve: false });
   });
 });

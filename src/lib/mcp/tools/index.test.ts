@@ -20,7 +20,7 @@ describe("ALL_TOOLS", () => {
       expect(t.permissions).not.toContain("eliminar");
     }
   });
-  test("las herramientas de lectura no escriben: su tipo es «lectura»", () => {
-    expect(ALL_TOOLS.filter((t) => t.kind === "escritura")).toEqual([]);
+  test("las únicas herramientas de escritura son las propuestas conocidas (lista cerrada)", () => {
+    expect(ALL_TOOLS.filter((t) => t.kind === "escritura").map((t) => t.name).sort()).toEqual(["incorporacion_mover", "incorporacion_nota", "socio_estado", "turno_cancelar", "turno_confirmar"]);
   });
 });

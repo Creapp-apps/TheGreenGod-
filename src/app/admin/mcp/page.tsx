@@ -3,6 +3,7 @@ import { McpPanel } from "@/components/admin/mcp/mcp-panel";
 import type { AuditView, ConnView } from "@/components/admin/mcp/labels";
 import { ORG_NOTICE } from "@/lib/mcp/consideraciones";
 import { getMcpSettings } from "@/lib/mcp/settings";
+import { listProposals } from "@/lib/mcp/proposals";
 import { listAudit, listConnections } from "@/lib/mcp/store";
 import { getTenantDb } from "@/lib/tenant/db";
 
@@ -20,7 +21,8 @@ export default async function McpPage({ searchParams }: { searchParams: Promise<
   const people = ((profs ?? []) as { id: string; full_name: string | null }[]).map((p) => ({ id: p.id, name: p.full_name ?? "Sin nombre" }));
   const name = new Map(people.map((p) => [p.id, p.name]));
 
-  const [conns, audit] = await Promise.all([
+  const [proposalRows, conns, audit] = await Promise.all([
+    settings.enabled ? listProposals(me.tenantId, me.id) : Promise.resolve([]),
     listConnections(me.tenantId, isPresident ? {} : { userId: me.id }),
     listAudit(me.tenantId, {
       userId: isPresident ? sp.persona || undefined : me.id,
@@ -65,6 +67,7 @@ export default async function McpPage({ searchParams }: { searchParams: Promise<
       limits={{ sessionIdleMin: settings.limits.sessionIdleMin, connectionIdleMin: settings.limits.connectionIdleMin }}
       connections={connections}
       audit={auditView}
+      proposals={proposalRows.map((r) => ({ id: r.id, resumen: r.summary, estado: r.status, creada: r.created_at, vence: r.expires_at, detalle: r.status === "fallida" ? (r.result?.error ?? null) : null }))}
       people={people}
       filters={sp}
     />

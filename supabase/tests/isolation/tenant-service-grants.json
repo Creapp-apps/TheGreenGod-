@@ -21,6 +21,7 @@
   "leads": ["select", "insert", "update", "delete"],
   "mcp_audit": ["select", "insert"],
   "mcp_connections": ["select", "insert", "update"],
+  "mcp_proposals": ["select", "insert", "update"],
   "mcp_settings": ["select", "insert", "update"],
   "member_onboarding": ["select", "insert", "update"],
   "member_payments": ["select"],

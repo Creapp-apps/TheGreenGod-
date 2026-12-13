@@ -4,7 +4,7 @@ import type { TenantDb } from "@/lib/tenant/db";
 import type { Principal } from "./types";
 
 export type ToolCtx = { principal: Principal; db: TenantDb };
-export type ToolResult = { data: unknown; rowCount: number };
+export type ToolResult = { data: unknown; rowCount: number; /** Propuesta creada (herramientas de escritura): queda enlazada en la auditoría. */ proposalId?: string };
 
 /** Lanzar esto desde un handler = «no tenés alcance» (se audita como denegado). */
 export class ToolDenied extends Error {

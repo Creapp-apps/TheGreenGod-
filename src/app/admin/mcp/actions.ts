@@ -7,6 +7,7 @@ import { getSessionId, requirePermission, requireStaff } from "@/lib/auth/roles"
 import { clientIp } from "@/lib/identity/login";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 import { buildMasterPrompt } from "@/lib/mcp/master-prompt";
+import { decideProposal } from "@/lib/mcp/proposals";
 import { getMcpSettings, setLimits, setMcpEnabled } from "@/lib/mcp/settings";
 import { authorizeConnection, countLiveConnections, createPendingConnection, MAX_LIVE_CONNECTIONS, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
 
@@ -89,4 +90,18 @@ export async function authorizeConnectionAction(a: { id: string; consentVersion:
   const r = await authorizeConnection({ tenantId: me.tenantId, userId: me.id, id: a.id, consentVersion: a.consentVersion, ip: clientIp(h), userAgent: h.get("user-agent"), webSessionId });
   refresh();
   return r === "ok" || r === "ya_autorizada" ? { ok: true } : { ok: false, error: r };
+}
+
+/** Aprobar o rechazar una propuesta del asistente: solo la persona dueña, con su sesión. El asistente no tiene camino acá. */
+async function decide(id: string, approve: boolean): Promise<{ ok: boolean; error?: string; failed?: boolean }> {
+  const me = await requireStaff();
+  const r = await decideProposal({ tenantId: me.tenantId, userId: me.id, role: me.role, id, approve });
+  refresh();
+  return r;
+}
+export async function approveProposalAction(id: string) {
+  return decide(id, true);
+}
+export async function rejectProposalAction(id: string) {
+  return decide(id, false);
 }

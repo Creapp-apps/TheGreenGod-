@@ -693,6 +693,18 @@ isOneToOne: false
                     "auth_ip"?: string | null,"auth_user_agent"?: string | null,"authorized_at"?: string | null,"consent_version"?: string | null,"created_at"?: string,"end_reason"?: string | null,"ended_at"?: string | null,"ended_by"?: string | null,"id"?: string,"label"?: string,"last_client"?: string | null,"last_used_at"?: string | null,"last_used_ip"?: string | null,"pending_expires_at"?: string,"request_count"?: number,"status"?: string,"tenant_id"?: string,"token_hash"?: string,"user_id"?: string,"web_session_id"?: string | null
                   }
                   Relationships: []
+                },"mcp_proposals": {
+                  Row: {
+                    "action": string,"args": Json,"connection_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"expires_at": string,"id": string,"result": Json | null,"status": string,"summary": string,"tenant_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"args"?: Json,"connection_id": string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"expires_at": string,"id"?: string,"result"?: Json | null,"status"?: string,"summary": string,"tenant_id"?: string,"user_id": string
+                  }
+                  Update: {
+                    "action"?: string,"args"?: Json,"connection_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"expires_at"?: string,"id"?: string,"result"?: Json | null,"status"?: string,"summary"?: string,"tenant_id"?: string,"user_id"?: string
+                  }
+                  Relationships: []
                 },"mcp_settings": {
                   Row: {
                     "connection_idle_min": number,"enabled": boolean,"enabled_at": string | null,"enabled_by": string | null,"org_notice_version": string | null,"session_idle_min": number,"tenant_id": string,"updated_at": string

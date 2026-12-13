@@ -1,4 +1,5 @@
 import type { ToolDef } from "../registry";
+import { incorporacionMover, incorporacionNota, socioEstado, turnoCancelar, turnoConfirmar } from "./escritura";
 import { bandejaListar, bandejaMensajes } from "./bandeja";
 import { catalogoListar, dispensarioMovimientos } from "./catalogo";
 import { clinicaAdmision, clinicaEvoluciones } from "./clinica";
@@ -13,4 +14,5 @@ import { turnosDetalle, turnosListar } from "./turnos";
 export const ALL_TOOLS: ToolDef[] = [
   turnosListar, turnosDetalle, sociosBuscar, socioDetalle, clinicaAdmision, clinicaEvoluciones, expedientesListar, expedienteDetalle,
   incorporacionTablero, incorporacionTarjeta, bandejaListar, bandejaMensajes, cuotasPendientes, finanzasResumen, catalogoListar, dispensarioMovimientos, panoramaResumen,
+  incorporacionMover, incorporacionNota, turnoConfirmar, turnoCancelar, socioEstado,
 ] as ToolDef[];

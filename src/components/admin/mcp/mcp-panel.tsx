@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { createConnectionAction, revokeAllAction, revokeAllMineAction, saveLimitsAction, setMcpEnabledAction } from "@/app/admin/mcp/actions";
 import { AuditTable } from "./audit-table";
 import { ConnectionTable } from "./connection-table";
+import { ProposalsPanel, type ProposalView } from "./proposals-panel";
 import type { AuditView, ConnView } from "./labels";
 
 export type McpPanelProps = {
@@ -13,6 +14,7 @@ export type McpPanelProps = {
   limits: { sessionIdleMin: number; connectionIdleMin: number };
   connections: ConnView[];
   audit: AuditView[];
+  proposals: ProposalView[];
   people: { id: string; name: string }[];
   filters: { persona?: string; herramienta?: string; resultado?: string };
 };
@@ -175,6 +177,7 @@ export function McpPanel(p: McpPanelProps) {
       ) : (
         <>
           <NewConnection />
+          <ProposalsPanel rows={p.proposals} />
           {p.isPresident ? <PresidentCard limits={p.limits} /> : null}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
