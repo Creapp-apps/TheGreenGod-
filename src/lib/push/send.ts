@@ -37,12 +37,13 @@ export async function sendToSub(sub: PushSub, payload: PushPayload): Promise<"ok
  * aviso (se ve en la pantalla bloqueada): solo quién escribió y por qué canal.
  * Turnos: el médico solo recibe los de su propia agenda (`doctorId`).
  */
-export async function notifyPush(tenantId: string, kind: PushKind, payload: PushPayload, opts?: { doctorId?: string }): Promise<void> {
+export async function notifyPush(tenantId: string, kind: PushKind, payload: PushPayload, opts?: { doctorId?: string; userIds?: string[] }): Promise<void> {
   if (!pushConfigured() || !tenantId) return;
   try {
     const db = getTenantDb(tenantId);
     const subs = await loadSubs(db);
-    const wanted = subs.filter((s) => s.prefs[kind]);
+    const only = opts?.userIds ? new Set(opts.userIds) : null;
+    const wanted = subs.filter((s) => s.prefs[kind] && (!only || only.has(s.userId)));
     if (wanted.length === 0) return;
     const ids = [...new Set(wanted.map((s) => s.userId))];
     const { data: profiles } = await db.from("profiles").select("id,role,active,doctor_id").in("id", ids);

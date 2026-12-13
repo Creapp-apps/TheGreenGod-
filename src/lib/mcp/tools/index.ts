@@ -6,6 +6,7 @@ import { clinicaAdmision, clinicaEvoluciones } from "./clinica";
 import { expedienteDetalle, expedientesListar } from "./expedientes";
 import { cuotasPendientes, finanzasResumen } from "./finanzas";
 import { incorporacionTablero, incorporacionTarjeta } from "./incorporacion";
+import { informeCuotas, informeIncorporacion, informeSemana } from "./informes";
 import { panoramaResumen } from "./panorama";
 import { socioDetalle, sociosBuscar } from "./socios";
 import { turnosDetalle, turnosListar } from "./turnos";
@@ -14,5 +15,6 @@ import { turnosDetalle, turnosListar } from "./turnos";
 export const ALL_TOOLS: ToolDef[] = [
   turnosListar, turnosDetalle, sociosBuscar, socioDetalle, clinicaAdmision, clinicaEvoluciones, expedientesListar, expedienteDetalle,
   incorporacionTablero, incorporacionTarjeta, bandejaListar, bandejaMensajes, cuotasPendientes, finanzasResumen, catalogoListar, dispensarioMovimientos, panoramaResumen,
+  informeSemana, informeCuotas, informeIncorporacion,
   incorporacionMover, incorporacionNota, turnoConfirmar, turnoCancelar, socioEstado,
 ] as ToolDef[];

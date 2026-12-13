@@ -33,6 +33,7 @@ export type ConnView = {
   pedidos: number;
   terminada: string | null;
   motivo: EndReason | null;
+  inusual: boolean;
 };
 
 export type AuditView = { id: string; fecha: string; persona: string; herramienta: string; resultado: "ok" | "denegado" | "error"; filas: number; ms: number; ip: string | null; salud: boolean };

@@ -3,6 +3,7 @@ import { McpPanel } from "@/components/admin/mcp/mcp-panel";
 import type { AuditView, ConnView } from "@/components/admin/mcp/labels";
 import { ORG_NOTICE } from "@/lib/mcp/consideraciones";
 import { getMcpSettings } from "@/lib/mcp/settings";
+import { detectAnomalies } from "@/lib/mcp/anomalies";
 import { listProposals } from "@/lib/mcp/proposals";
 import { listAudit, listConnections } from "@/lib/mcp/store";
 import { getTenantDb } from "@/lib/tenant/db";
@@ -47,7 +48,9 @@ export default async function McpPage({ searchParams }: { searchParams: Promise<
     }),
   ]);
 
+  const inusuales = new Set(settings.enabled ? (await detectAnomalies(me.tenantId).catch(() => [])).map((a) => a.connectionId) : []);
   const connections: ConnView[] = conns.map((c) => ({
+    inusual: inusuales.has(c.id),
     id: c.id,
     persona: name.get(c.user_id) ?? "—",
     mia: c.user_id === me.id,

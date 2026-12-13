@@ -8,6 +8,7 @@ import { clientIp } from "@/lib/identity/login";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 import { buildMasterPrompt } from "@/lib/mcp/master-prompt";
 import { decideProposal } from "@/lib/mcp/proposals";
+import { noticeAuthorized, noticeEnded } from "@/lib/mcp/notices";
 import { getMcpSettings, setLimits, setMcpEnabled } from "@/lib/mcp/settings";
 import { authorizeConnection, countLiveConnections, createPendingConnection, MAX_LIVE_CONNECTIONS, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
 
@@ -59,6 +60,7 @@ export async function revokeConnectionAction(id: string): Promise<{ ok: boolean 
   const mine = c.user_id === me.id;
   if (!mine && !can(me.role, "ajustes")) return { ok: false };
   await endConnection({ tenantId: me.tenantId, id: c.id, reason: mine ? "manual" : "presidencia", endedBy: me.id });
+  if (!mine) await noticeEnded(me.tenantId, c.user_id, c.label, "presidencia").catch(() => {});
   refresh();
   return { ok: true };
 }
@@ -89,6 +91,10 @@ export async function authorizeConnectionAction(a: { id: string; consentVersion:
   const h = await headers();
   const r = await authorizeConnection({ tenantId: me.tenantId, userId: me.id, id: a.id, consentVersion: a.consentVersion, ip: clientIp(h), userAgent: h.get("user-agent"), webSessionId });
   refresh();
+  if (r === "ok") {
+    const c = await getConnection(me.tenantId, a.id);
+    await noticeAuthorized(me.tenantId, me.id, c?.label ?? "asistente").catch(() => {});
+  }
   return r === "ok" || r === "ya_autorizada" ? { ok: true } : { ok: false, error: r };
 }
 

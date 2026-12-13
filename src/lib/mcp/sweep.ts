@@ -3,6 +3,8 @@ import { listActiveTenantIds } from "@/lib/cron/active-tenants";
 import { getTenantDb } from "@/lib/tenant/db";
 import { checkConnection } from "./lifecycle";
 import { getMcpSettings } from "./settings";
+import { raiseAnomalies } from "./anomalies";
+import { noticeEnded } from "./notices";
 import { expireProposals } from "./proposals";
 import { endConnection, endTenantConnections } from "./store";
 import type { ConnectionRow } from "./types";
@@ -28,9 +30,11 @@ export async function sweepTenant(tenantId: string, now: Date = new Date()): Pro
       const reason = v.reason === "pendiente_vencida" || v.reason === "ya_terminada" ? "inactividad_mcp" : v.reason;
       await endConnection({ tenantId, id: c.id, reason, endedBy: null });
       ended++;
+      await noticeEnded(tenantId, c.user_id, c.label, reason).catch(() => {});
     }
   }
   await expireProposals(tenantId, now);
+  if (settings.enabled) await raiseAnomalies(tenantId, now).catch(() => console.error("[mcp] no se pudo revisar la actividad inusual"));
   await getTenantDb(tenantId).from("panel_activity").delete().lt("last_seen_at", new Date(now.getTime() - 30 * DAY).toISOString());
   return { ended };
 }

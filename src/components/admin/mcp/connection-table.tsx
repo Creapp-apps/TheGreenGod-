@@ -27,6 +27,7 @@ export function ConnectionTable({ rows, canRevokeOthers }: { rows: ConnView[]; c
                 <td className="px-3 py-2">{r.mia ? `${r.persona} (vos)` : r.persona}</td>
                 <td className="px-3 py-2">
                   {r.etiqueta}
+                  {r.inusual ? <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800">Actividad inusual</span> : null}
                   {r.cliente ? <span className="block text-xs text-neutral-400">{r.cliente.slice(0, 40)}</span> : null}
                 </td>
                 <td className="px-3 py-2">
