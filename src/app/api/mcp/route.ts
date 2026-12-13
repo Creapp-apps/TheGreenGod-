@@ -16,7 +16,7 @@ const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =
 
 const MESSAGES: Record<string, string> = {
   no_autorizado: "Falta la credencial o no es válida.",
-  vencida: "La conexión venció o fue revocada. Generá una nueva en Ajustes → MCP.",
+  vencida: "La conexión venció o fue revocada. Generá una nueva en la sección MCP del panel.",
   desactivado: "La conexión MCP está desactivada para esta organización.",
   cuenta_inactiva: "La cuenta de esta conexión no está activa.",
   pendiente: "Falta autorizar la conexión en el navegador.",
@@ -48,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const origin = new URL(request.url).origin;
-  const connectUrl = `${origin}/admin/ajustes/mcp/conexion/${auth.ok ? auth.connection.id : (auth.connection?.id ?? "")}`;
+  const connectUrl = `${origin}/admin/mcp/conexion/${auth.ok ? auth.connection.id : (auth.connection?.id ?? "")}`;
   const out = await handleRpc({ body, auth, tools: ALL_TOOLS, ip: clientIp(request.headers), connectUrl, client: request.headers.get("user-agent") });
   if (out.json === null) return new Response(null, { status: out.status, headers: HEADERS });
   return json(out.json, out.status);

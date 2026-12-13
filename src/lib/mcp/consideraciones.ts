@@ -38,7 +38,7 @@ export const CONSIDERACIONES: { id: string; titulo: string; texto: string }[] = 
     id: "revocar",
     titulo: "Revocar corta el acceso, pero no borra lo ya recibido",
     texto:
-      "Podés revocar la conexión en cualquier momento desde Ajustes → MCP, y desde ese instante el asistente no puede pedir más datos. Lo que el proveedor ya recibió no se borra ni se puede recuperar desde acá. Por eso conviene pedir solo lo necesario.",
+      "Podés revocar la conexión en cualquier momento desde la sección MCP del panel, y desde ese instante el asistente no puede pedir más datos. Lo que el proveedor ya recibió no se borra ni se puede recuperar desde acá. Por eso conviene pedir solo lo necesario.",
   },
   {
     id: "inyeccion",

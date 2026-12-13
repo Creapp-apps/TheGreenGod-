@@ -97,6 +97,11 @@ export async function endTenantConnections(tenantId: string, reason: EndReason, 
   return Array.isArray(data) ? data.length : 0;
 }
 
+export async function getConnection(tenantId: string, id: string): Promise<ConnectionRow | null> {
+  const { data } = await getTenantDb(tenantId).from("mcp_connections").select("*").eq("id", id).maybeSingle();
+  return (data as ConnectionRow | null) ?? null;
+}
+
 export async function listConnections(tenantId: string, filter: { userId?: string } = {}): Promise<ConnectionRow[]> {
   let q = getTenantDb(tenantId).from("mcp_connections").select("*");
   if (filter.userId) q = q.eq("user_id", filter.userId);

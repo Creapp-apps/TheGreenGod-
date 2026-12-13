@@ -1,0 +1,74 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { getSessionId, requirePermission, requireStaff } from "@/lib/auth/roles";
+import { ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
+import { buildMasterPrompt } from "@/lib/mcp/master-prompt";
+import { getMcpSettings, setLimits, setMcpEnabled } from "@/lib/mcp/settings";
+import { createPendingConnection, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
+
+// Sección MCP del panel. Conectar y revocar las propias lo puede todo el staff; activar, límites y revocar las de otros, solo Presidencia.
+
+const refresh = () => revalidatePath("/admin/mcp");
+
+async function origin(): Promise<string> {
+  const h = await headers();
+  const host = h.get("host") ?? "";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export async function setMcpEnabledAction(a: { enabled: boolean; acceptNotice: boolean }): Promise<{ ok: boolean; error?: string }> {
+  const me = await requirePermission("ajustes");
+  if (a.enabled && !a.acceptNotice) return { ok: false, error: "falta_aceptar" };
+  await setMcpEnabled({ tenantId: me.tenantId, enabled: a.enabled, userId: me.id, noticeVersion: a.enabled ? ORG_NOTICE_VERSION : undefined });
+  refresh();
+  return { ok: true };
+}
+
+export async function saveLimitsAction(a: { sessionIdleMin: number; connectionIdleMin: number }): Promise<{ ok: boolean; error?: string }> {
+  const me = await requirePermission("ajustes");
+  await setLimits(me.tenantId, { sessionIdleMin: a.sessionIdleMin, connectionIdleMin: a.connectionIdleMin });
+  refresh();
+  return { ok: true };
+}
+
+/** Crea una conexión pendiente y devuelve el master prompt (la credencial se muestra solo en esta respuesta). */
+export async function createConnectionAction(a: { label: string }): Promise<{ ok: boolean; masterPrompt?: string; connectUrl?: string; connectionId?: string; error?: string }> {
+  const me = await requireStaff();
+  const settings = await getMcpSettings(me.tenantId);
+  if (!settings.enabled) return { ok: false, error: "mcp_apagado" };
+  if (!(await getSessionId())) return { ok: false, error: "sin_sesion" };
+  const label = a.label.trim().slice(0, 60) || "Asistente";
+  const conn = await createPendingConnection({ tenantId: me.tenantId, userId: me.id, label });
+  const base = await origin();
+  const connectUrl = `${base}/admin/mcp/conexion/${conn.id}`;
+  refresh();
+  return { ok: true, masterPrompt: buildMasterPrompt({ serverUrl: `${base}/api/mcp`, token: conn.token, connectUrl, label }), connectUrl, connectionId: conn.id };
+}
+
+export async function revokeConnectionAction(id: string): Promise<{ ok: boolean }> {
+  const me = await requireStaff();
+  const c = await getConnection(me.tenantId, id);
+  if (!c) return { ok: false };
+  const mine = c.user_id === me.id;
+  if (!mine && me.role !== "presidente") return { ok: false };
+  await endConnection({ tenantId: me.tenantId, id: c.id, reason: mine ? "manual" : "presidencia", endedBy: me.id });
+  refresh();
+  return { ok: true };
+}
+
+export async function revokeAllMineAction(): Promise<{ ok: boolean; count: number }> {
+  const me = await requireStaff();
+  const count = await endUserConnections(me.tenantId, me.id, "manual", me.id);
+  refresh();
+  return { ok: true, count };
+}
+
+export async function revokeAllAction(): Promise<{ ok: boolean; count: number }> {
+  const me = await requirePermission("ajustes");
+  const count = await endTenantConnections(me.tenantId, "presidencia", me.id);
+  refresh();
+  return { ok: true, count };
+}

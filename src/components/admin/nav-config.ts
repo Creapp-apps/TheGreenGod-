@@ -51,6 +51,8 @@ const SECTIONS: Section[] = [
       { rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "ajustes" } },
       // Los avisos son por persona y por dispositivo: lo ve todo el staff (también en Ajustes → Notificaciones, para Presidencia).
       { rule: (r) => r !== "paciente", item: { href: "/admin/notificaciones", label: "Notificaciones", icon: "notificaciones" } },
+      // Conexión de asistentes (MCP): cada persona conecta y revoca la suya; Presidencia además lo activa y ve todas.
+      { rule: (r) => r !== "paciente", item: { href: "/admin/mcp", label: "MCP", icon: "mcp" } },
     ],
   },
 ];

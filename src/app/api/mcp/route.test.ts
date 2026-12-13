@@ -51,7 +51,7 @@ describe("POST /api/mcp", () => {
     h.auth.mockResolvedValue({ ok: false, status: 403, code: "pendiente", connection: { id: "c9" } });
     const r = await post({ jsonrpc: "2.0", id: 1, method: "initialize" });
     expect(r.status).toBe(200);
-    expect(h.rpc).toHaveBeenCalledWith(expect.objectContaining({ connectUrl: "https://tgg.test/admin/ajustes/mcp/conexion/c9" }));
+    expect(h.rpc).toHaveBeenCalledWith(expect.objectContaining({ connectUrl: "https://tgg.test/admin/mcp/conexion/c9" }));
   });
   test("JSON inválido → -32700; cuerpo enorme → 413", async () => {
     h.auth.mockResolvedValue(okAuth);

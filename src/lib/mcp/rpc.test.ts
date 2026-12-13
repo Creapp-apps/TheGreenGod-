@@ -17,7 +17,7 @@ const pending: AuthResult = { ok: false, status: 403, code: "pendiente", connect
 const T1 = defineTool({ name: "bandeja_demo", description: "Bandeja", input: z.object({ q: z.string().optional() }), permissions: ["bandeja"], kind: "lectura", health: false, async handler() { return { data: [], rowCount: 0 }; } });
 const T2 = defineTool({ name: "finanzas_demo", description: "Finanzas", input: z.object({}), permissions: ["finanzas"], kind: "lectura", health: false, async handler() { return { data: [], rowCount: 0 }; } });
 const tools = [T1, T2] as never[];
-const CONNECT = "https://x.test/admin/ajustes/mcp/conexion/c1";
+const CONNECT = "https://x.test/admin/mcp/conexion/c1";
 const rpc = (body: unknown, auth: AuthResult = okAuth()) => handleRpc({ body, auth, tools, ip: "1.1.1.1", connectUrl: CONNECT });
 // id `null` = notificación (sin id)
 const req = (method: string, params?: unknown, id: number | string | null = 1) => ({ jsonrpc: "2.0", method, params, ...(id === null ? {} : { id }) });
