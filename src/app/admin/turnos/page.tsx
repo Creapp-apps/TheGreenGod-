@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { canProfile, requireAnyPermission } from "@/lib/auth/roles";
 import { scopeDoctorId } from "@/lib/auth/scope";
+import { getDoctorTurnCounts, type DoctorTurnCounts } from "@/app/admin/turnos/actions";
 import { listDoctors } from "@/app/admin/medicos/actions";
 import { getClubTz } from "@/lib/time/zone";
 import { CalendarToolbar } from "@/components/admin/turnos/calendar-toolbar";
@@ -59,7 +60,8 @@ export default async function TurnosPage({
   const range = visibleRange(view, anchor);
   const requested = sp.medico ? doctors.find((d) => d.id === sp.medico) : undefined;
   const doctor = requested ?? (sp.medico ? undefined : (doctors.find((d) => d.active) ?? doctors[0]));
-  const chips = doctors.map((d) => ({ id: d.id, full_name: d.full_name, active: d.active }));
+  const counts: DoctorTurnCounts = scope === "all" ? await getDoctorTurnCounts(range).catch(() => ({})) : {};
+  const chips = doctors.map((d) => ({ id: d.id, full_name: d.full_name, active: d.active, turnos: counts[d.id] }));
 
   return (
     <div id="agenda-root" className="space-y-4 [&:fullscreen]:overflow-auto [&:fullscreen]:bg-white [&:fullscreen]:p-6">

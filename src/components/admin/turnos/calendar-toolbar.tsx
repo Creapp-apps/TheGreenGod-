@@ -31,7 +31,7 @@ export function CalendarToolbar({
   today,
   hideChips = false,
 }: {
-  doctors: { id: string; full_name: string; active: boolean }[];
+  doctors: { id: string; full_name: string; active: boolean; /** Turnos del período visible (y cuántos esperan verificación de pago). */ turnos?: { total: number; porVerificar: number } }[];
   doctorId: string;
   view: View;
   anchor: string;
@@ -82,6 +82,17 @@ export function CalendarToolbar({
             >
               {d.full_name}
               {d.active ? "" : " (inactivo)"}
+              {d.turnos && d.turnos.total > 0 && (
+                <span
+                  title={`${d.turnos.total} ${d.turnos.total === 1 ? "turno" : "turnos"} en este período${d.turnos.porVerificar ? ` · ${d.turnos.porVerificar} por verificar` : ""}`}
+                  className={cn(
+                    "ml-2 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold",
+                    d.turnos.porVerificar > 0 ? "bg-amber-400 text-amber-950" : d.id === nav.doctorId ? "bg-white/20 text-white" : "bg-neutral-200 text-neutral-700",
+                  )}
+                >
+                  {d.turnos.total}
+                </span>
+              )}
             </Link>
           ))}
         </div>

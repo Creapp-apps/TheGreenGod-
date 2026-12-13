@@ -135,6 +135,27 @@ export async function getDoctorAgenda(
   return { slots, appointments };
 }
 
+export type DoctorTurnCounts = Record<string, { total: number; porVerificar: number }>;
+
+/**
+ * Turnos de cada médico en el período visible (sin cancelados ni ausentes), para ver de un vistazo quién tiene turnos.
+ * Solo Presidencia/Administración (scope «all»): el Médico solo ve su agenda.
+ */
+export async function getDoctorTurnCounts(range: { from: string; to: string }): Promise<DoctorTurnCounts> {
+  const { scope, supabase } = await turnosCtx();
+  if (scope !== "all") return {};
+  const fromIso = new Date(Date.parse(`${range.from}T00:00:00Z`) - DAY_MS).toISOString();
+  const toIso = new Date(Date.parse(`${range.to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
+  const { data } = await supabase.from("appointments").select("doctor_id,status").gte("starts_at", fromIso).lt("starts_at", toIso).not("status", "in", "(cancelado,ausente)");
+  const out: DoctorTurnCounts = {};
+  for (const r of (data ?? []) as { doctor_id: string; status: string }[]) {
+    const c = (out[r.doctor_id] ??= { total: 0, porVerificar: 0 });
+    c.total++;
+    if (r.status === "pendiente_pago") c.porVerificar++;
+  }
+  return out;
+}
+
 export async function bookAppointment(
   input: BookInput,
 ): Promise<{ ok: boolean; appointmentId?: string; error?: string }> {

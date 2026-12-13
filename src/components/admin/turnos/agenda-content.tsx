@@ -44,6 +44,10 @@ export async function AgendaContent({
 
   return (
     <div className="tgg-rise">
+      <p className="mb-2 text-sm text-neutral-600">
+        Agenda de <strong className="text-neutral-900">{doctor.full_name}</strong> ·{" "}
+        {agenda.appointments.filter((a) => a.status !== "cancelado" && a.status !== "ausente").length} en este período
+      </p>
       <CalendarShell
         doctor={doctor}
         tz={tz}
