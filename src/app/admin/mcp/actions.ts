@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { getSessionId, requirePermission, requireStaff } from "@/lib/auth/roles";
-import { ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
+import { clientIp } from "@/lib/identity/login";
+import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 import { buildMasterPrompt } from "@/lib/mcp/master-prompt";
 import { getMcpSettings, setLimits, setMcpEnabled } from "@/lib/mcp/settings";
-import { createPendingConnection, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
+import { authorizeConnection, createPendingConnection, endConnection, endTenantConnections, endUserConnections, getConnection } from "@/lib/mcp/store";
 
 // Sección MCP del panel. Conectar y revocar las propias lo puede todo el staff; activar, límites y revocar las de otros, solo Presidencia.
 
@@ -71,4 +72,19 @@ export async function revokeAllAction(): Promise<{ ok: boolean; count: number }>
   const count = await endTenantConnections(me.tenantId, "presidencia", me.id);
   refresh();
   return { ok: true, count };
+}
+
+/** «Autorizar conexión»: exige haber aceptado la versión vigente del texto; queda atada a esta sesión web. */
+export async function authorizeConnectionAction(a: { id: string; consentVersion: string; accepted: boolean }): Promise<{ ok: boolean; error?: string }> {
+  const me = await requireStaff();
+  if (!a.accepted) return { ok: false, error: "no_acepto" };
+  if (a.consentVersion !== CONSIDERACIONES_VERSION) return { ok: false, error: "version_vieja" };
+  const settings = await getMcpSettings(me.tenantId);
+  if (!settings.enabled) return { ok: false, error: "mcp_apagado" };
+  const webSessionId = await getSessionId();
+  if (!webSessionId) return { ok: false, error: "sin_sesion" };
+  const h = await headers();
+  const r = await authorizeConnection({ tenantId: me.tenantId, userId: me.id, id: a.id, consentVersion: a.consentVersion, ip: clientIp(h), userAgent: h.get("user-agent"), webSessionId });
+  refresh();
+  return r === "ok" || r === "ya_autorizada" ? { ok: true } : { ok: false, error: r };
 }

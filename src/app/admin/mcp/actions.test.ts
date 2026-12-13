@@ -28,7 +28,10 @@ vi.mock("@/lib/mcp/settings", () => ({
   setMcpEnabled: (a: unknown) => rec("setMcpEnabled")(a),
   setLimits: async (t: string, i: unknown) => (rec("setLimits")(t, i), { sessionIdleMin: 20, connectionIdleMin: 10, maxLifeMin: 480, pendingTtlMin: 10 }),
 }));
+vi.mock("@/lib/identity/login", () => ({ clientIp: () => "1.2.3.4" }));
+const auth = vi.hoisted(() => ({ result: "ok" as string }));
 vi.mock("@/lib/mcp/store", () => ({
+  authorizeConnection: async (a: unknown) => (rec("authorize")(a), auth.result),
   createPendingConnection: async (a: unknown) => (rec("create")(a), { id: "c1", token: "tgg_mcp_" + "A".repeat(43), pendingExpiresAt: "x" }),
   getConnection: async () => h.conn,
   endConnection: (a: unknown) => rec("endConnection")(a),
@@ -36,8 +39,8 @@ vi.mock("@/lib/mcp/store", () => ({
   endTenantConnections: async (...a: unknown[]) => (rec("endTenant")(...a), 3),
 }));
 
-import { createConnectionAction, revokeAllAction, revokeAllMineAction, revokeConnectionAction, saveLimitsAction, setMcpEnabledAction } from "./actions";
-import { ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
+import { authorizeConnectionAction, createConnectionAction, revokeAllAction, revokeAllMineAction, revokeConnectionAction, saveLimitsAction, setMcpEnabledAction } from "./actions";
+import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 
 const names = () => h.calls.map((c) => c[0]);
 beforeEach(() => {
@@ -46,6 +49,7 @@ beforeEach(() => {
   h.enabled = true;
   h.conn = null;
   h.calls = [];
+  auth.result = "ok";
 });
 
 describe("activar y límites (solo Presidencia)", () => {
@@ -122,5 +126,36 @@ describe("revocar", () => {
     await expect(revokeAllAction()).rejects.toThrow();
     h.role = "presidente";
     expect(await revokeAllAction()).toEqual({ ok: true, count: 3 });
+  });
+});
+
+describe("authorizeConnectionAction", () => {
+  const go = (o: Partial<{ id: string; consentVersion: string; accepted: boolean }> = {}) => authorizeConnectionAction({ id: "c1", consentVersion: CONSIDERACIONES_VERSION, accepted: true, ...o });
+  test("sin «Acepto» → no_acepto y no autoriza", async () => {
+    expect(await go({ accepted: false })).toEqual({ ok: false, error: "no_acepto" });
+    expect(names()).not.toContain("authorize");
+  });
+  test("versión vieja del texto → version_vieja", async () => {
+    expect(await go({ consentVersion: "1999-01-01.1" })).toEqual({ ok: false, error: "version_vieja" });
+  });
+  test("MCP apagado o sin sesión web identificable → no autoriza", async () => {
+    h.enabled = false;
+    expect(await go()).toEqual({ ok: false, error: "mcp_apagado" });
+    h.enabled = true;
+    h.sessionId = null;
+    expect(await go()).toEqual({ ok: false, error: "sin_sesion" });
+    expect(names()).not.toContain("authorize");
+  });
+  test("autoriza guardando persona, versión, IP, navegador y sesión web", async () => {
+    expect(await go()).toEqual({ ok: true });
+    expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", id: "c1", consentVersion: CONSIDERACIONES_VERSION, ip: "1.2.3.4", webSessionId: "s1" });
+  });
+  test("conexión de otra persona o inexistente → no_encontrada; vencida → vencida; doble clic → ok", async () => {
+    auth.result = "no_encontrada";
+    expect(await go()).toEqual({ ok: false, error: "no_encontrada" });
+    auth.result = "vencida";
+    expect(await go()).toEqual({ ok: false, error: "vencida" });
+    auth.result = "ya_autorizada";
+    expect(await go()).toEqual({ ok: true });
   });
 });
