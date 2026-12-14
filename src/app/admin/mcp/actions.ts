@@ -7,6 +7,7 @@ import { getSessionId, requirePermission, requireStaff } from "@/lib/auth/roles"
 import { clientIp } from "@/lib/identity/login";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
 import { buildMasterPrompt } from "@/lib/mcp/master-prompt";
+import { checkAuthorize, issueCode } from "@/lib/mcp/oauth/flow";
 import { decideProposal } from "@/lib/mcp/proposals";
 import { noticeAuthorized, noticeEnded } from "@/lib/mcp/notices";
 import { getMcpSettings, setLimits, setMcpEnabled } from "@/lib/mcp/settings";
@@ -110,4 +111,33 @@ export async function approveProposalAction(id: string) {
 }
 export async function rejectProposalAction(id: string) {
   return decide(id, false);
+}
+
+/** Autorización desde un asistente que se conecta solo (OAuth): crea la conexión pendiente y devuelve la redirección con el código (60 s, un solo uso). */
+export async function approveOAuthAction(a: { params: Record<string, string>; consentVersion: string; accepted: boolean; deny?: boolean }): Promise<{ ok: boolean; redirectTo?: string; error?: string }> {
+  const me = await requireStaff();
+  const base = await origin();
+  const check = checkAuthorize(a.params, base);
+  if (!check.ok) return { ok: false, error: check.error };
+  const { req } = check;
+  const back = (extra: Record<string, string>) => {
+    const u = new URL(req.redirectUri);
+    for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, v);
+    if (req.state) u.searchParams.set("state", req.state);
+    return u.toString();
+  };
+  if (a.deny) return { ok: true, redirectTo: back({ error: "access_denied" }) };
+  if (!a.accepted) return { ok: false, error: "no_acepto" };
+  if (a.consentVersion !== CONSIDERACIONES_VERSION) return { ok: false, error: "version_vieja" };
+  const settings = await getMcpSettings(me.tenantId);
+  if (!settings.enabled) return { ok: false, error: "mcp_apagado" };
+  const webSessionId = await getSessionId();
+  if (!webSessionId) return { ok: false, error: "sin_sesion" };
+  if ((await countLiveConnections(me.tenantId, me.id)) >= MAX_LIVE_CONNECTIONS) return { ok: false, error: "demasiadas" };
+  const h = await headers();
+  const conn = await createPendingConnection({ tenantId: me.tenantId, userId: me.id, label: req.client.name });
+  // La credencial real se genera al canjear el código; la que nace acá no se entrega a nadie.
+  const code = issueCode({ connectionId: conn.id, req, origin: base, meta: { ws: webSessionId, cv: a.consentVersion, ip: clientIp(h), ua: h.get("user-agent")?.slice(0, 300) ?? null } });
+  refresh();
+  return { ok: true, redirectTo: back({ code }) };
 }

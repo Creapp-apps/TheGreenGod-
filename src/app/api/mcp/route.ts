@@ -40,7 +40,7 @@ export async function POST(request: Request): Promise<Response> {
   const auth = await authenticate({ tenantId, authorization: request.headers.get("authorization") });
   if (!auth.ok && auth.code !== "pendiente") {
     if (auth.code === "no_autorizado") failLimiter.allow(`${tenantId}:${ip}`);
-    return json({ error: auth.code, message: MESSAGES[auth.code] }, auth.status, auth.status === 401 ? { "WWW-Authenticate": 'Bearer realm="mcp"' } : {});
+    return json({ error: auth.code, message: MESSAGES[auth.code] }, auth.status, auth.status === 401 ? { "WWW-Authenticate": `Bearer realm="mcp", resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource/api/mcp"` } : {});
   }
   const connectionId = auth.ok ? auth.connection.id : (auth.connection?.id ?? "");
 

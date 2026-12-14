@@ -43,8 +43,9 @@ vi.mock("@/lib/mcp/store", () => ({
   endTenantConnections: async (...a: unknown[]) => (rec("endTenant")(...a), 3),
 }));
 
-import { approveProposalAction, authorizeConnectionAction, rejectProposalAction, createConnectionAction, revokeAllAction, revokeAllMineAction, revokeConnectionAction, saveLimitsAction, setMcpEnabledAction } from "./actions";
+import { approveOAuthAction, approveProposalAction, authorizeConnectionAction, rejectProposalAction, createConnectionAction, revokeAllAction, revokeAllMineAction, revokeConnectionAction, saveLimitsAction, setMcpEnabledAction } from "./actions";
 import { CONSIDERACIONES_VERSION, ORG_NOTICE_VERSION } from "@/lib/mcp/consideraciones";
+import { registerClient } from "@/lib/mcp/oauth/clients";
 
 const names = () => h.calls.map((c) => c[0]);
 beforeEach(() => {
@@ -177,5 +178,52 @@ describe("aprobar y rechazar propuestas", () => {
     await rejectProposalAction("p2");
     expect(h.calls[0][1][0]).toEqual({ tenantId: "t1", userId: "u1", role: "administracion", id: "p1", approve: true });
     expect(h.calls[1][1][0]).toMatchObject({ id: "p2", approve: false });
+  });
+});
+
+describe("autorización OAuth (approveOAuthAction)", () => {
+  const CB = "https://claude.ai/api/mcp/auth_callback";
+  const params = (o: Record<string, string> = {}) => {
+    process.env.TENANT_HEADER_SECRET = "x".repeat(48);
+    const r = registerClient({ client_name: "Claude", redirect_uris: [CB] });
+    if (!r.ok) throw new Error("x");
+    return { client_id: r.response.client_id as string, redirect_uri: CB, response_type: "code", code_challenge: "c".repeat(43), code_challenge_method: "S256", state: "st1", ...o };
+  };
+  const ok = (o: Partial<Parameters<typeof approveOAuthAction>[0]> = {}) => ({ params: params(), consentVersion: CONSIDERACIONES_VERSION, accepted: true, ...o });
+
+  test("aceptando crea la conexión pendiente y vuelve a la redirección registrada con código y state", async () => {
+    const r = await approveOAuthAction(ok());
+    expect(r.ok).toBe(true);
+    const u = new URL(r.redirectTo!);
+    expect(`${u.origin}${u.pathname}`).toBe(CB);
+    expect(u.searchParams.get("state")).toBe("st1");
+    expect(u.searchParams.get("code")).toBeTruthy();
+    expect(names()).toContain("create");
+    expect(names()).not.toContain("authorize");
+    expect(h.calls.find((c) => c[0] === "create")![1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude" });
+  });
+  test("sin aceptar, versión vieja, MCP apagado, sin sesión o con 3 vivas: no crea nada", async () => {
+    for (const [o, error] of [
+      [{ accepted: false }, "no_acepto"],
+      [{ consentVersion: "vieja" }, "version_vieja"],
+    ] as const) expect(await approveOAuthAction(ok(o))).toEqual({ ok: false, error });
+    h.enabled = false;
+    expect(await approveOAuthAction(ok())).toEqual({ ok: false, error: "mcp_apagado" });
+    h.enabled = true;
+    h.sessionId = null;
+    expect(await approveOAuthAction(ok())).toEqual({ ok: false, error: "sin_sesion" });
+    h.sessionId = "s1";
+    h.live = 3;
+    expect(await approveOAuthAction(ok())).toEqual({ ok: false, error: "demasiadas" });
+    expect(names()).not.toContain("create");
+  });
+  test("pedido adulterado (redirección ajena) se rechaza sin redirigir", async () => {
+    expect(await approveOAuthAction(ok({ params: params({ redirect_uri: "https://evil.example/cb" }) }))).toEqual({ ok: false, error: "redireccion_invalida" });
+    expect(names()).not.toContain("create");
+  });
+  test("cancelar vuelve con access_denied y no crea conexión", async () => {
+    const r = await approveOAuthAction(ok({ deny: true, accepted: false }));
+    expect(new URL(r.redirectTo!).searchParams.get("error")).toBe("access_denied");
+    expect(names()).not.toContain("create");
   });
 });

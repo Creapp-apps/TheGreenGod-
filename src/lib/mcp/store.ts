@@ -66,6 +66,22 @@ export async function authorizeConnection(a: {
   return now2 === "activa" ? "ya_autorizada" : "vencida";
 }
 
+/** Canje de un código OAuth: la conexión pendiente pasa a activa con la credencial nueva. Una sola vez (condicionado a seguir pendiente). */
+export async function redeemPending(a: { tenantId: string; id: string; tokenHash: string; consentVersion: string; ip: string | null; userAgent: string | null; webSessionId: string; now?: Date }): Promise<ConnectionRow | null> {
+  const now = a.now ?? new Date();
+  const db = getTenantDb(a.tenantId);
+  const { data } = await db.from("mcp_connections").select("*").eq("id", a.id).maybeSingle();
+  const c = data as ConnectionRow | null;
+  if (!c || c.status !== "pendiente" || Date.parse(c.pending_expires_at) < now.getTime()) return null;
+  const { data: done } = await db
+    .from("mcp_connections")
+    .update({ token_hash: a.tokenHash, status: "activa", authorized_at: now.toISOString(), consent_version: a.consentVersion, auth_ip: a.ip, auth_user_agent: a.userAgent?.slice(0, 300) ?? null, web_session_id: a.webSessionId })
+    .eq("id", a.id)
+    .eq("status", "pendiente")
+    .select("id");
+  return Array.isArray(done) && done.length === 1 ? { ...c, status: "activa" } : null;
+}
+
 export async function findConnectionByToken(tenantId: string, token: string): Promise<ConnectionRow | null> {
   const { data } = await getTenantDb(tenantId).from("mcp_connections").select("*").eq("token_hash", hashToken(token)).maybeSingle();
   return (data as ConnectionRow | null) ?? null;

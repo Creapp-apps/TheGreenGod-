@@ -26,7 +26,7 @@ describe("decideGate", () => {
     expect(decideGate("/portal", snap("locked"), "buen-token")).toEqual({ kind: "pass" });
   });
   it("el panel, el login, la API y las páginas legales nunca se bloquean", () => {
-    for (const p of ["/admin/ajustes", "/login", "/api/x", "/privacidad", "/terminos", "/eliminar-datos", "/plataforma", "/invitacion/abc", "/recuperar", "/acceso-denegado/x"]) {
+    for (const p of ["/admin/ajustes", "/login", "/api/x", "/.well-known/oauth-authorization-server", "/privacidad", "/terminos", "/eliminar-datos", "/plataforma", "/invitacion/abc", "/recuperar", "/acceso-denegado/x"]) {
       expect(decideGate(p, snap("locked"), null)).toEqual({ kind: "pass" });
     }
   });
