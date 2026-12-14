@@ -871,11 +871,11 @@ describe("corregir un dato", () => {
     expect(botState()).toMatchObject({ state: "a_domicilio", answers: { flujo: "asociacion", corrigiendo: "domicilio" } });
   });
 
-  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 9 filas", async () => {
+  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 10 filas", async () => {
     seedConv({ channel: "instagram", external_id: "ig-1", bot_state: session({ state: "a_corregir", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot(TID, "c1", null, "grupo:inexistente");
     expect(botState()).toMatchObject({ state: "a_corregir", retries: 0 });
-    expect(sentMsgs()[0].list?.rows).toHaveLength(9);
+    expect(sentMsgs()[0].list?.rows).toHaveLength(10);
     await runBot(TID, "c1", null, "grupo:telefono");
     expect(botState()).toMatchObject({ state: "a_telefono", answers: { corrigiendo: "telefono" } });
   });
@@ -2489,7 +2489,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
     const msg = [
       "Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567",
-      "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires", "Me gustaría saber el costo mensual y que incluye",
+      "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires", "Dra. Gómez", "MN 1234", "Me gustaría saber el costo mensual y que incluye",
     ].join("\n");
     await runBot(TID, "c1", msg, null, deps());
     const data = db.tables[BORRADORES][0].data as Record<string, string>;

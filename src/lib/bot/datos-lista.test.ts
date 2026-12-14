@@ -19,8 +19,7 @@ Diagnóstico o motivo de consulta: dolor crónico`;
 
 describe("plantilla", () => {
   it("una línea «Rótulo: » por dato del canal (en WhatsApp sin teléfono)", () => {
-    expect(plantilla(steps).split("\n")).toHaveLength(9);
-    expect(plantilla(steps)).not.toMatch(/Médico|Matrícula/); // los asigna el equipo
+    expect(plantilla(steps).split("\n")).toHaveLength(11);
     expect(plantilla(steps)).not.toContain("Teléfono");
     expect(plantilla(ig)).toContain("Teléfono (con código de área, solo números): ");
   });
@@ -66,12 +65,13 @@ describe("parseLista", () => {
     expect(read("2kWKqXo618302", codigo).ok.a_codigo).toEqual({ codigo_vinculacion: "2kWKqXo618302" });
   });
   it("sin rótulos y sin la última línea (el diagnóstico en blanco): las demás se leen en orden", () => {
-    const ocho = ["Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires"];
-    const r = read(ocho.join("\n"));
+    const diez = ["Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567", "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires", "Dra. Gómez", "MN 1234"];
+    const r = read(diez.join("\n"));
     expect(r.ok.a_dni).toEqual({ dni: "40241910" });
     expect(r.ok.a_domicilio).toEqual({ domicilio: "Felipe Lavallol 105" });
     expect(r.ok.a_provincia).toEqual({ provincia: "Buenos Aires" });
-    expect(r.reconocidos).toBe(8);
+    expect(r.ok.a_medico).toEqual({ medico_tratante: "Dra. Gómez" });
+    expect(r.reconocidos).toBe(10);
   });
 
   it("con menos líneas que eso no se adivina nada", () => {
@@ -88,10 +88,17 @@ describe("parseLista", () => {
 });
 
 describe("médico y matrícula", () => {
-  it("si la persona los escribe igual, se ignoran (los carga el equipo)", () => {
+  it("la plantilla los pide, entre la provincia y el diagnóstico", () => {
+    const rot = plantilla(steps).split("\n").map((l) => l.split(":")[0]);
+    expect(rot.slice(rot.indexOf("Provincia"))).toEqual(["Provincia", "Profesional tratante", "Matrícula del profesional", "Diagnóstico o motivo de consulta"]);
+  });
+  it("se leen de la lista que completa la persona", () => {
     const r = read("Médico/a tratante: Dra. Gómez\nMatrícula: MN 1234\nDNI: 23902712");
-    expect(Object.keys(r.ok)).toEqual(["a_dni"]);
-    expect(r.reconocidos).toBe(1);
+    expect(r.ok).toMatchObject({ a_medico: { medico_tratante: "Dra. Gómez" }, a_matricula: { medico_matricula: "MN 1234" }, a_dni: { dni: "23902712" } });
+  });
+  it("también con los rótulos cortos («Médico», «Profesional»)", () => {
+    expect(read("Médico: Dr. Pérez").ok.a_medico).toEqual({ medico_tratante: "Dr. Pérez" });
+    expect(read("Profesional tratante: Dra. Ruiz").ok.a_medico).toEqual({ medico_tratante: "Dra. Ruiz" });
   });
 });
 

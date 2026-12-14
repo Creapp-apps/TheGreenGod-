@@ -15,8 +15,8 @@ export const LISTA_ROTULOS: Partial<Record<AsocTextStepId, string>> = {
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
-  a_medico: "Médico/a tratante",
-  a_matricula: "Matrícula del médico/a",
+  a_medico: "Profesional tratante",
+  a_matricula: "Matrícula del profesional",
   a_diagnostico: "Diagnóstico o motivo de consulta",
 };
 
@@ -31,7 +31,7 @@ export const NOMBRE_CORTO: Partial<Record<AsocTextStepId, string>> = {
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
-  a_medico: "Médico/a tratante",
+  a_medico: "Profesional tratante",
   a_matricula: "Matrícula",
   a_diagnostico: "Diagnóstico",
 };
@@ -47,8 +47,8 @@ const ALIAS: Partial<Record<AsocTextStepId, string[]>> = {
   a_domicilio: ["domicilio", "direccion"],
   a_localidad: ["localidad", "ciudad"],
   a_provincia: ["provincia"],
-  a_medico: ["medico a tratante", "medico tratante", "medica tratante", "medico", "medica", "doctor", "doctora"],
-  a_matricula: ["matricula del medico a", "matricula del medico", "matricula"],
+  a_medico: ["profesional tratante", "profesional", "medico a tratante", "medico tratante", "medica tratante", "medico", "medica", "doctor", "doctora"],
+  a_matricula: ["matricula del profesional", "matricula del medico a", "matricula del medico", "matricula"],
   a_diagnostico: ["diagnostico o motivo de consulta", "diagnostico", "motivo de consulta", "motivo", "patologia"],
 };
 
