@@ -43,7 +43,7 @@ export async function findApplicantByPhone(db: Db, phone: string): Promise<Solic
     const people = ((data ?? []) as Candidate[]).filter((c) => c.phone && sameLine(c.phone, tail));
 
     for (const c of people) {
-      const { data: m, error: me } = await db.from("members").select("id").eq("contact_id", c.id).limit(1).maybeSingle();
+      const { data: m, error: me } = await db.from("members").select("id").eq("contact_id", c.id).neq("status", "en_legajo").limit(1).maybeSingle();
       if (me) throw new Error("members");
       if (m) return { kind: "socio", nombre: firstName(c.display_name) };
     }

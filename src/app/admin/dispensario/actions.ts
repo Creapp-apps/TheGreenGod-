@@ -1,5 +1,6 @@
 "use server";
 
+import { MEMBER_STATUSES_VISIBLE } from "@/lib/socios/types";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
@@ -35,6 +36,7 @@ export async function searchMembers(q: string): Promise<MemberHit[]> {
   const { data } = await db
     .from("members")
     .select("id,first_name,last_name,dni,status")
+    .in("status", [...MEMBER_STATUSES_VISIBLE])
     .or(`first_name.ilike.*${term}*,last_name.ilike.*${term}*,dni.ilike.*${term}*`)
     .order("last_name")
     .limit(8);

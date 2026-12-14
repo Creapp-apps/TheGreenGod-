@@ -238,7 +238,7 @@ export async function findExistingApplicant(
 ): Promise<"socio" | "lead_abierto" | null> {
   const d = normalizeDni(dni);
   if (!d) return null;
-  const { data: m } = await db.from("members").select("id").eq("dni", d).limit(1).maybeSingle();
+  const { data: m } = await db.from("members").select("id").eq("dni", d).neq("status", "en_legajo").limit(1).maybeSingle();
   if (m) return "socio";
   // leads.dni es texto libre: puede venir con puntos o espacios.
   const groups = d.replace(/\B(?=(\d{3})+$)/g, "|");

@@ -1,3 +1,4 @@
+import { MEMBER_STATUSES_VISIBLE } from "@/lib/socios/types";
 import "server-only";
 import { z } from "zod";
 import { canAny } from "@/lib/auth/permissions";
@@ -38,7 +39,8 @@ export const sociosBuscar = defineTool({
   health: false,
   async handler(ctx, i) {
     const scope = await contactScope(ctx, "socios");
-    let q = ctx.db.from("members").select("*");
+    // «en_legajo» todavía no es socia: no se lista.
+    let q = ctx.db.from("members").select("*").in("status", [...MEMBER_STATUSES_VISIBLE]);
     if (i.estado) q = q.eq("status", i.estado);
     // El alcance del médico se aplica en la consulta (antes del tope de filas), no después.
     if (scope) {

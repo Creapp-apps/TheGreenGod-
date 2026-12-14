@@ -36,6 +36,13 @@ describe("socios_buscar", () => {
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({ nombre: "Juan Pérez", dni: "111", telefono: "+5491111", cuota: 1000, proximo_vencimiento: "2026-12-20" });
   });
+  test("una persona en legajo (todavía no es socia) no aparece, ni sin filtro de estado ni por DNI", async () => {
+    const base = seed();
+    const members = [...base.members, { id: "a3333333-3333-4333-8333-333333333333", contact_id: "k3", first_name: "Luz", last_name: "Vega", dni: "333", status: "en_legajo" }];
+    const { ctx } = ctxFor("administracion", { ...base, members });
+    expect(((await call(sociosBuscar, ctx, {})).data as { id: string }[]).map((x) => x.id).sort()).toEqual([M1, M2]);
+    expect((await call(sociosBuscar, ctx, { q: "333" })).data).toEqual([]);
+  });
   test("Médico: el alcance se aplica antes del tope de 2000 filas (un paciente al final del orden aparece)", async () => {
     const base = seed();
     const filler = Array.from({ length: 2100 }, (_, n) => ({ id: `f${n}`, contact_id: `kf${n}`, first_name: "A", last_name: `A${String(n).padStart(5, "0")}`, dni: `9${n}`, status: "activo" }));

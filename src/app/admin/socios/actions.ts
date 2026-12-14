@@ -1,5 +1,6 @@
 "use server";
 
+import { MEMBER_STATUSES_VISIBLE } from "@/lib/socios/types";
 import { revalidatePath } from "next/cache";
 import { getTenantDb } from "@/lib/tenant/db";
 import { assertQuota, QuotaError } from "@/lib/usage/quotas";
@@ -227,6 +228,7 @@ export async function listMembers(filter?: {
       "id,contact_id,first_name,last_name,dni,status,joined_at,next_due_date,fee_amount,fee_period,cultivation_active,contact:contacts(display_name,phone,email)",
     )
     .order("last_name", { ascending: true });
+  query = query.in("status", [...MEMBER_STATUSES_VISIBLE]);
   if (filter?.status) query = query.eq("status", filter.status);
   if (ownContacts) query = query.in("contact_id", ownContacts);
   const { data } = await query;

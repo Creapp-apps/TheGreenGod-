@@ -1,3 +1,4 @@
+import { MEMBER_STATUSES_VISIBLE } from "@/lib/socios/types";
 import type { createServerClient } from "@/lib/supabase/server";
 
 type Db = Awaited<ReturnType<typeof createServerClient>>;
@@ -85,7 +86,7 @@ export async function getDashboard(db: Db, tz: string): Promise<DashboardData> {
       .lte("expires_at", in30)
       .order("expires_at", { ascending: true })
       .limit(5),
-    db.from("members").select("id", { count: "exact", head: true }),
+    db.from("members").select("id", { count: "exact", head: true }).in("status", [...MEMBER_STATUSES_VISIBLE]),
   ]);
 
   const fmtDay = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
