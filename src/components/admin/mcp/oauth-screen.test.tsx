@@ -16,5 +16,6 @@ describe("OAuthScreen", () => {
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Autorizar conexión/);
     expect(html).not.toContain("<nav");
+    expect(html).not.toContain("¡Conectado!"); // el aviso aparece recién al autorizar
   });
 });
