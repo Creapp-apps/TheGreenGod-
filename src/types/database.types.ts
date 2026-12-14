@@ -731,14 +731,14 @@ isOneToOne: false
                   Relationships: []
                 },"member_onboarding": {
                   Row: {
-                    "alta_amount": number | null,"alta_credit": number,"alta_credit_used": number,"assigned_to": string | null,"created_at": string,"due_at": string | null,"id": string,"lead_id": string,"member_id": string | null,"notes": string | null,"step": string,"step_changed_at": string,"tenant_id": string,"terms_accepted_at": string | null,"terms_snapshot": Json | null,"updated_at": string
+                    "alta_amount": number | null,"alta_credit": number,"alta_credit_used": number,"assigned_to": string | null,"created_at": string,"due_at": string | null,"id": string,"lead_id": string,"legajo_confirmed_at": string | null,"legajo_sent_at": string | null,"member_id": string | null,"notes": string | null,"step": string,"step_changed_at": string,"tenant_id": string,"terms_accepted_at": string | null,"terms_snapshot": Json | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "alta_amount"?: number | null,"alta_credit"?: number,"alta_credit_used"?: number,"assigned_to"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"lead_id": string,"member_id"?: string | null,"notes"?: string | null,"step"?: string,"step_changed_at"?: string,"tenant_id"?: string,"terms_accepted_at"?: string | null,"terms_snapshot"?: Json | null,"updated_at"?: string
+                    "alta_amount"?: number | null,"alta_credit"?: number,"alta_credit_used"?: number,"assigned_to"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"lead_id": string,"legajo_confirmed_at"?: string | null,"legajo_sent_at"?: string | null,"member_id"?: string | null,"notes"?: string | null,"step"?: string,"step_changed_at"?: string,"tenant_id"?: string,"terms_accepted_at"?: string | null,"terms_snapshot"?: Json | null,"updated_at"?: string
                   }
                   Update: {
-                    "alta_amount"?: number | null,"alta_credit"?: number,"alta_credit_used"?: number,"assigned_to"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"lead_id"?: string,"member_id"?: string | null,"notes"?: string | null,"step"?: string,"step_changed_at"?: string,"tenant_id"?: string,"terms_accepted_at"?: string | null,"terms_snapshot"?: Json | null,"updated_at"?: string
+                    "alta_amount"?: number | null,"alta_credit"?: number,"alta_credit_used"?: number,"assigned_to"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"lead_id"?: string,"legajo_confirmed_at"?: string | null,"legajo_sent_at"?: string | null,"member_id"?: string | null,"notes"?: string | null,"step"?: string,"step_changed_at"?: string,"tenant_id"?: string,"terms_accepted_at"?: string | null,"terms_snapshot"?: Json | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
