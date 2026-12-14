@@ -15,7 +15,7 @@ describe("slugs", () => {
   test("RESERVED_SLUGS cubre cada segmento de primer nivel de src/app (route groups incluidos)", () => {
     const segs = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).flatMap((e) =>
-        /^\(.+\)$/.test(e.name) ? segs(join(dir, e.name)) : /^\[.+\]$/.test(e.name) ? [] : [e.name]);
+        /^\(.+\)$/.test(e.name) ? segs(join(dir, e.name)) : /^\[.+\]$/.test(e.name) || e.name.startsWith(".") ? [] : [e.name]); // `.well-known` no puede ser un slug (el punto no es válido)
     const found = segs(join(process.cwd(), "src/app"));
     expect(found.length).toBeGreaterThan(5);
     for (const s of found) expect(RESERVED_SLUGS, s).toContain(s);

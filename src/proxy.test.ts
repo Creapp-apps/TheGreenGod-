@@ -299,7 +299,7 @@ describe("proxy: cabeceras de caché", () => {
     const NOT_PROXIED_OR_DEV = new Set(["api", "ui-mobile"]); // api: cron/webhooks/badges sin Host; ui-mobile: galería de desarrollo
     const groups = dirs(appDir).filter((n) => n.startsWith("("));
     const publicRoutes = groups.flatMap((g) => dirs(path.join(appDir, g)));
-    const privateRoutes = dirs(appDir).filter((n) => !n.startsWith("(") && !NOT_PROXIED_OR_DEV.has(n));
+    const privateRoutes = dirs(appDir).filter((n) => !n.startsWith("(") && !n.startsWith(".") && !NOT_PROXIED_OR_DEV.has(n)); // `.well-known`: metadatos públicos de OAuth (Vary: Host)
     // una ruta nueva de primer nivel fuera de (public) tiene que declararse privada acá y en el proxy
     expect(privateRoutes.sort()).toEqual([...PRIVATE].sort());
     for (const r of privateRoutes) {
