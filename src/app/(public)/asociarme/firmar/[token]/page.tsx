@@ -3,10 +3,10 @@ import { FirmarPorLink } from "@/components/publico/asociacion/firmar-por-link";
 import { getPublicChatNumber } from "@/lib/integrations/service";
 import { whatsappChatUrl } from "@/lib/publico/whatsapp-link";
 import { getTenant } from "@/lib/tenant/current";
-import { previewByToken, tokenStatus } from "./actions";
+import { docsByToken, previewByToken, tokenStatus } from "./actions";
 
 export const metadata: Metadata = {
-  title: "Firmar declaración jurada",
+  title: "Documentos y declaración jurada",
   robots: { index: false, follow: false },
 };
 
@@ -16,6 +16,7 @@ export default async function FirmarPage({ params }: { params: Promise<{ token: 
   // Con código de ingreso, la declaración no se arma hasta que se valida el código (unlockByToken).
   const r = status.ok && !status.needsCode ? await previewByToken(token) : status.ok ? ({ ok: true, doc: null } as const) : ({ ok: false } as const);
   // Número de chat de la ONG del pedido (nunca una variable de entorno compartida).
+  const initialDocs = r.ok && !status.needsCode ? ((await docsByToken(token).catch(() => null)) ?? {}) : {};
   const chatNumber = r.ok ? await getPublicChatNumber((await getTenant()).id).catch(() => null) : null;
 
   return (
@@ -24,10 +25,10 @@ export default async function FirmarPage({ params }: { params: Promise<{ token: 
         {r.ok ? (
           <>
             <h1 className="font-pub-serif text-3xl font-semibold text-pub-on-night sm:text-4xl">
-              Firmá tu declaración jurada
+              Completá tu solicitud
             </h1>
             <div className="mt-8 rounded-2xl border border-pub-line-dark bg-pub-night-2/40 p-6 sm:p-8">
-              <FirmarPorLink token={token} doc={r.doc} needsCode={status.needsCode} chatUrl={whatsappChatUrl(chatNumber)} />
+              <FirmarPorLink token={token} doc={r.doc} needsCode={status.needsCode} initialDocs={initialDocs} chatUrl={whatsappChatUrl(chatNumber)} />
             </div>
           </>
         ) : (

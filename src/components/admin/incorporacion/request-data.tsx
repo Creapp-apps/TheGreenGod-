@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, ClipboardList, Copy, ExternalLink, FileText } from "lucide-react";
+import { Check, ClipboardList, Copy, FileText } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { getCardRequestData, type CardRequestData } from "@/app/admin/incorporacion/actions";
 
@@ -105,17 +105,30 @@ export function RequestData({ cardId, initial }: { cardId: string; initial?: Car
           </div>
         ))}
       </dl>
-      <div className="flex flex-wrap gap-2 border-t border-neutral-100 pt-3">
-        {data.djFirmada && (
+      {data.djFirmada && (
+        <div className="flex flex-wrap gap-2 border-t border-neutral-100 pt-3">
           <a href={`/admin/leads/${data.leadId}/declaracion`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 py-1.5 text-xs hover:bg-neutral-50">
             <FileText className="size-3.5" aria-hidden /> Declaración jurada
           </a>
-        )}
-        {data.hasConsent && (
-          <a href={`/admin/leads/${data.leadId}/consentimiento`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 py-1.5 text-xs hover:bg-neutral-50">
-            <ExternalLink className="size-3.5" aria-hidden /> Consentimiento informado
-          </a>
-        )}
+        </div>
+      )}
+      <div className="border-t border-neutral-100 pt-3">
+        <p className="mb-2 text-xs font-medium text-neutral-500">Documentos que subió ({data.docs.filter((d) => d.ok).length}/{data.docs.length})</p>
+        <ul className="flex flex-wrap gap-1.5">
+          {data.docs.map((d) =>
+            d.ok ? (
+              <li key={d.kind}>
+                <a href={`/admin/leads/${data.leadId}/documento/${d.kind}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800 hover:bg-emerald-100">
+                  <Check className="size-3.5" aria-hidden /> {d.label}
+                </a>
+              </li>
+            ) : (
+              <li key={d.kind} className="inline-flex items-center rounded-full border border-dashed border-neutral-300 px-2.5 py-1 text-xs text-neutral-400">
+                Falta: {d.label}
+              </li>
+            ),
+          )}
+        </ul>
       </div>
     </motion.section>
   );

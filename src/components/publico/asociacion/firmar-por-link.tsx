@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { docsByToken, submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { AsociacionSuccess } from "./asociacion-success";
 import { FirmaStage } from "./firma-stage";
+import { DocumentosStep } from "./documentos-step";
+import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
 
 // Firma de la declaración jurada desde el link que manda el asistente de WhatsApp.
 export function FirmarPorLink({
@@ -13,11 +15,14 @@ export function FirmarPorLink({
   doc: initialDoc,
   needsCode,
   chatUrl,
+  initialDocs = {},
 }: {
   token: string;
   doc: DjDocument | null;
   needsCode: boolean;
   chatUrl: string | null;
+  /** Documentos que ya subió en este enlace (si volvió a abrirlo). */
+  initialDocs?: Partial<Record<DocKind, { name: string }>>;
 }) {
   // Con código de ingreso (link generado por el equipo): la declaración recién se muestra al validarlo.
   const [doc, setDoc] = useState<DjDocument | null>(initialDoc);
@@ -29,6 +34,9 @@ export function FirmarPorLink({
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
+  // Primero los documentos, después la firma. Si ya los subió todos en una visita anterior, va directo a firmar.
+  const [docs, setDocs] = useState(initialDocs);
+  const [step, setStep] = useState<"docs" | "firma">(DOC_SLOTS.every((s) => initialDocs[s.kind]) ? "firma" : "docs");
 
   async function onSign(firma: string) {
     setSigning(true);
@@ -52,6 +60,11 @@ export function FirmarPorLink({
     try {
       const r = await unlockByToken(token, code);
       if (r.ok) {
+        const subidos = await docsByToken(token, code).catch(() => null);
+        if (subidos) {
+          setDocs(subidos);
+          if (DOC_SLOTS.every((s) => subidos[s.kind])) setStep("firma");
+        }
         setDoc(r.doc);
         setOpen(true);
       } else if (r.error === "bloqueado") setExpired(true);
@@ -106,8 +119,18 @@ export function FirmarPorLink({
     );
   }
 
+  if (step === "docs") {
+    return (
+      <div>
+        <p className="mb-5 text-center text-xs font-semibold uppercase tracking-widest text-pub-lime">Paso 1 de 2 · Documentos</p>
+        <DocumentosStep token={token} code={needsCode ? code : undefined} initial={docs} onDone={() => setStep("firma")} />
+      </div>
+    );
+  }
+
   return (
     <div className="text-center">
+      <p className="mb-5 text-xs font-semibold uppercase tracking-widest text-pub-lime">Paso 2 de 2 · Firma</p>
       <p className="mb-6 text-pub-on-night-dim">Leé la declaración jurada, firmá y enviá tu solicitud.</p>
       <button
         type="button"

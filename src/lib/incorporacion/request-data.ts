@@ -1,11 +1,16 @@
 // «Datos de la solicitud» de una tarjeta de Incorporación: lógica pura, sin base. La usan el tablero (precarga) y la acción suelta.
+import { DOC_SLOTS, leadDocEntries } from "@/lib/asociacion/documentos";
 
 export type RequestRow = { label: string; value: string | null };
-export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string };
+/** Documento que la persona subió (o falta) en el enlace de firma: consentimiento, DNI y credencial. */
+export type RequestDoc = { kind: string; label: string; ok: boolean };
+export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string; docs: RequestDoc[] };
 
 /** Columnas de `leads` (más el contacto) que arman la ficha de la solicitud. */
-export const REQUEST_LEAD_COLUMNS =
-  "dni,edad,fecha_nacimiento,domicilio,localidad,provincia,codigo_vinculacion,medico_tratante,medico_matricula,diagnostico,dj_firmada_at,consentimiento_doc,contacts(display_name,phone,email)";
+export const REQUEST_LEAD_COLUMNS_BASE =
+  "id,dni,edad,fecha_nacimiento,domicilio,localidad,provincia,codigo_vinculacion,medico_tratante,medico_matricula,diagnostico,dj_firmada_at,consentimiento_doc,contacts(display_name,phone,email)";
+/** Con `documentos` (migración 0089). Si la columna todavía no existe, quien consulta reintenta con la base. */
+export const REQUEST_LEAD_COLUMNS = `${REQUEST_LEAD_COLUMNS_BASE},documentos`;
 
 export type RequestLeadRow = {
   dni: string | null;
@@ -20,6 +25,7 @@ export type RequestLeadRow = {
   diagnostico: string | null;
   dj_firmada_at: string | null;
   consentimiento_doc: unknown;
+  documentos?: unknown;
   contacts: { display_name: string | null; phone: string | null; email: string | null } | null;
 };
 
@@ -28,6 +34,8 @@ const v = (x: string | number | null | undefined) => (x === null || x === undefi
 /** Null si la solicitud no trae datos (más allá del nombre) ni consentimiento. */
 export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequestData | null {
   const hasConsent = Boolean(l.consentimiento_doc);
+  const subidos = new Set(leadDocEntries(l).map((d) => d.kind));
+  const docs: RequestDoc[] = DOC_SLOTS.map((s) => ({ kind: s.kind, label: s.label, ok: subidos.has(s.kind) }));
   const nac = l.fecha_nacimiento;
   const nacFmt = nac && /^\d{4}-\d{2}-\d{2}$/.test(nac) ? nac.split("-").reverse().join("/") : null;
   const rows: RequestRow[] = [
@@ -45,6 +53,6 @@ export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequest
     { label: "Matrícula", value: v(l.medico_matricula) },
     { label: "Diagnóstico", value: v(l.diagnostico) },
   ];
-  if (!rows.slice(1).some((r) => r.value) && !hasConsent) return null;
-  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n") };
+  if (!rows.slice(1).some((r) => r.value) && !hasConsent && !subidos.size) return null;
+  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n"), docs };
 }

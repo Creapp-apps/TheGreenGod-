@@ -31,3 +31,15 @@ describe("buildRequestData", () => {
     expect(buildRequestData("L1", vacio)).toBeNull();
   });
 });
+
+describe("documentos subidos en el enlace de firma", () => {
+  const F = "0b7e1c1e-8a53-4f0e-9a43-2f5f6a1d7c11";
+  const base = { dni: "30111222", edad: 30, fecha_nacimiento: null, domicilio: null, localidad: null, provincia: null, codigo_vinculacion: null, medico_tratante: null, medico_matricula: null, diagnostico: null, dj_firmada_at: null, consentimiento_doc: null, contacts: { display_name: "Ana", phone: null, email: null } };
+  test("lista los cinco: los subidos con ok y el resto como faltantes", () => {
+    const r = buildRequestData("L1", { ...base, consentimiento_doc: { file: `${F}.pdf`, name: "c.pdf" }, documentos: { dni_frente: { file: `${F}.jpg`, name: "d.jpg" } } })!;
+    expect(r.docs.map((d) => [d.kind, d.ok])).toEqual([["consentimiento", true], ["dni_frente", true], ["dni_dorso", false], ["credencial_frente", false], ["credencial_dorso", false]]);
+  });
+  test("sin la columna `documentos` (migración sin aplicar) todo sigue andando", () => {
+    expect(buildRequestData("L1", base)!.docs.every((d) => !d.ok)).toBe(true);
+  });
+});

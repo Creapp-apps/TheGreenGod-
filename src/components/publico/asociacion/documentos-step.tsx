@@ -1,0 +1,280 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { BadgeCheck, Camera, Check, FileSignature, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
+import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
+import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
+import { matchesAccept } from "@/components/ui/file-upload-card";
+import { cn } from "@/lib/utils";
+
+type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; preview?: string };
+const EMPTY: Slot = { status: "empty", progress: 0 };
+
+const ICONS: Record<DocKind, typeof IdCard> = {
+  consentimiento: FileSignature,
+  dni_frente: IdCard,
+  dni_dorso: IdCard,
+  credencial_frente: BadgeCheck,
+  credencial_dorso: BadgeCheck,
+};
+
+const ERRORS: Record<string, string> = {
+  demasiados_intentos: "Hiciste demasiados intentos. Esperá un rato y probá de nuevo.",
+  tipo_no_permitido: "Ese archivo no es válido. Subí una foto (JPG, PNG, WebP) o un PDF.",
+  enlace_invalido: "El enlace venció. Pedile a nuestro asistente uno nuevo.",
+  archivo_grande: "El archivo pesa demasiado. Probá con otra foto.",
+};
+
+const spring = { type: "spring", stiffness: 420, damping: 24 } as const;
+
+/** Anillo de avance: se llena con un resorte y se pone lima al completar los cinco. */
+function Ring({ done, total }: { done: number; total: number }) {
+  const full = done === total;
+  return (
+    <div className="relative grid size-16 shrink-0 place-items-center" role="img" aria-label={`${done} de ${total} documentos subidos`}>
+      <svg viewBox="0 0 64 64" className="size-16 -rotate-90">
+        <circle cx="32" cy="32" r="27" fill="none" strokeWidth="5" className="stroke-pub-on-night/10" />
+        <motion.circle
+          cx="32"
+          cy="32"
+          r="27"
+          fill="none"
+          strokeWidth="5"
+          strokeLinecap="round"
+          className="stroke-pub-lime"
+          initial={false}
+          animate={{ pathLength: done / total }}
+          transition={{ type: "spring", stiffness: 120, damping: 18 }}
+        />
+      </svg>
+      <span className="absolute inset-0 grid place-items-center font-pub-serif text-lg font-semibold text-pub-on-night">
+        <AnimatePresence mode="wait" initial={false}>
+          {full ? (
+            <motion.span key="ok" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}>
+              <Check className="size-7 text-pub-lime" strokeWidth={3} />
+            </motion.span>
+          ) : (
+            <motion.span key={done} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -8, opacity: 0 }} transition={{ duration: 0.18 }}>
+              {done}/{total}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </span>
+    </div>
+  );
+}
+
+function SlotCard({ index, kind, slot, onPick }: { index: number; kind: DocKind; slot: Slot; onPick: (f: File | undefined) => void }) {
+  const reduce = useReducedMotion();
+  const meta = DOC_SLOTS.find((s) => s.kind === kind)!;
+  const Icon = ICONS[kind];
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const busy = slot.status === "busy" || slot.status === "queued";
+  const done = slot.status === "done";
+
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    if (!busy) onPick(e.dataTransfer.files?.[0]);
+  };
+
+  return (
+    <motion.li
+      layout={!reduce}
+      initial={reduce ? false : { opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: reduce ? 0 : 0.06 * index, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!busy) setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={drop}
+      className={cn(
+        "relative overflow-hidden rounded-2xl border p-3.5 text-left transition-colors sm:p-4",
+        done ? "border-pub-lime/60 bg-pub-lime/[0.07]" : slot.status === "error" ? "border-red-400/50 bg-red-400/[0.06]" : over ? "border-pub-lime bg-pub-lime/10" : "border-dashed border-pub-line-dark bg-pub-night/40",
+      )}
+    >
+      <input ref={input} type="file" accept={PROOF_ACCEPT} className="sr-only" tabIndex={-1} aria-label={meta.label} onChange={(e) => { onPick(e.target.files?.[0]); e.target.value = ""; }} />
+      <div className="flex items-center gap-3.5">
+        <div className="relative size-14 shrink-0">
+          <motion.div
+            className={cn("grid size-14 place-items-center overflow-hidden rounded-xl", done ? "bg-pub-lime text-pub-night" : "bg-pub-on-night/10 text-pub-on-night")}
+            animate={done && !reduce ? { scale: [1, 1.12, 1] } : { scale: 1 }}
+            transition={{ duration: 0.45 }}
+          >
+            {done && slot.preview ? (
+              // Vista previa local: el archivo que eligió la persona, sin pasar por el servidor.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={slot.preview} alt="" className="size-full object-cover" />
+            ) : (
+              <Icon className="size-6" aria-hidden />
+            )}
+          </motion.div>
+          <AnimatePresence>
+            {done && (
+              <motion.span
+                key="tick"
+                initial={reduce ? false : { scale: 0, rotate: -40 }}
+                animate={{ scale: 1, rotate: 0 }}
+                exit={{ scale: 0 }}
+                transition={spring}
+                className="absolute -bottom-1.5 -right-1.5 grid size-6 place-items-center rounded-full bg-pub-lime text-pub-night ring-2 ring-pub-night"
+              >
+                <Check className="size-3.5" strokeWidth={3.5} aria-hidden />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-pub-on-night">{meta.label}</p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p
+              key={slot.status + (slot.message ?? "")}
+              initial={reduce ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15 }}
+              className={cn("text-sm leading-snug", done || busy ? "truncate" : "", slot.status === "error" ? "text-red-300" : done ? "text-pub-lime" : "text-pub-on-night-dim")}
+              role={slot.status === "error" ? "alert" : undefined}
+            >
+              {slot.status === "error" ? slot.error : done ? (slot.name ?? "Listo") : busy ? (slot.message ?? "Subiendo…") : meta.hint}
+            </motion.p>
+          </AnimatePresence>
+        </div>
+
+        {!busy && (
+          <button
+            type="button"
+            onClick={() => input.current?.click()}
+            className={cn(
+              "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime",
+              done ? "border border-pub-line-dark text-pub-on-night-dim hover:text-pub-on-night" : "bg-pub-lime text-pub-night hover:brightness-95",
+            )}
+          >
+            {done ? <RotateCcw className="size-4" aria-hidden /> : slot.status === "error" ? <TriangleAlert className="size-4" aria-hidden /> : <Camera className="size-4" aria-hidden />}
+            <span>{done ? "Cambiar" : slot.status === "error" ? "Reintentar" : "Subir"}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Barra de avance: una franja lima que se desliza mientras sube. */}
+      <AnimatePresence>
+        {busy && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 6 }} exit={{ opacity: 0, height: 0 }} className="mt-3 overflow-hidden rounded-full bg-pub-on-night/10">
+            <motion.div className="h-full rounded-full bg-pub-lime" initial={false} animate={{ width: `${Math.max(slot.progress, 6)}%` }} transition={{ ease: "easeOut", duration: 0.4 }} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.li>
+  );
+}
+
+/**
+ * Paso previo a la firma: la persona sube sus documentos (consentimiento, DNI y credencial REPROCANN, frente y dorso).
+ * Los archivos se suben de a uno (el servidor anota cada uno en el borrador) y quedan guardados aunque cierre la página.
+ */
+export function DocumentosStep({ token, code, initial, onDone }: { token: string; code?: string; initial: Partial<Record<DocKind, { name: string }>>; onDone: () => void }) {
+  const reduce = useReducedMotion();
+  const [slots, setSlots] = useState<Record<DocKind, Slot>>(() => Object.fromEntries(DOC_SLOTS.map((s) => [s.kind, initial[s.kind] ? { status: "done", progress: 100, name: initial[s.kind]!.name } : EMPTY])) as Record<DocKind, Slot>);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const previews = useRef<Partial<Record<DocKind, string>>>({});
+  useEffect(() => () => Object.values(previews.current).forEach((u) => u && URL.revokeObjectURL(u)), []);
+
+  const patch = useCallback((kind: DocKind, p: Partial<Slot>) => setSlots((s) => ({ ...s, [kind]: { ...s[kind], ...p } })), []);
+  const doneCount = DOC_SLOTS.filter((s) => slots[s.kind].status === "done").length;
+  const total = DOC_SLOTS.length;
+  const anyBusy = DOC_SLOTS.some((s) => slots[s.kind].status === "busy" || slots[s.kind].status === "queued");
+
+  const run = useCallback(
+    async (kind: DocKind, f: File) => {
+      patch(kind, { status: "busy", progress: 10, message: "Preparando…", error: undefined });
+      let toSend = f;
+      if (f.size > PROOF_MAX_BYTES) {
+        patch(kind, { message: "Achicando la foto…", progress: 15 });
+        try {
+          toSend = (await compressForUpload(f, PROOF_MAX_BYTES, undefined, (x) => patch(kind, { progress: 15 + Math.round(x * 35) }))).file;
+        } catch (e) {
+          return patch(kind, { status: "error", error: e instanceof UploadCompressError ? e.message : "No pudimos preparar el archivo. Probá con otro." });
+        }
+      }
+      patch(kind, { message: "Subiendo…", progress: 55 });
+      // El servidor no informa avance: la franja sube sola hasta el 90 % y se completa cuando responde.
+      const tick = setInterval(() => setSlots((s) => (s[kind].status === "busy" && s[kind].progress < 90 ? { ...s, [kind]: { ...s[kind], progress: s[kind].progress + 5 } } : s)), 220);
+      try {
+        const fd = new FormData();
+        fd.set("file", toSend);
+        const r = await uploadDocByToken(token, kind, fd, code);
+        if (r.ok) {
+          const old = previews.current[kind];
+          if (old) URL.revokeObjectURL(old);
+          const preview = f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined;
+          previews.current[kind] = preview;
+          patch(kind, { status: "done", progress: 100, name: r.name || f.name, preview, message: undefined });
+        } else patch(kind, { status: "error", error: ERRORS[r.error] ?? "No pudimos subir el documento. Probá de nuevo." });
+      } catch {
+        patch(kind, { status: "error", error: "No pudimos subir el documento. Probá de nuevo." });
+      } finally {
+        clearInterval(tick);
+      }
+    },
+    [token, code, patch],
+  );
+
+  const pick = useCallback(
+    (kind: DocKind, f: File | undefined) => {
+      if (!f) return;
+      if (!matchesAccept(f, PROOF_ACCEPT)) return patch(kind, { status: "error", error: "Subí una foto (JPG, PNG, WebP) o un PDF." });
+      if (f.size > PROOF_PICK_MAX_BYTES) return patch(kind, { status: "error", error: "El archivo pesa demasiado. Elegí uno de menos de 30 MB." });
+      patch(kind, { status: "queued", progress: 4, message: "En cola…", error: undefined });
+      // De a uno: cada subida lee y reescribe el borrador, y en paralelo se pisarían entre sí.
+      queue.current = queue.current.then(() => run(kind, f));
+    },
+    [patch, run],
+  );
+
+  return (
+    <div className="text-left">
+      <div className="flex items-center gap-4">
+        <Ring done={doneCount} total={total} />
+        <div>
+          <h2 className="font-pub-serif text-xl font-semibold text-pub-on-night sm:text-2xl">Subí tus documentos</h2>
+          <p className="mt-1 text-sm text-pub-on-night-dim">Una foto clara de cada uno alcanza. Los usamos para tu alta en REPROCANN.</p>
+        </div>
+      </div>
+
+      <ul className="mt-6 grid gap-3">
+        {DOC_SLOTS.map((s, i) => (
+          <SlotCard key={s.kind} index={i} kind={s.kind} slot={slots[s.kind]} onPick={(f) => pick(s.kind, f)} />
+        ))}
+      </ul>
+
+      <p className="mt-4 flex items-center gap-2 text-xs text-pub-on-night-dim">
+        <ShieldCheck className="size-4 shrink-0 text-pub-lime" aria-hidden />
+        Tus documentos se guardan cifrados y solo los ve el equipo que gestiona tu alta.
+      </p>
+
+      <div className="mt-6 flex flex-col items-center gap-3">
+        <motion.button
+          type="button"
+          onClick={onDone}
+          disabled={doneCount < total || anyBusy}
+          animate={doneCount === total && !reduce ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+          transition={{ duration: 0.5 }}
+          className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-8 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+        >
+          Continuar a la firma
+        </motion.button>
+        <button type="button" onClick={onDone} disabled={anyBusy} className="text-sm text-pub-on-night-dim underline underline-offset-4 hover:text-pub-on-night disabled:opacity-40">
+          {doneCount === total ? "" : "No los tengo ahora, los envío después"}
+        </button>
+      </div>
+      <p className="sr-only" aria-live="polite">{doneCount} de {total} documentos subidos</p>
+    </div>
+  );
+}

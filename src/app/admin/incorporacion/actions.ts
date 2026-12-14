@@ -17,7 +17,7 @@ import { countOverdue } from "@/lib/incorporacion/overdue";
 import { decryptSecrets, encryptSecrets } from "@/lib/crypto/integration-secrets";
 import { findTwinLead, type TwinLead } from "@/lib/incorporacion/twin";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
-import { buildRequestData, REQUEST_LEAD_COLUMNS, type CardRequestData, type RequestLeadRow } from "@/lib/incorporacion/request-data";
+import { buildRequestData, REQUEST_LEAD_COLUMNS, REQUEST_LEAD_COLUMNS_BASE, type CardRequestData, type RequestLeadRow } from "@/lib/incorporacion/request-data";
 import { parseLegajo } from "@/lib/socios/legajo";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { legajoRequisitos } from "@/lib/socios/legajo-estado";
@@ -68,6 +68,16 @@ const NO_PEDIR = new Set(["Médico/a tratante", "Matrícula del médico"]);
 
 type MoveResult = { ok: boolean; error?: string; needs?: "convertir" };
 
+/**
+ * Lee solicitudes (`leads`) con la columna `documentos` (migración 0089). Si todavía no existe en la base, reintenta sin ella:
+ * el tablero y «Datos de la solicitud» siguen andando, solo sin la lista de documentos.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function selectLeads(db: TenantDb, apply: (q: any) => PromiseLike<any>) {
+  const r = await apply(db.from("leads").select(REQUEST_LEAD_COLUMNS));
+  return r.error ? apply(db.from("leads").select(REQUEST_LEAD_COLUMNS_BASE)) : r;
+}
+
 async function readPlan(db: TenantDb): Promise<IncorporacionPlan> {
   const { data } = await db.from("business_settings").select("value").eq("key", INCORPORACION_PLAN_KEY).maybeSingle();
   return parsePlan(data?.value);
@@ -114,7 +124,7 @@ export async function listBoard(): Promise<BoardCard[]> {
   if (leadIds.length) {
     const [convs, leads] = await Promise.all([
       db.from("conversations").select("id,lead_id,channel,external_id,contact_name,contact_handle").in("lead_id", leadIds).order("last_message_at", { ascending: false }),
-      db.from("leads").select(`id,${REQUEST_LEAD_COLUMNS}`).in("id", leadIds),
+      selectLeads(db, (q) => q.in("id", leadIds)),
     ]);
     for (const c of (convs.data ?? []) as unknown as Conv[]) if (!convByLead.has(c.lead_id)) convByLead.set(c.lead_id, c);
     if (leads.error) console.error("[incorporacion] listBoard (solicitudes) falló", leads.error);
@@ -432,7 +442,7 @@ export async function getCardRequestData(cardId: string): Promise<CardRequestDat
   const { data: card } = await db.from("member_onboarding").select("lead_id").eq("id", cardId).maybeSingle();
   const leadId = (card as { lead_id: string } | null)?.lead_id;
   if (!leadId) return null;
-  const { data } = await db.from("leads").select(REQUEST_LEAD_COLUMNS).eq("id", leadId).maybeSingle();
+  const { data } = await selectLeads(db, (q) => q.eq("id", leadId).maybeSingle());
   return data ? buildRequestData(leadId, data as unknown as RequestLeadRow) : null;
 }
 

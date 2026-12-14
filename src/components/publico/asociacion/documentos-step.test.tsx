@@ -1,0 +1,30 @@
+import { describe, expect, test, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("@/app/(public)/asociarme/firmar/[token]/actions", () => ({ uploadDocByToken: vi.fn() }));
+import { DocumentosStep } from "./documentos-step";
+
+const render = (initial: Record<string, { name: string }> = {}) => renderToStaticMarkup(<DocumentosStep token="t" initial={initial} onDone={() => {}} />);
+
+describe("DocumentosStep", () => {
+  test("pide los cinco documentos, cada uno con su botón de subir", () => {
+    const html = render();
+    for (const l of ["Consentimiento informado", "DNI · frente", "DNI · dorso", "Credencial REPROCANN · frente", "Credencial REPROCANN · dorso"]) expect(html).toContain(l);
+    expect(html.match(/type="file"/g)).toHaveLength(5);
+    expect(html).toContain("0 de 5 documentos subidos");
+  });
+  test("sin los cinco, «Continuar a la firma» está bloqueado y se ofrece subirlos después", () => {
+    const html = render({ dni_frente: { name: "d.jpg" } });
+    expect(html).toContain("1 de 5 documentos subidos");
+    expect(html).toMatch(/disabled=""[^>]*>Continuar a la firma/);
+    expect(html).toContain("No los tengo ahora, los envío después");
+  });
+  test("con los cinco ya subidos (volvió al enlace): se puede continuar y no ofrece saltearlos", () => {
+    const all = Object.fromEntries(["consentimiento", "dni_frente", "dni_dorso", "credencial_frente", "credencial_dorso"].map((k) => [k, { name: `${k}.jpg` }]));
+    const html = render(all);
+    expect(html).toContain("5 de 5 documentos subidos");
+    expect(html).not.toMatch(/disabled=""[^>]*>Continuar a la firma/);
+    expect(html).not.toContain("No los tengo ahora");
+    expect(html).toContain("Cambiar");
+  });
+});
