@@ -243,6 +243,12 @@ describe("updateMember", () => {
 });
 
 describe("setMemberStatus", () => {
+  test("una persona en legajo no se activa ni se desactiva a mano: el alta es con «Canon pagado»", async () => {
+    results["members.select"] = { data: { status: "en_legajo" } };
+    await setMemberStatus(M1, "activo");
+    await setMemberStatus(M1, "inactivo");
+    expect(ops("members", "update")).toHaveLength(0);
+  });
   test("actualiza status, no borra", async () => {
     await setMemberStatus(M1, "inactivo");
     expect(ops("members", "update")[0].payload).toEqual({ status: "inactivo" });

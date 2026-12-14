@@ -316,12 +316,21 @@ describe("convertLeadToMember stage «legajo»", () => {
     expect(await convertLeadToMember("L1", base, "legajo")).toEqual({ ok: true, memberId: "M1" });
   });
 
-  test("reintento con socio ya creado desde este lead: lo reabre sin curar el lead", async () => {
+  test("reintento con socio ya creado desde este lead: lo reabre, vuelve a vincular la tarjeta y no cura el lead", async () => {
     results["leads.select"] = leadNuevo;
-    results["members.select"] = { data: { id: "M1", source_lead_id: "L1" } };
+    results["members.select"] = { data: { id: "M1", source_lead_id: "L1", status: "en_legajo" } };
     expect(await convertLeadToMember("L1", base, "legajo")).toEqual({ ok: true, memberId: "M1", alreadyConverted: true });
     expect(ops("members", "insert")).toHaveLength(0);
     expect(ops("leads", "update")).toHaveLength(0);
+    expect(ops("member_onboarding", "update")[0].payload).toEqual({ member_id: "M1" });
+  });
+
+  test("el alta directa («Convertir a socio» sin tarjeta) no da por socia a quien tiene el legajo en armado", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: { id: "M1", source_lead_id: "L1", status: "en_legajo" } };
+    expect(await convertLeadToMember("L1", base)).toEqual({ ok: false, error: "legajo_en_curso" });
+    expect(ops("leads", "update")).toHaveLength(0);
+    expect(ops("member_onboarding", "update")).toHaveLength(0);
   });
 });
 

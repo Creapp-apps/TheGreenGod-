@@ -7,6 +7,12 @@ vi.mock("@/lib/auth/roles", () => ({ requirePermission: async () => ({ id: "u1",
 const session = vi.hoisted(() => ({ inserts: [] as unknown[] }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ from: () => ({ insert: async (p: unknown) => { session.inserts.push(p); return { error: null }; } }) }) }));
 
+const quota = vi.hoisted(() => ({ block: false }));
+vi.mock("@/lib/usage/quotas", async (orig) => {
+  const actual = await orig<typeof import("@/lib/usage/quotas")>();
+  return { ...actual, assertQuota: async () => { if (quota.block) throw new actual.QuotaError("members"); } };
+});
+
 const convert = vi.hoisted(() => ({ convertLeadToMember: vi.fn(), finalizeConversion: vi.fn() }));
 vi.mock("@/app/admin/socios/convert-actions", () => convert);
 
@@ -49,6 +55,7 @@ const card = (over: Record<string, unknown> = {}) => ({ data: { id: CARD, lead_i
 beforeEach(() => {
   calls.length = 0;
   session.inserts.length = 0;
+  quota.block = false;
   for (const k of Object.keys(results)) delete results[k];
   convert.convertLeadToMember.mockReset();
   convert.finalizeConversion.mockReset().mockResolvedValue({ ok: true });
@@ -119,6 +126,23 @@ describe("registrarCanonPagado", () => {
     await registrarCanonPagado(CARD, pago);
     expect(session.inserts).toEqual([{ name: "Alta de socio", kind: "ingreso", system: true }]);
     expect(ops("finance_categories", "insert")).toHaveLength(0);
+  });
+  test("sin cupo de socios: no registra el ingreso (así un reintento no lo duplica)", async () => {
+    results["member_onboarding.select"] = card({ legajo_confirmed_at: "2026-12-14T10:00:00Z" });
+    results["members.select"] = { data: { id: "M1", status: "en_legajo", first_name: "Ana", last_name: "Paz" } };
+    quota.block = true;
+    expect(await registrarCanonPagado(CARD, pago)).toEqual({ ok: false, error: "cupo_socios" });
+    expect(ops("finance_movements", "insert")).toHaveLength(0);
+    expect(convert.finalizeConversion).not.toHaveBeenCalled();
+  });
+  test("si el canon ya está en Caja (reintento tras un fallo): no duplica el ingreso y completa el alta", async () => {
+    results["member_onboarding.select"] = card({ legajo_confirmed_at: "2026-12-14T10:00:00Z" });
+    results["members.select"] = { data: { id: "M1", status: "en_legajo", first_name: "Ana", last_name: "Paz" } };
+    results["finance_categories.select"] = { data: { id: "33333333-3333-4333-8333-333333333333" } };
+    results["finance_movements.select"] = { data: { id: "MOV1" } };
+    expect(await registrarCanonPagado(CARD, pago)).toEqual({ ok: true });
+    expect(ops("finance_movements", "insert")).toHaveLength(0);
+    expect(convert.finalizeConversion).toHaveBeenCalledWith("L1", "M1");
   });
   test("si falla el ingreso en Caja, el socio no se activa", async () => {
     results["member_onboarding.select"] = card({ legajo_confirmed_at: "2026-12-14T10:00:00Z" });

@@ -10,6 +10,7 @@ import { parseLegajo } from "@/lib/socios/legajo";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { legajoRequisitos } from "@/lib/socios/legajo-estado";
 import { isIsoDate, parseAmount } from "@/lib/finanzas/rules";
+import { assertQuota, QuotaError } from "@/lib/usage/quotas";
 
 // Legajo previo al alta (spec 2026-12-14-incorporacion-legajo-previo): armar, enviar, confirmar y cobrar el canon desde la
 // tarjeta de Incorporación. La persona es `en_legajo` hasta que se registra el canon; ahí pasa a socio activo.
@@ -112,8 +113,23 @@ export async function registrarCanonPagado(cardId: string, pago: CanonInput): Pr
   if (!UUID.test(pago.account_id)) return { ok: false, error: "Elegí una caja." };
   if (!isIsoDate(pago.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
 
+  // El cupo se mira ANTES de cobrar: si no hay lugar, no queda un ingreso suelto que un reintento duplicaría.
+  try {
+    await assertQuota(tenantId, "members");
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    throw e;
+  }
+
   const categoryId = await ensureCanonCategory(db);
   if (!categoryId) return { ok: false, error: "No se pudo preparar la categoría de la caja." };
+  // Reintento tras un fallo posterior al cobro: si el canon ya está en Caja no se vuelve a registrar.
+  const { data: yaCobrado } = await db.from("finance_movements").select("id").eq("member_id", card.member_id).eq("category_id", categoryId).limit(1).maybeSingle();
+  if (yaCobrado) {
+    const fin = await finalizeConversion(card.lead_id, card.member_id);
+    revalidatePath(PAGE);
+    return fin;
+  }
   const nombre = `${member.first_name ?? ""} ${member.last_name ?? ""}`.trim();
   const { error } = await db.from("finance_movements").insert({
     account_id: pago.account_id,

@@ -36,6 +36,7 @@ const SUBMIT_LABEL: Record<MemberFormMode, string> = { alta: "Crear socio", edic
 const ERRORS: Record<string, string> = {
   dni_duplicado: "Ya existe un socio con ese DNI.",
   ya_socio: "Este contacto ya es socio.",
+  legajo_en_curso: "Esta persona ya tiene el legajo en armado: dala de alta con «Canon pagado» desde Incorporación.",
   cupo_socios: "Llegaste al cupo de socios de tu plan. Pedí una ampliación a MiONG.",
   contacto_error: "No pudimos guardar el contacto. Probá de nuevo.",
   no_autorizado: "Tu sesión expiró. Volvé a iniciar sesión.",

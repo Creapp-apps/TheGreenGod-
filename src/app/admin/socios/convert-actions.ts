@@ -118,20 +118,27 @@ export async function convertLeadToMember(
 
   const { data: existingData, error: existingError } = await supabase
     .from("members")
-    .select("id,source_lead_id")
+    .select("id,source_lead_id,status")
     .eq("contact_id", contactId)
     .maybeSingle();
   if (existingError) return { ok: false, error: "member_error" };
   const existing = existingData as {
     id: string;
     source_lead_id: string | null;
+    status?: string;
   } | null;
   if (existing) {
     if (existing.source_lead_id !== leadId) {
       return { ok: false, error: "ya_socio" };
     }
     // Reintento de «Armar legajo»: se reabre el legajo en armado, el lead no se toca.
-    if (stage === "legajo") return { ok: true, memberId: existing.id, alreadyConverted: true };
+    if (stage === "legajo") {
+      // Si el vínculo de la tarjeta había fallado, el reintento lo repara.
+      await supabase.from("member_onboarding").update({ member_id: existing.id } as never).eq("lead_id", leadId);
+      return { ok: true, memberId: existing.id, alreadyConverted: true };
+    }
+    // Con el legajo en armado el alta es con «Canon pagado» (no se la da por socia sin cobrar).
+    if (existing.status === "en_legajo") return { ok: false, error: "legajo_en_curso" };
     // Reintento tras un update de lead fallido: reparar el lead (self-healing).
     const { error: healError } = await supabase
       .from("leads")

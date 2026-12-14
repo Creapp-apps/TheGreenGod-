@@ -186,9 +186,11 @@ export async function setMemberStatus(
   const { tenantId } = await requirePermission("socios.editar");
   if (!UUID.test(memberId) || (status !== "activo" && status !== "inactivo")) return null;
   const db = getTenantDb(tenantId);
+  const { data: cur } = await db.from("members").select("status").eq("id", memberId).maybeSingle();
+  // Quien tiene el legajo en armado todavía no es socio: se da de alta con «Canon pagado» en Incorporación, no a mano.
+  if (cur && (cur as { status: string }).status === "en_legajo") return null;
   if (status === "activo") {
     // Reactivar un socio inactivo suma al cupo de socios: sin lugar, no cambia (la ficha lo muestra por el estado).
-    const { data: cur } = await db.from("members").select("status").eq("id", memberId).maybeSingle();
     if (cur && (cur as { status: string }).status !== "activo") {
       try {
         await assertQuota(tenantId, "members");
