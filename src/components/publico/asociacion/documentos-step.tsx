@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BadgeCheck, Camera, Check, FileSignature, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Camera, Check, FileSignature, HeartHandshake, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
@@ -175,6 +175,45 @@ function SlotCard({ index, kind, slot, onPick }: { index: number; kind: DocKind;
   );
 }
 
+/** Aviso central al elegir «los envío después»: explica qué sigue y recién ahí pasa a la firma. */
+function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: () => void }) {
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <motion.div className="fixed inset-0 z-50 grid place-items-center p-4" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+      <button type="button" aria-label="Cerrar aviso" onClick={onClose} className="absolute inset-0 cursor-default bg-black/60 backdrop-blur-sm" />
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="skip-title"
+        className="relative w-full max-w-sm rounded-3xl border border-pub-line-dark bg-pub-night-2 p-7 text-center shadow-2xl"
+        initial={reduce ? false : { opacity: 0, scale: 0.9, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
+        transition={spring}
+      >
+        <motion.span className="mx-auto grid size-14 place-items-center rounded-full bg-pub-lime text-pub-night" initial={reduce ? false : { scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ ...spring, delay: 0.1 }}>
+          <HeartHandshake className="size-7" aria-hidden />
+        </motion.span>
+        <h3 id="skip-title" className="mt-4 font-pub-serif text-xl font-semibold text-pub-on-night">Podés avanzar a la firma</h3>
+        <p className="mt-2 text-pub-on-night-dim">
+          Podés avanzar a la firma de la declaración jurada. El equipo se va a estar comunicando con vos para solicitarte la documentación faltante. ¡Muchas gracias!
+        </p>
+        <button type="button" autoFocus onClick={onContinue} className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-8 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.98]">
+          Ir a la firma
+        </button>
+        <button type="button" onClick={onClose} className="mt-3 text-sm text-pub-on-night-dim underline underline-offset-4 hover:text-pub-on-night">
+          Prefiero subirlos ahora
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 /**
  * Paso previo a la firma: la persona sube sus documentos (consentimiento, DNI y credencial REPROCANN, frente y dorso).
  * Los archivos se suben de a uno (el servidor anota cada uno en el borrador) y quedan guardados aunque cierre la página.
@@ -182,6 +221,7 @@ function SlotCard({ index, kind, slot, onPick }: { index: number; kind: DocKind;
 export function DocumentosStep({ token, code, initial, onDone }: { token: string; code?: string; initial: Partial<Record<DocKind, { name: string }>>; onDone: () => void }) {
   const reduce = useReducedMotion();
   const [slots, setSlots] = useState<Record<DocKind, Slot>>(() => Object.fromEntries(DOC_SLOTS.map((s) => [s.kind, initial[s.kind] ? { status: "done", progress: 100, name: initial[s.kind]!.name } : EMPTY])) as Record<DocKind, Slot>);
+  const [notice, setNotice] = useState(false);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const previews = useRef<Partial<Record<DocKind, string>>>({});
   useEffect(() => () => Object.values(previews.current).forEach((u) => u && URL.revokeObjectURL(u)), []);
@@ -270,10 +310,11 @@ export function DocumentosStep({ token, code, initial, onDone }: { token: string
         >
           Continuar a la firma
         </motion.button>
-        <button type="button" onClick={onDone} disabled={anyBusy} className="text-sm text-pub-on-night-dim underline underline-offset-4 hover:text-pub-on-night disabled:opacity-40">
+        <button type="button" onClick={() => setNotice(true)} disabled={anyBusy} className="text-sm text-pub-on-night-dim underline underline-offset-4 hover:text-pub-on-night disabled:opacity-40">
           {doneCount === total ? "" : "No los tengo ahora, los envío después"}
         </button>
       </div>
+      <AnimatePresence>{notice && <SkipNotice onClose={() => setNotice(false)} onContinue={onDone} />}</AnimatePresence>
       <p className="sr-only" aria-live="polite">{doneCount} de {total} documentos subidos</p>
     </div>
   );

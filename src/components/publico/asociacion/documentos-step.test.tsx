@@ -27,4 +27,7 @@ describe("DocumentosStep", () => {
     expect(html).not.toContain("No los tengo ahora");
     expect(html).toContain("Cambiar");
   });
+  test("el aviso de «los envío después» no se muestra hasta que la persona lo elige", () => {
+    expect(render()).not.toContain("el equipo se va a estar comunicando");
+  });
 });
