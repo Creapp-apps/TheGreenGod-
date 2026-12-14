@@ -205,11 +205,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           <Group cols="sm:grid-cols-4">
             <div className="sm:col-span-2"><Field label="Calle"><input className={input} {...L("calle")} /></Field></div>
             <Field label="Número"><input className={input} inputMode="numeric" {...L("altura")} /></Field>
-            <Field label="Piso"><input className={input} {...L("piso")} /></Field>
-            <Field label="Depto"><input className={input} {...L("depto")} /></Field>
-            <Field label="Comuna / barrio"><input className={input} {...L("barrio")} /></Field>
             <Field label="Localidad"><input className={input} {...L("localidad")} /></Field>
-            <Field label="Código postal"><input className={input} {...L("cp")} /></Field>
             <div className="sm:col-span-2"><Field label="Provincia" error={errors.province?.message}><input className={input} {...register("province")} /></Field></div>
           </Group>
           <Field label="Domicilio de cultivo (solo si es distinto)" hint="Es el «lugar de cultivo» de la credencial REPROCANN. Vacío = el mismo domicilio.">
