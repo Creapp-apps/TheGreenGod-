@@ -2,23 +2,74 @@
 
 import { useEffect, useState } from "react";
 import { Check, ClipboardList, Copy, ExternalLink, FileText } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { getCardRequestData, type CardRequestData } from "@/app/admin/incorporacion/actions";
 
-/** «Datos de la solicitud»: todo lo que la persona cargó (web o enlace del bot), listo para darla de alta en REPROCANN. */
-export function RequestData({ cardId }: { cardId: string }) {
-  const [data, setData] = useState<CardRequestData | null>(null);
+const SKELETON_WIDTHS = ["w-40", "w-24", "w-28", "w-16", "w-36", "w-44", "w-32", "w-48", "w-28", "w-24"];
+
+/** Esqueleto con pulso escalonado: ocupa el mismo lugar que la ficha, así no salta el contenido al llegar. */
+function RequestSkeleton() {
+  return (
+    <section aria-label="Cargando datos de la solicitud" aria-busy="true" className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <div className="h-4 w-44 animate-pulse rounded bg-neutral-200" />
+        <div className="h-7 w-24 animate-pulse rounded-md bg-neutral-100" />
+      </div>
+      <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-2.5">
+        {SKELETON_WIDTHS.map((w, i) => (
+          <div key={i} className="contents">
+            <div className="h-3.5 w-24 animate-pulse rounded bg-neutral-100" style={{ animationDelay: `${i * 70}ms` }} />
+            <div className={`h-3.5 ${w} animate-pulse rounded bg-neutral-200`} style={{ animationDelay: `${i * 70 + 35}ms` }} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * «Datos de la solicitud»: todo lo que la persona cargó (web o enlace del bot), listo para darla de alta en REPROCANN.
+ * El tablero ya los trae precargados (`initial`): se ven al instante. Sin `initial` se piden al servidor con esqueleto
+ * animado y, si falla, con un botón para reintentar (antes quedaba en blanco sin avisar).
+ */
+export function RequestData({ cardId, initial }: { cardId: string; initial?: CardRequestData | null }) {
+  const reduce = useReducedMotion();
+  const preloaded = initial !== undefined;
+  const [data, setData] = useState<CardRequestData | null>(initial ?? null);
+  const [state, setState] = useState<"loading" | "ready" | "error">(preloaded ? "ready" : "loading");
+  const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    if (preloaded) return;
     let alive = true;
     getCardRequestData(cardId)
-      .then((d) => alive && setData(d))
-      .catch(() => {});
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        setState("ready");
+      })
+      .catch(() => alive && setState("error"));
     return () => {
       alive = false;
     };
-  }, [cardId]);
+  }, [cardId, preloaded, attempt]);
 
+  function retry() {
+    setState("loading");
+    setAttempt((n) => n + 1);
+  }
+
+  if (state === "loading") return <RequestSkeleton />;
+  if (state === "error")
+    return (
+      <section aria-label="Datos de la solicitud" className="space-y-2 rounded-xl border border-neutral-200 p-4 text-sm">
+        <p className="text-neutral-700">No pudimos cargar los datos de la solicitud.</p>
+        <button type="button" onClick={retry} className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50">
+          Reintentar
+        </button>
+      </section>
+    );
   if (!data) return null;
 
   async function copy() {
@@ -32,7 +83,13 @@ export function RequestData({ cardId }: { cardId: string }) {
   }
 
   return (
-    <section aria-label="Datos de la solicitud" className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm">
+    <motion.section
+      aria-label="Datos de la solicitud"
+      className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm"
+      initial={preloaded || reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+    >
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 font-semibold"><ClipboardList className="size-4" aria-hidden /> Datos de la solicitud</h3>
         <button type="button" onClick={() => void copy()} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 py-1 text-xs hover:bg-neutral-50">
@@ -60,6 +117,6 @@ export function RequestData({ cardId }: { cardId: string }) {
           </a>
         )}
       </div>
-    </section>
+    </motion.section>
   );
 }

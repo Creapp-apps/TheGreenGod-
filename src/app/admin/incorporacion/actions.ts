@@ -17,6 +17,7 @@ import { countOverdue } from "@/lib/incorporacion/overdue";
 import { decryptSecrets, encryptSecrets } from "@/lib/crypto/integration-secrets";
 import { findTwinLead, type TwinLead } from "@/lib/incorporacion/twin";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
+import { buildRequestData, REQUEST_LEAD_COLUMNS, type CardRequestData, type RequestLeadRow } from "@/lib/incorporacion/request-data";
 import { parseLegajo } from "@/lib/socios/legajo";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { legajoRequisitos } from "@/lib/socios/legajo-estado";
@@ -56,7 +57,9 @@ export type BoardCard = {
   datos_total: number;
   faltan: string[];
   /** Legajo previo al alta: avance (n de total), cuándo se envió y cuándo lo confirmó la persona. Null si todavía no se armó. */
-  legajo: { done: number; total: number; sentAt: string | null; confirmedAt: string | null } | null;
+  legajo: { done: number; total: number; sentAt: string | null; confirmedAt: string | null; items: { key: string; label: string; ok: boolean }[] } | null;
+  /** «Datos de la solicitud» ya cargados con el tablero: la ficha abre al instante, sin ir a la base. */
+  request: CardRequestData | null;
 };
 
 const SIN_NOMBRE = new Set(["", "contacto", "sin nombre"]);
@@ -89,7 +92,7 @@ export async function listBoard(): Promise<BoardCard[]> {
   ]);
   if (open.error) console.error("[incorporacion] listBoard (abiertas) falló", open.error);
   if (closed.error) console.error("[incorporacion] listBoard (cerradas) falló", closed.error);
-  type Row = Omit<BoardCard, "name" | "phone" | "overdue" | "legajo"> & {
+  type Row = Omit<BoardCard, "name" | "phone" | "overdue" | "legajo" | "request"> & {
     legajo_sent_at: string | null;
     legajo_confirmed_at: string | null;
     lead: { contacts: { display_name: string | null; phone: string | null } | null } | null;
@@ -105,16 +108,19 @@ export async function listBoard(): Promise<BoardCard[]> {
   type Conv = { id: string; lead_id: string; channel: string; external_id: string; contact_name: string | null; contact_handle: string | null };
   const convByLead = new Map<string, Conv>();
   const leadInfo = new Map<string, { dj: boolean; djAt: string | null; email: string | null }>();
+  const requestByLead = new Map<string, CardRequestData | null>();
   const links = new Map<string, DjLinkRow>();
   const drafts = new Map<string, Record<string, string>>();
   if (leadIds.length) {
     const [convs, leads] = await Promise.all([
       db.from("conversations").select("id,lead_id,channel,external_id,contact_name,contact_handle").in("lead_id", leadIds).order("last_message_at", { ascending: false }),
-      db.from("leads").select("id,dj_firmada_at,contacts(email)").in("id", leadIds),
+      db.from("leads").select(`id,${REQUEST_LEAD_COLUMNS}`).in("id", leadIds),
     ]);
     for (const c of (convs.data ?? []) as unknown as Conv[]) if (!convByLead.has(c.lead_id)) convByLead.set(c.lead_id, c);
-    for (const l of (leads.data ?? []) as unknown as { id: string; dj_firmada_at: string | null; contacts: { email: string | null } | null }[]) {
+    if (leads.error) console.error("[incorporacion] listBoard (solicitudes) falló", leads.error);
+    for (const l of (leads.data ?? []) as unknown as (RequestLeadRow & { id: string })[]) {
       leadInfo.set(l.id, { dj: !!l.dj_firmada_at, djAt: l.dj_firmada_at, email: l.contacts?.email ?? null });
+      requestByLead.set(l.id, buildRequestData(l.id, l));
     }
     const convIds = [...convByLead.values()].map((c) => c.id);
     if (convIds.length) {
@@ -134,7 +140,7 @@ export async function listBoard(): Promise<BoardCard[]> {
   }
 
   // Avance del legajo de quienes ya lo están armando (una sola consulta para todo el tablero).
-  const legajoByMember = new Map<string, { done: number; total: number }>();
+  const legajoByMember = new Map<string, { done: number; total: number; items: { key: string; label: string; ok: boolean }[] }>();
   const memberIds = [...new Set(rows.map((r) => r.member_id).filter((x): x is string => !!x))];
   if (memberIds.length) {
     const { data: ms } = await db.from("members").select("id,first_name,last_name,dni,birth_date,address,legajo,files").in("id", memberIds);
@@ -146,7 +152,7 @@ export async function listBoard(): Promise<BoardCard[]> {
         member: { dni: m.dni, first_name: m.first_name, last_name: m.last_name, birth_date: m.birth_date, address: m.address },
         djFirmada: lead ? (leadInfo.get(lead)?.dj ?? false) : false,
       });
-      legajoByMember.set(m.id, { done: r.done, total: r.total });
+      legajoByMember.set(m.id, { done: r.done, total: r.total, items: r.items });
     }
   }
 
@@ -183,6 +189,7 @@ export async function listBoard(): Promise<BoardCard[]> {
     datos_total: tramite ? tramite.filas.filter((f) => !NO_PEDIR.has(f.label)).length : 0,
     faltan: tramite ? tramite.filas.filter((f) => f.value === null && !NO_PEDIR.has(f.label)).map((f) => f.label) : [],
     legajo: r.member_id && legajoByMember.has(r.member_id) ? { ...legajoByMember.get(r.member_id)!, sentAt: r.legajo_sent_at, confirmedAt: r.legajo_confirmed_at } : null,
+    request: requestByLead.get(r.lead_id) ?? null,
     };
   });
 }
@@ -411,12 +418,12 @@ export async function revokeDeclaracionJurada(conversationId: string): Promise<{
   return { ok: true };
 }
 
-export type RequestRow = { label: string; value: string | null };
-export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string };
+export type { RequestRow, CardRequestData } from "@/lib/incorporacion/request-data";
 
 /**
  * Todos los datos que la persona cargó en su solicitud (formulario web, o firma por enlace del bot) para darla de alta en
- * REPROCANN sin ir a buscarlos a otro lado. Null si la solicitud no trae datos.
+ * REPROCANN sin ir a buscarlos a otro lado. Null si la solicitud no trae datos. El tablero ya los trae precargados
+ * (`BoardCard.request`); esta acción sirve para volver a pedirlos si la carga falló.
  */
 export async function getCardRequestData(cardId: string): Promise<CardRequestData | null> {
   const { tenantId } = await requirePermission("socios.editar");
@@ -425,41 +432,8 @@ export async function getCardRequestData(cardId: string): Promise<CardRequestDat
   const { data: card } = await db.from("member_onboarding").select("lead_id").eq("id", cardId).maybeSingle();
   const leadId = (card as { lead_id: string } | null)?.lead_id;
   if (!leadId) return null;
-  const { data } = await db
-    .from("leads")
-    .select("dni,edad,domicilio,localidad,provincia,codigo_vinculacion,medico_tratante,medico_matricula,diagnostico,dj_firmada_at,contacts(display_name,phone,email)")
-    .eq("id", leadId)
-    .maybeSingle();
-  const l = data as unknown as {
-    dni: string | null; edad: number | null; domicilio: string | null; localidad: string | null; provincia: string | null;
-    codigo_vinculacion: string | null; medico_tratante: string | null; medico_matricula: string | null; diagnostico: string | null;
-    dj_firmada_at: string | null; contacts: { display_name: string | null; phone: string | null; email: string | null } | null;
-  } | null;
-  if (!l) return null;
-  // Aparte y de mejor esfuerzo: sin la migración 0081 el resto de los datos se ve igual.
-  const docRes = await Promise.resolve(db.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).catch(() => null);
-  const hasConsent = Boolean((docRes?.data as { consentimiento_doc?: unknown } | null)?.consentimiento_doc);
-  const nacRes = await Promise.resolve(db.from("leads").select("fecha_nacimiento").eq("id", leadId).maybeSingle()).catch(() => null);
-  const nac = (nacRes?.data as { fecha_nacimiento?: string | null } | null)?.fecha_nacimiento ?? null;
-  const nacFmt = nac && /^\d{4}-\d{2}-\d{2}$/.test(nac) ? nac.split("-").reverse().join("/") : null;
-  const v = (x: string | number | null | undefined) => (x === null || x === undefined || String(x).trim() === "" ? null : String(x).trim());
-  const rows: RequestRow[] = [
-    { label: "Nombre y apellido", value: v(l.contacts?.display_name) },
-    { label: "DNI", value: v(l.dni) },
-    { label: "Fecha de nacimiento", value: nacFmt },
-    { label: "Edad", value: l.edad != null ? `${l.edad} años` : null },
-    { label: "Teléfono", value: v(l.contacts?.phone) },
-    { label: "Email", value: v(l.contacts?.email) },
-    { label: "Código de vinculación", value: v(l.codigo_vinculacion) },
-    { label: "Domicilio", value: v(l.domicilio) },
-    { label: "Localidad", value: v(l.localidad) },
-    { label: "Provincia", value: v(l.provincia) },
-    { label: "Médico tratante", value: v(l.medico_tratante) },
-    { label: "Matrícula", value: v(l.medico_matricula) },
-    { label: "Diagnóstico", value: v(l.diagnostico) },
-  ];
-  if (!rows.slice(1).some((r) => r.value) && !hasConsent) return null;
-  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n") };
+  const { data } = await db.from("leads").select(REQUEST_LEAD_COLUMNS).eq("id", leadId).maybeSingle();
+  return data ? buildRequestData(leadId, data as unknown as RequestLeadRow) : null;
 }
 
 export type CardTwin = { djFirmadaAt: string | null } | null;

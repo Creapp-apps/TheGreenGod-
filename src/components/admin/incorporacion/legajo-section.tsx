@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, Circle, Download, FileText } from "lucide-react";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
-import { confirmarLegajo, getLegajoEstado, marcarLegajoEnviado, type LegajoEstado } from "@/app/admin/incorporacion/legajo-actions";
+import { confirmarLegajo, marcarLegajoEnviado } from "@/app/admin/incorporacion/legajo-actions";
 import type { BoardCard } from "@/app/admin/incorporacion/actions";
 import { cn } from "@/lib/utils";
 
@@ -25,20 +25,8 @@ export function LegajoSection({
   onCanon: () => void;
   onChanged: () => void;
 }) {
-  const [estado, setEstado] = useState<LegajoEstado | null>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!card.member_id) return;
-    let alive = true;
-    getLegajoEstado(card.id)
-      .then((e) => alive && setEstado(e))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [card.id, card.member_id, card.legajo?.sentAt, card.legajo?.confirmedAt]);
 
   function run(action: () => Promise<{ ok: boolean }>) {
     setError(null);
@@ -61,9 +49,10 @@ export function LegajoSection({
     );
   }
 
-  const confirmed = estado?.confirmedAt ?? card.legajo?.confirmedAt ?? null;
-  const sent = estado?.sentAt ?? card.legajo?.sentAt ?? null;
-  const items = estado?.checklist?.items ?? [];
+  // El avance y la lista de requisitos vienen precargados con el tablero (sin pedir nada al abrir la ficha).
+  const confirmed = card.legajo?.confirmedAt ?? null;
+  const sent = card.legajo?.sentAt ?? null;
+  const items = card.legajo?.items ?? [];
   const faltan = items.filter((i) => !i.ok);
   const fecha = (iso: string) => new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
   const mensaje = `Hola ${card.name.split(/\s+/)[0]}! Te paso tu legajo para que lo revises. Si está todo bien, avisame y seguimos con el alta.${faltan.length ? ` Nos falta: ${faltan.map((f) => f.label.toLowerCase()).join(", ")}.` : ""}`;
@@ -71,7 +60,7 @@ export function LegajoSection({
   return (
     <section className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm" aria-label="Legajo">
       <div className="flex items-center justify-between gap-2">
-        <p className="font-medium text-neutral-900">Legajo {estado?.checklist ? `${estado.checklist.done}/${estado.checklist.total}` : card.legajo ? `${card.legajo.done}/${card.legajo.total}` : ""}</p>
+        <p className="font-medium text-neutral-900">Legajo {card.legajo ? `${card.legajo.done}/${card.legajo.total}` : ""}</p>
         <span className="text-xs text-neutral-500">{confirmed ? `Confirmado el ${fecha(confirmed)}` : sent ? `Enviado el ${fecha(sent)}` : "En armado"}</span>
       </div>
 

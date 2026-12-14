@@ -1,0 +1,50 @@
+// «Datos de la solicitud» de una tarjeta de Incorporación: lógica pura, sin base. La usan el tablero (precarga) y la acción suelta.
+
+export type RequestRow = { label: string; value: string | null };
+export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string };
+
+/** Columnas de `leads` (más el contacto) que arman la ficha de la solicitud. */
+export const REQUEST_LEAD_COLUMNS =
+  "dni,edad,fecha_nacimiento,domicilio,localidad,provincia,codigo_vinculacion,medico_tratante,medico_matricula,diagnostico,dj_firmada_at,consentimiento_doc,contacts(display_name,phone,email)";
+
+export type RequestLeadRow = {
+  dni: string | null;
+  edad: number | null;
+  fecha_nacimiento: string | null;
+  domicilio: string | null;
+  localidad: string | null;
+  provincia: string | null;
+  codigo_vinculacion: string | null;
+  medico_tratante: string | null;
+  medico_matricula: string | null;
+  diagnostico: string | null;
+  dj_firmada_at: string | null;
+  consentimiento_doc: unknown;
+  contacts: { display_name: string | null; phone: string | null; email: string | null } | null;
+};
+
+const v = (x: string | number | null | undefined) => (x === null || x === undefined || String(x).trim() === "" ? null : String(x).trim());
+
+/** Null si la solicitud no trae datos (más allá del nombre) ni consentimiento. */
+export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequestData | null {
+  const hasConsent = Boolean(l.consentimiento_doc);
+  const nac = l.fecha_nacimiento;
+  const nacFmt = nac && /^\d{4}-\d{2}-\d{2}$/.test(nac) ? nac.split("-").reverse().join("/") : null;
+  const rows: RequestRow[] = [
+    { label: "Nombre y apellido", value: v(l.contacts?.display_name) },
+    { label: "DNI", value: v(l.dni) },
+    { label: "Fecha de nacimiento", value: nacFmt },
+    { label: "Edad", value: l.edad != null ? `${l.edad} años` : null },
+    { label: "Teléfono", value: v(l.contacts?.phone) },
+    { label: "Email", value: v(l.contacts?.email) },
+    { label: "Código de vinculación", value: v(l.codigo_vinculacion) },
+    { label: "Domicilio", value: v(l.domicilio) },
+    { label: "Localidad", value: v(l.localidad) },
+    { label: "Provincia", value: v(l.provincia) },
+    { label: "Médico tratante", value: v(l.medico_tratante) },
+    { label: "Matrícula", value: v(l.medico_matricula) },
+    { label: "Diagnóstico", value: v(l.diagnostico) },
+  ];
+  if (!rows.slice(1).some((r) => r.value) && !hasConsent) return null;
+  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n") };
+}

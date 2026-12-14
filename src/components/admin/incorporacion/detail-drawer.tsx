@@ -198,7 +198,7 @@ export function DetailDrawer({
             </div>
           )}
 
-          <RequestData key={card.id} cardId={card.id} />
+          <RequestData key={card.id} cardId={card.id} initial={card.request} />
 
           {open && !card.member_id && (
             <section className="space-y-3 rounded-xl border border-neutral-200 p-4 text-sm" aria-label="Declaración jurada">
