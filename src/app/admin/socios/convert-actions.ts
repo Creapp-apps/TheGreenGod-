@@ -64,9 +64,14 @@ async function advanceOnboarding(supabase: TenantDb, leadId: string, memberId: s
   }
 }
 
+/**
+ * `stage "legajo"`: la persona queda como `en_legajo` (legajo en armado, todavía no es socia): no consume cupo, no cierra
+ * el lead ni la tarjeta del tablero. El alta real la hace `finalizeConversion` al registrarse el canon.
+ */
 export async function convertLeadToMember(
   leadId: string,
   input: MemberInput,
+  stage: "socio" | "legajo" = "socio",
 ): Promise<ConvertResult> {
   // permiso de rol ANTES de tocar la base (getTenantDb no mira el rol; antes también lo frenaba la RLS)
   const { tenantId, id: userId } = await requirePermission("socios.editar");
@@ -125,6 +130,8 @@ export async function convertLeadToMember(
     if (existing.source_lead_id !== leadId) {
       return { ok: false, error: "ya_socio" };
     }
+    // Reintento de «Armar legajo»: se reabre el legajo en armado, el lead no se toca.
+    if (stage === "legajo") return { ok: true, memberId: existing.id, alreadyConverted: true };
     // Reintento tras un update de lead fallido: reparar el lead (self-healing).
     const { error: healError } = await supabase
       .from("leads")
@@ -145,11 +152,14 @@ export async function convertLeadToMember(
   const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input));
 
   // Cupo de socios del plan: ANTES de insertar el socio (un rechazo no toca el lead).
-  try {
-    await assertQuota(tenantId, "members");
-  } catch (e) {
-    if (e instanceof QuotaError) return { ok: false, error: e.code };
-    throw e;
+  // En legajo no cuenta como socio: el cupo se controla al finalizar la conversión.
+  if (stage === "socio") {
+    try {
+      await assertQuota(tenantId, "members");
+    } catch (e) {
+      if (e instanceof QuotaError) return { ok: false, error: e.code };
+      throw e;
+    }
   }
 
   // 1) member primero: si falla no se toca el lead.
@@ -161,6 +171,7 @@ export async function convertLeadToMember(
       contact_id: contactId,
       origin: "lead",
       source_lead_id: leadId,
+      ...(stage === "legajo" ? { status: "en_legajo" } : {}),
     })
     .select("id")
     .single();
@@ -175,6 +186,17 @@ export async function convertLeadToMember(
   // Sincronizar datos de contacto (best effort: el member ya existe).
   if (Object.keys(contactData).length) {
     await supabase.from("contacts").update(contactData as Tables["contacts"]["Update"]).eq("id", contactId);
+  }
+
+  if (stage === "legajo") {
+    // La tarjeta se queda donde está; solo se vincula con la persona para poder armar y enviar su legajo.
+    const { error: linkError } = await supabase.from("member_onboarding").update({ member_id: memberId } as never).eq("lead_id", leadId);
+    if (linkError) console.error("[incorporacion] armar legajo: vínculo de la tarjeta falló", linkError);
+    await importIntakeToAdmission(supabase, tenantId, memberId, contactId, userId);
+    await importConsultationToAdmission(supabase, tenantId, memberId, contactId, userId);
+    await assignTreatingDoctor(supabase, memberId, contactId);
+    revalidatePath("/admin/incorporacion");
+    return { ok: true, memberId };
   }
 
   // 2) lead después, verificando el error.
@@ -193,6 +215,30 @@ export async function convertLeadToMember(
   revalidatePath("/admin/incorporacion");
   revalidatePath("/admin");
   return { ok: true, memberId };
+}
+
+/**
+ * Segunda mitad de la conversión: el canon está pago. La persona pasa de `en_legajo` a `activo`, el lead a `socio` y la
+ * tarjeta a «Socio» (con la cuota del plan). Idempotente.
+ */
+export async function finalizeConversion(leadId: string, memberId: string): Promise<{ ok: boolean; error?: string }> {
+  const { tenantId } = await requirePermission("socios.editar");
+  const supabase = getTenantDb(tenantId);
+  try {
+    await assertQuota(tenantId, "members");
+  } catch (e) {
+    if (e instanceof QuotaError) return { ok: false, error: e.code };
+    throw e;
+  }
+  const { error: memberError } = await supabase.from("members").update({ status: "activo" }).eq("id", memberId);
+  if (memberError) return { ok: false, error: "member_error" };
+  const { error: leadError } = await supabase.from("leads").update({ status: "socio", converted_member_id: memberId }).eq("id", leadId);
+  if (leadError) return { ok: false, error: "lead_update_error" };
+  await advanceOnboarding(supabase, leadId, memberId);
+  revalidatePath("/admin/socios");
+  revalidatePath("/admin/incorporacion");
+  revalidatePath("/admin");
+  return { ok: true };
 }
 
 export async function getConvertPrefill(leadId: string): Promise<{

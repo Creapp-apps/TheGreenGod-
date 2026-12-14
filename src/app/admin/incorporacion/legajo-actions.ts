@@ -1,0 +1,146 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requirePermission } from "@/lib/auth/roles";
+import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
+import { convertLeadToMember, finalizeConversion } from "@/app/admin/socios/convert-actions";
+import type { MemberInput } from "@/app/admin/socios/actions";
+import { parseLegajo } from "@/lib/socios/legajo";
+import { parseFiles } from "@/lib/socios/member-extras";
+import { legajoRequisitos } from "@/lib/socios/legajo-estado";
+import { isIsoDate, parseAmount } from "@/lib/finanzas/rules";
+
+// Legajo previo al alta (spec 2026-12-14-incorporacion-legajo-previo): armar, enviar, confirmar y cobrar el canon desde la
+// tarjeta de Incorporación. La persona es `en_legajo` hasta que se registra el canon; ahí pasa a socio activo.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PAGE = "/admin/incorporacion";
+const CANON_CATEGORY = "Alta de socio";
+
+type CardRow = { id: string; lead_id: string; member_id: string | null; legajo_sent_at: string | null; legajo_confirmed_at: string | null };
+
+async function loadCard(db: TenantDb, cardId: string): Promise<CardRow | null> {
+  if (!UUID.test(cardId)) return null;
+  const { data } = await db.from("member_onboarding").select("id,lead_id,member_id,legajo_sent_at,legajo_confirmed_at").eq("id", cardId).maybeSingle();
+  return (data as CardRow | null) ?? null;
+}
+
+export type ArmarResult = { ok: boolean; memberId?: string; error?: string; alreadyConverted?: boolean };
+
+/** «Armar legajo»: crea a la persona como `en_legajo` (o reabre la que ya existe) con los datos que se le pasan. */
+export async function armarLegajo(cardId: string, input: MemberInput): Promise<ArmarResult> {
+  const { tenantId } = await requirePermission("socios.editar");
+  const card = await loadCard(getTenantDb(tenantId), cardId);
+  if (!card) return { ok: false, error: "tarjeta_inexistente" };
+  if (card.member_id) return { ok: true, memberId: card.member_id, alreadyConverted: true };
+  const res = await convertLeadToMember(card.lead_id, input, "legajo");
+  revalidatePath(PAGE);
+  return res;
+}
+
+export type LegajoEstado = {
+  memberId: string | null;
+  checklist: ReturnType<typeof legajoRequisitos> | null;
+  sentAt: string | null;
+  confirmedAt: string | null;
+};
+
+export async function getLegajoEstado(cardId: string): Promise<LegajoEstado> {
+  const { tenantId } = await requirePermission("socios.editar");
+  const db = getTenantDb(tenantId);
+  const card = await loadCard(db, cardId);
+  const empty: LegajoEstado = { memberId: null, checklist: null, sentAt: null, confirmedAt: null };
+  if (!card) return empty;
+  if (!card.member_id) return { ...empty, sentAt: card.legajo_sent_at, confirmedAt: card.legajo_confirmed_at };
+  const [{ data: m }, { data: lead }] = await Promise.all([
+    db.from("members").select("first_name,last_name,dni,birth_date,address,legajo,files").eq("id", card.member_id).maybeSingle(),
+    db.from("leads").select("dj_firmada_at").eq("id", card.lead_id).maybeSingle(),
+  ]);
+  const mem = m as { first_name: string; last_name: string; dni: string | null; birth_date: string | null; address: string | null; legajo: unknown; files: unknown } | null;
+  if (!mem) return { ...empty, memberId: card.member_id };
+  const checklist = legajoRequisitos({
+    legajo: parseLegajo(mem.legajo),
+    files: parseFiles(mem.files),
+    member: { dni: mem.dni, first_name: mem.first_name, last_name: mem.last_name, birth_date: mem.birth_date, address: mem.address },
+    djFirmada: !!(lead as { dj_firmada_at: string | null } | null)?.dj_firmada_at,
+  });
+  return { memberId: card.member_id, checklist, sentAt: card.legajo_sent_at, confirmedAt: card.legajo_confirmed_at };
+}
+
+async function stamp(cardId: string, column: "legajo_sent_at" | "legajo_confirmed_at"): Promise<{ ok: boolean }> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(cardId)) return { ok: false };
+  const { error } = await getTenantDb(tenantId).from("member_onboarding").update({ [column]: new Date().toISOString() } as never).eq("id", cardId);
+  if (error) {
+    console.error(`[incorporacion] ${column} falló`, error);
+    return { ok: false };
+  }
+  revalidatePath(PAGE);
+  return { ok: true };
+}
+
+export async function marcarLegajoEnviado(cardId: string): Promise<{ ok: boolean }> {
+  return stamp(cardId, "legajo_sent_at");
+}
+
+export async function confirmarLegajo(cardId: string): Promise<{ ok: boolean }> {
+  return stamp(cardId, "legajo_confirmed_at");
+}
+
+export type CanonInput = { account_id: string; amount: string; paid_on: string; sinConfirmar?: boolean };
+
+/**
+ * «Canon pagado»: ingreso en Caja (categoría de sistema «Alta de socio») y, recién si entró, el alta del socio.
+ * Sin legajo confirmado pide el aval explícito (`sinConfirmar`). Si la persona ya es socia no registra otro ingreso.
+ */
+export async function registrarCanonPagado(cardId: string, pago: CanonInput): Promise<{ ok: boolean; error?: string }> {
+  const { tenantId, id: userId } = await requirePermission("socios.editar");
+  await requirePermission("finanzas");
+  const db = getTenantDb(tenantId);
+  const card = await loadCard(db, cardId);
+  if (!card) return { ok: false, error: "tarjeta_inexistente" };
+  if (!card.member_id) return { ok: false, error: "sin_legajo" };
+  const { data: m } = await db.from("members").select("id,status,first_name,last_name").eq("id", card.member_id).maybeSingle();
+  const member = m as { id: string; status: string; first_name?: string; last_name?: string } | null;
+  if (!member) return { ok: false, error: "sin_legajo" };
+  if (member.status === "activo") return { ok: true };
+  if (!card.legajo_confirmed_at && !pago.sinConfirmar) return { ok: false, error: "legajo_sin_confirmar" };
+
+  const amount = parseAmount(pago.amount);
+  if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
+  if (!UUID.test(pago.account_id)) return { ok: false, error: "Elegí una caja." };
+  if (!isIsoDate(pago.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
+
+  const categoryId = await ensureCanonCategory(db);
+  if (!categoryId) return { ok: false, error: "No se pudo preparar la categoría de la caja." };
+  const nombre = `${member.first_name ?? ""} ${member.last_name ?? ""}`.trim();
+  const { error } = await db.from("finance_movements").insert({
+    account_id: pago.account_id,
+    kind: "ingreso",
+    amount,
+    category_id: categoryId,
+    occurred_on: pago.paid_on,
+    description: nombre ? `Canon de ONG — ${nombre}` : "Canon de ONG",
+    member_id: card.member_id,
+    created_by: userId,
+  } as never);
+  if (error) {
+    console.error("[incorporacion] canon: ingreso en Caja falló", error);
+    return { ok: false, error: "No se pudo registrar el ingreso en Caja." };
+  }
+  const fin = await finalizeConversion(card.lead_id, card.member_id);
+  revalidatePath("/admin/finanzas");
+  revalidatePath(PAGE);
+  return fin;
+}
+
+async function ensureCanonCategory(db: TenantDb): Promise<string | null> {
+  const find = async () => {
+    const { data } = await db.from("finance_categories").select("id").eq("kind", "ingreso").eq("name", CANON_CATEGORY).maybeSingle();
+    return (data as { id: string } | null)?.id ?? null;
+  };
+  const existing = await find();
+  if (existing) return existing;
+  await db.from("finance_categories").insert({ name: CANON_CATEGORY, kind: "ingreso", system: true } as never);
+  return find();
+}

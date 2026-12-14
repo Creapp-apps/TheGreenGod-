@@ -54,7 +54,7 @@ vi.mock("@/lib/tenant/db", () => ({
   }),
 }));
 
-import { convertLeadToMember, getConvertPrefill } from "./convert-actions";
+import { convertLeadToMember, finalizeConversion, getConvertPrefill } from "./convert-actions";
 
 const base = { first_name: "Ana", last_name: "Paz", dni: "30.111.222" };
 const dup = {
@@ -290,5 +290,59 @@ describe("getConvertPrefill", () => {
       province: null,
       legajo: {},
     });
+  });
+});
+
+describe("convertLeadToMember stage «legajo»", () => {
+  const leadNuevo = { data: { id: "L1", contact_id: "C1", status: "nuevo", converted_member_id: null } };
+
+  test("inserta el socio como en_legajo sin tocar el lead ni cerrar la tarjeta", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    expect(await convertLeadToMember("L1", base, "legajo")).toEqual({ ok: true, memberId: "M1" });
+    expect(ops("members", "insert")[0].payload).toMatchObject({ status: "en_legajo", origin: "lead", source_lead_id: "L1" });
+    expect(ops("leads", "update")).toHaveLength(0);
+    const onb = ops("member_onboarding", "update");
+    expect(onb).toHaveLength(1);
+    expect(onb[0].payload).toEqual({ member_id: "M1" });
+  });
+
+  test("no consume cupo de socios", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: null };
+    results["members.insert"] = { data: { id: "M1" } };
+    quota.block = true;
+    expect(await convertLeadToMember("L1", base, "legajo")).toEqual({ ok: true, memberId: "M1" });
+  });
+
+  test("reintento con socio ya creado desde este lead: lo reabre sin curar el lead", async () => {
+    results["leads.select"] = leadNuevo;
+    results["members.select"] = { data: { id: "M1", source_lead_id: "L1" } };
+    expect(await convertLeadToMember("L1", base, "legajo")).toEqual({ ok: true, memberId: "M1", alreadyConverted: true });
+    expect(ops("members", "insert")).toHaveLength(0);
+    expect(ops("leads", "update")).toHaveLength(0);
+  });
+});
+
+describe("finalizeConversion", () => {
+  test("rechazado por cupo: no activa al socio", async () => {
+    quota.block = true;
+    expect(await finalizeConversion("L1", "M1")).toEqual({ ok: false, error: "cupo_socios" });
+    expect(ops("members", "update")).toHaveLength(0);
+  });
+
+  test("pasa el socio a activo, el lead a socio y cierra la tarjeta", async () => {
+    results["member_onboarding.select"] = { data: { id: "O1", step: "en_proceso" } };
+    expect(await finalizeConversion("L1", "M1")).toEqual({ ok: true });
+    expect(ops("members", "update")[0].payload).toEqual({ status: "activo" });
+    expect(ops("leads", "update")[0].payload).toEqual({ status: "socio", converted_member_id: "M1" });
+    expect(ops("member_onboarding", "update").some((c) => (c.payload as { step?: string }).step === "activa")).toBe(true);
+  });
+
+  test("error al activar el socio: no toca el lead", async () => {
+    results["members.update"] = { error: { message: "boom" } };
+    expect(await finalizeConversion("L1", "M1")).toEqual({ ok: false, error: "member_error" });
+    expect(ops("leads", "update")).toHaveLength(0);
   });
 });
