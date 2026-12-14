@@ -6,7 +6,6 @@ export const LEGAJO_MAX_CHARS = 4000;
 /** Campos del legajo (planos, en el orden de la ficha). La clave es también el nombre del input del formulario. */
 export const LEGAJO_KEYS = [
   "numero", "sexo", "nacionalidad",
-  "emergencia_nombre", "emergencia_telefono", "emergencia_vinculo",
   "calle", "altura", "piso", "depto", "barrio", "localidad", "cp", "cultivo_domicilio",
   "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "plantas_estado", "flores_g", "aceite_frascos", "aceite_ml", "medico", "matricula",
   "consent_prof_fecha", "consent_prof_hora", "consent_pac_fecha", "consent_pac_hora",
@@ -138,14 +137,6 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Código postal", value: v(l.cp) },
         { label: "Provincia", value: v(m.province ?? undefined) },
         { label: "Lugar de cultivo", value: v(l.cultivo_domicilio) ?? "Mismo que el domicilio" },
-      ],
-    },
-    {
-      titulo: "Contacto de emergencia",
-      filas: [
-        { label: "Nombre", value: v(l.emergencia_nombre) },
-        { label: "Teléfono", value: v(l.emergencia_telefono) },
-        { label: "Vínculo", value: v(l.emergencia_vinculo) },
       ],
     },
     {

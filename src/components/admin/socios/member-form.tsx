@@ -197,11 +197,6 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
             <Field label="Email" error={errors.email?.message}><input type="email" className={input} {...register("email")} /></Field>
             <Field label="Nombre para mostrar" error={errors.display_name?.message}><input className={input} {...register("display_name")} /></Field>
           </Group>
-          <Group title="Contacto de emergencia" cols="sm:grid-cols-3">
-            <Field label="Nombre y apellido"><input className={input} {...L("emergencia_nombre")} /></Field>
-            <Field label="Teléfono"><input className={input} inputMode="tel" {...L("emergencia_telefono")} /></Field>
-            <Field label="Vínculo"><input className={input} placeholder="Madre, pareja, amigo…" {...L("emergencia_vinculo")} /></Field>
-          </Group>
         </div>
       )}
 
