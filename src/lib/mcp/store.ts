@@ -10,13 +10,13 @@ import type { AuditRow, ConnectionRow, EndReason } from "./types";
 const VENCIDA: EndReason[] = ["inactividad_web", "inactividad_mcp", "vida_maxima"];
 const statusFor = (reason: EndReason) => (VENCIDA.includes(reason) ? "vencida" : "revocada");
 
-export async function createPendingConnection(a: { tenantId: string; userId: string; label: string; now?: Date }): Promise<{ id: string; token: string; pendingExpiresAt: string }> {
+export async function createPendingConnection(a: { tenantId: string; userId: string; label: string; webSessionId?: string; now?: Date }): Promise<{ id: string; token: string; pendingExpiresAt: string }> {
   const now = a.now ?? new Date();
   const { token, hash } = generateToken();
   const pendingExpiresAt = new Date(now.getTime() + DEFAULT_LIMITS.pendingTtlMin * 60_000).toISOString();
   const { data, error } = await getTenantDb(a.tenantId)
     .from("mcp_connections")
-    .insert({ user_id: a.userId, label: a.label.trim().slice(0, 60) || "Asistente", token_hash: hash, pending_expires_at: pendingExpiresAt, created_at: now.toISOString() })
+    .insert({ user_id: a.userId, ...(a.webSessionId ? { web_session_id: a.webSessionId } : {}), label: a.label.trim().slice(0, 60) || "Asistente", token_hash: hash, pending_expires_at: pendingExpiresAt, created_at: now.toISOString() })
     .select("id")
     .single();
   if (error || !data) throw new Error("mcp_create_failed");

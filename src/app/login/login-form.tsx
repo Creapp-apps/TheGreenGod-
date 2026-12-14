@@ -20,7 +20,7 @@ const DEV_LOGIN =
       }
     : { email: "", password: "" };
 
-export function LoginForm({ brand, notice }: { brand: BrandLogoProps; notice?: string }) {
+export function LoginForm({ brand, notice, next }: { brand: BrandLogoProps; notice?: string; next?: string }) {
   const [state, action, pending] = useActionState(signIn, undefined);
   const router = useRouter();
   const leaving = Boolean(state?.success);
@@ -33,9 +33,9 @@ export function LoginForm({ brand, notice }: { brand: BrandLogoProps; notice?: s
   // Login OK: la card sale con animación y recién ahí navegamos al panel.
   useEffect(() => {
     if (!leaving) return;
-    const t = setTimeout(() => router.replace("/admin"), 420);
+    const t = setTimeout(() => router.replace(next ?? "/admin"), 420);
     return () => clearTimeout(t);
-  }, [leaving, router]);
+  }, [leaving, router, next]);
 
   const busy = pending || leaving;
   const rise = (d: number) => ({ "--d": `${d}s` }) as React.CSSProperties;

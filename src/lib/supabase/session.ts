@@ -1,3 +1,4 @@
+import { isAuthorizePath } from "@/lib/mcp/oauth-next";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { raiseTenantAlert } from "@/lib/platform/alerts";
@@ -82,7 +83,13 @@ export async function updateSession(request: NextRequest, ctx: SessionContext): 
     if (ctx.platform || underPrefix(path, PLATFORM_PREFIX)) {
       return PLATFORM_PUBLIC.some((p) => underPrefix(path, p)) ? response : redirectTo(PLATFORM_LOGIN);
     }
-    return underPrefix(path, "/admin") ? redirectTo("/login") : response;
+    if (underPrefix(path, "/admin")) {
+      const res = redirectTo("/login");
+      // El pedido de autorización de un asistente no se pierde: vuelve acá después de iniciar sesión.
+      if (isAuthorizePath(path)) res.headers.set("location", new URL(`/login?next=${encodeURIComponent(path + request.nextUrl.search)}`, request.url).toString());
+      return res;
+    }
+    return response;
   }
 
   // Mismo criterio que auth/roles.ts (tenant/match.ts): uuid en minúsculas; si no es uuid, cuenta como sin ONG.

@@ -1,3 +1,4 @@
+import { safeNext } from "@/lib/mcp/oauth-next";
 import type { Metadata } from "next";
 import { BrandStyle } from "@/components/brand/brand-style";
 import { getBranding } from "@/lib/brand/branding";
@@ -18,13 +19,13 @@ const NOTICES: Record<string, string> = {
   "sesion-cerrada": "Cerraste sesión. Las conexiones con asistentes (MCP) se cortaron.",
 };
 
-export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ aviso?: string }> } = {}) {
+export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ aviso?: string; next?: string }> } = {}) {
   const [brand, sp] = await Promise.all([getBranding(), searchParams]);
   const notice = sp?.aviso ? NOTICES[sp.aviso] : undefined;
   return (
     <>
       <BrandStyle />
-      <LoginForm brand={brandIdentity(brand)} notice={notice} />
+      <LoginForm brand={brandIdentity(brand)} notice={notice} next={safeNext(sp?.next) ?? undefined} />
     </>
   );
 }

@@ -36,7 +36,7 @@ describe("registro de clientes", () => {
   test("redirecciones: https o localhost, exactas, sin fragmento ni credenciales", () => {
     expect(validRedirectUri("https://claude.ai/cb")).toBe(true);
     expect(validRedirectUri("http://localhost:8080/cb")).toBe(true);
-    for (const u of ["http://evil.com/cb", "javascript:alert(1)", "https://a.com/cb#x", "https://u:p@a.com/cb", "no-url", 5]) expect(validRedirectUri(u)).toBe(false);
+    for (const u of ["http://evil.com/cb", "https://evil.com/cb", "https://claude.ai.evil.com/cb", "javascript:alert(1)", "https://a.com/cb#x", "https://u:p@a.com/cb", "no-url", 5]) expect(validRedirectUri(u)).toBe(false);
   });
   test("registra, devuelve cliente público y se puede leer; sin redirecciones o con más de 5 se rechaza", () => {
     const r = registerClient({ client_name: "Claude<b>", redirect_uris: ["https://claude.ai/cb"] });
@@ -44,7 +44,7 @@ describe("registro de clientes", () => {
     expect(readClient(r.ok ? r.response.client_id : null)).toEqual({ name: "Claudeb", redirectUris: ["https://claude.ai/cb"] });
     expect(registerClient({ redirect_uris: [] }).ok).toBe(false);
     expect(registerClient({ redirect_uris: Array(6).fill("https://a.com/cb") }).ok).toBe(false);
-    expect(registerClient({ redirect_uris: ["http://evil.com"] })).toEqual({ ok: false, error: "invalid_redirect_uri" });
+    expect(registerClient({ redirect_uris: ["https://evil.com/cb"] })).toEqual({ ok: false, error: "invalid_redirect_uri" });
     expect(readClient("tggc_falso.falso")).toBeNull();
     expect(readClient(undefined)).toBeNull();
   });

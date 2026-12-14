@@ -70,7 +70,7 @@ describe("canje del código", () => {
   test("MCP apagado: no se entrega credencial", async () => {
     h.enabled = false;
     const r = await redeemCode({ tenantId: T, form: issue(), origin: ORIGIN });
-    expect(r.body).toMatchObject({ error: "access_denied" });
+    expect(r.body).toMatchObject({ error: "invalid_grant" });
     expect(mem.tables.mcp_connections[0].status).toBe("pendiente");
   });
   test("otra ONG no puede canjear una conexión ajena", async () => {

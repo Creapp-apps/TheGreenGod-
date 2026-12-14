@@ -99,7 +99,7 @@ describe("crear conexión", () => {
     expect(r.masterPrompt).toContain("tgg_mcp_");
     expect(r.masterPrompt).toContain("https://tgg.test/api/mcp");
     expect(r.connectUrl).toBe("https://tgg.test/admin/mcp/conexion/c1");
-    expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude" });
+    expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude", webSessionId: "s1" });
   });
   test("con 3 conexiones vivas no deja crear otra", async () => {
     h.live = 3;

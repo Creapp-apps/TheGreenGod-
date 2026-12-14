@@ -7,6 +7,7 @@ import { sign, verify } from "./signed";
 export type OAuthClient = { name: string; redirectUris: string[] };
 
 const MAX_URIS = 5;
+const ALLOWED_HOSTS = ["claude.ai", "claude.com", "localhost", "127.0.0.1", "[::1]"];
 
 export function validRedirectUri(u: unknown): u is string {
   if (typeof u !== "string" || u.length > 300) return false;
@@ -17,6 +18,8 @@ export function validRedirectUri(u: unknown): u is string {
     return false;
   }
   if (url.hash || url.username || url.password) return false;
+  // Solo los sitios de los asistentes conocidos (o un puerto local): con registro abierto, cualquier destino sería un desvío de phishing.
+  if (!ALLOWED_HOSTS.includes(url.hostname)) return false;
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
   return url.protocol === "https:" || (url.protocol === "http:" && local);
 }
@@ -29,7 +32,7 @@ export function registerClient(body: unknown): RegisterResult {
   if (!b.redirect_uris.every(validRedirectUri)) return { ok: false, error: "invalid_redirect_uri" };
   const redirectUris = [...new Set(b.redirect_uris as string[])];
   // Nombre mostrado a la persona: solo texto corto y sin caracteres de control.
-  const name = (typeof b.client_name === "string" ? b.client_name : "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60) || "Asistente";
+  const name = (typeof b.client_name === "string" ? b.client_name : "").replace(/[\u0000-\u001f\u007f<>​-‏‪-‮⁦-⁩]/g, "").trim().slice(0, 60) || "Asistente";
   const clientId = `tggc_${sign("client", { n: name, r: redirectUris })}`;
   return {
     ok: true,
