@@ -291,6 +291,25 @@ describe("getConvertPrefill", () => {
       legajo: {},
     });
   });
+
+  test("el domicilio de la solicitud llega partido en calle y número al legajo", async () => {
+    results["leads.select"] = {
+      data: {
+        contact_id: "C1", notes: null, contact: { display_name: "Rocio", phone: null, email: null },
+        domicilio: "Gregorio araoz de Lamadrid 410", localidad: "La boca", provincia: "Caba", dni: "36702234",
+      },
+    };
+    const r = await getConvertPrefill("L1");
+    expect(r.address).toBe("Gregorio araoz de Lamadrid 410");
+    expect(r.legajo).toMatchObject({ calle: "Gregorio araoz de Lamadrid", altura: "410", localidad: "La boca" });
+  });
+
+  test("un domicilio que no se entiende no inventa calle ni número", async () => {
+    results["leads.select"] = { data: { contact_id: "C1", notes: null, contact: null, domicilio: "Barrio Norte, manzana 4 casa 2" } };
+    const r = await getConvertPrefill("L1");
+    expect(r.legajo.calle).toBeUndefined();
+    expect(r.legajo.altura).toBeUndefined();
+  });
 });
 
 describe("convertLeadToMember stage «legajo»", () => {

@@ -1,6 +1,7 @@
 "use server";
 
 import { hasLegajoData, parseLegajo, type Legajo } from "@/lib/socios/legajo";
+import { splitAddress } from "@/lib/socios/address-split";
 import { CONSENT_FILE_RE } from "@/lib/publico/schemas";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { syncLegajo } from "@/lib/socios/legajo-sync";
@@ -278,7 +279,8 @@ export async function getConvertPrefill(leadId: string): Promise<{
   const req = reqRes?.data as { dni?: string | null; domicilio?: string | null; localidad?: string | null; provincia?: string | null; medico_tratante?: string | null; medico_matricula?: string | null; diagnostico?: string | null; fecha_nacimiento?: string | null } | null;
   const base = await Promise.resolve(getTenantDb(tenantId).from("leads").select("dni,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico").eq("id", leadId).maybeSingle()).catch(() => null);
   const r = (req ?? (base?.data as typeof req)) ?? null;
-  const legajo = parseLegajo({ localidad: r?.localidad, medico: r?.medico_tratante, matricula: r?.medico_matricula, diagnostico: r?.diagnostico });
+  // El domicilio de la solicitud es un solo texto: se parte en calle / número (y piso / depto) para precargar el legajo.
+  const legajo = parseLegajo({ localidad: r?.localidad, medico: r?.medico_tratante, matricula: r?.medico_matricula, diagnostico: r?.diagnostico, ...splitAddress(r?.domicilio) });
   return {
     birth_date: r?.fecha_nacimiento ?? null,
     address: r?.domicilio ?? null,
