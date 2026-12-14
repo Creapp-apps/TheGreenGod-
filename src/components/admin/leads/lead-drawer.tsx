@@ -42,6 +42,21 @@ type DrawerData = { detail: LeadDetail | null; users: Users };
 const CACHE_TTL_MS = 30_000;
 const drawerCache = new Map<string, { at: number; p: Promise<DrawerData> }>();
 
+const CONSENT_MOTIVOS: Record<string, string> = {
+  nombre_distinto: "el nombre no coincide",
+  dni_distinto: "el DNI no coincide",
+  nombre_y_dni_distintos: "ni el nombre ni el DNI coinciden",
+  dni_no_encontrado: "no se encontró el DNI en el documento",
+  no_parece_consentimiento: "el archivo no parece un consentimiento",
+  no_legible: "no se pudo leer con claridad",
+};
+/** Resultado del cruce del consentimiento contra el nombre y el DNI del formulario. */
+function consentCheckLabel(c: { status: string; motivo?: string }): string {
+  if (c.status === "coincide") return "Coincide con el nombre y el DNI del formulario";
+  const why = c.motivo ? CONSENT_MOTIVOS[c.motivo] : undefined;
+  return `${c.status === "no_coincide" ? "Revisar a mano: no coincide" : "Sin verificar: revisar a mano"}${why ? ` (${why})` : ""}`;
+}
+
 export function prefetchLeadDrawer(leadId: string): Promise<DrawerData> {
   const hit = drawerCache.get(leadId);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.p;
@@ -289,6 +304,11 @@ export function LeadDrawer({
                           <FileText className="size-3.5" aria-hidden="true" />
                           Ver documento{detail.consentimiento_doc.name ? ` (${detail.consentimiento_doc.name})` : ""}
                         </a>
+                        {detail.consentimiento_doc.check && (
+                          <span className={`mt-1.5 block text-xs ${detail.consentimiento_doc.check.status === "coincide" ? "text-emerald-700" : "text-amber-700"}`}>
+                            {consentCheckLabel(detail.consentimiento_doc.check)}
+                          </span>
+                        )}
                       </dd>
                     </>
                   )}

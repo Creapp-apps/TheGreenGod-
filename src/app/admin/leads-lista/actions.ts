@@ -49,7 +49,7 @@ export type LeadDetail = {
   dj_firmada_at: string | null;
   dj_version: string | null;
   /** Consentimiento informado que subió la persona (migración 0081); null si no hay o la columna no existe. */
-  consentimiento_doc?: { file: string; name: string } | null;
+  consentimiento_doc?: { file: string; name: string; check?: { status: string; motivo?: string } } | null;
   contact: {
     display_name: string | null;
     phone: string | null;
@@ -196,8 +196,11 @@ async function fetchLeadDetail(
 
   // Aparte y de mejor esfuerzo: si la migración 0081 no está aplicada, el panel sigue funcionando.
   const docRes = await Promise.resolve(supabase.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).catch(() => null);
-  const cd = (docRes?.data as { consentimiento_doc?: { file?: unknown; name?: unknown } | null } | null)?.consentimiento_doc;
-  const consentimiento_doc = cd && typeof cd.file === "string" ? { file: cd.file, name: typeof cd.name === "string" ? cd.name : "" } : null;
+  const cd = (docRes?.data as { consentimiento_doc?: { file?: unknown; name?: unknown; check?: { status?: unknown; motivo?: unknown } } | null } | null)?.consentimiento_doc;
+  const consentimiento_doc =
+    cd && typeof cd.file === "string"
+      ? { file: cd.file, name: typeof cd.name === "string" ? cd.name : "", ...(typeof cd.check?.status === "string" ? { check: { status: cd.check.status, ...(typeof cd.check.motivo === "string" ? { motivo: cd.check.motivo } : {}) } } : {}) }
+      : null;
 
   return {
     ...lead,

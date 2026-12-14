@@ -31,6 +31,12 @@ export type RequestLeadRow = {
 
 const v = (x: string | number | null | undefined) => (x === null || x === undefined || String(x).trim() === "" ? null : String(x).trim());
 
+/** Cruce del consentimiento con nombre y DNI (lo calcula el servidor al enviar). Null si no se hizo. */
+function consentCheckText(doc: unknown): string | null {
+  const st = (doc as { check?: { status?: unknown } } | null)?.check?.status;
+  return st === "coincide" ? "Coincide (nombre y DNI)" : st === "no_coincide" ? "NO coincide: revisar a mano" : st === "sin_verificar" ? "Sin verificar: revisar a mano" : null;
+}
+
 /** Null si la solicitud no trae datos (más allá del nombre) ni consentimiento. */
 export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequestData | null {
   const hasConsent = Boolean(l.consentimiento_doc);
@@ -52,6 +58,7 @@ export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequest
     { label: "Médico tratante", value: v(l.medico_tratante) },
     { label: "Matrícula", value: v(l.medico_matricula) },
     { label: "Diagnóstico", value: v(l.diagnostico) },
+    { label: "Consentimiento vs. formulario", value: consentCheckText(l.consentimiento_doc) },
   ];
   if (!rows.slice(1).some((r) => r.value) && !hasConsent && !subidos.size) return null;
   return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n"), docs };

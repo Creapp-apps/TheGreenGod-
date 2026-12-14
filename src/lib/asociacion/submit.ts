@@ -72,6 +72,8 @@ export async function createAsociacionLead(
   signedAt: Date,
   /** Documentos subidos en el enlace de firma (referencias ya validadas por `docsFromDraft`). */
   docs: Partial<Record<DocKind, DocRef>> = {},
+  /** Cruce del consentimiento con nombre y DNI (lo calcula el servidor; nunca viene del navegador). */
+  consentCheck?: { status: string; motivo?: string; via?: string },
 ): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada; leadId?: string; contactId?: string }> {
   // El texto firmado se vuelve a armar en el servidor: es lo que queda como evidencia.
   const built = buildDeclaracionJurada(toPatient(v), await loadOrg(db), signedAt);
@@ -124,7 +126,9 @@ export async function createAsociacionLead(
       dj_version: built.doc.version,
       dj_texto: texto,
       dj_hash,
-      ...(v.consentimiento_doc ?? subidos.consentimiento_doc ? { consentimiento_doc: v.consentimiento_doc ?? subidos.consentimiento_doc } : {}),
+      ...(v.consentimiento_doc ?? subidos.consentimiento_doc
+        ? { consentimiento_doc: { ...(v.consentimiento_doc ?? subidos.consentimiento_doc), ...(consentCheck ? { check: consentCheck } : {}) } }
+        : {}),
       ...(subidos.documentos ? { documentos: subidos.documentos } : {}),
       ...(v.fecha_nacimiento ? { fecha_nacimiento: v.fecha_nacimiento } : {}),
     } as never)

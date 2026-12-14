@@ -15,6 +15,7 @@ import { signTicket, verifyTicket, type BookingTicket } from "@/lib/turnos/booki
 import { isValidLinkCode, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { parseIntake } from "@/lib/turnos/intake";
 import { checkProof } from "@/lib/turnos/proof-check";
+import { checkConsent, type ConsentCheck, type ConsentExpected } from "@/lib/asociacion/consent-check";
 import { cleanProofName, parsePaymentProof, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_DIR, PROOF_MAX_BYTES, proofPath, proofSigText, sniffProof, type PaymentProof } from "@/lib/turnos/payment-proof";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
@@ -122,6 +123,19 @@ export async function previewDeclaracion(
 // Camino A: solicitud de asociación (socio con REPROCANN activo). Crea un lead
 // con channel_source='asociacion', los campos REPROCANN y la declaración jurada
 // firmada a mano (texto exacto + firma + hash como evidencia). No crea socio ni notifica.
+/** Relee el consentimiento ya guardado y lo cruza con nombre y DNI. Nunca falla ni bloquea: sin lectura queda «sin_verificar». */
+async function reviewConsent(tenantId: string, file: string, contentType: string | null, expected: ConsentExpected): Promise<ConsentCheck> {
+  try {
+    const url = await getTenantStorage(tenantId).signedUrl(PROOF_BUCKET, `${tenantId}/consentimientos/${file}`, 60);
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return { status: "sin_verificar", motivo: "sin_lectura" };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return await checkConsent(bytes, contentType || sniffProof(bytes)?.mime || "application/octet-stream", expected);
+  } catch {
+    return { status: "sin_verificar", motivo: "sin_lectura" };
+  }
+}
+
 export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; error?: string }> {
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
@@ -135,13 +149,15 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   }
 
   const db = await requestTenantDb();
+  let consentCheck: ConsentCheck | undefined;
   // El archivo lo subió este mismo flujo: se confirma que existe en la carpeta de esta ONG antes de enlazarlo al trámite.
   if (v.consentimiento_doc) {
     if (!db.tenantId) return { ok: false, error: "error" };
     const info = await getTenantStorage(db.tenantId).stat(PROOF_BUCKET, `${db.tenantId}/consentimientos/${v.consentimiento_doc.file}`).catch(() => null);
     if (!info) return { ok: false, error: "datos_invalidos" };
+    consentCheck = await reviewConsent(db.tenantId, v.consentimiento_doc.file, info.contentType, { nombre: v.nombre, apellido: v.apellido, dni: v.dni });
   }
-  const res = await createAsociacionLead(db, v, v.firma, new Date());
+  const res = await createAsociacionLead(db, v, v.firma, new Date(), {}, consentCheck);
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
   return { ok: res.ok, error: res.error };
 }
