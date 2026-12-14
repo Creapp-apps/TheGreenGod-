@@ -99,7 +99,7 @@ describe("crear conexión", () => {
     expect(r.masterPrompt).toContain("tgg_mcp_");
     expect(r.masterPrompt).toContain("https://tgg.test/api/mcp");
     expect(r.connectUrl).toBe("https://tgg.test/admin/mcp/conexion/c1");
-    expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude", webSessionId: "s1" });
+    expect(h.calls[0][1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude" });
   });
   test("con 3 conexiones vivas no deja crear otra", async () => {
     h.live = 3;
@@ -200,7 +200,7 @@ describe("autorización OAuth (approveOAuthAction)", () => {
     expect(u.searchParams.get("code")).toBeTruthy();
     expect(names()).toContain("create");
     expect(names()).not.toContain("authorize");
-    expect(h.calls.find((c) => c[0] === "create")![1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude" });
+    expect(h.calls.find((c) => c[0] === "create")![1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude", webSessionId: "s1" });
   });
   test("sin aceptar, versión vieja, MCP apagado, sin sesión o con 3 vivas: no crea nada", async () => {
     for (const [o, error] of [
