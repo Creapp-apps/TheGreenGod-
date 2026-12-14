@@ -8,6 +8,7 @@ import { AdminDial } from "@/components/admin/admin-dial";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { navFor } from "@/components/admin/nav-config";
 import { redirect } from "next/navigation";
+import { Chrome } from "@/components/admin/chrome-gate";
 import { IdleGuard } from "@/components/admin/idle-guard";
 import { getSessionId, getSessionProfile, requireStaff } from "@/lib/auth/roles";
 import { checkPanelActivity } from "@/lib/mcp/session-guard";
@@ -69,14 +70,20 @@ export default async function AdminLayout({
   return (
     <div className="admin-theme flex min-h-dvh flex-col md:flex-row">
       <BrandStyle />
-      <AdminSidebar brandName={brand.name} markUrl={brand.markUrl} email={email} groups={groups} signOut={signOut} stamp={Date.now()} />
+      <Chrome>
+        <AdminSidebar brandName={brand.name} markUrl={brand.markUrl} email={email} groups={groups} signOut={signOut} stamp={Date.now()} />
+      </Chrome>
       <MobileTableLabels />
       <IdleGuard limitMin={idleMin} />
       <PwaRegister />
-      <InstallPrompt />
+      <Chrome>
+        <InstallPrompt />
+      </Chrome>
       <ResumeRefresh />
-      <AdminDial email={email} groups={groups} signOut={signOut} />
-      <main style={d(0.45)} className="tgg-rise min-w-0 flex-1 p-4 md:p-6">
+      <Chrome>
+        <AdminDial email={email} groups={groups} signOut={signOut} />
+      </Chrome>
+      <main style={d(0.45)} className="tgg-rise min-w-0 flex-1 p-4 has-[[data-gate]]:p-0 md:p-6 md:has-[[data-gate]]:p-0">
         {children}
       </main>
     </div>

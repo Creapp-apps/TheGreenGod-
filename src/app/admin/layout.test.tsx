@@ -27,12 +27,14 @@ vi.mock("@/lib/identity/users", () => ({
 
 import AdminLayout from "./layout";
 import { AdminDial } from "@/components/admin/admin-dial";
+import { Chrome } from "@/components/admin/chrome-gate";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 
 /** Props de email que reciben el sidebar y el dial en el árbol que devuelve el layout. */
 async function emails() {
   const tree = (await AdminLayout({ children: null })) as ReactElement<{ children: ReactElement<{ email: string | null }>[] }>;
-  const kids = tree.props.children;
+  // Sidebar y dial van envueltos en <Chrome> (se ocultan en la pantalla de autorización de asistentes).
+  const kids = tree.props.children.flatMap((k) => (k && k.type === Chrome ? [(k.props as unknown as { children: ReactElement<{ email: string | null }> }).children] : [k]));
   return {
     sidebar: kids.find((k) => k.type === AdminSidebar)!.props.email,
     dial: kids.find((k) => k.type === AdminDial)!.props.email,
