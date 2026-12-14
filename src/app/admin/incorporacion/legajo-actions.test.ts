@@ -4,6 +4,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/roles", () => ({ requirePermission: async () => ({ id: "u1", tenantId: "00000000-0000-4000-8000-0000000000aa" }) }));
 
+const session = vi.hoisted(() => ({ inserts: [] as unknown[] }));
+vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ from: () => ({ insert: async (p: unknown) => { session.inserts.push(p); return { error: null }; } }) }) }));
+
 const convert = vi.hoisted(() => ({ convertLeadToMember: vi.fn(), finalizeConversion: vi.fn() }));
 vi.mock("@/app/admin/socios/convert-actions", () => convert);
 
@@ -45,6 +48,7 @@ const card = (over: Record<string, unknown> = {}) => ({ data: { id: CARD, lead_i
 
 beforeEach(() => {
   calls.length = 0;
+  session.inserts.length = 0;
   for (const k of Object.keys(results)) delete results[k];
   convert.convertLeadToMember.mockReset();
   convert.finalizeConversion.mockReset().mockResolvedValue({ ok: true });
@@ -107,6 +111,14 @@ describe("registrarCanonPagado", () => {
     results["members.select"] = { data: { id: "M1", status: "en_legajo", first_name: "Ana", last_name: "Paz" } };
     results["finance_categories.select"] = { data: { id: "33333333-3333-4333-8333-333333333333" } };
     expect(await registrarCanonPagado(CARD, { ...pago, sinConfirmar: true })).toEqual({ ok: true });
+  });
+  test("si la categoría «Alta de socio» no existe, se crea por la sesión (tenant_service no inserta categorías)", async () => {
+    results["member_onboarding.select"] = card({ legajo_confirmed_at: "2026-12-14T10:00:00Z" });
+    results["members.select"] = { data: { id: "M1", status: "en_legajo", first_name: "Ana", last_name: "Paz" } };
+    results["finance_categories.select"] = { data: null };
+    await registrarCanonPagado(CARD, pago);
+    expect(session.inserts).toEqual([{ name: "Alta de socio", kind: "ingreso", system: true }]);
+    expect(ops("finance_categories", "insert")).toHaveLength(0);
   });
   test("si falla el ingreso en Caja, el socio no se activa", async () => {
     results["member_onboarding.select"] = card({ legajo_confirmed_at: "2026-12-14T10:00:00Z" });

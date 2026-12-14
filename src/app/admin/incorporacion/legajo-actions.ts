@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
+import { createServerClient } from "@/lib/supabase/server";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { convertLeadToMember, finalizeConversion } from "@/app/admin/socios/convert-actions";
 import type { MemberInput } from "@/app/admin/socios/actions";
@@ -141,6 +142,9 @@ async function ensureCanonCategory(db: TenantDb): Promise<string | null> {
   };
   const existing = await find();
   if (existing) return existing;
-  await db.from("finance_categories").insert({ name: CANON_CATEGORY, kind: "ingreso", system: true } as never);
+  // tenant_service solo lee las categorías: crear la de sistema va por la sesión (RLS can_finance(), como las RPC de Finanzas).
+  const session = await createServerClient();
+  const { error } = await session.from("finance_categories").insert({ name: CANON_CATEGORY, kind: "ingreso", system: true } as never);
+  if (error) console.error("[incorporacion] canon: no se pudo crear la categoría", error);
   return find();
 }
