@@ -6,7 +6,12 @@ import { tenantHeaderSecret } from "@/lib/tenant/signed-header";
 // servidor con un contexto por uso, así un client_id no sirve de código ni al revés.
 type Kind = "client" | "code";
 
-const key = (kind: Kind) => createHmac("sha256", tenantHeaderSecret()).update(`mcp-oauth:${kind}`).digest();
+// Secreto propio (MCP_OAUTH_SECRET, 32+ bytes) para que rotar el de ruteo no invalide los clientes ya registrados; sin él, se usa el de ruteo.
+const secret = () => {
+  const own = process.env.MCP_OAUTH_SECRET;
+  return own && Buffer.byteLength(own, "utf8") >= 32 ? own : tenantHeaderSecret();
+};
+const key = (kind: Kind) => createHmac("sha256", secret()).update(`mcp-oauth:${kind}`).digest();
 const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
 export function sign(kind: Kind, payload: Record<string, unknown>): string {

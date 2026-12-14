@@ -17,7 +17,7 @@ export async function redeemCode(a: { tenantId: string; form: Record<string, str
   const settings = await getMcpSettings(a.tenantId);
   if (!settings.enabled) return err("invalid_grant", "El MCP está desactivado para esta organización.");
   const { token, hash } = generateToken();
-  const conn = await redeemPending({ tenantId: a.tenantId, id: check.connectionId, tokenHash: hash, consentVersion: check.meta.cv, ip: check.meta.ip, userAgent: check.meta.ua, webSessionId: check.meta.ws });
+  const conn = await redeemPending({ tenantId: a.tenantId, id: check.connectionId, tokenHash: hash });
   // Ya canjeado, vencido o revocado: el código no sirve (un solo uso).
   if (!conn) return err("invalid_grant");
   await noticeAuthorized(a.tenantId, conn.user_id, conn.label).catch(() => {});

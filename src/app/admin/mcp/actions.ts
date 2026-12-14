@@ -135,9 +135,9 @@ export async function approveOAuthAction(a: { params: Record<string, string>; co
   if (!webSessionId) return { ok: false, error: "sin_sesion" };
   if ((await countLiveConnections(me.tenantId, me.id)) >= MAX_LIVE_CONNECTIONS) return { ok: false, error: "demasiadas" };
   const h = await headers();
-  const conn = await createPendingConnection({ tenantId: me.tenantId, userId: me.id, label: req.client.name, webSessionId });
+  const conn = await createPendingConnection({ tenantId: me.tenantId, userId: me.id, label: req.client.name, webSessionId, pendingTtlSec: 120, consentVersion: a.consentVersion, ip: clientIp(h), userAgent: h.get("user-agent") });
   // La credencial real se genera al canjear el código; la que nace acá no se entrega a nadie.
-  const code = issueCode({ connectionId: conn.id, req, origin: base, meta: { ws: webSessionId, cv: a.consentVersion, ip: clientIp(h), ua: h.get("user-agent")?.slice(0, 300) ?? null } });
+  const code = issueCode({ connectionId: conn.id, req, origin: base, });
   refresh();
   return { ok: true, redirectTo: back({ code }) };
 }

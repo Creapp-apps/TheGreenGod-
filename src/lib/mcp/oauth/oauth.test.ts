@@ -13,7 +13,6 @@ import { sign, verify } from "./signed";
 const ORIGIN = "https://ong.example";
 const VERIFIER = "v".repeat(50);
 const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
-const META = { ws: "sess-1", cv: "v1", ip: "1.2.3.4", ua: "Claude" };
 const reg = () => {
   const r = registerClient({ client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] });
   if (!r.ok) throw new Error("x");
@@ -62,16 +61,45 @@ describe("pedido de autorización", () => {
   ])("%s se rechaza", (_n, o, error) => expect(checkAuthorize(authQ(o as Record<string, string | undefined>), ORIGIN)).toEqual({ ok: false, error }));
 });
 
+describe("lo que lleva el código y el client_id", () => {
+  test("el código no lleva sesión, IP ni user agent", () => {
+    const c = checkAuthorize(authQ(), ORIGIN);
+    if (!c.ok) throw new Error("x");
+    const payload = JSON.parse(Buffer.from(issueCode({ connectionId: "c", req: c.req, origin: ORIGIN }).split(".")[0], "base64url").toString());
+    expect(Object.keys(payload).sort()).toEqual(["ch", "ci", "cid", "exp", "res", "ru"]);
+    expect(payload.ci).not.toContain("tggc_");
+  });
+  test("un client_id grande (5 redirecciones de 300) igual canjea", () => {
+    const uris = Array.from({ length: 5 }, (_, i) => `https://claude.ai/${i}${"a".repeat(270)}`);
+    const r = registerClient({ client_name: "Claude", redirect_uris: uris });
+    if (!r.ok) throw new Error("x");
+    const clientId = r.response.client_id as string;
+    const c = checkAuthorize({ client_id: clientId, redirect_uri: uris[4], response_type: "code", code_challenge: CHALLENGE, code_challenge_method: "S256" }, ORIGIN);
+    if (!c.ok) throw new Error("x");
+    const code = issueCode({ connectionId: "c", req: c.req, origin: ORIGIN });
+    expect(checkRedeem({ code, code_verifier: VERIFIER, redirect_uri: uris[4], client_id: clientId }, ORIGIN)).toEqual({ ok: true, connectionId: "c" });
+  });
+  test("MCP_OAUTH_SECRET propio: rotar el secreto de ruteo no invalida los client_id", () => {
+    process.env.MCP_OAUTH_SECRET = "o".repeat(40);
+    const id = reg();
+    process.env.TENANT_HEADER_SECRET = "y".repeat(48);
+    expect(readClient(id)).not.toBeNull();
+    delete process.env.MCP_OAUTH_SECRET;
+    expect(readClient(id)).toBeNull(); // sin secreto propio vuelve a depender del de ruteo
+    process.env.TENANT_HEADER_SECRET = "x".repeat(48);
+  });
+});
+
 describe("canje del código", () => {
   const code = (now = Date.now()) => {
     const q = authQ();
     const c = checkAuthorize(q, ORIGIN);
     if (!c.ok) throw new Error("x");
-    return { code: issueCode({ connectionId: "conn-1", req: c.req, origin: ORIGIN, meta: META, now }), q };
+    return { code: issueCode({ connectionId: "conn-1", req: c.req, origin: ORIGIN, now }), q };
   };
   const form = (c: ReturnType<typeof code>, o: Record<string, string | undefined> = {}) => ({ code: c.code, code_verifier: VERIFIER, redirect_uri: c.q.redirect_uri, client_id: c.q.client_id, resource: resourceUrl(ORIGIN), ...o });
 
-  test("válido: devuelve la conexión", () => expect(checkRedeem(form(code()), ORIGIN)).toEqual({ ok: true, connectionId: "conn-1", meta: META }));
+  test("válido: devuelve la conexión", () => expect(checkRedeem(form(code()), ORIGIN)).toEqual({ ok: true, connectionId: "conn-1" }));
   test("vence a los 60 s", () => {
     const c = code(1000);
     expect(checkRedeem(form(c), ORIGIN, 1000 + 59_999).ok).toBe(true);

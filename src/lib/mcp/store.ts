@@ -10,13 +10,13 @@ import type { AuditRow, ConnectionRow, EndReason } from "./types";
 const VENCIDA: EndReason[] = ["inactividad_web", "inactividad_mcp", "vida_maxima"];
 const statusFor = (reason: EndReason) => (VENCIDA.includes(reason) ? "vencida" : "revocada");
 
-export async function createPendingConnection(a: { tenantId: string; userId: string; label: string; webSessionId?: string; now?: Date }): Promise<{ id: string; token: string; pendingExpiresAt: string }> {
+export async function createPendingConnection(a: { tenantId: string; userId: string; label: string; webSessionId?: string; pendingTtlSec?: number; consentVersion?: string; ip?: string | null; userAgent?: string | null; now?: Date }): Promise<{ id: string; token: string; pendingExpiresAt: string }> {
   const now = a.now ?? new Date();
   const { token, hash } = generateToken();
-  const pendingExpiresAt = new Date(now.getTime() + DEFAULT_LIMITS.pendingTtlMin * 60_000).toISOString();
+  const pendingExpiresAt = new Date(now.getTime() + (a.pendingTtlSec ?? DEFAULT_LIMITS.pendingTtlMin * 60) * 1000).toISOString();
   const { data, error } = await getTenantDb(a.tenantId)
     .from("mcp_connections")
-    .insert({ user_id: a.userId, ...(a.webSessionId ? { web_session_id: a.webSessionId } : {}), label: a.label.trim().slice(0, 60) || "Asistente", token_hash: hash, pending_expires_at: pendingExpiresAt, created_at: now.toISOString() })
+    .insert({ user_id: a.userId, ...(a.webSessionId ? { web_session_id: a.webSessionId } : {}), ...(a.consentVersion ? { consent_version: a.consentVersion, auth_ip: a.ip ?? null, auth_user_agent: a.userAgent?.slice(0, 300) ?? null } : {}), label: a.label.trim().slice(0, 60) || "Asistente", token_hash: hash, pending_expires_at: pendingExpiresAt, created_at: now.toISOString() })
     .select("id")
     .single();
   if (error || !data) throw new Error("mcp_create_failed");
@@ -67,7 +67,7 @@ export async function authorizeConnection(a: {
 }
 
 /** Canje de un código OAuth: la conexión pendiente pasa a activa con la credencial nueva. Una sola vez (condicionado a seguir pendiente). */
-export async function redeemPending(a: { tenantId: string; id: string; tokenHash: string; consentVersion: string; ip: string | null; userAgent: string | null; webSessionId: string; now?: Date }): Promise<ConnectionRow | null> {
+export async function redeemPending(a: { tenantId: string; id: string; tokenHash: string; now?: Date }): Promise<ConnectionRow | null> {
   const now = a.now ?? new Date();
   const db = getTenantDb(a.tenantId);
   const { data } = await db.from("mcp_connections").select("*").eq("id", a.id).maybeSingle();
@@ -75,7 +75,7 @@ export async function redeemPending(a: { tenantId: string; id: string; tokenHash
   if (!c || c.status !== "pendiente" || Date.parse(c.pending_expires_at) < now.getTime()) return null;
   const { data: done } = await db
     .from("mcp_connections")
-    .update({ token_hash: a.tokenHash, status: "activa", authorized_at: now.toISOString(), consent_version: a.consentVersion, auth_ip: a.ip, auth_user_agent: a.userAgent?.slice(0, 300) ?? null, web_session_id: a.webSessionId })
+    .update({ token_hash: a.tokenHash, status: "activa", authorized_at: now.toISOString() })
     .eq("id", a.id)
     .eq("status", "pendiente")
     .select("id");
@@ -130,8 +130,10 @@ export async function getConnection(tenantId: string, id: string): Promise<Conne
 
 /** Conexiones vivas (pendientes o activas) de la persona: tope para que no se acumulen credenciales. */
 export async function countLiveConnections(tenantId: string, userId: string): Promise<number> {
-  const { data } = await getTenantDb(tenantId).from("mcp_connections").select("id").eq("user_id", userId).in("status", ["pendiente", "activa"]);
-  return Array.isArray(data) ? data.length : 0;
+  const { data } = await getTenantDb(tenantId).from("mcp_connections").select("id,status,pending_expires_at").eq("user_id", userId).in("status", ["pendiente", "activa"]);
+  const now = Date.now();
+  // Una pendiente vencida (que el barrido todavía no cerró) no ocupa lugar.
+  return Array.isArray(data) ? (data as { status: string; pending_expires_at: string }[]).filter((c) => c.status === "activa" || Date.parse(c.pending_expires_at) >= now).length : 0;
 }
 
 export const MAX_LIVE_CONNECTIONS = 3;

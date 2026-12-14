@@ -200,7 +200,7 @@ describe("autorización OAuth (approveOAuthAction)", () => {
     expect(u.searchParams.get("code")).toBeTruthy();
     expect(names()).toContain("create");
     expect(names()).not.toContain("authorize");
-    expect(h.calls.find((c) => c[0] === "create")![1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude", webSessionId: "s1" });
+    expect(h.calls.find((c) => c[0] === "create")![1][0]).toMatchObject({ tenantId: "t1", userId: "u1", label: "Claude", webSessionId: "s1", pendingTtlSec: 120, consentVersion: CONSIDERACIONES_VERSION });
   });
   test("sin aceptar, versión vieja, MCP apagado, sin sesión o con 3 vivas: no crea nada", async () => {
     for (const [o, error] of [
