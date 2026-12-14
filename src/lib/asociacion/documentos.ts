@@ -1,0 +1,63 @@
+// Documentos que la persona sube en el enlace de firma, antes de firmar la declaración jurada. Lógica pura.
+// Mientras el enlace está vivo se guardan como referencias en el borrador (`doc_<tipo>` = «archivo|nombre»); al firmar pasan al lead.
+import { PROOF_FILE_RE } from "@/lib/turnos/payment-proof";
+
+export const DOC_KINDS = ["consentimiento", "dni_frente", "dni_dorso", "credencial_frente", "credencial_dorso"] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+export type DocRef = { file: string; name: string };
+
+export const DOC_SLOTS: { kind: DocKind; label: string; hint: string; /** Tipo de documento del legajo al que pasa. */ legajoKind: string }[] = [
+  { kind: "consentimiento", label: "Consentimiento informado", hint: "El consentimiento bilateral informado, firmado. Foto o PDF.", legajoKind: "consent_reprocann" },
+  { kind: "dni_frente", label: "DNI · frente", hint: "La cara con tu foto, bien iluminada y sin reflejos.", legajoKind: "dni_frente" },
+  { kind: "dni_dorso", label: "DNI · dorso", hint: "La cara con el domicilio y el código.", legajoKind: "dni_dorso" },
+  { kind: "credencial_frente", label: "Credencial REPROCANN · frente", hint: "Captura o foto de tu credencial vigente.", legajoKind: "credencial" },
+  { kind: "credencial_dorso", label: "Credencial REPROCANN · dorso", hint: "El dorso de la credencial (donde está el código QR).", legajoKind: "credencial_dorso" },
+];
+
+export const isDocKind = (v: unknown): v is DocKind => (DOC_KINDS as readonly unknown[]).includes(v);
+export const draftKey = (k: DocKind) => `doc_${k}`;
+
+export const encodeDocRef = (r: DocRef) => `${r.file}|${r.name}`;
+
+function decode(v: unknown): DocRef | null {
+  if (typeof v !== "string") return null;
+  const i = v.indexOf("|");
+  if (i < 0) return null;
+  const file = v.slice(0, i);
+  if (!PROOF_FILE_RE.test(file)) return null;
+  return { file, name: v.slice(i + 1).slice(0, 120) };
+}
+
+export function docsFromDraft(data: Record<string, string | undefined>): Partial<Record<DocKind, DocRef>> {
+  const out: Partial<Record<DocKind, DocRef>> = {};
+  for (const k of DOC_KINDS) {
+    const r = decode(data[draftKey(k)]);
+    if (r) out[k] = r;
+  }
+  return out;
+}
+
+export const faltantes = (docs: Partial<Record<DocKind, DocRef>>) => DOC_SLOTS.filter((s) => !docs[s.kind]);
+
+/** Lo que se guarda en el lead: el consentimiento en su columna de siempre y el resto en `documentos` (null si no hay). */
+export function documentosForLead(docs: Partial<Record<DocKind, DocRef>>): { consentimiento_doc: DocRef | null; documentos: Partial<Record<Exclude<DocKind, "consentimiento">, DocRef>> | null } {
+  const { consentimiento, ...rest } = docs;
+  return { consentimiento_doc: consentimiento ?? null, documentos: Object.keys(rest).length ? rest : null };
+}
+
+/** Carpeta del almacenamiento donde queda cada tipo (el consentimiento conserva la de siempre). */
+export const docDir = (k: DocKind) => (k === "consentimiento" ? "consentimientos" : "documentos");
+
+export type LeadDocEntry = { kind: DocKind; legajoKind: string; dir: string; file: string; name: string };
+
+/** Documentos de un lead (columnas `consentimiento_doc` y `documentos`) listos para pasar al legajo. Ignora lo que no tenga forma válida. */
+export function leadDocEntries(lead: { consentimiento_doc?: unknown; documentos?: unknown } | null | undefined): LeadDocEntry[] {
+  const raw: Partial<Record<DocKind, unknown>> = { consentimiento: lead?.consentimiento_doc, ...((lead?.documentos && typeof lead.documentos === "object" ? lead.documentos : {}) as Record<string, unknown>) };
+  const out: LeadDocEntry[] = [];
+  for (const s of DOC_SLOTS) {
+    const r = raw[s.kind] as { file?: unknown; name?: unknown } | null | undefined;
+    if (!r || typeof r.file !== "string" || !PROOF_FILE_RE.test(r.file)) continue;
+    out.push({ kind: s.kind, legajoKind: s.legajoKind, dir: docDir(s.kind), file: r.file, name: typeof r.name === "string" && r.name ? r.name.slice(0, 120) : s.label });
+  }
+  return out;
+}

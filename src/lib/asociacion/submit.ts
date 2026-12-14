@@ -1,5 +1,6 @@
 // Creación del lead de asociación con la declaración jurada firmada.
 // Módulo plano (sin "use server"): lo comparten la web y la firma por link.
+import { documentosForLead, type DocKind, type DocRef } from "./documentos";
 import { createHash } from "node:crypto";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { buildDeclaracionJurada, djPlainText, type DjPatient } from "@/lib/asociacion/declaracion-jurada";
@@ -69,6 +70,8 @@ export async function createAsociacionLead(
   v: AsociacionDatosInput,
   firma: string,
   signedAt: Date,
+  /** Documentos subidos en el enlace de firma (referencias ya validadas por `docsFromDraft`). */
+  docs: Partial<Record<DocKind, DocRef>> = {},
 ): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada; leadId?: string; contactId?: string }> {
   // El texto firmado se vuelve a armar en el servidor: es lo que queda como evidencia.
   const built = buildDeclaracionJurada(toPatient(v), await loadOrg(db), signedAt);
@@ -100,6 +103,7 @@ export async function createAsociacionLead(
     accepted_at: signedAt.toISOString(),
   });
   if (ce) return { ok: false, error: "error" };
+  const subidos = documentosForLead(docs);
   const dj_hash = createHash("sha256").update(texto).update(firma).digest("hex");
   const { data: created, error: le } = await db
     .from("leads")
@@ -120,7 +124,8 @@ export async function createAsociacionLead(
       dj_version: built.doc.version,
       dj_texto: texto,
       dj_hash,
-      ...(v.consentimiento_doc ? { consentimiento_doc: v.consentimiento_doc } : {}),
+      ...(v.consentimiento_doc ?? subidos.consentimiento_doc ? { consentimiento_doc: v.consentimiento_doc ?? subidos.consentimiento_doc } : {}),
+      ...(subidos.documentos ? { documentos: subidos.documentos } : {}),
       ...(v.fecha_nacimiento ? { fecha_nacimiento: v.fecha_nacimiento } : {}),
     } as never)
     .select("id")

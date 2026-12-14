@@ -11,6 +11,10 @@ import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, 
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
+import { docsFromDraft, draftKey, encodeDocRef, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
+import { saveDraftField } from "@/lib/asociacion/borrador";
+import { getTenantStorage } from "@/lib/tenant/storage";
+import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
 
 // Nunca se loguea el token, el borrador ni el diagnóstico.
 // Todos los fallos del token (desconocido, vencido, usado, malformado) son indistinguibles.
@@ -36,6 +40,50 @@ export async function tokenStatus(token: string): Promise<{ ok: boolean; needsCo
   if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false, needsCode: false };
   const a = await tokenAccess(await requestTenantDb(), token);
   return { ok: a.valid, needsCode: a.needsCode };
+}
+
+/** Qué documentos ya subió la persona en este enlace (solo el nombre que ella les puso). null = enlace inválido. */
+export async function docsByToken(token: string, code?: string): Promise<Partial<Record<DocKind, { name: string }>> | null> {
+  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return null;
+  const draft = await loadDraftByToken(await requestTenantDb(), token, new Date(), code);
+  if (!draft) return null;
+  const out: Partial<Record<DocKind, { name: string }>> = {};
+  for (const [k, ref] of Object.entries(docsFromDraft(draft.data))) out[k as DocKind] = { name: ref.name };
+  return out;
+}
+
+/** Tope de documentos por ONG cada 24 h (corta un ataque distribuido que llenaría el almacenamiento). */
+const DOC_DAILY_CAP = PROOF_DAILY_CAP * 2;
+
+/**
+ * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Sube un documento del trámite desde el enlace de firma.
+ * El tipo sale de los bytes, el nombre lo genera el servidor y solo con un enlace vivo (y su código, si lo pide) se anota en el borrador.
+ */
+export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+  if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
+  const file = form.get("file");
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
+  if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const sniffed = sniffProof(bytes);
+  if (!sniffed || (sniffed.mime === "application/pdf" && pdfHasActiveContent(bytes))) return { ok: false, error: "tipo_no_permitido" };
+  const db = await requestTenantDb();
+  const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
+  if (!draft || !db.tenantId) return { ok: false, error: "enlace_invalido" };
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_firma").gte("created_at", since);
+  if ((count ?? 0) > DOC_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
+  const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
+  const name = cleanProofName(file instanceof File ? file.name : "");
+  try {
+    await getTenantStorage(db.tenantId).upload(PROOF_BUCKET, `${kind === "consentimiento" ? "consentimientos" : "documentos"}/${stored}`, new Blob([bytes as BlobPart], { type: sniffed.mime }), { contentType: sniffed.mime, upsert: false });
+    await saveDraftField(db, draft.conversationId, draftKey(kind), encodeDocRef({ file: stored, name }));
+  } catch (e) {
+    console.error("[asociacion] uploadDocByToken falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error_subir" };
+  }
+  await db.from("public_submissions").insert({ kind: "doc_firma", ip_hash: await clientIpHash(), identity_hash: null });
+  return { ok: true, name };
 }
 
 /** Valida el código de ingreso (5 errores anulan el link) y devuelve la declaración para firmar. */
@@ -80,7 +128,7 @@ export async function submitByToken(token: string, firma: string, code?: string)
   }
   let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
-    res = await createAsociacionLead(db, datos, f.data, new Date());
+    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data));
   } catch {
     res = { ok: false, error: "error" };
   }

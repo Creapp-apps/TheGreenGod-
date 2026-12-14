@@ -67,7 +67,7 @@ function makeClient(tenantId: string = A_ID) {
             for (const r of hit) Object.assign(r, patch);
             return { data: hit[0] ? { conversation_id: hit[0].conversation_id, data: hit[0].data } : null, error: null };
           }
-          return { data: st.rows.find((r) => r.token_hash === filters.token_hash && preds.every((p) => p(r))) ?? null, error: null };
+          return { data: st.rows.find((r) => ("token_hash" in filters ? r.token_hash === filters.token_hash : true) && preds.every((p) => p(r))) ?? null, error: null };
         }
         if (table === "conversations" && op === "update") {
           if (st.convUpdateFails) throw new Error("boom");
@@ -101,12 +101,21 @@ vi.mock("@/lib/asociacion/confirmacion", () => ({
     return conf.fn(...a);
   },
 }));
+const stor = vi.hoisted(() => ({ uploads: [] as { bucket: string; path: string }[], fail: false }));
+vi.mock("@/lib/tenant/storage", () => ({
+  getTenantStorage: () => ({
+    upload: async (bucket: string, path: string) => {
+      if (stor.fail) throw new Error("boom");
+      stor.uploads.push({ bucket, path });
+    },
+  }),
+}));
 vi.mock("@/lib/publico/rate-limit", () => ({ rateLimit: async () => st.limited }));
 
 import { createHash } from "node:crypto";
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx } from "@/lib/tenant/testing/request-ctx";
-import { previewByToken, submitByToken } from "./actions";
+import { docsByToken, previewByToken, submitByToken, uploadDocByToken } from "./actions";
 
 const TOKEN = "tok_valido_0123456789abcdefghij";
 const h = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -134,6 +143,8 @@ beforeEach(() => {
   conf.fn.mockClear();
   conf.throws = false;
   st.rows = [row()];
+  stor.uploads = [];
+  stor.fail = false;
   st.inserts = [];
   st.limited = false;
   st.consumeThrows = false;
@@ -184,6 +195,21 @@ describe("submitByToken", () => {
     expect(st.rows[0].token_hash).toBeNull();
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false });
     expect(leads()).toHaveLength(1);
+  });
+
+  test("los documentos subidos antes de firmar pasan al lead (consentimiento en su columna, el resto en `documentos`)", async () => {
+    const F = (n: number) => `0b7e1c1e-8a53-4f0e-9a43-2f5f6a1d7c0${n}`;
+    st.rows = [row({ data: { ...DATA, doc_consentimiento: `${F(1)}.pdf|consent.pdf`, doc_dni_frente: `${F(2)}.jpg|frente.jpg`, doc_credencial_dorso: `${F(3)}.png|dorso.png` } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(leads()[0].payload).toMatchObject({
+      consentimiento_doc: { file: `${F(1)}.pdf`, name: "consent.pdf" },
+      documentos: { dni_frente: { file: `${F(2)}.jpg`, name: "frente.jpg" }, credencial_dorso: { file: `${F(3)}.png`, name: "dorso.png" } },
+    });
+  });
+
+  test("sin documentos no se agrega la columna `documentos` (firmar sigue andando igual)", async () => {
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(leads()[0].payload).not.toHaveProperty("documentos");
   });
 
   test("éxito: la sesión del bot de esa conversación pasa a fin", async () => {
@@ -343,5 +369,54 @@ describe("ONG del Host", () => {
     await expect(previewByToken(TOKEN)).rejects.toMatchObject({ name: "TenantResolutionError" });
     await expect(submitByToken(TOKEN, FIRMA)).rejects.toMatchObject({ name: "TenantResolutionError" });
     expect(requests).toHaveLength(0);
+  });
+});
+
+const PNG = Uint8Array.from(Buffer.from(FIRMA.split(",")[1], "base64"));
+const formWith = (bytes: Uint8Array | string, name = "dni.png") => {
+  const f = new FormData();
+  f.set("file", new File([bytes as BlobPart], name));
+  return f;
+};
+
+describe("uploadDocByToken", () => {
+  test("guarda el archivo, anota la referencia en el borrador y devuelve el nombre", async () => {
+    const r = await uploadDocByToken(TOKEN, "dni_frente", formWith(PNG, "mi dni.png"));
+    expect(r).toEqual({ ok: true, name: "mi dni.png" });
+    expect(stor.uploads).toHaveLength(1);
+    expect(stor.uploads[0]).toMatchObject({ bucket: "org-documents" });
+    expect(stor.uploads[0].path).toMatch(/^documentos\/[0-9a-f-]{36}\.png$/);
+    expect(st.rows[0].data.doc_dni_frente).toMatch(/^[0-9a-f-]{36}\.png\|mi dni\.png$/);
+  });
+  test("el consentimiento va a su carpeta de siempre (lo abre el panel con la ruta de antes)", async () => {
+    await uploadDocByToken(TOKEN, "consentimiento", formWith(PNG, "c.png"));
+    expect(stor.uploads[0].path).toMatch(/^consentimientos\//);
+  });
+  test("un tipo de documento desconocido se rechaza sin subir nada", async () => {
+    expect(await uploadDocByToken(TOKEN, "pasaporte", formWith(PNG))).toEqual({ ok: false, error: "tipo_invalido" });
+    expect(stor.uploads).toHaveLength(0);
+  });
+  test("lo que no es imagen ni PDF se rechaza aunque venga con extensión de imagen", async () => {
+    expect(await uploadDocByToken(TOKEN, "dni_dorso", formWith("<script>alert(1)</script>", "x.png"))).toEqual({ ok: false, error: "tipo_no_permitido" });
+    expect(stor.uploads).toHaveLength(0);
+  });
+  test("token inválido, vencido o usado: no sube nada", async () => {
+    expect(await uploadDocByToken("tok_inventado_0123456789abcdef", "dni_frente", formWith(PNG))).toEqual({ ok: false, error: "enlace_invalido" });
+    st.rows = [row({ used_at: new Date().toISOString() })];
+    expect((await uploadDocByToken(TOKEN, "dni_frente", formWith(PNG))).ok).toBe(false);
+    expect(stor.uploads).toHaveLength(0);
+  });
+  test("si falla el almacenamiento no queda referencia en el borrador", async () => {
+    stor.fail = true;
+    expect(await uploadDocByToken(TOKEN, "dni_frente", formWith(PNG))).toEqual({ ok: false, error: "error_subir" });
+    expect(st.rows[0].data.doc_dni_frente).toBeUndefined();
+  });
+});
+
+describe("docsByToken", () => {
+  test("devuelve qué documentos ya subió (solo el nombre) y null con un enlace inválido", async () => {
+    await uploadDocByToken(TOKEN, "dni_dorso", formWith(PNG, "dorso.png"));
+    expect(await docsByToken(TOKEN)).toEqual({ dni_dorso: { name: "dorso.png" } });
+    expect(await docsByToken("x")).toBeNull();
   });
 });

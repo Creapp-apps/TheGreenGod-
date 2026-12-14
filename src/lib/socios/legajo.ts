@@ -78,7 +78,8 @@ export function composeAddress(l: Legajo): string | null {
 export const LEGAJO_DOCS = [
   { kind: "dni_frente", label: "DNI (frente)" },
   { kind: "dni_dorso", label: "DNI (dorso)" },
-  { kind: "credencial", label: "Credencial REPROCANN (captura / QR)" },
+  { kind: "credencial", label: "Credencial REPROCANN (frente)" },
+  { kind: "credencial_dorso", label: "Credencial REPROCANN (dorso)" },
   { kind: "consent_reprocann", label: "Consentimiento REPROCANN firmado" },
   { kind: "consent_ley25326", label: "Consentimiento Ley 25.326 (datos personales)" },
 ] as const;
