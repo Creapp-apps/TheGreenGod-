@@ -17,6 +17,9 @@ import { countOverdue } from "@/lib/incorporacion/overdue";
 import { decryptSecrets, encryptSecrets } from "@/lib/crypto/integration-secrets";
 import { findTwinLead, type TwinLead } from "@/lib/incorporacion/twin";
 import { describeDraft } from "@/lib/asociacion/datos-tramite";
+import { parseLegajo } from "@/lib/socios/legajo";
+import { parseFiles } from "@/lib/socios/member-extras";
+import { legajoRequisitos } from "@/lib/socios/legajo-estado";
 import { BOARD_STEPS, CLOSED_STEPS, canMove, isOverdue, type OnboardingStep } from "@/lib/incorporacion/steps";
 
 // Tablero de incorporación de socios. Todo va por getTenantDb con la ONG de la sesión; el permiso se pide ANTES de
@@ -52,6 +55,8 @@ export type BoardCard = {
   datos_completos: number;
   datos_total: number;
   faltan: string[];
+  /** Legajo previo al alta: avance (n de total), cuándo se envió y cuándo lo confirmó la persona. Null si todavía no se armó. */
+  legajo: { done: number; total: number; sentAt: string | null; confirmedAt: string | null } | null;
 };
 
 const SIN_NOMBRE = new Set(["", "contacto", "sin nombre"]);
@@ -71,7 +76,7 @@ export async function getBoardPlan(): Promise<IncorporacionPlan> {
 }
 
 const COLUMNS =
-  "id,step,lead_id,member_id,due_at,step_changed_at,assigned_to,notes,lead:leads!member_onboarding_lead_fk(contacts(display_name,phone))";
+  "id,step,lead_id,member_id,legajo_sent_at,legajo_confirmed_at,due_at,step_changed_at,assigned_to,notes,lead:leads!member_onboarding_lead_fk(contacts(display_name,phone))";
 const CLOSED_LIMIT = 50;
 
 export async function listBoard(): Promise<BoardCard[]> {
@@ -84,7 +89,9 @@ export async function listBoard(): Promise<BoardCard[]> {
   ]);
   if (open.error) console.error("[incorporacion] listBoard (abiertas) falló", open.error);
   if (closed.error) console.error("[incorporacion] listBoard (cerradas) falló", closed.error);
-  type Row = Omit<BoardCard, "name" | "phone" | "overdue"> & {
+  type Row = Omit<BoardCard, "name" | "phone" | "overdue" | "legajo"> & {
+    legajo_sent_at: string | null;
+    legajo_confirmed_at: string | null;
     lead: { contacts: { display_name: string | null; phone: string | null } | null } | null;
   };
   const rows = [
@@ -126,6 +133,23 @@ export async function listBoard(): Promise<BoardCard[]> {
     }
   }
 
+  // Avance del legajo de quienes ya lo están armando (una sola consulta para todo el tablero).
+  const legajoByMember = new Map<string, { done: number; total: number }>();
+  const memberIds = [...new Set(rows.map((r) => r.member_id).filter((x): x is string => !!x))];
+  if (memberIds.length) {
+    const { data: ms } = await db.from("members").select("id,first_name,last_name,dni,birth_date,address,legajo,files").in("id", memberIds);
+    for (const m of (ms ?? []) as unknown as { id: string; first_name: string; last_name: string; dni: string | null; birth_date: string | null; address: string | null; legajo: unknown; files: unknown }[]) {
+      const lead = rows.find((r) => r.member_id === m.id)?.lead_id;
+      const r = legajoRequisitos({
+        legajo: parseLegajo(m.legajo),
+        files: parseFiles(m.files),
+        member: { dni: m.dni, first_name: m.first_name, last_name: m.last_name, birth_date: m.birth_date, address: m.address },
+        djFirmada: lead ? (leadInfo.get(lead)?.dj ?? false) : false,
+      });
+      legajoByMember.set(m.id, { done: r.done, total: r.total });
+    }
+  }
+
   return rows.map((r) => {
     const conv = convByLead.get(r.lead_id) ?? null;
     const draft = conv ? (drafts.get(conv.id) ?? null) : null;
@@ -158,6 +182,7 @@ export async function listBoard(): Promise<BoardCard[]> {
     datos_completos: tramite ? tramite.filas.filter((f) => f.value !== null && !NO_PEDIR.has(f.label)).length : 0,
     datos_total: tramite ? tramite.filas.filter((f) => !NO_PEDIR.has(f.label)).length : 0,
     faltan: tramite ? tramite.filas.filter((f) => f.value === null && !NO_PEDIR.has(f.label)).map((f) => f.label) : [],
+    legajo: r.member_id && legajoByMember.has(r.member_id) ? { ...legajoByMember.get(r.member_id)!, sentAt: r.legajo_sent_at, confirmedAt: r.legajo_confirmed_at } : null,
     };
   });
 }

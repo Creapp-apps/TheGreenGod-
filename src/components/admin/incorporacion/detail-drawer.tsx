@@ -13,6 +13,7 @@ import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
 import { cn } from "@/lib/utils";
 import { STEP_LABEL, daysIn } from "@/components/admin/incorporacion/card";
+import { LegajoSection } from "@/components/admin/incorporacion/legajo-section";
 import { RequestData } from "@/components/admin/incorporacion/request-data";
 import { DjHistorial, DjResumen, RevealLink, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
 
@@ -27,14 +28,16 @@ export function DetailDrawer({
   plan,
   assignees,
   onClose,
-  onConvert,
+  onArmarLegajo,
+  onCanon,
   onChanged,
 }: {
   card: BoardCard;
   plan: IncorporacionPlan;
   assignees: { id: string; full_name: string | null }[];
   onClose: () => void;
-  onConvert: (card: BoardCard) => void;
+  onArmarLegajo: (card: BoardCard) => void;
+  onCanon: (card: BoardCard) => void;
   onChanged: () => void;
 }) {
   const [notes, setNotes] = useState(card.notes ?? "");
@@ -258,18 +261,10 @@ export function DetailDrawer({
                   )}
                 </>
               )}
-              <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3">
-                <button
-                  type="button"
-                  onClick={() => onConvert(card)}
-                  className={cn("rounded-md px-3 py-1.5 text-sm font-medium", card.dj_firmada ? "bg-neutral-900 text-white" : "border border-neutral-200 hover:bg-neutral-50")}
-                >
-                  Convertir a socio
-                </button>
-                <span className="text-xs text-neutral-500">Cuando vos lo decidas.</span>
-              </div>
             </section>
           )}
+
+          {open && <LegajoSection card={card} onArmar={() => onArmarLegajo(card)} onCanon={() => onCanon(card)} onChanged={onChanged} />}
 
           <div className="flex flex-wrap gap-2">
             <WhatsappButton phone={card.phone} text={mensaje} label="Escribirle por WhatsApp" />

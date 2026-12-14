@@ -27,6 +27,8 @@ type Props = {
   /** Socio existente (edición): los documentos se suben al instante. */
   memberId?: string;
   files?: MemberFile[];
+  /** Rótulo del botón final, si no sirve el del modo (p. ej. «Guardar y armar legajo»). */
+  submitLabel?: string;
 };
 
 const SUBMIT_LABEL: Record<MemberFormMode, string> = { alta: "Crear socio", edicion: "Guardar cambios", conversion: "Convertir en socio" };
@@ -84,7 +86,7 @@ function stepOfErrors(errors: FieldErrors<MemberFormInput>, steps: StepKey[]): n
   return i < 0 ? 0 : i;
 }
 
-export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [] }: Props) {
+export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [], submitLabel }: Props) {
   const router = useRouter();
   const steps = STEPS.filter((s) => s.key !== "documentos" || mode !== "conversion");
   const [step, setStep] = useState(0);
@@ -326,7 +328,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           {(last || mode === "edicion") && !createdId && (
             <button type="submit" disabled={isSubmitting} className="flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50">
               {isSubmitting && <Loader2 className="size-4 animate-spin" />}
-              {SUBMIT_LABEL[mode]}
+              {submitLabel ?? SUBMIT_LABEL[mode]}
             </button>
           )}
         </div>

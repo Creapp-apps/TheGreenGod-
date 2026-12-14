@@ -21,6 +21,7 @@ import { BOARD_STEPS, CLOSED_STEPS, canMove, nextStep, type OnboardingStep } fro
 import { moveErrorMessage } from "@/lib/incorporacion/messages";
 import { moveCard, type BoardCard } from "@/app/admin/incorporacion/actions";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
+import { CanonDialog } from "@/components/admin/incorporacion/canon-dialog";
 import { Card, STEP_LABEL } from "@/components/admin/incorporacion/card";
 import { DetailDrawer } from "@/components/admin/incorporacion/detail-drawer";
 import { DragGhost, type Grab } from "@/components/admin/incorporacion/drag-ghost";
@@ -76,7 +77,8 @@ export function Board({
   const [seen, setSeen] = useState(initialCards);
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState<string | null>(null);
-  const [convertFor, setConvertFor] = useState<BoardCard | null>(null);
+  const [armarFor, setArmarFor] = useState<BoardCard | null>(null);
+  const [canonFor, setCanonFor] = useState<BoardCard | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [who, setWho] = useState("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
@@ -142,7 +144,8 @@ export function Board({
   }
 
   function done() {
-    setConvertFor(null);
+    setArmarFor(null);
+    setCanonFor(null);
     setOpenId(null);
     router.refresh();
   }
@@ -232,18 +235,20 @@ export function Board({
         </ul>
       </details>
 
-      {open && !convertFor && (
+      {open && !armarFor && !canonFor && (
         <DetailDrawer
           key={open.id}
           card={open}
           plan={plan}
           assignees={assignees}
           onClose={() => setOpenId(null)}
-          onConvert={(c) => setConvertFor(c)}
+          onArmarLegajo={(c) => setArmarFor(c)}
+          onCanon={(c) => setCanonFor(c)}
           onChanged={() => router.refresh()}
         />
       )}
-      {convertFor && <ConvertDialog leadId={convertFor.lead_id} onClose={() => setConvertFor(null)} onDone={done} />}
+      {armarFor && <ConvertDialog leadId={armarFor.lead_id} cardId={armarFor.id} onClose={() => setArmarFor(null)} onDone={() => { setArmarFor(null); router.refresh(); }} />}
+      {canonFor && <CanonDialog card={canonFor} altaMonto={plan.alta_monto} onClose={() => setCanonFor(null)} onDone={done} />}
     </div>
   );
 }

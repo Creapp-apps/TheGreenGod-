@@ -61,6 +61,14 @@ export function CardBody({ card, now, assigneeName, onAdvance, onOpen, grip = tr
         )}
       </div>
 
+      {card.legajo && (
+        <p className="mt-2 text-[11px]">
+          <span className={cn("rounded-full px-2 py-0.5", card.legajo.confirmedAt ? "bg-emerald-50 text-emerald-800" : card.legajo.sentAt ? "bg-sky-50 text-sky-800" : "bg-neutral-100 text-neutral-700")}>
+            {card.legajo.confirmedAt ? "Legajo confirmado" : card.legajo.sentAt ? "Legajo enviado" : `Legajo ${card.legajo.done}/${card.legajo.total}`}
+          </span>
+        </p>
+      )}
+
       {card.overdue && (
         <p className="mt-2 flex items-center gap-1 text-xs font-medium text-amber-700">
           <AlertTriangle className="size-3.5" aria-hidden /> Vencida
