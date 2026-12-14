@@ -13,7 +13,7 @@ type Props = {
 };
 
 // Modal central del wizard de asociación: oscurece + blurrea el fondo y entra
-// con slide-in suave. Cierra con Escape, clic afuera o la X.
+// con slide-in suave. Cierra con Escape o la X (no con clic afuera, para no perder el formulario).
 export function AsociacionModal({ open, onClose, initialChoice = null }: Props) {
   const reduced = prefersReducedMotion();
 
@@ -41,7 +41,6 @@ export function AsociacionModal({ open, onClose, initialChoice = null }: Props) 
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
-          onClick={onClose}
         >
           <div className="absolute inset-0 bg-pub-night/70 backdrop-blur-md" aria-hidden="true" />
           <motion.div
@@ -49,7 +48,6 @@ export function AsociacionModal({ open, onClose, initialChoice = null }: Props) 
             role="dialog"
             aria-modal="true"
             aria-label="Asociarme al club"
-            onClick={(e) => e.stopPropagation()}
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}

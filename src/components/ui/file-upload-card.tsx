@@ -182,7 +182,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
       animate="visible"
       transition={{ duration: reduce ? 0 : 0.3, ease: "easeOut" }}
       data-compact={compact || undefined}
-      className={cn("w-full rounded-xl border", dk ? "border-pub-line-dark bg-pub-night-2" : "border-neutral-200 bg-white", compact ? "p-2.5" : "p-4 shadow-sm", className)}
+      className={cn("w-full min-w-0 rounded-xl border", dk ? "border-pub-line-dark bg-pub-night-2" : "border-neutral-200 bg-white", compact ? "p-2.5" : "p-4 shadow-sm", className)}
     >
       {hasHeader && (
         <div className="mb-3 flex items-start justify-between gap-3">
@@ -249,7 +249,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
         {liveText}
       </p>
 
-      <ul className={cn("space-y-2", files.length > 0 && "mt-3")}>
+      <ul className={cn("min-w-0 space-y-2", files.length > 0 && "mt-3")}>
         <AnimatePresence initial={false}>
           {files.map((f) => (
             <motion.li
@@ -261,7 +261,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
               exit="hidden"
               transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
               data-status={f.status}
-              className={cn("rounded-lg border p-2.5", dk ? "border-pub-line-dark bg-pub-night" : "border-neutral-200 bg-white")}
+              className={cn("min-w-0 rounded-lg border p-2.5", dk ? "border-pub-line-dark bg-pub-night" : "border-neutral-200 bg-white")}
             >
               <div className="flex items-center gap-3">
                 <span className={cn("flex size-9 shrink-0 flex-col items-center justify-center rounded-md text-[10px] font-bold leading-none", dk ? "bg-pub-lime/15 text-pub-lime" : "bg-neutral-100 text-neutral-600")} aria-hidden>

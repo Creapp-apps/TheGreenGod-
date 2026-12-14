@@ -115,6 +115,7 @@ export function AsociacionForm() {
     setConsentError(null);
     up.clear();
     setConsent(null);
+    setValue("consentimiento_doc", undefined as never);
     if (!f) return;
     if (!matchesAccept(f, PROOF_ACCEPT)) return void up.add(f, { status: "error", errorMessage: "Subí un PDF o una imagen (JPG, PNG, WebP)." });
     if (f.size > PROOF_PICK_MAX_BYTES) return void up.add(f, { status: "error", errorMessage: "El archivo pesa demasiado. Elegí uno de menos de 30 MB." });
@@ -136,6 +137,8 @@ export function AsociacionForm() {
       if (r.ok) {
         up.patch(id, { status: "completed", progress: 100, message: undefined });
         setConsent(r.doc);
+        // El validador exige el documento: sin esto el envío falla en silencio (no hay campo visible donde mostrar el error).
+        setValue("consentimiento_doc", r.doc);
       } else {
         up.patch(id, { status: "error", errorMessage: r.error === "demasiados_intentos" ? "Hiciste demasiados intentos. Esperá un rato y probá de nuevo." : r.error === "tipo_no_permitido" ? "Ese archivo no es válido. Subí un PDF o una imagen." : "No pudimos subir el documento. Probá de nuevo." });
       }
@@ -189,7 +192,7 @@ export function AsociacionForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onContinue)} noValidate>
+    <form onSubmit={handleSubmit(onContinue)} noValidate className="@container">
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label>
           No completar este campo
@@ -204,7 +207,7 @@ export function AsociacionForm() {
         animate={reduced ? undefined : "show"}
       >
         <Item>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @md:grid-cols-2">
             <div>
               <label htmlFor="as-nombre" className={labelCls}>Nombre</label>
               <input id="as-nombre" autoComplete="given-name" className={field}
@@ -221,7 +224,7 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @md:grid-cols-2">
             <div>
               <label htmlFor="as-dob" className={labelCls}>Fecha de nacimiento</label>
               <input type="hidden" {...register("edad")} />
@@ -249,8 +252,8 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
-            <div>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="min-w-0">
               <label htmlFor="as-telefono" className={labelCls}>Teléfono</label>
               <PhoneField
                 id="as-telefono"
@@ -275,9 +278,9 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <fieldset className="rounded-md border border-pub-line-dark p-4">
+          <fieldset className="min-w-0 rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Datos de tu REPROCANN</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @md:grid-cols-2">
               <div>
                 <label htmlFor="as-codigo" className={`${labelCls} inline-flex items-center gap-1.5 max-md:flex max-md:justify-center`}>
                   Código de vinculación
@@ -295,9 +298,9 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <fieldset className="rounded-md border border-pub-line-dark p-4">
+          <fieldset className="min-w-0 rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu domicilio</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @md:grid-cols-2">
               <div className="sm:col-span-2">
                 <label htmlFor="as-domicilio" className={labelCls}>Calle y número</label>
                 <input id="as-domicilio" autoComplete="street-address" className={field}
@@ -321,9 +324,9 @@ export function AsociacionForm() {
         </Item>
 
         <Item>
-          <fieldset className="rounded-md border border-pub-line-dark p-4">
+          <fieldset className="min-w-0 rounded-md border border-pub-line-dark p-4">
             <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               <p className="max-md:text-center text-sm leading-relaxed text-pub-on-night-dim">
                 Subí tu <strong className="text-pub-on-night">Consentimiento Informado</strong>: el documento firmado por tu médico tratante, que ya tenés si tenés REPROCANN.
                 Es obligatorio: de ahí tomamos tu médico, su matrícula y tu diagnóstico.
