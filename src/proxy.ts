@@ -18,7 +18,7 @@ const PLATFORM_PREFIX = "/plataforma";
 // Cada handler resuelve su ONG por su cuenta.
 const TECHNICAL_PREFIXES = ["/api/cron", "/api/webhooks"];
 // Panel y cuenta: nunca se guardan en una caché compartida.
-const PRIVATE_PREFIXES = ["/admin", "/plataforma", "/login", "/recuperar", "/invitacion", "/acceso-denegado"];
+const PRIVATE_PREFIXES = ["/admin", "/plataforma", "/login", "/recuperar", "/invitacion", "/acceso-denegado", "/paciente"];
 
 const underPrefix = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 const underAny = (path: string, prefixes: string[]) => prefixes.some((p) => underPrefix(path, p));

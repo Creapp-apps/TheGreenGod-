@@ -18,6 +18,7 @@ describe("matriz de permisos", () => {
     "clinica.leer": [P, M],
     "clinica.escribir": [M],
     dispensario: [P, A],
+    pedidos: [P, A],
     catalogo: [P, A],
     finanzas: [P, T],
     eliminar: [P],

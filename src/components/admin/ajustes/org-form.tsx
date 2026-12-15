@@ -63,6 +63,9 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
       cuit: defaultValues.cuit ?? "",
       reprocann_registration: defaultValues.reprocann_registration ?? "",
       cultivo_address: defaultValues.cultivo_address ?? "",
+      pago_alias: defaultValues.pago_alias ?? "",
+      pago_cbu: defaultValues.pago_cbu ?? "",
+      pago_titular: defaultValues.pago_titular ?? "",
       legal_address: defaultValues.legal_address ?? "",
       city: defaultValues.city ?? "",
       province: defaultValues.province ?? "",
@@ -127,6 +130,17 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
             error={errors.cultivo_address?.message}
           >
             <input className={input} {...register("cultivo_address")} />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+          <Field label="Alias de cobro" hint="Opcional. Lo ve el paciente al pagar su pedido." error={errors.pago_alias?.message}>
+            <input className={input} {...register("pago_alias")} />
+          </Field>
+          <Field label="CBU / CVU" hint="Opcional." error={errors.pago_cbu?.message}>
+            <input className={input} inputMode="numeric" {...register("pago_cbu")} />
+          </Field>
+          <Field label="Titular de la cuenta" hint="Opcional." error={errors.pago_titular?.message}>
+            <input className={input} {...register("pago_titular")} />
           </Field>
         </div>
         <Field

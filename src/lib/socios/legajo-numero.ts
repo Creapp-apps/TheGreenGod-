@@ -10,10 +10,10 @@ export function nextNumero(existing: (string | null | undefined)[]): string {
 export async function withLegajoNumero<T extends { legajo?: Record<string, string | undefined> }>(db: TenantDb, member: T): Promise<T> {
   if (member.legajo?.numero?.trim()) return member;
   try {
-    // Consulta con alias y operadores JSON de PostgREST: se tipa a mano para no recargar el tipado del cliente.
-    const q = (db as unknown as { from: (t: string) => { select: (c: string) => { not: (c: string, op: string, v: null) => { order: (c: string, o: { ascending: boolean }) => { limit: (n: number) => Promise<{ data: unknown }> } } } } }).from("members");
-    const { data } = await q.select("n:legajo->>numero").not("legajo->>numero", "is", null).order("legajo->>numero", { ascending: false }).limit(200);
-    const numero = nextNumero(((data ?? []) as unknown as { n: string | null }[]).map((r) => r.n));
+    // Se leen los legajos de los socios más recientes y el máximo se calcula acá (sin operadores JSON de PostgREST).
+    const { data } = await db.from("members").select("legajo").order("created_at", { ascending: false }).limit(1000);
+    const nums = ((data ?? []) as unknown as { legajo: { numero?: unknown } | null }[]).map((r) => (typeof r.legajo?.numero === "string" ? r.legajo.numero : null));
+    const numero = nextNumero(nums);
     return { ...member, legajo: { ...(member.legajo ?? {}), numero } };
   } catch {
     return member;

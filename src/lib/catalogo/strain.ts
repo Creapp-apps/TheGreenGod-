@@ -61,6 +61,8 @@ export type Strain = {
   /** «No disponible temporalmente»: sigue publicada, con la marca (la decide el admin). */
   unavailable: boolean;
   sort_order: number;
+  /** Precio por gramo para los pedidos del portal del paciente (sin precio: no se puede pedir). */
+  price_per_gram?: number | null;
 };
 
 /** Slug URL-safe a partir del nombre ("Blue Dream #2" -> "blue-dream-2"). */
@@ -96,6 +98,10 @@ const pct = z.preprocess(
   (v) => (typeof v === "string" ? (v.trim() === "" ? null : Number(v.replace(",", "."))) : emptyToNull(v)),
   z.number("Ingresá un número.").min(0, "Mínimo 0.").max(100, "Máximo 100.").nullable(),
 );
+const price = z.preprocess(
+  (v) => (typeof v === "string" ? (v.trim() === "" ? null : Number(v.replace(/\./g, "").replace(",", "."))) : emptyToNull(v)),
+  z.number("Ingresá un número.").min(0, "Mínimo 0.").max(100_000_000, "Valor demasiado alto.").nullable(),
+);
 const tags = z.array(z.string().trim().min(1).max(40)).max(12).default([]);
 
 const axis = z.coerce.number().int().min(0).max(10);
@@ -126,6 +132,7 @@ export const strainSchema = z.object({
   profile: profileSchema,
   published: z.boolean().default(false),
   unavailable: z.boolean().default(false),
+  price_per_gram: price.default(null),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
 }).superRefine((v, ctx) => {
   for (const k of ["thc", "cbd"] as const) {

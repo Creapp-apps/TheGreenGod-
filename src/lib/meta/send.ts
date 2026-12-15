@@ -96,7 +96,8 @@ export async function sendText(
 export async function sendWhatsAppTemplate(
   creds: MetaCreds,
   recipientExternalId: string,
-  template: { name: string; language: string; params: string[] },
+  /** `codeButton`: plantilla de autenticación (botón «Copiar código»): Meta exige repetir el código en el botón. */
+  template: { name: string; language: string; params: string[]; codeButton?: boolean },
   signal?: AbortSignal,
 ): Promise<SendResult> {
   if (!creds.phoneNumberId) return { ok: false, error: "Falta el número de WhatsApp de la integración" };
@@ -108,7 +109,14 @@ export async function sendWhatsAppTemplate(
     template: {
       name: template.name,
       language: { code: template.language },
-      ...(template.params.length ? { components: [{ type: "body", parameters: template.params.map((t) => ({ type: "text", text: clean(t) })) }] } : {}),
+      ...(template.params.length
+        ? {
+            components: [
+              { type: "body", parameters: template.params.map((t) => ({ type: "text", text: clean(t) })) },
+              ...(template.codeButton ? [{ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: clean(template.params[0]) }] }] : []),
+            ],
+          }
+        : {}),
     },
   }, signal);
 }

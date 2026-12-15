@@ -35,6 +35,7 @@ const SECTIONS: Section[] = [
       { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/socios", label: "Socios", icon: "socios" } },
       { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/pacientes", label: "Pacientes", icon: "pacientes" } },
       { rule: "socios.editar", item: { href: "/admin/incorporacion", label: "Incorporación", icon: "incorporacion", badge: "incorporacion" } },
+      { rule: "pedidos", item: { href: "/admin/pedidos", label: "Pedidos", icon: "pedidos" } },
       { rule: "catalogo", item: { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo" } },
     ],
   },

@@ -17,6 +17,7 @@ export type Permission =
   | "clinica.leer"
   | "clinica.escribir"
   | "dispensario"
+  | "pedidos"
   | "catalogo"
   | "finanzas"
   | "eliminar"
@@ -49,6 +50,7 @@ export const PERMISSIONS: Record<Permission, readonly Role[]> = {
   "clinica.leer": [P, M],
   "clinica.escribir": [M],
   dispensario: [P, A],
+  pedidos: [P, A], // pedidos de dispensa que hacen los pacientes desde su portal
   catalogo: [P, A],
   finanzas: [P, T],
   eliminar: [P],
