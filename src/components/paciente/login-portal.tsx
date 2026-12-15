@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
+import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { ingresar, ingresarSoloDni, solicitarCodigo } from "@/app/paciente/actions";
 
 // Ingreso del paciente: fondo de anillos orbitales con paralaje, tarjeta de vidrio y un campo que se parte en casilleros
@@ -74,6 +75,8 @@ function Spinner() {
 
 export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const router = useRouter();
+  const brand = useBrandIdentity();
+  const logo = brand.markUrl ?? brand.wordmarkUrl;
   // `useReducedMotion` vale null en el servidor: se lee recién al montar para que el HTML coincida al hidratar.
   const prefersReduced = useReducedMotion() ?? false;
   const [mounted, setMounted] = useState(false);
@@ -197,18 +200,20 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
         onSubmit={(e) => { e.preventDefault(); if (split) void submitCode(code); else void submitDni(); }}
         className="relative z-10 mx-auto w-full max-w-sm rounded-[28px] border border-pub-on-night/15 bg-pub-night-2/55 p-7 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_18%,transparent),0_40px_90px_-30px_rgb(0_0_0/.7)] backdrop-blur-2xl backdrop-saturate-150 max-[380px]:p-5"
       >
-        <motion.span
-          className="mx-auto mb-5 grid size-14 place-items-center rounded-2xl"
-          style={{ background: `linear-gradient(135deg, ${LIME}, ${mix(LIME, 55)})`, color: NIGHT, boxShadow: `0 10px 30px -8px ${mix(LIME, 55)}` }}
-          initial={reduced ? false : { opacity: 0, y: 12, scale: 0.9 }}
+        {/* Logo de la ONG (isotipo o logo horizontal); sin logo cargado, su nombre. Nunca un gráfico genérico. */}
+        <motion.div
+          className="mx-auto mb-4 flex h-24 items-center justify-center"
+          initial={reduced ? false : { opacity: 0, y: 12, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: EASE }}
         >
-          <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 21c-4.5-1.2-7-4.6-7-9.2V5.5l7-2.5 7 2.5v6.3c0 4.6-2.5 8-7 9.2Z" />
-            <path d="M9 12.2l2.2 2.2L15.5 10" />
-          </svg>
-        </motion.span>
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt={brand.name} className="max-h-24 w-auto max-w-[14rem] object-contain" style={{ filter: `drop-shadow(0 8px 24px ${mix(LIME, 35)})` }} />
+          ) : (
+            <span className="line-clamp-2 max-w-[14rem] text-center font-pub-serif text-2xl font-semibold leading-tight">{brand.name}</span>
+          )}
+        </motion.div>
 
         <div className="space-y-1.5 text-center">
           <AnimatePresence mode="wait" initial={false}>
