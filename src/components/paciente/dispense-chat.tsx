@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Check, Copy, FileText, Loader2, Minus, Plus, UploadCloud, X } from "lucide-react";
 import { adjuntarComprobante, catalogoPaciente, crearPedido, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo } from "@/app/paciente/pedido-actions";
-import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_ORDER_TOTAL, MIN_QTY, type CartItem } from "@/lib/paciente/orders";
+import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_ORDER_TOTAL, type CartItem } from "@/lib/paciente/orders";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
 import { matchesAccept } from "@/components/ui/file-upload-card";
@@ -20,7 +20,8 @@ type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "c
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold transition active:scale-[.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
 const ghost = `${btn} border border-pub-line-dark text-pub-on-night hover:border-pub-lime`;
-const QUICK = [1, 2, 5, 10];
+const QUICK = [10, 20, 30, 50];
+const DEFAULT_QTY = 20;
 const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
 
 const HINT: Record<Stage, string> = {
@@ -54,7 +55,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [catalog, setCatalog] = useState<PatientStrain[] | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [current, setCurrent] = useState<PatientStrain | null>(null);
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState(DEFAULT_QTY);
   const [photo, setPhoto] = useState(0);
   const [order, setOrder] = useState<{ id: string; number: string; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +70,15 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     const t = setTimeout(() => setSpeaking(false), 1600);
     return () => clearTimeout(t);
   }, [log]);
+  const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" ? "idle" : "listening";
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [log, stage, current, cart.length]);
+
+  const say = useCallback((...l: Line[]) => setLog((x) => [...x, ...l]), []);
+  const byId = (id: string) => catalog?.find((s) => s.id === id);
+  const total = cart.reduce((n, i) => n + (byId(i.strainId)?.price ?? 0) * i.quantity, 0);
   const brand = useBrandIdentity();
   // Ticket de la orden, para la impresora del cierre. Una línea por renglón (ver el marcado en ui/thermal-printer).
   const slip = order
@@ -93,15 +103,6 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
         "# Gracias!",
       ]
     : [];
-  const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" ? "idle" : "listening";
-
-  useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [log, stage, current, cart.length]);
-
-  const say = useCallback((...l: Line[]) => setLog((x) => [...x, ...l]), []);
-  const byId = (id: string) => catalog?.find((s) => s.id === id);
-  const total = cart.reduce((n, i) => n + (byId(i.strainId)?.price ?? 0) * i.quantity, 0);
 
   async function openCatalog() {
     setError(null);
@@ -121,7 +122,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 
   function openStrain(s: PatientStrain) {
     setCurrent(s);
-    setQty(1);
+    setQty(DEFAULT_QTY);
     setPhoto(0);
     say({ who: "me", text: s.name }, { who: "bot", text: `${s.name}. El valor es de ${formatMoney(s.price)} el gramo (la dispensa mínima es de ${formatMoney(MIN_ORDER_TOTAL)}). ¿Cuántos gramos querés?` });
     setStage("detalle");
@@ -222,9 +223,9 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
             </div>
             <div className="space-y-3">
               <div className="flex items-center justify-center gap-4">
-                <button type="button" aria-label="Menos" onClick={() => setQty((q) => Math.max(MIN_QTY, q - 0.5))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Minus className="size-6" aria-hidden /></button>
+                <button type="button" aria-label="Menos" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Minus className="size-6" aria-hidden /></button>
                 <Grams value={qty} />
-                <button type="button" aria-label="Más" onClick={() => setQty((q) => Math.min(MAX_QTY_PER_LINE, q + 0.5))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Plus className="size-6" aria-hidden /></button>
+                <button type="button" aria-label="Más" onClick={() => setQty((q) => Math.min(MAX_QTY_PER_LINE, q + 1))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Plus className="size-6" aria-hidden /></button>
               </div>
               <div className="flex justify-center gap-2">{QUICK.map((n) => <button key={n} type="button" onClick={() => setQty(n)} className="relative min-h-11 min-w-14 rounded-full border border-pub-line-dark px-4 font-semibold transition-colors duration-300 active:scale-95">{qty === n && <motion.span layoutId="qty-chip" transition={{ type: "spring", stiffness: 380, damping: 32 }} className="absolute -inset-px rounded-full border border-pub-lime bg-pub-lime/15" />}<span className="relative">{n} g</span></button>)}</div>
               <p className="text-center text-pub-on-night-dim">Subtotal: <b className="text-pub-on-night">{formatMoney(current.price * qty)}</b></p>
