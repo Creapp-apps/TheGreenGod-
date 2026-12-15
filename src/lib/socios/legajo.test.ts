@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { addYears, composeAddress, hasLegajoData, legajoChecklist, legajoSections, parseLegajo, LEGAJO_DOCS } from "./legajo";
+import { addYears, composeAddress, fullName, hasLegajoData, legajoChecklist, legajoSections, parseLegajo, LEGAJO_DOCS } from "./legajo";
 import { clinicalBlock } from "./legajo-sync";
 import { pickMemberInput } from "./contacts";
 import { buildLegajoPdf, legajoFileBase } from "./legajo-pdf";
@@ -76,5 +76,13 @@ describe("PDF del legajo", () => {
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBeGreaterThanOrEqual(2);
     expect(legajoFileBase("Ana/", "Paz:")).toBe("Ana Paz - Legajo de Paciente");
+  });
+});
+
+describe("fullName", () => {
+  test("nombres primero y apellido al final, como el DNI, sin coma", () => {
+    expect(fullName({ first_name: "Thomás Nahuel", last_name: "Quiroga" })).toBe("Thomás Nahuel Quiroga");
+    expect(fullName({ first_name: "THOMÁS", last_name: "quiroga" })).toBe("Thomás Quiroga");
+    expect(fullName({ first_name: "Ana", last_name: "McDonald" })).toBe("Ana McDonald");
   });
 });

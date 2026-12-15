@@ -95,6 +95,9 @@ function stepOfErrors(errors: FieldErrors<MemberFormInput>, steps: StepKey[]): n
   return i < 0 ? 0 : i;
 }
 
+/** «THOMÁS nahuel» → «Thomás Nahuel»: solo toca palabras todo en mayúscula o todo en minúscula (respeta «McDonald»). */
+const titleCase = (x: string) => x.replace(/\S+/g, (w) => (w === w.toLowerCase() || w === w.toUpperCase() ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w));
+
 export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [], submitLabel, onSaved }: Props) {
   const router = useRouter();
   // «Armar legajo» (conversión): sin Documentos (se suben en sus pasos) ni Alta y cuota (la cuota y el alta se definen al cobrar el canon).
@@ -137,9 +140,8 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const setAt = (path: string, value: string) => {
     if (path === "@nombre") {
       const [nombres, apellido] = value.split("|");
-      const cap = (x: string) => x.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
-      setValue("first_name", cap(nombres ?? ""), { shouldDirty: true });
-      return setValue("last_name", cap(apellido ?? ""), { shouldDirty: true });
+      setValue("first_name", titleCase(nombres ?? ""), { shouldDirty: true });
+      return setValue("last_name", titleCase(apellido ?? ""), { shouldDirty: true });
     }
     setValue(path as never, value as never, { shouldDirty: true });
   };
@@ -258,6 +260,13 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               onQueue={onQueue}
               onResult={(d, o) => {
                 setObserved((x) => ({ ...x, dni: o }));
+                // El nombre sale tal cual lo dice el DNI (nombres y apellido por separado): nunca se arma partiendo un texto libre.
+                const n = o.datos.nombres?.trim();
+                const a = o.datos.apellido?.trim();
+                if (n && a) {
+                  setValue("first_name", titleCase(n), { shouldDirty: true });
+                  setValue("last_name", titleCase(a), { shouldDirty: true });
+                }
                 // Solo se completa lo que está vacío: lo que ya está cargado se cruza y, si difiere, avisa.
                 if (d.dni && !getValues("dni")) setValue("dni", d.dni, { shouldDirty: true });
                 if (d.nacimiento && !getValues("birth_date")) setValue("birth_date", d.nacimiento, { shouldDirty: true });
