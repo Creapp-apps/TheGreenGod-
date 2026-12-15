@@ -67,6 +67,7 @@ const STATUS_STYLE: Record<string, string> = {
   pago_por_verificar: "bg-amber-300/15 text-amber-200",
   pago_verificado: "bg-sky-300/15 text-sky-200",
   preparado: "bg-violet-300/15 text-violet-200",
+  en_camino: "bg-indigo-300/15 text-indigo-200",
   entregado: "bg-pub-lime/20 text-pub-lime",
   rechazado: "bg-red-400/15 text-red-300",
 };

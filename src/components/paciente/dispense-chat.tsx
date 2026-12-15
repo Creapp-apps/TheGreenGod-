@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Check, Copy, FileText, Loader2, Minus, Plus, UploadCloud, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Copy, FileText, Loader2, Minus, Plus, UploadCloud, X } from "lucide-react";
 import { adjuntarComprobante, catalogoPaciente, crearPedido, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo } from "@/app/paciente/pedido-actions";
 import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_ORDER_TOTAL, type CartItem } from "@/lib/paciente/orders";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
@@ -338,6 +338,8 @@ function PaymentScreen({ order, onDone }: { order: { id: string; number: string;
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [payOpen, setPayOpen] = useState(true);
+  const reduced = useReducedMotion() ?? false;
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => { datosDePago().then(setPay).catch(() => setPay({ alias: null, cbu: null, titular: null })); }, []);
@@ -378,11 +380,29 @@ function PaymentScreen({ order, onDone }: { order: { id: string; number: string;
   return (
     <div className="space-y-5">
       <div className="text-center"><p className="text-pub-on-night-dim">Total a pagar · Orden {order.number}</p><p className="font-pub-serif text-4xl font-semibold text-pub-lime">{formatMoney(order.total)}</p><a href={`/paciente/orden/${order.id}`} target="_blank" rel="noopener" className="mt-1 inline-flex min-h-10 items-center gap-1.5 text-sm underline underline-offset-4"><FileText className="size-4" aria-hidden />Ver mi orden (PDF)</a></div>
-      <div className="space-y-2 rounded-2xl border border-pub-line-dark p-4">
-        <p className="text-sm font-semibold uppercase tracking-wide text-pub-on-night-dim">Datos para el pago</p>
+      <div className="rounded-2xl border border-pub-line-dark">
+        <button type="button" onClick={() => setPayOpen((o) => !o)} aria-expanded={payOpen} className="flex w-full items-center justify-between gap-3 p-4 text-left">
+          <span className="text-sm font-semibold uppercase tracking-wide text-pub-on-night-dim">Datos para el pago</span>
+          <ChevronDown className={`size-5 text-pub-on-night-dim transition-transform duration-300 ${payOpen ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+        <AnimatePresence initial={false}>
+        {payOpen && (
+        <motion.div
+          key="pago"
+          initial={reduced ? false : { height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={reduced ? undefined : { height: 0, opacity: 0 }}
+          transition={{ height: { type: "spring", stiffness: 220, damping: 30 }, opacity: { duration: 0.3 } }}
+          className="overflow-hidden"
+        >
+        <div className="space-y-2 px-4 pb-4">
         {pay === null ? <Loader2 className="size-5 animate-spin" aria-hidden /> : rows.length === 0 ? <p>Pedile los datos de pago al equipo por WhatsApp y subí acá el comprobante.</p> : rows.map(([k, v]) => (
           <div key={k} className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-sm text-pub-on-night-dim">{k}</p><p className="break-all text-lg font-semibold">{v}</p></div><button type="button" onClick={() => copy(k, v)} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-pub-line-dark px-3 text-sm"><Copy className="size-4" aria-hidden />{copied === k ? "Copiado" : "Copiar"}</button></div>
         ))}
+        </div>
+        </motion.div>
+        )}
+        </AnimatePresence>
       </div>
 
       <input ref={input} type="file" accept={PROOF_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Comprobante de pago" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />

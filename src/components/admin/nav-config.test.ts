@@ -57,15 +57,19 @@ describe("Médicos sin ítem propio", () => {
 });
 
 describe("visibleCounts", () => {
-  const all = { bandeja: 3, turnos: 2, expedientes: 4, ajustes: 1, configuracion: 5, incorporacion: 6 };
+  const all = { bandeja: 3, turnos: 2, expedientes: 4, ajustes: 1, configuracion: 5, incorporacion: 6, pedidos: 7 };
   test("médico ve sus solicitudes de turno y los pendientes de su perfil, no los de gestión", () => {
-    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 2, expedientes: 0, ajustes: 0, configuracion: 5, incorporacion: 0 });
+    expect(visibleCounts("medico", all)).toEqual({ bandeja: 0, turnos: 2, expedientes: 0, ajustes: 0, configuracion: 5, incorporacion: 0, pedidos: 0 });
   });
   test("administración ve bandeja, turnos y expedientes, no documentos", () => {
-    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, ajustes: 0, configuracion: 0, incorporacion: 6 });
+    expect(visibleCounts("administracion", all)).toEqual({ bandeja: 3, turnos: 2, expedientes: 4, ajustes: 0, configuracion: 0, incorporacion: 6, pedidos: 7 });
   });
   test("presidente ve todo menos los pendientes de perfil de médico", () => {
     expect(visibleCounts("presidente", all)).toEqual({ ...all, configuracion: 0 });
+  });
+  test("el ítem Pedidos lleva su contador", () => {
+    const item = navFor("presidente").flatMap((g) => g.items).find((i) => i.href === "/admin/pedidos");
+    expect(item?.badge).toBe("pedidos");
   });
   test("el ítem Incorporación lleva su contador", () => {
     const item = navFor("presidente").flatMap((g) => g.items).find((i) => i.href === "/admin/incorporacion");

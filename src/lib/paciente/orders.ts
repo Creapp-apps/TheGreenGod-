@@ -6,7 +6,7 @@ export const MAX_LINES = 20;
 /** Dispensa mínima por pedido, en pesos. */
 export const MIN_ORDER_TOTAL = 200000;
 
-export const ORDER_STATUSES = ["borrador", "pago_por_verificar", "pago_verificado", "preparado", "entregado", "rechazado"] as const;
+export const ORDER_STATUSES = ["borrador", "pago_por_verificar", "pago_verificado", "preparado", "en_camino", "entregado", "rechazado"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -14,6 +14,7 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   pago_por_verificar: "Pago por verificar",
   pago_verificado: "Pago verificado",
   preparado: "Preparado",
+  en_camino: "En camino",
   entregado: "Entregado",
   rechazado: "Rechazado",
 };
@@ -22,7 +23,8 @@ const NEXT: Record<OrderStatus, readonly OrderStatus[]> = {
   borrador: [],
   pago_por_verificar: ["pago_verificado", "rechazado"],
   pago_verificado: ["preparado", "rechazado"],
-  preparado: ["entregado"],
+  preparado: ["en_camino"],
+  en_camino: ["entregado"],
   entregado: [],
   rechazado: [],
 };

@@ -52,9 +52,9 @@ const ICONS: Record<string, LucideIcon> = {
   mcp: Plug,
 };
 
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" | "configuracion" | "incorporacion" };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: "bandeja" | "turnos" | "expedientes" | "ajustes" | "configuracion" | "incorporacion" | "pedidos" };
 export type NavGroup = { label: string; items: NavItem[] };
-type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number; configuracion?: number; incorporacion?: number };
+type Counts = { bandeja: number; turnos: number; expedientes: number; ajustes?: number; configuracion?: number; incorporacion?: number; pedidos?: number };
 
 const POLL_MS = 10_000;
 /** Evento para pedir los números del menú al instante (tras «marcar como visto», abrir un chat, etc.). */
@@ -209,7 +209,7 @@ export function SidebarNav({ groups, rail = false, brandName, stamp }: { groups:
                   const active = href === activeHref;
                   const n = badge && counts ? (counts[badge] ?? 0) : 0;
                   const i = idx++;
-                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : badge === "incorporacion" ? `${n} ${n === 1 ? "persona" : "personas"} en incorporación sin finalizar` : `${n} sin atender`;
+                  const badgeLabel = badge === "ajustes" ? `Faltan ${n} pendientes en Ajustes` : badge === "configuracion" ? `Faltan ${n} cosas para completar tu perfil` : badge === "incorporacion" ? `${n} ${n === 1 ? "persona" : "personas"} en incorporación sin finalizar` : badge === "pedidos" ? `${n} ${n === 1 ? "pedido" : "pedidos"} con el pago por verificar` : `${n} sin atender`;
                   return (
                     <Link
                       key={href}
