@@ -16,6 +16,7 @@ import {
 } from "@/lib/socios/contacts";
 import { parseLegajo, hasLegajoData, type Legajo } from "@/lib/socios/legajo";
 import { syncLegajo } from "@/lib/socios/legajo-sync";
+import { withLegajoNumero } from "@/lib/socios/legajo-numero";
 import type { FeePeriod, MemberOrigin, MemberStatus } from "@/lib/socios/types";
 
 export type MemberInput = {
@@ -94,11 +95,12 @@ const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 export async function createMember(
   input: MemberInput,
 ): Promise<{ ok: boolean; memberId?: string; error?: string }> {
-  const { tenantId, id: userId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId, full_name } = await requirePermission("socios.editar");
   const supabase = getTenantDb(tenantId);
-  input = pickMemberInput(input) as MemberInput;
+  input = pickMemberInput(input, full_name) as MemberInput;
 
-  const { contact: contactData, member: memberData } = splitInput(input);
+  const { contact: contactData, member: memberDraft } = splitInput(input);
+  const memberData = await withLegajoNumero(supabase, memberDraft as { legajo?: Record<string, string | undefined> });
   const email = input.email?.trim() || null;
   const phone = input.phone?.trim() || null;
 
@@ -150,7 +152,7 @@ export async function updateMember(
   memberId: string,
   input: Partial<MemberInput>,
 ): Promise<{ ok: boolean; error?: string }> {
-  const { tenantId, id: userId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId, full_name } = await requirePermission("socios.editar");
   if (!UUID.test(memberId)) return NOT_FOUND;
   const supabase = getTenantDb(tenantId);
 
@@ -158,7 +160,7 @@ export async function updateMember(
   const { data: own } = await supabase.from("members").select("id,contact_id").eq("id", memberId).maybeSingle();
   if (!own) return NOT_FOUND;
 
-  const picked = pickMemberInput(input);
+  const picked = pickMemberInput(input, full_name);
   const { contact, member } = splitInput(picked);
 
   if (Object.keys(member).length) {

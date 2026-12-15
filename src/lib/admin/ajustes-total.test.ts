@@ -22,10 +22,10 @@ describe("pendientes de respuestas automáticas", () => {
     expect(countMissingBotFaq({ ...EMPTY_BOT_FAQ, consulta: "  " })).toBe(3);
   });
   test("datos legales y contacto: obligatorios por sección", () => {
-    expect(countMissingOrg(EMPTY_ORG, "legal")).toBe(3);
+    expect(countMissingOrg(EMPTY_ORG, "legal")).toBe(4);
     expect(countMissingOrg(EMPTY_ORG, "contacto")).toBe(5);
-    expect(countMissingOrg({ ...EMPTY_ORG, legal_name: "X", cuit: "20-12345678-5" }, "legal")).toBe(2);
-    const full = { ...EMPTY_ORG, legal_name: "X", cuit: "20-12345678-6", reprocann_registration: "R", legal_address: "a", city: "c", province: "p", contact_email: "a@b.com", contact_phone: "1" };
+    expect(countMissingOrg({ ...EMPTY_ORG, legal_name: "X", cuit: "20-12345678-5" }, "legal")).toBe(3);
+    const full = { ...EMPTY_ORG, legal_name: "X", cuit: "20-12345678-6", reprocann_registration: "R", cultivo_address: "c", legal_address: "a", city: "c", province: "p", contact_email: "a@b.com", contact_phone: "1" };
     expect(countMissingOrg(full, "legal") + countMissingOrg(full, "contacto")).toBe(0);
   });
   test("incorporación: alta y expensa", () => {

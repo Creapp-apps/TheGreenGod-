@@ -9,8 +9,8 @@ vi.mock("server-only", () => ({}));
 
 describe("parseLegajo", () => {
   test("solo claves conocidas, texto limpio y fechas/horas válidas", () => {
-    const l = parseLegajo({ numero: " 12 ", emision: "2025-03-01", vencimiento: "01/03/2028", consent_prof_hora: "9:5", consent_pac_hora: "14:30", modalidad: "otra", sexo: "F", tenant_id: "x", resumen: "" });
-    expect(l).toEqual({ numero: "12", emision: "2025-03-01", consent_pac_hora: "14:30", sexo: "F" });
+    const l = parseLegajo({ numero: " 12 ", emision: "2025-03-01", vencimiento: "01/03/2028", consent_prof_hora: "9:5", modalidad: "otra", sexo: "F", tenant_id: "x", resumen: "" });
+    expect(l).toEqual({ numero: "12", emision: "2025-03-01", sexo: "F" });
   });
   test("forma inválida = vacío", () => {
     expect(parseLegajo(null)).toEqual({});
@@ -49,13 +49,12 @@ describe("checklist y secciones", () => {
   });
   test("lo que falta sale null y el cultivo por defecto es el mismo domicilio", () => {
     const m = { first_name: "Ana", last_name: "Paz", dni: "1", birth_date: "1990-05-02", joined_at: "2026-01-10", address: null, province: null, phone: null, email: null };
-    const s = legajoSections(m, { tramite: "99", emision: "2025-03-01", consent_prof_fecha: "2025-03-02", consent_prof_hora: "10:15" });
+    const s = legajoSections(m, { tramite: "99", emision: "2025-03-01" });
     const rep = s.find((x) => x.titulo === "Autorización REPROCANN")!;
     expect(rep.filas.find((f) => f.label === "N° de trámite")?.value).toBe("99");
     expect(rep.filas.find((f) => f.label === "Emisión")?.value).toBe("01/03/2025");
-    expect(rep.filas.find((f) => f.label === "Consentimiento (profesional)")?.value).toBe("02/03/2025, 10:15 h");
     expect(rep.filas.find((f) => f.label === "Vencimiento")?.value).toBeNull();
-    expect(s.find((x) => x.titulo === "Domicilio")!.filas.at(-1)?.value).toBe("Mismo que el domicilio");
+    expect(s.find((x) => x.titulo === "Domicilio")!.filas.find((f) => f.label === "Lugar de cultivo")?.value).toBe("Mismo que el domicilio");
   });
 });
 

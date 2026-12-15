@@ -5,6 +5,7 @@ import { splitAddress } from "@/lib/socios/address-split";
 import { leadDocEntries } from "@/lib/asociacion/documentos";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { syncLegajo } from "@/lib/socios/legajo-sync";
+import { withLegajoNumero } from "@/lib/socios/legajo-numero";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
@@ -75,7 +76,7 @@ export async function convertLeadToMember(
   stage: "socio" | "legajo" = "socio",
 ): Promise<ConvertResult> {
   // permiso de rol ANTES de tocar la base (getTenantDb no mira el rol; antes también lo frenaba la RLS)
-  const { tenantId, id: userId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId, full_name } = await requirePermission("socios.editar");
   const supabase = getTenantDb(tenantId);
 
   const { data: leadData } = await supabase
@@ -157,7 +158,9 @@ export async function convertLeadToMember(
   }
 
   // solo columnas de MemberInput: tenant_id/status/source_lead_id del cuerpo no llegan a la base
-  const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input));
+  const { contact: contactData, member: memberDraft } = splitInput(pickMemberInput(input, full_name));
+  // N° de legajo correlativo de 4 cifras si no vino cargado.
+  const memberData = await withLegajoNumero(supabase, memberDraft as { legajo?: Record<string, string | undefined> });
 
   // Cupo de socios del plan: ANTES de insertar el socio (un rechazo no toca el lead).
   // En legajo no cuenta como socio: el cupo se controla al finalizar la conversión.
@@ -303,6 +306,13 @@ async function attachLeadConsent(db: TenantDb, tenantId: string, leadId: string,
     // `documentos` (migración 0089) puede no existir todavía: si falla esa lectura se pasa al menos el consentimiento.
     let lead = (await db.from("leads").select("consentimiento_doc,documentos").eq("id", leadId).maybeSingle()).data as { consentimiento_doc?: unknown; documentos?: unknown } | null;
     if (!lead) lead = (await db.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).data as { consentimiento_doc?: unknown } | null;
+    // Constancia del paso «actualizá el lugar de cultivo en tu REPROCANN» (viaja en leads.documentos): pasa al legajo.
+    const cv = (lead?.documentos as { cultivo_confirmado?: unknown } | null | undefined)?.cultivo_confirmado;
+    if (typeof cv === "string" && !Number.isNaN(Date.parse(cv))) {
+      const { data: m } = await db.from("members").select("legajo").eq("id", memberId).maybeSingle();
+      const cur = (m as unknown as { legajo?: Record<string, unknown> } | null)?.legajo ?? {};
+      if (!cur.cultivo_confirmado) await db.from("members").update({ legajo: { ...cur, cultivo_confirmado: cv } } as never).eq("id", memberId);
+    }
     const docs = leadDocEntries(lead);
     if (!docs.length) return;
     const { data: cur } = await db.from("members").select("files").eq("id", memberId).maybeSingle();

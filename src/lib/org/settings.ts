@@ -64,6 +64,8 @@ const orgBase = z.object({
     .refine((v) => v === null || isValidCuit(v), "El CUIT no es válido."),
   /** N° de inscripción de la ONG ante REPROCANN: figura en la declaración jurada del paciente. */
   reprocann_registration: optText,
+  /** Dirección de cultivo de la ONG: la que cada paciente tiene que poner como lugar de cultivo en su REPROCANN antes de subir la credencial. */
+  cultivo_address: optText,
   legal_address: optText,
   city: optText,
   province: optText,
@@ -79,7 +81,7 @@ export type OrgSection = "legal" | "contacto";
 
 /** Qué tiene que completar la ONG en cada pantalla (alimenta los «Obligatorio» y el badge del menú). */
 export const ORG_REQUIRED: Record<OrgSection, readonly (keyof OrgSettings)[]> = {
-  legal: ["legal_name", "cuit", "reprocann_registration"],
+  legal: ["legal_name", "cuit", "reprocann_registration", "cultivo_address"],
   contacto: ["legal_address", "city", "province", "contact_email", "contact_phone"],
 };
 
@@ -87,6 +89,7 @@ const REQUIRED_MESSAGES: Partial<Record<keyof OrgSettings, string>> = {
   legal_name: "Ingresá la razón social.",
   cuit: "Ingresá el CUIT.",
   reprocann_registration: "Ingresá el N° de inscripción REPROCANN.",
+  cultivo_address: "Ingresá la dirección de cultivo.",
 };
 
 const requireKeys = (keys: readonly (keyof OrgSettings)[]) =>
@@ -113,6 +116,7 @@ export type OrgSettings = {
   display_name: string | null;
   cuit: string | null;
   reprocann_registration: string | null;
+  cultivo_address: string | null;
   legal_address: string | null;
   city: string | null;
   province: string | null;
@@ -128,6 +132,7 @@ export const EMPTY_ORG: OrgSettings = {
   display_name: null,
   cuit: null,
   reprocann_registration: null,
+  cultivo_address: null,
   legal_address: null,
   city: null,
   province: null,
@@ -148,6 +153,7 @@ export function parseOrg(value: unknown): OrgSettings {
     display_name: str("display_name"),
     cuit: str("cuit"),
     reprocann_registration: str("reprocann_registration"),
+    cultivo_address: str("cultivo_address"),
     legal_address: str("legal_address"),
     city: str("city"),
     province: str("province"),

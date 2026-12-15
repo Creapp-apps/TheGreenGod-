@@ -11,7 +11,7 @@ import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, 
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
-import { docsFromDraft, draftKey, encodeDocRef, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
+import { CULTIVO_KEY, cultivoConfirmedAt, docsFromDraft, draftKey, encodeDocRef, isCredencialKind, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
 import { saveDraftField } from "@/lib/asociacion/borrador";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
@@ -52,6 +52,30 @@ export async function docsByToken(token: string, code?: string): Promise<Partial
   return out;
 }
 
+/** Dirección de cultivo de la ONG y si la persona ya confirmó haberla puesto en su REPROCANN. null = enlace inválido; address null = la ONG no la cargó (no se exige). */
+export async function cultivoByToken(token: string, code?: string): Promise<{ address: string | null; confirmedAt: string | null } | null> {
+  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return null;
+  const db = await requestTenantDb();
+  const draft = await loadDraftByToken(db, token, new Date(), code);
+  if (!draft) return null;
+  return { address: (await loadOrg(db)).cultivo_address, confirmedAt: cultivoConfirmedAt(draft.data) };
+}
+
+/** La persona declara que actualizó el lugar de cultivo en su REPROCANN: se guarda la fecha como constancia. */
+export async function confirmCultivoByToken(token: string, code?: string): Promise<{ ok: boolean }> {
+  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
+  const db = await requestTenantDb();
+  const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
+  if (!draft) return { ok: false };
+  try {
+    await saveDraftField(db, draft.conversationId, CULTIVO_KEY, new Date().toISOString());
+  } catch (e) {
+    console.error("[asociacion] confirmCultivoByToken falló", e instanceof Error ? e.message : e);
+    return { ok: false };
+  }
+  return { ok: true };
+}
+
 /** Tope de documentos por ONG cada 24 h (corta un ataque distribuido que llenaría el almacenamiento). */
 const DOC_DAILY_CAP = PROOF_DAILY_CAP * 2;
 
@@ -70,6 +94,8 @@ export async function uploadDocByToken(token: string, kind: string, form: FormDa
   const db = await requestTenantDb();
   const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
   if (!draft || !db.tenantId) return { ok: false, error: "enlace_invalido" };
+  // La credencial solo se acepta si ya confirmó el cambio de domicilio de cultivo (cuando la ONG tiene uno cargado).
+  if (isCredencialKind(kind) && !cultivoConfirmedAt(draft.data) && (await loadOrg(db)).cultivo_address) return { ok: false, error: "cultivo_pendiente" };
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_firma").gte("created_at", since);
   if ((count ?? 0) > DOC_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
@@ -128,7 +154,7 @@ export async function submitByToken(token: string, firma: string, code?: string)
   }
   let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
-    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data));
+    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data));
   } catch {
     res = { ok: false, error: "error" };
   }

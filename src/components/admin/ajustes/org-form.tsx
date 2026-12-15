@@ -62,6 +62,7 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
       display_name: defaultValues.display_name ?? "",
       cuit: defaultValues.cuit ?? "",
       reprocann_registration: defaultValues.reprocann_registration ?? "",
+      cultivo_address: defaultValues.cultivo_address ?? "",
       legal_address: defaultValues.legal_address ?? "",
       city: defaultValues.city ?? "",
       province: defaultValues.province ?? "",
@@ -118,6 +119,16 @@ export function OrgForm({ defaultValues, section }: { defaultValues: OrgSettings
         >
           <input className={input} {...register("reprocann_registration")} />
         </Field>
+        <div className="sm:col-span-2">
+          <Field
+            label="Dirección de cultivo"
+            hint="Calle, número y localidad. Cada paciente tiene que poner esta dirección como lugar de cultivo en su REPROCANN antes de subir su credencial."
+            required
+            error={errors.cultivo_address?.message}
+          >
+            <input className={input} {...register("cultivo_address")} />
+          </Field>
+        </div>
         <Field
           label="Nombre público"
           hint="Cómo se muestra la organización en la web. Opcional."

@@ -13,7 +13,12 @@ import { Select } from "@/components/admin/ui/select";
 import { DatePicker } from "@/components/admin/ui/date-picker";
 import { Checkbox } from "@/components/admin/ui/checkbox";
 import { LegajoDocs, type QueuedDocs } from "./legajo-docs";
-import { CredencialUpload, DocDrop } from "./legajo-uploads";
+import { CredencialUpload, DniUpload, DocDrop } from "./legajo-uploads";
+import { buildVerificacion, type Ack } from "@/lib/socios/verificacion";
+import { CrossCheckPanel } from "./cross-check-panel";
+import { crossCheck, type Observations } from "@/lib/socios/cross-check";
+import { analizarConsentimiento } from "@/app/admin/socios/consent-extract-actions";
+import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { MODALIDAD_OPTIONS, SEXO_OPTIONS, REPROCANN_YEARS, addYears, LEGAJO_DOCS, type LegajoKey, type LegajoDocKind } from "@/lib/socios/legajo";
 import type { MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
@@ -92,12 +97,15 @@ function stepOfErrors(errors: FieldErrors<MemberFormInput>, steps: StepKey[]): n
 
 export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [], submitLabel, onSaved }: Props) {
   const router = useRouter();
-  const steps = STEPS.filter((s) => s.key !== "documentos" || mode !== "conversion");
+  // «Armar legajo» (conversión): sin Documentos (se suben en sus pasos) ni Alta y cuota (la cuota y el alta se definen al cobrar el canon).
+  const steps = STEPS.filter((s) => mode !== "conversion" || (s.key !== "documentos" && s.key !== "alta"));
   const [step, setStep] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [queued, setQueued] = useState<QueuedDocs>({});
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [observed, setObserved] = useState<Observations>({});
+  const [acks, setAcks] = useState<Ack[]>([]);
   const top = useRef<HTMLDivElement>(null);
   const {
     register,
@@ -106,6 +114,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     trigger,
     getValues,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<MemberFormInput, unknown, MemberFormOutput>({
     resolver: zodResolver(memberSchema),
@@ -116,7 +125,49 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const last = step === steps.length - 1;
   const L = (k: LegajoKey) => register(`legajo.${k}`);
   const goto = (n: number) => setStep(n);
-  const onQueue = (k: LegajoDocKind, f: File | null) => setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
+  const onQueue = (k: LegajoDocKind, f: File | null) => {
+    setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
+    if (!f && (k === "dni_frente" || k === "dni_dorso")) setObserved((o) => ({ ...o, dni: undefined }));
+    if (!f && (k === "credencial" || k === "credencial_dorso")) setObserved((o) => ({ ...o, credencial: undefined }));
+    if (!f && k === "consent_reprocann") setObserved((o) => ({ ...o, consentimiento: undefined }));
+  };
+  const w = watch();
+  const allConflicts = crossCheck({ first_name: w.first_name, last_name: w.last_name, dni: w.dni, birth_date: w.birth_date as string | null, province: w.province as string | null, legajo: w.legajo }, observed);
+  const conflicts = allConflicts.filter((c) => !acks.some((a) => a.id === c.id));
+  const setAt = (path: string, value: string) => {
+    if (path === "@nombre") {
+      const [nombres, apellido] = value.split("|");
+      const cap = (x: string) => x.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+      setValue("first_name", cap(nombres ?? ""), { shouldDirty: true });
+      return setValue("last_name", cap(apellido ?? ""), { shouldDirty: true });
+    }
+    setValue(path as never, value as never, { shouldDirty: true });
+  };
+  const CLINICAL_LABELS: Record<string, string> = { resumen: "historia clínica", diagnostico: "diagnóstico", sintomas: "síntomas", tratamiento: "tratamiento", justificacion: "justificación", producto: "producto" };
+  const CONSENT_ERRORS: Record<string, string> = {
+    no_es_consentimiento: "Ese archivo no parece el consentimiento bilateral informado. Subí el consentimiento firmado por el paciente.",
+    no_legible: "No pudimos leer la información clínica del consentimiento. Probá con un archivo más nítido.",
+    sin_ia: "La verificación con IA no está disponible ahora. Cargá los datos a mano.",
+    fallo: "No pudimos analizar el consentimiento. Probá de nuevo.",
+  };
+  async function analyzeConsent(file: File) {
+    try {
+      const fd = new FormData();
+      fd.set("file", (await compressForUpload(file, 4.5 * 1024 * 1024)).file);
+      fd.set("nombre", getValues("first_name") ?? "");
+      fd.set("apellido", getValues("last_name") ?? "");
+      fd.set("dni", getValues("dni") ?? "");
+      const res = await analizarConsentimiento(fd);
+      if (!res.ok) return { error: ("detalle" in res && res.detalle) || CONSENT_ERRORS[res.error] || CONSENT_ERRORS.fallo };
+      for (const [k, v] of Object.entries(res.datos)) setValue(`legajo.${k as LegajoKey}`, v, { shouldDirty: true });
+      if (res.observado.medico && !getValues("legajo.medico")) setValue("legajo.medico", res.observado.medico, { shouldDirty: true });
+      if (res.observado.matricula && !getValues("legajo.matricula")) setValue("legajo.matricula", res.observado.matricula, { shouldDirty: true });
+      setObserved((o) => ({ ...o, consentimiento: { datos: res.observado } }));
+      return { loaded: Object.keys(res.datos).map((k) => CLINICAL_LABELS[k] ?? k) };
+    } catch (err) {
+      return { error: err instanceof UploadCompressError ? err.message : CONSENT_ERRORS.fallo };
+    }
+  }
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
@@ -132,7 +183,10 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     async (values) => {
       setServerError(null);
       setSaved(false);
-      const res = await onSubmit(values as MemberInput);
+      // Lo que dio duda (y lo que una persona verificó) queda en el legajo; el servidor deja constancia de quién.
+      const verificacion = Object.keys(observed).length || acks.length ? buildVerificacion(allConflicts, acks) : undefined;
+      const toSave = verificacion === undefined ? values : { ...values, legajo: { ...(values.legajo ?? {}), verificacion } };
+      const res = await onSubmit(toSave as MemberInput);
       if (res && !res.ok) return setServerError(ERRORS[res.error ?? ""] ?? "No pudimos guardar. Probá de nuevo.");
       if (mode === "edicion") return setSaved(true);
       if (res?.memberId) {
@@ -185,8 +239,33 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       </ol>
       <p className="text-sm text-neutral-500">{steps[step].hint} <span className="text-neutral-400">Solo nombre, apellido y DNI son obligatorios.</span></p>
 
+      <CrossCheckPanel
+        conflicts={conflicts}
+        verified={allConflicts.filter((c) => c.severity !== "info").length - conflicts.filter((c) => c.severity !== "info").length}
+        onApply={setAt}
+        onAck={(id) => setAcks((a) => [...a, { id, at: new Date().toISOString() }])}
+        onGoto={(k) => goto(Math.max(0, steps.findIndex((x) => x.key === k)))}
+      />
+
       {key === "personales" && (
         <div className="space-y-6">
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-neutral-800">DNI del paciente</h3>
+            <DniUpload
+              memberId={memberId}
+              files={files}
+              queued={queued}
+              onQueue={onQueue}
+              onResult={(d, o) => {
+                setObserved((x) => ({ ...x, dni: o }));
+                // Solo se completa lo que está vacío: lo que ya está cargado se cruza y, si difiere, avisa.
+                if (d.dni && !getValues("dni")) setValue("dni", d.dni, { shouldDirty: true });
+                if (d.nacimiento && !getValues("birth_date")) setValue("birth_date", d.nacimiento, { shouldDirty: true });
+                if (d.sexo && !getValues("legajo.sexo")) setValue("legajo.sexo", d.sexo, { shouldDirty: true });
+                if (d.nacionalidad && !getValues("legajo.nacionalidad")) setValue("legajo.nacionalidad", d.nacionalidad, { shouldDirty: true });
+              }}
+            />
+          </div>
           <Group>
             <Field label="Nombre" required error={errors.first_name?.message}><input className={input} {...register("first_name")} /></Field>
             <Field label="Apellido" required error={errors.last_name?.message}><input className={input} {...register("last_name")} /></Field>
@@ -216,7 +295,6 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           <Field label="Domicilio de cultivo (solo si es distinto)" hint="Es el «lugar de cultivo» de la credencial REPROCANN. Vacío = el mismo domicilio.">
             <input className={input} {...L("cultivo_domicilio")} />
           </Field>
-          {mode !== "alta" && <Field label="Domicilio (texto libre)" error={errors.address?.message} hint="Si cargás la calle arriba, este texto se arma solo al guardar."><input className={input} {...register("address")} /></Field>}
         </div>
       )}
 
@@ -230,8 +308,9 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               queued={queued}
               onQueue={onQueue}
               expected={() => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" })}
-              onDatos={(d) => {
+              onDatos={(d, observado, alertas) => {
                 for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
+                setObserved((o) => ({ ...o, credencial: { datos: observado, alertas } }));
               }}
             />
           </div>
@@ -274,15 +353,9 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
             <Field label="Nombre y apellido"><input className={input} {...L("medico")} /></Field>
             <Field label="Matrícula"><input className={input} {...L("matricula")} /></Field>
           </Group>
-          <Group title="Consentimiento aceptado en REPROCANN" cols="sm:grid-cols-4">
-            <Field label="Profesional: fecha"><Controller control={control} name="legajo.consent_prof_fecha" render={({ field }) => <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Fecha del profesional" />} /></Field>
-            <Field label="Profesional: hora"><input type="time" className={input} {...L("consent_prof_hora")} /></Field>
-            <Field label="Paciente: fecha"><Controller control={control} name="legajo.consent_pac_fecha" render={({ field }) => <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Fecha del paciente" />} /></Field>
-            <Field label="Paciente: hora"><input type="time" className={input} {...L("consent_pac_hora")} /></Field>
-          </Group>
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-neutral-800">Consentimiento bilateral informado</h3>
-            <DocDrop kind="consent_reprocann" label="consentimiento bilateral informado firmado por el paciente" memberId={memberId} files={files} queued={queued} onQueue={onQueue} />
+            <DocDrop kind="consent_reprocann" label="consentimiento bilateral informado firmado por el paciente" memberId={memberId} files={files} queued={queued} onQueue={onQueue} analyze={analyzeConsent} />
           </div>
           <div className="space-y-4">
           <Field label="Historia clínica (resumen)"><textarea rows={3} className={input} {...L("resumen")} /></Field>

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("@/app/(public)/asociarme/firmar/[token]/actions", () => ({ uploadDocByToken: vi.fn() }));
+vi.mock("@/app/(public)/asociarme/firmar/[token]/actions", () => ({ uploadDocByToken: vi.fn(), confirmCultivoByToken: vi.fn() }));
 import { DocumentosStep } from "./documentos-step";
 
 const render = (initial: Record<string, { name: string }> = {}) => renderToStaticMarkup(<DocumentosStep token="t" initial={initial} onDone={() => {}} />);
@@ -29,5 +29,15 @@ describe("DocumentosStep", () => {
   });
   test("el aviso de «los envío después» no se muestra hasta que la persona lo elige", () => {
     expect(render()).not.toContain("el equipo se va a estar comunicando");
+  });
+
+  test("con dirección de cultivo de la ONG: paso obligatorio y credenciales bloqueadas hasta confirmarlo", () => {
+    const html = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} cultivo={{ address: "Calle 1, Ciudad", confirmedAt: null }} onDone={() => {}} />);
+    expect(html).toContain("Calle 1, Ciudad");
+    expect(html).toContain("0 de 6 documentos subidos");
+    expect(html).toContain("Primero actualizá tu REPROCANN");
+    const ok = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} cultivo={{ address: "Calle 1, Ciudad", confirmedAt: "2026-12-15T10:00:00Z" }} onDone={() => {}} />);
+    expect(ok).toContain("1 de 6 documentos subidos");
+    expect(ok).not.toContain("Primero actualizá tu REPROCANN (paso");
   });
 });

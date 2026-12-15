@@ -1,4 +1,5 @@
 // Legajo del socio (members.legajo, migración 0080): ficha de alta de la ONG. Todo texto, todo opcional: se carga de a poco.
+import { parseVerificacion } from "./verificacion";
 import type { MemberFile } from "./member-extras";
 
 export const LEGAJO_MAX_CHARS = 4000;
@@ -8,8 +9,8 @@ export const LEGAJO_KEYS = [
   "numero", "sexo", "nacionalidad",
   "calle", "altura", "piso", "depto", "barrio", "localidad", "cp", "cultivo_domicilio",
   "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "medico", "matricula",
-  "consent_prof_fecha", "consent_prof_hora", "consent_pac_fecha", "consent_pac_hora",
   "resumen", "diagnostico", "sintomas", "tratamiento", "justificacion", "producto",
+  "verificacion", "cultivo_confirmado",
 ] as const;
 export type LegajoKey = (typeof LEGAJO_KEYS)[number];
 export type Legajo = Partial<Record<LegajoKey, string>>;
@@ -29,9 +30,7 @@ const MODALIDAD_LABEL: Record<string, string> = { autocultivo: "Autocultivo", cu
 const SEXO_LABEL: Record<string, string> = { F: "Femenino", M: "Masculino", X: "No binario / X" };
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
-const DATE_KEYS: LegajoKey[] = ["emision", "vencimiento", "consent_prof_fecha", "consent_pac_fecha"];
-const TIME_KEYS: LegajoKey[] = ["consent_prof_hora", "consent_pac_hora"];
+const DATE_KEYS: LegajoKey[] = ["emision", "vencimiento"];
 
 /** Lee el jsonb sin confiar en su forma: solo claves conocidas, texto limpio, fechas y horas válidas. Lo vacío se descarta. */
 export function parseLegajo(v: unknown): Legajo {
@@ -44,7 +43,6 @@ export function parseLegajo(v: unknown): Legajo {
     const t = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, LEGAJO_MAX_CHARS);
     if (!t) continue;
     if (DATE_KEYS.includes(k) && !ISO.test(t)) continue;
-    if (TIME_KEYS.includes(k) && !HORA.test(t)) continue;
     if (k === "modalidad" && !MODALIDAD_LABEL[t]) continue;
     if (k === "sexo" && !SEXO_LABEL[t]) continue;
     out[k] = t;
@@ -81,6 +79,7 @@ export const LEGAJO_DOCS = [
   { kind: "credencial", label: "Credencial REPROCANN (frente)" },
   { kind: "credencial_dorso", label: "Credencial REPROCANN (dorso)" },
   { kind: "consent_reprocann", label: "Consentimiento REPROCANN firmado" },
+  { kind: "foto_legajo", label: "Foto del legajo (recortada del DNI)" },
   { kind: "consent_ley25326", label: "Consentimiento Ley 25.326 (datos personales)" },
 ] as const;
 export type LegajoDocKind = (typeof LEGAJO_DOCS)[number]["kind"];
@@ -111,7 +110,6 @@ export function fmtIso(iso: string | null | undefined): string | null {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 }
-const dateTime = (f?: string, h?: string) => (fmtIso(f) ? `${fmtIso(f)}${h ? `, ${h} h` : ""}` : null);
 const v = (s?: string) => (s && s.trim() ? s : null);
 
 /** Secciones del legajo en el orden del modelo en papel. Lo que falta sale con value null (el PDF lo muestra como «—»). */
@@ -136,6 +134,7 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Código postal", value: v(l.cp) },
         { label: "Provincia", value: v(m.province ?? undefined) },
         { label: "Lugar de cultivo", value: v(l.cultivo_domicilio) ?? "Mismo que el domicilio" },
+        { label: "Cultivo actualizado a la ONG en REPROCANN", value: l.cultivo_confirmado ? `Declarado por el paciente${fmtIso(l.cultivo_confirmado) ? ` el ${fmtIso(l.cultivo_confirmado)}` : ""}` : null },
       ],
     },
     {
@@ -147,8 +146,6 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Vencimiento", value: fmtIso(l.vencimiento) },
         { label: "Plantas autorizadas", value: v(l.plantas_cantidad) },
         { label: "Médico tratante", value: v([l.medico, l.matricula && `Mat. ${l.matricula}`].filter(Boolean).join(" · ")) },
-        { label: "Consentimiento (profesional)", value: dateTime(l.consent_prof_fecha, l.consent_prof_hora) },
-        { label: "Consentimiento (paciente)", value: dateTime(l.consent_pac_fecha, l.consent_pac_hora) },
       ],
     },
     {
@@ -162,12 +159,27 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Producto indicado", value: v(l.producto) },
       ],
     },
+    ...verificacionSection(l),
     {
       titulo: "Alta en la asociación",
       filas: [
         { label: "N° de legajo", value: v(l.numero) },
         { label: "Fecha de alta", value: fmtIso(m.joined_at) },
       ],
+    },
+  ];
+}
+
+function verificacionSection(l: Legajo): LegajoSection[] {
+  const items = parseVerificacion(l.verificacion);
+  if (items.length === 0) return [];
+  return [
+    {
+      titulo: "Verificación de datos",
+      filas: items.map((i) => ({
+        label: `${i.c} · ${i.e === "verificado" ? "Verificado" : "PENDIENTE de verificar"}`,
+        value: `${i.m}${i.v ? ` (${i.v})` : ""}${i.e === "verificado" && i.p ? ` · Verificado por ${i.p}${fmtIso(i.t) ? ` el ${fmtIso(i.t)}` : ""}` : ""}`,
+      })),
     },
   ];
 }

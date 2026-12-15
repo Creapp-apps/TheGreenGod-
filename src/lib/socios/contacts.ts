@@ -2,6 +2,7 @@ import type { TenantDb } from "@/lib/tenant/db";
 // Módulo plano (sin "use server"): helpers compartidos por las actions de socios.
 import { normalizeDni } from "./rules";
 import { composeAddress, parseLegajo } from "./legajo";
+import { stampVerificacion } from "./verificacion";
 
 export const CONTACT_KEYS = ["display_name", "phone", "email"] as const;
 const MEMBER_INPUT_KEYS = [
@@ -10,13 +11,19 @@ const MEMBER_INPUT_KEYS = [
 ] as const;
 
 /** Solo las columnas de MemberInput: un cuerpo con tenant_id/status/contact_id/source_lead_id no llega a la base. */
-export function pickMemberInput<T extends object>(input: T): Partial<T> {
+/** `by`: quien guarda; queda como autor de las verificaciones del legajo. */
+export function pickMemberInput<T extends object>(input: T, by?: string | null): Partial<T> {
   const out: Record<string, unknown> = {};
   for (const k of MEMBER_INPUT_KEYS) if (k in input) out[k] = (input as Record<string, unknown>)[k];
   // joined_at es NOT NULL con default: vacío = sin cambio, nunca null.
   if (!out.joined_at) delete out.joined_at;
   if ("legajo" in out) {
     const legajo = parseLegajo(out.legajo);
+    if (legajo.verificacion) {
+      const v = stampVerificacion(legajo.verificacion, by?.trim() || "Equipo");
+      if (v) legajo.verificacion = v;
+      else delete legajo.verificacion;
+    }
     out.legajo = legajo;
     // El domicilio desglosado arma el texto de members.address (lo que ya leen la ficha, los documentos y el bot).
     const address = composeAddress(legajo);

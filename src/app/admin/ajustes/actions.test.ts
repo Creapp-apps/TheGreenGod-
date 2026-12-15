@@ -35,7 +35,7 @@ beforeEach(() => {
   h.deny = false;
 });
 
-const org = { legal_name: "Asociación A", cuit: "20-12345678-6", reprocann_registration: "REG-123" };
+const org = { legal_name: "Asociación A", cuit: "20-12345678-6", reprocann_registration: "REG-123", cultivo_address: "Calle 123, Ciudad" };
 
 describe("saveOrgSettings", () => {
   test("upsert de business_settings lleva tenant_id A (y no B aunque venga en el form)", async () => {
