@@ -14,6 +14,8 @@ import { DatePicker } from "@/components/admin/ui/date-picker";
 import { Checkbox } from "@/components/admin/ui/checkbox";
 import { LegajoDocs, type QueuedDocs } from "./legajo-docs";
 import { CredencialUpload, DocDrop } from "./legajo-uploads";
+import { CrossCheckPanel } from "./cross-check-panel";
+import { crossCheck, type Observations } from "@/lib/socios/cross-check";
 import { analizarConsentimiento } from "@/app/admin/socios/consent-extract-actions";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { MODALIDAD_OPTIONS, SEXO_OPTIONS, REPROCANN_YEARS, addYears, LEGAJO_DOCS, type LegajoKey, type LegajoDocKind } from "@/lib/socios/legajo";
@@ -100,6 +102,8 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const [saved, setSaved] = useState(false);
   const [queued, setQueued] = useState<QueuedDocs>({});
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [observed, setObserved] = useState<Observations>({});
+  const [acks, setAcks] = useState<string[]>([]);
   const top = useRef<HTMLDivElement>(null);
   const {
     register,
@@ -108,6 +112,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     trigger,
     getValues,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<MemberFormInput, unknown, MemberFormOutput>({
     resolver: zodResolver(memberSchema),
@@ -118,11 +123,18 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const last = step === steps.length - 1;
   const L = (k: LegajoKey) => register(`legajo.${k}`);
   const goto = (n: number) => setStep(n);
-  const onQueue = (k: LegajoDocKind, f: File | null) => setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
+  const onQueue = (k: LegajoDocKind, f: File | null) => {
+    setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
+    if (!f && (k === "credencial" || k === "credencial_dorso")) setObserved((o) => ({ ...o, credencial: undefined }));
+    if (!f && k === "consent_reprocann") setObserved((o) => ({ ...o, consentimiento: undefined }));
+  };
+  const w = watch();
+  const allConflicts = crossCheck({ first_name: w.first_name, last_name: w.last_name, dni: w.dni, birth_date: w.birth_date as string | null, province: w.province as string | null, legajo: w.legajo }, observed);
+  const conflicts = allConflicts.filter((c) => !acks.includes(c.id));
+  const setAt = (path: string, value: string) => setValue(path as never, value as never, { shouldDirty: true });
   const CLINICAL_LABELS: Record<string, string> = { resumen: "historia clínica", diagnostico: "diagnóstico", sintomas: "síntomas", tratamiento: "tratamiento", justificacion: "justificación", producto: "producto" };
   const CONSENT_ERRORS: Record<string, string> = {
     no_es_consentimiento: "Ese archivo no parece el consentimiento bilateral informado. Subí el consentimiento firmado por el paciente.",
-    dni_distinto: "El consentimiento es de otra persona: el DNI no coincide con el del legajo.",
     no_legible: "No pudimos leer la información clínica del consentimiento. Probá con un archivo más nítido.",
     sin_ia: "La verificación con IA no está disponible ahora. Cargá los datos a mano.",
     fallo: "No pudimos analizar el consentimiento. Probá de nuevo.",
@@ -137,7 +149,10 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       const res = await analizarConsentimiento(fd);
       if (!res.ok) return { error: ("detalle" in res && res.detalle) || CONSENT_ERRORS[res.error] || CONSENT_ERRORS.fallo };
       for (const [k, v] of Object.entries(res.datos)) setValue(`legajo.${k as LegajoKey}`, v, { shouldDirty: true });
-      return { avisos: res.avisos, loaded: Object.keys(res.datos).map((k) => CLINICAL_LABELS[k] ?? k) };
+      if (res.observado.medico && !getValues("legajo.medico")) setValue("legajo.medico", res.observado.medico, { shouldDirty: true });
+      if (res.observado.matricula && !getValues("legajo.matricula")) setValue("legajo.matricula", res.observado.matricula, { shouldDirty: true });
+      setObserved((o) => ({ ...o, consentimiento: res.observado }));
+      return { loaded: Object.keys(res.datos).map((k) => CLINICAL_LABELS[k] ?? k) };
     } catch (err) {
       return { error: err instanceof UploadCompressError ? err.message : CONSENT_ERRORS.fallo };
     }
@@ -210,6 +225,14 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       </ol>
       <p className="text-sm text-neutral-500">{steps[step].hint} <span className="text-neutral-400">Solo nombre, apellido y DNI son obligatorios.</span></p>
 
+      <CrossCheckPanel
+        conflicts={conflicts}
+        verified={allConflicts.length - conflicts.length}
+        onApply={setAt}
+        onAck={(id) => setAcks((a) => [...a, id])}
+        onGoto={(k) => goto(Math.max(0, steps.findIndex((x) => x.key === k)))}
+      />
+
       {key === "personales" && (
         <div className="space-y-6">
           <Group>
@@ -255,8 +278,9 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               queued={queued}
               onQueue={onQueue}
               expected={() => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" })}
-              onDatos={(d) => {
+              onDatos={(d, observado) => {
                 for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
+                setObserved((o) => ({ ...o, credencial: observado }));
               }}
             />
           </div>

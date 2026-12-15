@@ -11,34 +11,28 @@ describe("credencial REPROCANN", () => {
     expect(toIso("31/02/2026")).toBeUndefined();
     expect(toIso("basura")).toBeUndefined();
   });
-  it("dorso: extrae los 5 datos", () => {
-    const r = decideCredential(dorso, exp, "2026-12-15");
-    expect(r).toEqual({ ok: true, avisos: [], datos: { tramite: "506900", emision: "2026-12-12", vencimiento: "2029-12-12", modalidad: "autocultivo", plantas_cantidad: "9" } });
+  it("dorso: extrae los 5 datos y lo observado", () => {
+    const r = decideCredential(dorso);
+    expect(r).toMatchObject({ ok: true, datos: { tramite: "506900", emision: "2026-12-12", vencimiento: "2029-12-12", modalidad: "autocultivo", plantas_cantidad: "9" } });
   });
   it("rechaza lo que no es credencial", () => {
-    expect(decideCredential({ esCredencial: false }, exp)).toEqual({ ok: false, error: "no_es_credencial" });
+    expect(decideCredential({ esCredencial: false })).toEqual({ ok: false, error: "no_es_credencial" });
   });
-  it("rechaza credencial de otro DNI", () => {
-    expect(decideCredential({ ...dorso, pacienteDni: "11222333" }, exp)).toEqual({ ok: false, error: "dni_distinto" });
+  it("un DNI o nombre distinto NO rechaza: queda en lo observado para el cruce", () => {
+    const r = decideCredential({ ...dorso, pacienteDni: "11.222.333", pacienteNombre: "Juan Perez" });
+    expect(r.ok && r.observado).toMatchObject({ dni: "11222333", nombre: "Juan Perez" });
   });
-  it("nombre distinto sin DNI legible: aviso, no rechazo", () => {
-    const r = decideCredential({ ...dorso, pacienteNombre: "Juan Perez" }, exp, "2026-12-15");
-    expect(r.ok && r.avisos.length).toBe(1);
-  });
-  it("vencida: aviso", () => {
-    const r = decideCredential({ ...dorso, vencimiento: "2020-01-01", emision: "2017-01-01" }, exp, "2026-12-15");
-    expect(r.ok && r.avisos).toContain("La credencial figura vencida.");
-  });
-  it("une frente y dorso", () => {
-    const frente = decideCredential({ esCredencial: true, pacienteDni: "43.861.563", pacienteNombre: "Oscar Sebastian VERON" }, exp);
-    const m = mergeResults([frente, decideCredential(dorso, exp, "2026-12-15")]);
+  it("une frente y dorso, con domicilio del frente", () => {
+    const frente = decideCredential({ esCredencial: true, pacienteDni: "43.861.563", pacienteNombre: "Oscar Sebastian VERON", calle: "Cabildo", altura: "430", partido: "Esteban Echeverría", localidad: "EL JAGÜEL", provincia: "Buenos Aires", cp: "1805" });
+    const m = mergeResults([frente, decideCredential(dorso)]);
     expect(m.ok && m.datos.tramite).toBe("506900");
+    expect(m.ok && m.observado).toMatchObject({ dni: "43861563", calle: "Cabildo", altura: "430", localidad: "Esteban Echeverría / EL JAGÜEL", cp: "1805", tramite: "506900" });
   });
   it("solo frente sin datos: no legible", () => {
-    expect(mergeResults([decideCredential({ esCredencial: true, pacienteDni: "43861563" }, exp)])).toEqual({ ok: false, error: "no_legible" });
+    expect(mergeResults([decideCredential({ esCredencial: true, pacienteDni: "43861563" })])).toEqual({ ok: false, error: "no_legible" });
   });
   it("un archivo malo rechaza el conjunto", () => {
-    expect(mergeResults([decideCredential(dorso, exp), decideCredential({ esCredencial: false }, exp)]).ok).toBe(false);
+    expect(mergeResults([decideCredential(dorso), decideCredential({ esCredencial: false })]).ok).toBe(false);
   });
   it("falla del modelo: no acepta", async () => {
     const r = await checkCredentialFile(new Uint8Array(1), "image/png", exp, { extract: async () => { throw new Error("x"); } });

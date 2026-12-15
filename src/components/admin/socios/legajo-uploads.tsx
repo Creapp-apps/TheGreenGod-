@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Sparkles, X } from "lucide-react";
 import { analizarCredencial } from "@/app/admin/socios/credential-actions";
 import type { CredentialData } from "@/lib/socios/credential-check";
+import type { Observed } from "@/lib/socios/cross-check";
 import type { LegajoDocKind } from "@/lib/socios/legajo";
 import { MEMBER_FILE_LIMITS, type MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
@@ -19,7 +20,6 @@ const ANALYSIS_MAX = 4.5 * 1024 * 1024;
 
 const ERRORS: Record<string, string> = {
   no_es_credencial: "Ese archivo no parece una credencial REPROCANN. Subí la credencial del paciente (frente, dorso o ambas caras).",
-  dni_distinto: "La credencial es de otra persona: el DNI no coincide con el del legajo.",
   no_legible: "No pudimos leer datos de la credencial. Probá con una foto más nítida o subí también el dorso.",
   sin_ia: "La verificación con IA no está disponible ahora. Cargá los datos a mano.",
   fallo: "No pudimos analizar la credencial. Probá de nuevo.",
@@ -37,11 +37,10 @@ async function keep(c: Common, kind: LegajoDocKind, file: File): Promise<string 
 }
 
 /** Credencial REPROCANN: se analiza con IA, se rechaza lo que no es una credencial del paciente y se completan los datos del legajo. */
-export function CredencialUpload(c: Common & { expected: () => { nombre: string; apellido: string; dni: string }; onDatos: (d: CredentialData) => void }) {
+export function CredencialUpload(c: Common & { expected: () => { nombre: string; apellido: string; dni: string }; onDatos: (d: CredentialData, observado: Observed) => void }) {
   const router = useRouter();
   const up = useUploadItems();
   const [busy, start] = useTransition();
-  const [avisos, setAvisos] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const hasQueued = Boolean(c.queued.credencial || c.queued.credencial_dorso);
@@ -50,7 +49,6 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
   function pick(picked: File[]) {
     if (picked.length === 0) return;
     setError(null);
-    setAvisos([]);
     setLoaded([]);
     if (picked.some((f) => !matchesAccept(f, ACCEPT))) return setError("Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP.");
     const ids = picked.map((f) => up.add(f, { progress: 15, message: "Analizando la credencial con IA…" }));
@@ -69,8 +67,7 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
         ids.forEach((id) => up.patch(id, { progress: 50 }));
         const res = await analizarCredencial(fd);
         if (!res.ok) return fail(res.detalle ?? ERRORS[res.error] ?? ERRORS.fallo);
-        c.onDatos(res.datos);
-        setAvisos(res.avisos);
+        c.onDatos(res.datos, res.observado);
         setLoaded(Object.keys(res.datos).map((k) => LABELS[k] ?? k));
         const kinds: LegajoDocKind[] = ["credencial", "credencial_dorso"];
         for (const [i, f] of picked.entries()) {
@@ -96,7 +93,7 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
               <li key={k} className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
                 <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{f.name} <span className="text-xs text-neutral-500">· {formatBytes(f.size)}</span></span>
-                <button type="button" onClick={() => { c.onQueue("credencial", null); c.onQueue("credencial_dorso", null); setLoaded([]); setAvisos([]); }} aria-label={`Quitar ${f.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
+                <button type="button" onClick={() => { c.onQueue("credencial", null); c.onQueue("credencial_dorso", null); setLoaded([]); }} aria-label={`Quitar ${f.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
               </li>
             ) : null;
           })}
@@ -118,15 +115,14 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
       )}
       {hasSaved && !hasQueued ? <p className="text-xs text-neutral-500">La credencial ya está en los documentos de este socio. Subir otra solo vuelve a leer los datos.</p> : null}
       {loaded.length > 0 ? (
-        <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Credencial verificada. Se completó: {loaded.join(", ")}. Revisá los datos antes de seguir.</p>
+        <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Credencial leída. Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p>
       ) : null}
-      {avisos.map((a) => <p key={a} role="status" className="text-sm text-amber-700">{a}</p>)}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
     </div>
   );
 }
 
-export type DocAnalysis = { error?: string; avisos?: string[]; loaded?: string[] };
+export type DocAnalysis = { error?: string; loaded?: string[] };
 
 /** Un documento suelto del legajo (p. ej. el consentimiento firmado), con arrastrar y soltar y, si se pasa `analyze`, lectura con IA. */
 export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoDocKind; label: string; analyze?: (file: File) => Promise<DocAnalysis> }) {
@@ -134,7 +130,6 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
   const up = useUploadItems();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [avisos, setAvisos] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<string[]>([]);
   const queued = c.queued[kind];
   const saved = c.files.find((f) => f.kind === kind);
@@ -143,7 +138,6 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
     const file = picked[0];
     if (!file) return;
     setError(null);
-    setAvisos([]);
     setLoaded([]);
     if (!matchesAccept(file, ACCEPT)) return setError("Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP.");
     if (!analyze && !c.memberId) return c.onQueue(kind, file);
@@ -155,7 +149,6 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
           up.patch(id, { status: "error", errorMessage: r.error });
           return setError(r.error);
         }
-        setAvisos(r.avisos ?? []);
         setLoaded(r.loaded ?? []);
         up.patch(id, { progress: 70 });
       }
@@ -178,13 +171,12 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
         <div className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
           <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{shown.name}</span>
-          {queued ? <button type="button" onClick={() => { c.onQueue(kind, null); setLoaded([]); setAvisos([]); }} aria-label={`Quitar ${queued.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button> : null}
+          {queued ? <button type="button" onClick={() => { c.onQueue(kind, null); setLoaded([]); }} aria-label={`Quitar ${queued.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button> : null}
         </div>
       ) : (
         <FileUploadCard compact maxFiles={1} ariaLabel={`Adjuntar ${label}`} dropLabel={`Subí el ${label}.`} hint={analyze ? "PDF, JPG, PNG o WebP. Se lee con IA y se completa la información clínica." : "PDF, JPG, PNG o WebP. Si pesa más de 10 MB se comprime solo."} accept={ACCEPT} disabled={busy} files={up.items} onFilesChange={pick} onFileRemove={up.remove} />
       )}
-      {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Documento verificado. Se completó: {loaded.join(", ")}. Revisá los datos antes de seguir.</p> : null}
-      {avisos.map((a) => <p key={a} role="status" className="text-sm text-amber-700">{a}</p>)}
+      {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Documento leído. Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p> : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
     </div>
   );
