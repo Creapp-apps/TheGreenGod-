@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Sparkles, X } from "lucide-react";
 import { analizarCredencial } from "@/app/admin/socios/credential-actions";
 import { analizarDni } from "@/app/admin/socios/dni-actions";
+import { cropPortrait } from "@/lib/files/crop-portrait";
 import type { DniData } from "@/lib/socios/dni-check";
 import type { CredentialData } from "@/lib/socios/credential-check";
 import type { DocObservation, Observed } from "@/lib/socios/cross-check";
@@ -56,7 +57,7 @@ function MultiDocUpload({
   busyMessage: string;
   doneText: string;
   /** Recibe los archivos (ya achicados) y devuelve el error a mostrar, o lo que se completó. Rechazar = no se guarda nada. */
-  run: (fd: FormData) => Promise<{ error?: string; loaded?: string[] }>;
+  run: (fd: FormData, picked: File[]) => Promise<{ error?: string; loaded?: string[] }>;
 }) {
   const router = useRouter();
   const up = useUploadItems();
@@ -81,7 +82,7 @@ function MultiDocUpload({
         const fd = new FormData();
         for (const f of picked) fd.append("file", (await compressForUpload(f, ANALYSIS_MAX)).file);
         ids.forEach((id) => up.patch(id, { progress: 50 }));
-        const res = await run(fd);
+        const res = await run(fd, picked);
         if (res.error) return fail(res.error);
         setLoaded(res.loaded ?? []);
         for (const [i, f] of picked.entries()) {
@@ -155,24 +156,54 @@ const DNI_ERRORS: Record<string, string> = {
 };
 const DNI_LABELS: Record<string, string> = { dni: "DNI", nacimiento: "fecha de nacimiento", sexo: "sexo", nacionalidad: "nacionalidad" };
 
+/** Vista previa de la foto de legajo recortada del DNI. */
+function FotoLegajo({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return (
+    <div className="flex items-center gap-3 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
+      {/* eslint-disable-next-line @next/next/no-img-element -- vista previa de un archivo local (blob) */}
+      <img src={url} alt="Foto del legajo" className="size-14 rounded-md object-cover" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">Foto del legajo</p>
+        <p className="text-xs text-neutral-500">Recortada del DNI. Si no se ve bien, pedile otra foto al paciente y subila en Documentos.</p>
+      </div>
+      <button type="button" onClick={onRemove} aria-label="Quitar la foto del legajo" className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
+    </div>
+  );
+}
+
 /** DNI del paciente (fotos de celular): lectura sensible; ante cualquier duda avisa en el panel de verificación. */
 export function DniUpload({ onResult, ...c }: Common & { onResult: (d: DniData, o: DocObservation) => void }) {
+  const foto = c.queued.foto_legajo;
   return (
-    <MultiDocUpload
-      {...c}
-      kinds={["dni_frente", "dni_dorso"]}
-      ariaLabel="Adjuntar el DNI del paciente"
-      dropLabel="Subí las fotos del DNI del paciente."
-      hint="Frente y dorso, o una foto con los dos lados. Fotos del celular sirven: con buena luz, sin reflejos y con toda la tarjeta a la vista."
-      busyMessage="Leyendo el DNI con IA…"
-      doneText="DNI leído."
-      run={async (fd) => {
-        const res = await analizarDni(fd);
-        if (!res.ok) return { error: ("detalle" in res && res.detalle) || DNI_ERRORS[res.error] || DNI_ERRORS.fallo };
-        onResult(res.datos, { datos: res.observado, alertas: res.alertas });
-        return { loaded: Object.keys(res.datos).map((k) => DNI_LABELS[k] ?? k) };
-      }}
-    />
+    <div className="space-y-2">
+      <MultiDocUpload
+        {...c}
+        kinds={["dni_frente", "dni_dorso"]}
+        ariaLabel="Adjuntar el DNI del paciente"
+        dropLabel="Subí las fotos del DNI del paciente."
+        hint="Frente y dorso, o una foto con los dos lados. Fotos del celular sirven: con buena luz, sin reflejos y con toda la tarjeta a la vista."
+        busyMessage="Leyendo el DNI con IA…"
+        doneText="DNI leído."
+        run={async (fd, picked) => {
+          const res = await analizarDni(fd);
+          if (!res.ok) return { error: ("detalle" in res && res.detalle) || DNI_ERRORS[res.error] || DNI_ERRORS.fallo };
+          onResult(res.datos, { datos: res.observado, alertas: res.alertas });
+          // El retrato se recorta del DNI y queda como foto del legajo. Si falla, no importa: se sube a mano en Documentos.
+          if (res.foto && picked[res.foto.archivo] && !c.files.some((f) => f.kind === "foto_legajo")) {
+            try {
+              const crop = await cropPortrait(picked[res.foto.archivo], res.foto.caja, res.foto.rotacion);
+              await keep(c, "foto_legajo", crop);
+            } catch {
+              /* sin foto de legajo automática */
+            }
+          }
+          return { loaded: Object.keys(res.datos).map((k) => DNI_LABELS[k] ?? k) };
+        }}
+      />
+      {foto ? <FotoLegajo file={foto} onRemove={() => c.onQueue("foto_legajo", null)} /> : null}
+    </div>
   );
 }
 

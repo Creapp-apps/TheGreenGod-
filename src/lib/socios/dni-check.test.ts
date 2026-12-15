@@ -63,4 +63,18 @@ describe("DNI: lectura sensible", () => {
   it("falla del modelo: no acepta", async () => {
     expect(await checkDniFiles([{ bytes: new Uint8Array(1), mime: "image/jpeg" }], { extract: async () => { throw new Error("x"); } })).toEqual({ ok: false, error: "fallo" });
   });
+  it("lo confirmado por la zona de lectura no alarma aunque la foto sea regular o la IA dude de campos sin uso", () => {
+    const r = decideDni([{ ...frente, calidad: "regular", camposDudosos: ["fechaEmision", "nacionalidad", "numeroDocumento", "apellido"] }, dorso], T);
+    expect(r).toMatchObject({ ok: true, alertas: [] });
+  });
+  it("campos sin uso nunca alarman", () => {
+    const r = decideDni([{ ...frente, camposDudosos: ["fechaEmision", "nacionalidad"] }], T);
+    expect(r.ok && r.alertas).toEqual([]);
+  });
+  it("ubica el retrato para recortarlo", () => {
+    const r = decideDni([{ ...frente, fotoCaja: [200, 100, 600, 400], fotoRotacion: 90 }], T);
+    expect(r.ok && r.foto).toEqual({ archivo: 0, caja: [200, 100, 600, 400], rotacion: 90 });
+    const bad = decideDni([{ ...frente, fotoCaja: [0, 0, 10, 10] }], T);
+    expect(bad.ok && bad.foto).toBeUndefined();
+  });
 });

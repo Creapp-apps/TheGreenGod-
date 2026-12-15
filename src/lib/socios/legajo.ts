@@ -83,6 +83,7 @@ export const LEGAJO_DOCS = [
   { kind: "credencial", label: "Credencial REPROCANN (frente)" },
   { kind: "credencial_dorso", label: "Credencial REPROCANN (dorso)" },
   { kind: "consent_reprocann", label: "Consentimiento REPROCANN firmado" },
+  { kind: "foto_legajo", label: "Foto del legajo (recortada del DNI)" },
   { kind: "consent_ley25326", label: "Consentimiento Ley 25.326 (datos personales)" },
 ] as const;
 export type LegajoDocKind = (typeof LEGAJO_DOCS)[number]["kind"];
