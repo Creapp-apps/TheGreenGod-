@@ -135,7 +135,7 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   ],
   [
     "costo",
-    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar|(\w+ )?(va|van|iria|irian) a (salir|costar|cobrar))|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
+    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|costab\w*|costar\w*|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar|(\w+ )?(va|van|iria|irian) a (salir|costar|cobrar))|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
   ],
   [
     "tiempo",
@@ -171,6 +171,21 @@ export function matchTopic(text: string): TopicId | null {
   const norm = normalize(text).replace(/(.)\1{2,}/g, "$1");
   if (!norm) return null;
   return TOPIC_PATTERNS.find(([, re]) => re.test(norm))?.[0] ?? null;
+}
+
+/**
+ * Todos los temas que toca un mensaje con varias consultas («cómo asociarme y cuánto costaba»), en el orden en que se preguntan.
+ * Se mira cada tramo por separado (cortado en «y», comas, puntos y «?»): un tema por tramo, sin repetir. «Información sobre»
+ * es relleno y no cuenta como tema. Un mensaje de una sola consulta devuelve a lo sumo un tema.
+ */
+export function matchTopics(text: string): TopicId[] {
+  const out: TopicId[] = [];
+  for (const part of text.split(/[.,;?!¿¡\n]+|\s+y\s+|\s+ademas\s+|\s+tambien\s+/i)) {
+    const clean = normalize(part).replace(/\b(quer\w+ |quisiera |necesito |me gustaria )?(saber |tener )?info(rmacion)?( (sobre|acerca de|de|del))?\b/gi, " ");
+    const t = matchTopic(clean) ?? matchTopic(part);
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
 }
 
 /** Arranque de una pregunta o pedido (sobre texto normalizado): distingue «Quiero saber precios» de un dato. */
