@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, RotateCw, Sparkles, X } from "lucide-react";
 import { analizarCredencial } from "@/app/admin/socios/credential-actions";
 import { analizarDni } from "@/app/admin/socios/dni-actions";
 import { cropPortrait, rotateImageFile } from "@/lib/files/crop-portrait";
-import { PreviewButton, useDocPreview, type PreviewItem } from "@/components/admin/ui/doc-preview";
+import { PreviewButton, useDocPreview, useObjectUrl, type PreviewItem } from "@/components/admin/ui/doc-preview";
 import { getMemberFileUrl } from "@/app/admin/socios/extras-actions";
 import type { DniData } from "@/lib/socios/dni-check";
 import type { CredentialData } from "@/lib/socios/credential-check";
@@ -165,12 +165,11 @@ const DNI_LABELS: Record<string, string> = { dni: "DNI", nacimiento: "fecha de n
 /** Vista previa de la foto de legajo recortada del DNI. */
 function FotoLegajo({ file, onRemove, onReplace }: { file: File; onRemove: () => void; onReplace: (f: File) => void }) {
   const preview = useDocPreview();
-  const url = useMemo(() => URL.createObjectURL(file), [file]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const url = useObjectUrl(file);
   return (
     <div className="flex items-center gap-3 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
       {/* eslint-disable-next-line @next/next/no-img-element -- vista previa de un archivo local (blob) */}
-      <img src={url} alt="Foto del legajo" className="size-14 rounded-md object-cover" />
+      {url ? <img src={url} alt="Foto del legajo" className="size-14 rounded-md object-cover" /> : <div className="size-14 rounded-md bg-neutral-200" />}
       <div className="min-w-0 flex-1">
         <p className="font-medium">Foto del legajo</p>
         <p className="text-xs text-neutral-500">Recortada del DNI. Si no se ve bien, pedile otra foto al paciente y subila en Documentos.</p>

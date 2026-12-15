@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Eye, Loader2, RotateCcw, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 
@@ -12,6 +12,25 @@ export type PreviewItem = {
   /** Documento ya guardado: pide la URL firmada al abrirlo. */
   load?: () => Promise<string | null>;
 };
+
+/**
+ * URL local de un archivo. Se crea y se libera dentro del mismo efecto: con useMemo + cleanup, el modo estricto de React
+ * liberaba la URL antes de usarla y la imagen salía rota.
+ */
+export function useObjectUrl(file?: File | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza un recurso del navegador (URL de objeto)
+      setUrl(null);
+      return;
+    }
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return url;
+}
 
 const isPdf = (i: PreviewItem) => i.mime === "application/pdf" || i.name.toLowerCase().endsWith(".pdf");
 
@@ -25,8 +44,7 @@ export function DocPreview({ items, start = 0, onClose }: { items: PreviewItem[]
   const [zoom, setZoom] = useState(1);
   const [remote, setRemote] = useState<Record<number, string | null>>({});
   const item = items[index];
-  const local = useMemo(() => (item?.file ? URL.createObjectURL(item.file) : null), [item]);
-  useEffect(() => () => void (local && URL.revokeObjectURL(local)), [local]);
+  const local = useObjectUrl(item?.file);
   useEffect(() => {
     if (!item?.load || item.file || remote[index] !== undefined) return;
     let alive = true;
