@@ -24,6 +24,7 @@ const FIELD = 64;
 const RADIUS = 16;
 const RING_RADII = [300, 372, 452, 542, 644, 758, 884, 1000];
 const EASE = [0.22, 1, 0.36, 1] as const;
+const HEAD_MASK = "radial-gradient(ellipse 33.6% 40.7% at 50% 54.7%, #000 97%, transparent 100%)";
 const LIME = "var(--color-pub-lime)";
 const NIGHT = "var(--color-pub-night)";
 const mix = (c: string, p: number) => `color-mix(in oklab, ${c} ${p}%, transparent)`;
@@ -77,6 +78,7 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const router = useRouter();
   const brand = useBrandIdentity();
   const logo = brand.markUrl ?? brand.wordmarkUrl;
+  const headOnly = !!brand.markUrl && /green\s*god/i.test(brand.name);
   // `useReducedMotion` vale null en el servidor: se lee recién al montar para que el HTML coincida al hidratar.
   const prefersReduced = useReducedMotion() ?? false;
   const [mounted, setMounted] = useState(false);
@@ -200,16 +202,27 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
         onSubmit={(e) => { e.preventDefault(); if (split) void submitCode(code); else void submitDni(); }}
         className="relative z-10 mx-auto w-full max-w-sm rounded-[28px] border border-pub-on-night/15 bg-pub-night-2/55 p-7 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_18%,transparent),0_40px_90px_-30px_rgb(0_0_0/.7)] backdrop-blur-2xl backdrop-saturate-150 max-[380px]:p-5"
       >
-        {/* Logo de la ONG (isotipo o logo horizontal); sin logo cargado, su nombre. Nunca un gráfico genérico. */}
+        {/* Logo de la ONG; sin logo cargado, su nombre. Nunca un gráfico genérico. */}
         <motion.div
-          className="mx-auto mb-4 flex h-24 items-center justify-center"
+          className="mx-auto mb-4 flex h-36 items-center justify-center"
           initial={reduced ? false : { opacity: 0, y: 12, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: EASE }}
         >
-          {logo ? (
+          {logo && headOnly ? (
+            // El isotipo de The Green God trae el texto en arco arriba: se muestra solo la cabeza (máscara elíptica sobre el PNG de 512×393).
+            <div className="relative h-36 w-40" style={{ filter: `drop-shadow(0 8px 26px ${mix(LIME, 38)})` }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={logo}
+                alt={brand.name}
+                className="absolute max-w-none"
+                style={{ width: 246, left: -41, top: -26, maskImage: HEAD_MASK, WebkitMaskImage: HEAD_MASK }}
+              />
+            </div>
+          ) : logo ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={logo} alt={brand.name} className="max-h-24 w-auto max-w-[14rem] object-contain" style={{ filter: `drop-shadow(0 8px 24px ${mix(LIME, 35)})` }} />
+            <img src={logo} alt={brand.name} className="max-h-32 w-auto max-w-[14rem] object-contain" style={{ filter: `drop-shadow(0 8px 24px ${mix(LIME, 35)})` }} />
           ) : (
             <span className="line-clamp-2 max-w-[14rem] text-center font-pub-serif text-2xl font-semibold leading-tight">{brand.name}</span>
           )}
