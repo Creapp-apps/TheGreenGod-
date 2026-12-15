@@ -1,7 +1,7 @@
 "use client";
 
-import { forwardRef, useCallback, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { forwardRef, useCallback, useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { AlertCircle, CheckCircle2, File as FileIcon, Trash2, UploadCloud, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
@@ -35,6 +35,110 @@ const DEFAULT_LABELS: FileUploadCardLabels = {
   error: "Error",
   remove: (name) => `Quitar ${name}`,
 };
+
+const UPLOAD_PHRASES = ["Subiendo…", "Verificando el archivo…", "Guardando de forma segura…", "Casi listo…"];
+
+/** Avance suave: sigue al real, sigue avanzando despacio mientras el servidor trabaja (hasta 92 %) y, al completarse, llena la barra sin saltos. */
+function useSmoothProgress(status: UploadStatus, target: number): number {
+  const [shown, setShown] = useState(() => (status === "completed" ? 100 : target));
+  useEffect(() => {
+    if (status === "error") return;
+    const id = setInterval(() => {
+      setShown((v) => {
+        if (status === "completed") return v >= 100 ? 100 : Math.min(100, v + Math.max((100 - v) * 0.14, 0.8));
+        const creep = (92 - v) * 0.012;
+        const chase = target > v ? (target - v) * 0.14 : 0;
+        return Math.min(92, v + Math.max(creep, chase));
+      });
+    }, 100);
+    return () => clearInterval(id);
+  }, [status, target]);
+  return shown;
+}
+
+function UploadRow({ f, dk, reduce, variants, labels: L, onRemove }: { f: UploadedFile; dk: boolean; reduce: boolean; variants: Variants; labels: FileUploadCardLabels; onRemove: () => void }) {
+  const shown = useSmoothProgress(f.status, f.progress);
+  // La barra queda un instante al 100 % antes de plegarse: el cierre no es un corte.
+  const [barGone, setBarGone] = useState(f.status === "completed");
+  const full = f.status === "completed" && shown >= 100;
+  useEffect(() => {
+    if (!full) return;
+    const t = setTimeout(() => setBarGone(true), reduce ? 0 : 450);
+    return () => clearTimeout(t);
+  }, [full, reduce]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (f.status !== "uploading") return;
+    const id = setInterval(() => setTick((n) => n + 1), 2200);
+    return () => clearInterval(id);
+  }, [f.status]);
+  const phase: "uploading" | "finishing" | "completed" | "error" = f.status === "error" ? "error" : f.status === "uploading" ? "uploading" : barGone || reduce ? "completed" : "finishing";
+  const showBar = f.status === "uploading" || (f.status === "completed" && !barGone && !reduce);
+  const text = f.message ?? UPLOAD_PHRASES[tick % UPLOAD_PHRASES.length] ?? L.uploading;
+  return (
+            <motion.li
+              layout={!reduce}
+              variants={variants}
+              initial="hidden"
+              animate="visible"
+              exit="hidden"
+              transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
+              data-status={f.status}
+              className={cn("min-w-0 rounded-lg border p-2.5", dk ? "border-pub-line-dark bg-pub-night" : "border-neutral-200 bg-white")}
+            >
+              <div className="flex items-center gap-3">
+                <span className={cn("flex size-9 shrink-0 flex-col items-center justify-center rounded-md text-[10px] font-bold leading-none", dk ? "bg-pub-lime/15 text-pub-lime" : "bg-neutral-100 text-neutral-600")} aria-hidden>
+                  <FileIcon className="mb-0.5 size-3 opacity-60" />
+                  {typeBadge(f.file)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className={cn("truncate text-sm font-medium", dk ? "text-pub-on-night" : "text-neutral-900")}>{f.file.name}</p>
+                  <p className={cn("flex items-center gap-1 text-xs", f.status === "error" ? (dk ? "text-red-300" : "text-red-700") : f.status === "completed" ? (dk ? "text-pub-lime" : "text-emerald-700") : dk ? "text-pub-on-night-dim" : "text-neutral-500")}>
+                    {phase === "completed" && (
+                      <motion.span initial={reduce ? false : { scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 380, damping: 18 }} className="inline-flex">
+                        <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                      </motion.span>
+                    )}
+                    {f.status === "error" && <AlertCircle className="size-3.5 shrink-0" aria-hidden />}
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={phase + (phase === "uploading" ? text : "")}
+                        initial={reduce ? false : { opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                        transition={{ duration: 0.2 }}
+                        className="truncate"
+                      >
+                        {phase === "uploading"
+                          ? `${text} · ${formatFileSize((f.file.size * shown) / 100)} de ${formatFileSize(f.file.size)}`
+                          : phase === "finishing"
+                            ? `Finalizando · ${formatFileSize(f.file.size)}`
+                            : phase === "completed"
+                              ? `${L.completed} · ${formatFileSize(f.file.size)}`
+                              : (f.errorMessage ?? L.error)}
+                      </motion.span>
+                    </AnimatePresence>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRemove}
+                  aria-label={L.remove(f.file.name)}
+                  className={cn("rounded-md p-1.5 focus-visible:outline-2 focus-visible:outline-offset-1", dk ? "text-pub-on-night-dim hover:bg-red-500/15 hover:text-red-300 focus-visible:outline-pub-lime" : "text-neutral-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-emerald-600")}
+                >
+                  {f.status === "uploading" ? <X className="size-4" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
+                </button>
+              </div>
+              <AnimatePresence initial={false}>
+                {showBar && (
+                  <motion.div key="bar" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: reduce ? 0 : 0.35, ease: "easeOut" }} className="overflow-hidden">
+                    <Progress value={shown} label={f.file.name} className="mt-2" smooth tone={dk ? "dark" : "light"} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.li>
+  );
+}
 
 export interface FileUploadCardProps {
   files: UploadedFile[];
@@ -252,47 +356,7 @@ export const FileUploadCard = forwardRef<HTMLDivElement, FileUploadCardProps>(fu
       <ul className={cn("min-w-0 space-y-2", files.length > 0 && "mt-3")}>
         <AnimatePresence initial={false}>
           {files.map((f) => (
-            <motion.li
-              key={f.id}
-              layout={!reduce}
-              variants={item}
-              initial="hidden"
-              animate="visible"
-              exit="hidden"
-              transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
-              data-status={f.status}
-              className={cn("min-w-0 rounded-lg border p-2.5", dk ? "border-pub-line-dark bg-pub-night" : "border-neutral-200 bg-white")}
-            >
-              <div className="flex items-center gap-3">
-                <span className={cn("flex size-9 shrink-0 flex-col items-center justify-center rounded-md text-[10px] font-bold leading-none", dk ? "bg-pub-lime/15 text-pub-lime" : "bg-neutral-100 text-neutral-600")} aria-hidden>
-                  <FileIcon className="mb-0.5 size-3 opacity-60" />
-                  {typeBadge(f.file)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className={cn("truncate text-sm font-medium", dk ? "text-pub-on-night" : "text-neutral-900")}>{f.file.name}</p>
-                  <p className={cn("flex items-center gap-1 text-xs", f.status === "error" ? (dk ? "text-red-300" : "text-red-700") : f.status === "completed" ? (dk ? "text-pub-lime" : "text-emerald-700") : dk ? "text-pub-on-night-dim" : "text-neutral-500")}>
-                    {f.status === "completed" && <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />}
-                    {f.status === "error" && <AlertCircle className="size-3.5 shrink-0" aria-hidden />}
-                    <span className="truncate">
-                      {f.status === "uploading"
-                        ? `${f.message ?? L.uploading} · ${formatFileSize((f.file.size * f.progress) / 100)} de ${formatFileSize(f.file.size)}`
-                        : f.status === "completed"
-                          ? `${L.completed} · ${formatFileSize(f.file.size)}`
-                          : (f.errorMessage ?? L.error)}
-                    </span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onFileRemove(f.id)}
-                  aria-label={L.remove(f.file.name)}
-                  className={cn("rounded-md p-1.5 focus-visible:outline-2 focus-visible:outline-offset-1", dk ? "text-pub-on-night-dim hover:bg-red-500/15 hover:text-red-300 focus-visible:outline-pub-lime" : "text-neutral-500 hover:bg-red-50 hover:text-red-600 focus-visible:outline-emerald-600")}
-                >
-                  {f.status === "uploading" ? <X className="size-4" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
-                </button>
-              </div>
-              {f.status === "uploading" && <Progress value={f.progress} label={f.file.name} className="mt-2" />}
-            </motion.li>
+            <UploadRow key={f.id} f={f} dk={dk} reduce={!!reduce} variants={item} labels={L} onRemove={() => onFileRemove(f.id)} />
           ))}
         </AnimatePresence>
       </ul>

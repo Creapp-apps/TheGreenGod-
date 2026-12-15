@@ -263,9 +263,26 @@ function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: 
  * Paso previo a la firma: la persona sube sus documentos (consentimiento, DNI y credencial REPROCANN, frente y dorso).
  * Los archivos se suben de a uno (el servidor anota cada uno en el borrador) y quedan guardados aunque cierre la página.
  */
-export function DocumentosStep({ token, code, initial, cultivo = null, onDone }: { token: string; code?: string; initial: Partial<Record<DocKind, { name: string }>>; cultivo?: { address: string | null; confirmedAt: string | null } | null; onDone: () => void }) {
+export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string } } | { ok: false; error: string };
+
+export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, kinds, upload, confirmCultivo: confirmCultivoFn, onUploaded }: {
+  token?: string;
+  code?: string;
+  initial: Partial<Record<DocKind, { name: string }>>;
+  cultivo?: { address: string | null; confirmedAt: string | null } | null;
+  onDone: () => void;
+  /** Qué documentos se piden (por defecto los cinco). */
+  kinds?: DocKind[];
+  /** Cómo se sube cada archivo. Por defecto, al borrador del enlace de firma (`token`). */
+  upload?: (kind: DocKind, form: FormData) => Promise<DocUploadResult>;
+  /** Cómo se confirma el cambio de cultivo. Por defecto, en el borrador del enlace. */
+  confirmCultivo?: () => Promise<{ ok: boolean }>;
+  /** Aviso al subir bien un archivo (el formulario web guarda la referencia hasta firmar). */
+  onUploaded?: (kind: DocKind, doc: { file: string; name: string } | undefined) => void;
+}) {
+  const SLOTS = kinds ? DOC_SLOTS.filter((s) => kinds.includes(s.kind)) : DOC_SLOTS;
   const reduce = useReducedMotion();
-  const [slots, setSlots] = useState<Record<DocKind, Slot>>(() => Object.fromEntries(DOC_SLOTS.map((s) => [s.kind, initial[s.kind] ? { status: "done", progress: 100, name: initial[s.kind]!.name } : EMPTY])) as Record<DocKind, Slot>);
+  const [slots, setSlots] = useState<Record<DocKind, Slot>>(() => Object.fromEntries(SLOTS.map((s) => [s.kind, initial[s.kind] ? { status: "done", progress: 100, name: initial[s.kind]!.name } : EMPTY])) as Record<DocKind, Slot>);
   const [notice, setNotice] = useState(false);
   // Paso previo obligatorio (si la ONG cargó su dirección de cultivo): hasta confirmarlo, las credenciales quedan bloqueadas.
   const cultivoAddress = cultivo?.address ?? null;
@@ -276,7 +293,7 @@ export function DocumentosStep({ token, code, initial, cultivo = null, onDone }:
     setCultivoBusy(true);
     setCultivoError(false);
     try {
-      const r = await confirmCultivoByToken(token, code);
+      const r = await (confirmCultivoFn ? confirmCultivoFn() : confirmCultivoByToken(token, code));
       if (r.ok) setCultivoOk(true);
       else setCultivoError(true);
     } catch {
@@ -291,9 +308,9 @@ export function DocumentosStep({ token, code, initial, cultivo = null, onDone }:
   useEffect(() => () => Object.values(previews.current).forEach((u) => u && URL.revokeObjectURL(u)), []);
 
   const patch = useCallback((kind: DocKind, p: Partial<Slot>) => setSlots((s) => ({ ...s, [kind]: { ...s[kind], ...p } })), []);
-  const doneCount = DOC_SLOTS.filter((s) => slots[s.kind].status === "done").length + (cultivoAddress && cultivoOk ? 1 : 0);
-  const total = DOC_SLOTS.length + (cultivoAddress ? 1 : 0);
-  const anyBusy = DOC_SLOTS.some((s) => slots[s.kind].status === "busy" || slots[s.kind].status === "queued");
+  const doneCount = SLOTS.filter((s) => slots[s.kind].status === "done").length + (cultivoAddress && cultivoOk ? 1 : 0);
+  const total = SLOTS.length + (cultivoAddress ? 1 : 0);
+  const anyBusy = SLOTS.some((s) => slots[s.kind].status === "busy" || slots[s.kind].status === "queued");
 
   const run = useCallback(
     async (kind: DocKind, f: File) => {
@@ -313,13 +330,14 @@ export function DocumentosStep({ token, code, initial, cultivo = null, onDone }:
       try {
         const fd = new FormData();
         fd.set("file", toSend);
-        const r = await uploadDocByToken(token, kind, fd, code);
+        const r: DocUploadResult = upload ? await upload(kind, fd) : await uploadDocByToken(token, kind, fd, code);
         if (r.ok) {
           const old = previews.current[kind];
           if (old) URL.revokeObjectURL(old);
           const preview = f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined;
           previews.current[kind] = preview;
           patch(kind, { status: "done", progress: 100, name: r.name || f.name, preview, message: undefined });
+          onUploaded?.(kind, r.doc);
         } else patch(kind, { status: "error", error: ERRORS[r.error] ?? "No pudimos subir el documento. Probá de nuevo." });
       } catch {
         patch(kind, { status: "error", error: "No pudimos subir el documento. Probá de nuevo." });
@@ -327,7 +345,7 @@ export function DocumentosStep({ token, code, initial, cultivo = null, onDone }:
         clearInterval(tick);
       }
     },
-    [token, code, patch],
+    [token, code, patch, upload, onUploaded],
   );
 
   const pick = useCallback(
@@ -360,7 +378,7 @@ export function DocumentosStep({ token, code, initial, cultivo = null, onDone }:
       )}
 
       <ul className="mt-4 grid gap-3">
-        {DOC_SLOTS.map((s, i) => (
+        {SLOTS.map((s, i) => (
           <SlotCard key={s.kind} index={i} kind={s.kind} slot={slots[s.kind]} locked={gated && isCredencialKind(s.kind) && slots[s.kind].status !== "done"} onPick={(f) => pick(s.kind, f)} />
         ))}
       </ul>
