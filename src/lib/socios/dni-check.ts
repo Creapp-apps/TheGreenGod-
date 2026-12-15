@@ -182,14 +182,18 @@ export function decideDni(xs: Extracted[], today = new Date().toISOString().slic
 
   // fechas, sexo y nombre: impreso vs zona de lectura
   if (nac && mrz.nacimiento && nac !== mrz.nacimiento) out.push(alerta("nac", `La fecha de nacimiento no coincide dentro del DNI: ${nac} (impresa) y ${mrz.nacimiento} (zona de lectura).`, "alerta"));
-  if (ven && mrz.vencimiento && ven !== mrz.vencimiento) out.push(alerta("ven", `El vencimiento no coincide dentro del DNI: ${ven} (impreso) y ${mrz.vencimiento} (zona de lectura).`, "alerta"));
+  // El vencimiento de la zona de lectura trae dígito de control: si pasa, es el dato confiable y una lectura impresa distinta
+  // es un error de la foto (p. ej. 2040 leído como 2026), no una incongruencia del DNI. Solo se avisa si el control no pasa.
+  const venSeguro = mrz.vencimientoOk === true ? mrz.vencimiento : undefined;
+  if (ven && mrz.vencimiento && !venSeguro && ven !== mrz.vencimiento) out.push(alerta("ven", `El vencimiento no coincide dentro del DNI: ${ven} (impreso) y ${mrz.vencimiento} (zona de lectura).`, "alerta"));
   if (sexo && mrz.sexo && sexo !== mrz.sexo) out.push(alerta("sexo", `El sexo no coincide dentro del DNI: ${sexo} (impreso) y ${mrz.sexo} (zona de lectura).`, "alerta"));
   if (ap && mrz.apellido && !sameWords(ap, mrz.apellido)) out.push(alerta("apellido", `El apellido no coincide dentro del DNI: ${ap} (impreso) y ${mrz.apellido} (zona de lectura).`, "alerta"));
   if (no && mrz.nombres && !sameWords(no, mrz.nombres)) out.push(alerta("nombres", `El nombre no coincide dentro del DNI: ${no} (impreso) y ${mrz.nombres} (zona de lectura).`, "alerta"));
   // DNI digital (captura de Mi Argentina): el nombre completo del encabezado de la pantalla tiene que ser el mismo de la tarjeta.
   const enc = pick("nombreEncabezado");
   if (enc && (ap || no) && !sameWords(enc, [no, ap].filter(Boolean).join(" "))) out.push(alerta("encabezado", `El nombre del encabezado de la pantalla no coincide con el de la tarjeta: ${enc} y ${[no, ap].filter(Boolean).join(" ")}.`, "alerta"));
-  if (ven && ven < today) out.push(alerta("vencido", "El DNI figura vencido.", "duda", ven));
+  const venFinal = venSeguro ?? ven;
+  if (venFinal && venFinal < today) out.push(alerta("vencido", "El DNI figura vencido.", "duda", venFinal));
   if (nac && nac > today) out.push(alerta("nac-futura", "La fecha de nacimiento leída es futura.", "alerta", nac));
 
   // lo que se le entrega al cruce: el dato impreso; si no se leyó, el de la zona de lectura
