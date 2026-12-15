@@ -9,7 +9,6 @@ export const LEGAJO_KEYS = [
   "numero", "sexo", "nacionalidad",
   "calle", "altura", "piso", "depto", "barrio", "localidad", "cp", "cultivo_domicilio",
   "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "medico", "matricula",
-  "consent_prof_fecha", "consent_prof_hora", "consent_pac_fecha", "consent_pac_hora",
   "resumen", "diagnostico", "sintomas", "tratamiento", "justificacion", "producto",
   "verificacion",
 ] as const;
@@ -31,9 +30,7 @@ const MODALIDAD_LABEL: Record<string, string> = { autocultivo: "Autocultivo", cu
 const SEXO_LABEL: Record<string, string> = { F: "Femenino", M: "Masculino", X: "No binario / X" };
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
-const DATE_KEYS: LegajoKey[] = ["emision", "vencimiento", "consent_prof_fecha", "consent_pac_fecha"];
-const TIME_KEYS: LegajoKey[] = ["consent_prof_hora", "consent_pac_hora"];
+const DATE_KEYS: LegajoKey[] = ["emision", "vencimiento"];
 
 /** Lee el jsonb sin confiar en su forma: solo claves conocidas, texto limpio, fechas y horas válidas. Lo vacío se descarta. */
 export function parseLegajo(v: unknown): Legajo {
@@ -46,7 +43,6 @@ export function parseLegajo(v: unknown): Legajo {
     const t = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, LEGAJO_MAX_CHARS);
     if (!t) continue;
     if (DATE_KEYS.includes(k) && !ISO.test(t)) continue;
-    if (TIME_KEYS.includes(k) && !HORA.test(t)) continue;
     if (k === "modalidad" && !MODALIDAD_LABEL[t]) continue;
     if (k === "sexo" && !SEXO_LABEL[t]) continue;
     out[k] = t;
@@ -114,7 +110,6 @@ export function fmtIso(iso: string | null | undefined): string | null {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 }
-const dateTime = (f?: string, h?: string) => (fmtIso(f) ? `${fmtIso(f)}${h ? `, ${h} h` : ""}` : null);
 const v = (s?: string) => (s && s.trim() ? s : null);
 
 /** Secciones del legajo en el orden del modelo en papel. Lo que falta sale con value null (el PDF lo muestra como «—»). */
@@ -150,8 +145,6 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Vencimiento", value: fmtIso(l.vencimiento) },
         { label: "Plantas autorizadas", value: v(l.plantas_cantidad) },
         { label: "Médico tratante", value: v([l.medico, l.matricula && `Mat. ${l.matricula}`].filter(Boolean).join(" · ")) },
-        { label: "Consentimiento (profesional)", value: dateTime(l.consent_prof_fecha, l.consent_prof_hora) },
-        { label: "Consentimiento (paciente)", value: dateTime(l.consent_pac_fecha, l.consent_pac_hora) },
       ],
     },
     {

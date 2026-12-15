@@ -353,12 +353,6 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
             <Field label="Nombre y apellido"><input className={input} {...L("medico")} /></Field>
             <Field label="Matrícula"><input className={input} {...L("matricula")} /></Field>
           </Group>
-          <Group title="Consentimiento aceptado en REPROCANN" cols="sm:grid-cols-4">
-            <Field label="Profesional: fecha"><Controller control={control} name="legajo.consent_prof_fecha" render={({ field }) => <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Fecha del profesional" />} /></Field>
-            <Field label="Profesional: hora"><input type="time" className={input} {...L("consent_prof_hora")} /></Field>
-            <Field label="Paciente: fecha"><Controller control={control} name="legajo.consent_pac_fecha" render={({ field }) => <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Fecha del paciente" />} /></Field>
-            <Field label="Paciente: hora"><input type="time" className={input} {...L("consent_pac_hora")} /></Field>
-          </Group>
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-neutral-800">Consentimiento bilateral informado</h3>
             <DocDrop kind="consent_reprocann" label="consentimiento bilateral informado firmado por el paciente" memberId={memberId} files={files} queued={queued} onQueue={onQueue} analyze={analyzeConsent} />
