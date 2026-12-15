@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { resolveContactId } from "@/lib/socios/contacts";
-import { createSigningToken, readDraft, revokeSigningLink } from "@/lib/asociacion/borrador";
+import { createSigningToken, readDraft, revokeSigningLink, saveDraftField } from "@/lib/asociacion/borrador";
+import { draftFromLead } from "@/lib/incorporacion/lead-draft";
 import { djLinkStatus, type DjLinkRow, type DjLinkStatus } from "@/lib/asociacion/dj-estado";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada } from "@/lib/asociacion/declaracion-jurada";
@@ -364,10 +365,26 @@ export async function generateDeclaracionJurada(conversationId: string): Promise
   const { tenantId, id: userId } = await requirePermission("socios.editar");
   if (!UUID.test(conversationId)) return { ok: false, error: "conversacion_inexistente" };
   const db = getTenantDb(tenantId);
-  const { data: conv } = await db.from("conversations").select("id,channel").eq("id", conversationId).maybeSingle();
+  const { data: conv } = await db.from("conversations").select("id,channel,lead_id").eq("id", conversationId).maybeSingle();
   if (!conv) return { ok: false, error: "conversacion_inexistente" };
 
-  const draft = await readDraft(db, conversationId);
+  let draft = await readDraft(db, conversationId);
+  // Si el borrador no alcanza, se completa con lo que ya tiene la ficha de la persona (formulario web o datos cargados por el equipo).
+  if (!draftToAsociacionDatos(draft)) {
+    const leadId = (conv as { lead_id: string | null }).lead_id;
+    if (leadId) {
+      const r = await db.from("leads").select(REQUEST_LEAD_COLUMNS_BASE).eq("id", leadId).maybeSingle();
+      const lead = r.data as unknown as RequestLeadRow | null;
+      const extra = lead ? draftFromLead(draft, lead) : {};
+      if (Object.keys(extra).length) {
+        const merged = { ...draft, ...extra };
+        if (draftToAsociacionDatos(merged)) {
+          for (const [k, val] of Object.entries(extra)) await saveDraftField(db, conversationId, k, val);
+          draft = merged;
+        }
+      }
+    }
+  }
   const datos = draftToAsociacionDatos(draft);
   if (!datos) {
     const faltan = describeDraft(draft, (conv as { channel: string }).channel)

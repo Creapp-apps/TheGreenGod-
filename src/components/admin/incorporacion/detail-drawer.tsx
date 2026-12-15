@@ -16,6 +16,7 @@ import { whatsappUrl } from "@/lib/incorporacion/whatsapp";
 import { cn } from "@/lib/utils";
 import { STEP_LABEL, daysIn } from "@/components/admin/incorporacion/card";
 import { LegajoSection } from "@/components/admin/incorporacion/legajo-section";
+import { AlertModal } from "@/components/admin/ui/alert-modal";
 import { RequestData } from "@/components/admin/incorporacion/request-data";
 import { DjHistorial, DjResumen, RevealLink, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
 
@@ -75,7 +76,7 @@ export function DetailDrawer({
   };
   const reduce = useReducedMotion();
   const [dj, setDj] = useState<Extract<DjLinkResult, { ok: true }> | null>(null);
-  const [djError, setDjError] = useState<string | null>(null);
+  const [djError, setDjError] = useState<{ message: string; items?: string[]; tone: "warning" | "error" } | null>(null);
   const [djCopied, setDjCopied] = useState(false);
   // ¿La misma persona ya hizo el trámite online? Se avisa y se puede unificar (la tarjeta pasa a su solicitud completa).
   const [twin, setTwin] = useState<CardTwin>(null);
@@ -127,12 +128,12 @@ export function DetailDrawer({
       setDj(null);
       setDjError(
         res.error === "datos_incompletos"
-          ? `Faltan datos para armar la declaración${res.faltan?.length ? `: ${res.faltan.join(", ")}` : ""}.`
+          ? { message: "Faltan estos datos para armar la declaración jurada. Cargalos en la solicitud y probá de nuevo.", items: res.faltan, tone: "warning" }
           : res.error === "dj_no_disponible"
-            ? "Falta cargar razón social y CUIT de la ONG en Ajustes."
+            ? { message: "Falta cargar razón social y CUIT de la ONG en Ajustes.", tone: "warning" }
             : res.error === "demasiados_links"
-              ? "Generaste demasiados enlaces en la última hora. Probá más tarde."
-              : "No pudimos generar el enlace.",
+              ? { message: "Generaste demasiados enlaces en la última hora. Probá más tarde.", tone: "warning" }
+              : { message: "No pudimos generar el enlace.", tone: "error" },
       );
     });
   }
@@ -144,7 +145,7 @@ export function DetailDrawer({
       setDjCopied(true);
       setTimeout(() => setDjCopied(false), 2000);
     } catch {
-      setDjError("No pudimos copiar. Usá «Enviar por WhatsApp».");
+      setDjError({ message: "No pudimos copiar. Usá «Enviar por WhatsApp».", tone: "error" });
     }
   }
 
@@ -230,6 +231,8 @@ export function DetailDrawer({
   const tabs: Tab[] = ["tramite", "datos", "docs", "notas"];
 
   return (
+    <>
+    <AlertModal open={!!djError} onClose={() => setDjError(null)} message={djError?.message ?? ""} items={djError?.items} tone={djError?.tone} />
     <AnimatedModal onClose={onClose} label={`Incorporación de ${card.name}`} maxWidth="max-w-2xl">
       {(close) => (
         <motion.div
@@ -288,7 +291,6 @@ export function DetailDrawer({
                   {next.hint && <p className="mt-0.5 text-sm text-neutral-600">{next.hint}</p>}
                 </div>
                 {next.action && <div className="flex flex-wrap items-center gap-2">{next.action}</div>}
-                {djError && <p role="alert" className="text-sm text-red-600">{djError}</p>}
               </section>
             )}
 
@@ -495,5 +497,6 @@ export function DetailDrawer({
         </motion.div>
       )}
     </AnimatedModal>
+    </>
   );
 }
