@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { playFlush, unlockAudio } from "@/lib/ui/flush-sound";
 import { Check, ChevronDown, Circle, ClipboardList, Copy, FileSignature, Loader2, MessageCircle, MessageSquare, Trash2, X } from "lucide-react";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
@@ -22,6 +22,7 @@ import { DjHistorial, DjResumen, RevealLink, RevokeButton } from "@/components/a
 type Tab = "tramite" | "datos" | "docs" | "notas";
 const TAB_LABEL: Record<Tab, string> = { tramite: "Trámite", datos: "Datos", docs: "Documentos", notas: "Notas" };
 
+const TAB_ORDER: Tab[] = ["tramite", "datos", "docs", "notas"];
 const TIMELINE: OnboardingStep[] = [...BOARD_STEPS, "activa"];
 
 const input =
@@ -57,6 +58,21 @@ export function DetailDrawer({
   const [status, setStatus] = useState<string | null>(null);
   const [datosOpen, setDatosOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("tramite");
+  const [dir, setDir] = useState(1);
+  // Alto del contenido de la pestaña: el contenedor lo sigue con un resorte, así el panel no pega saltos al cambiar de sección.
+  const [panelH, setPanelH] = useState<number | null>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = measure.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setPanelH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const goTab = (t: Tab) => {
+    setDir(TAB_ORDER.indexOf(t) >= TAB_ORDER.indexOf(tab) ? 1 : -1);
+    setTab(t);
+  };
   const reduce = useReducedMotion();
   const [dj, setDj] = useState<Extract<DjLinkResult, { ok: true }> | null>(null);
   const [djError, setDjError] = useState<string | null>(null);
@@ -285,7 +301,7 @@ export function DetailDrawer({
                   id={`tab-${t}`}
                   aria-selected={tab === t}
                   aria-controls={`panel-${t}`}
-                  onClick={() => setTab(t)}
+                  onClick={() => goTab(t)}
                   className={cn("relative px-3 py-2 text-sm font-medium transition-colors", tab === t ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-800")}
                 >
                   {TAB_LABEL[t]}
@@ -295,7 +311,30 @@ export function DetailDrawer({
               ))}
             </div>
 
-            <motion.div key={tab} role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }} className="space-y-5">
+            <motion.div
+              className="-mx-1 overflow-hidden px-1"
+              initial={false}
+              animate={{ height: panelH ?? "auto" }}
+              transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 240, damping: 30 }}
+            >
+            <div ref={measure}>
+            <AnimatePresence mode="wait" initial={false} custom={dir}>
+            <motion.div
+              key={tab}
+              custom={dir}
+              role="tabpanel"
+              id={`panel-${tab}`}
+              aria-labelledby={`tab-${tab}`}
+              variants={{
+                enter: (d: number) => ({ opacity: 0, x: reduce ? 0 : d * 28 }),
+                center: { opacity: 1, x: 0, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } },
+                exit: (d: number) => ({ opacity: 0, x: reduce ? 0 : d * -20, transition: { duration: 0.16, ease: "easeIn" } }),
+              }}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="space-y-5"
+            >
               {tab === "tramite" && (
                 <>
                   <ul className="grid gap-2 sm:grid-cols-2">
@@ -303,7 +342,7 @@ export function DetailDrawer({
                       const Tag = c.to ? "button" : "div";
                       return (
                         <li key={c.key}>
-                          <Tag {...(c.to ? { type: "button" as const, onClick: () => setTab(c.to!) } : {})} className={cn("flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm", c.ok ? "border-emerald-200 bg-emerald-50" : "border-neutral-200 bg-white", c.to && "hover:border-neutral-400")}>
+                          <Tag {...(c.to ? { type: "button" as const, onClick: () => goTab(c.to!) } : {})} className={cn("flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm", c.ok ? "border-emerald-200 bg-emerald-50" : "border-neutral-200 bg-white", c.to && "hover:border-neutral-400")}>
                             {c.ok ? <Check className="size-4 shrink-0 text-emerald-700" aria-hidden /> : <Circle className="size-4 shrink-0 text-amber-600" aria-hidden />}
                             <span className="min-w-0 flex-1 truncate font-medium">{c.label}</span>
                             <span className={cn("text-xs", c.ok ? "text-emerald-800" : "text-neutral-500")}>{c.value}</span>
@@ -376,7 +415,7 @@ export function DetailDrawer({
                 </>
               )}
 
-              {tab === "docs" && <RequestData key={card.id} cardId={card.id} initial={card.request} part="docs" />}
+              {tab === "docs" && <RequestData key={card.id} cardId={card.id} initial={card.request} part="docs" onUploaded={onChanged} />}
 
               {tab === "notas" && (
                 <>
@@ -414,6 +453,9 @@ export function DetailDrawer({
                   </details>
                 </>
               )}
+            </motion.div>
+            </AnimatePresence>
+            </div>
             </motion.div>
 
             {status && <p role="status" className="text-sm text-neutral-600">{status}</p>}
