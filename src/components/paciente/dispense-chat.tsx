@@ -10,6 +10,7 @@ import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turno
 import { matchesAccept } from "@/components/ui/file-upload-card";
 import { TYPE_LABEL, type StrainType } from "@/lib/catalogo/strain";
 import type { PatientView } from "./patient-app";
+import { BeamComposer, type BeamPhase } from "./beam-composer";
 
 type Line = { text: string; who: "bot" | "me" };
 type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "creando" | "pago" | "listo";
@@ -19,6 +20,17 @@ const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
 const ghost = `${btn} border border-pub-line-dark text-pub-on-night hover:border-pub-lime`;
 const QUICK = [1, 2, 5, 10];
 const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
+
+const HINT: Record<Stage, string> = {
+  bienvenida: "Tocá «Ver el catálogo» para empezar",
+  catalogo: "Elegí una genética de la lista",
+  detalle: "Elegí cuántos gramos querés",
+  agregado: "¿Sumás otra genética o terminamos?",
+  resumen: "Revisá tu pedido y confirmalo",
+  creando: "Generando tu orden…",
+  pago: "Subí el comprobante de pago",
+  listo: "¡Pedido recibido!",
+};
 
 const ERR: Record<string, string> = {
   sesion: "Tu sesión venció. Volvé a ingresar.",
@@ -46,6 +58,15 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion() ?? false;
+  // La luz «habla» un instante cada vez que el asistente suma un mensaje.
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    if (log[log.length - 1]?.who !== "bot") return;
+    setSpeaking(true);
+    const t = setTimeout(() => setSpeaking(false), 1600);
+    return () => clearTimeout(t);
+  }, [log]);
+  const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" ? "idle" : "listening";
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -123,7 +144,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
         ))}
       </div>
 
-      <section className="space-y-4 rounded-3xl border border-pub-on-night/12 bg-pub-night-2/75 p-4 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_14%,transparent)] sm:p-5">
+      <BeamComposer phase={phase} hint={HINT[stage]}>
         {error && <p role="alert" className="rounded-xl bg-red-400/10 px-4 py-3 text-red-300">{error}</p>}
 
         <motion.div key={stage} className="space-y-4" initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
@@ -220,7 +241,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
         )}
         <div ref={end} />
         </motion.div>
-      </section>
+      </BeamComposer>
     </div>
   );
 }
