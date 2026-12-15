@@ -103,7 +103,6 @@ function domicilioNote(form: FormSnapshot, obs: Observations): Conflict | null {
   if (!cult) return null;
   const same = cmpStreet(real.calle, cult.calle) === "igual" && (!has(real.altura) || !has(cult.altura) || cmpDigits(real.altura, cult.altura) === "igual");
   if (same) return null;
-  const cultLabel = obs.credencial?.datos && addr(obs.credencial.datos) ? "Domicilio de cultivo (credencial)" : "Domicilio cargado en el legajo";
   return {
     id: `domicilio|${norm(addrText(real))}|${norm(addrText(cult))}`,
     field: "domicilio",
@@ -113,7 +112,7 @@ function domicilioNote(form: FormSnapshot, obs: Observations): Conflict | null {
     step: "domicilio",
     values: [
       { source: "dni", label: "Domicilio real (DNI)", value: addrText(real) },
-      { source: obs.credencial?.datos && addr(obs.credencial.datos) ? "credencial" : "legajo", label: cultLabel, value: addrText(cult) },
+      { source: obs.credencial?.datos && addr(obs.credencial.datos) ? "credencial" : "legajo", label: "Domicilio cultivo REPROCANN", value: addrText(cult) },
     ],
   };
 }

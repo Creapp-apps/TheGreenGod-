@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Eye, Loader2, RotateCcw, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 
@@ -30,6 +30,56 @@ export function useObjectUrl(file?: File | null): string | null {
     return () => URL.revokeObjectURL(u);
   }, [file]);
   return url;
+}
+
+/** PDF dibujado página por página, a todo el ancho y sin la barra del visor del navegador: sirve para leer y comparar. */
+function PdfPages({ src, name }: { src: string; name: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"cargando" | "listo" | "error">("cargando");
+  useEffect(() => {
+    let alive = true;
+    const el = host.current;
+    (async () => {
+      try {
+        const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer());
+        const { getDocumentProxy } = await import("unpdf");
+        const pdf = await getDocumentProxy(bytes);
+        if (!alive || !el) return;
+        el.replaceChildren();
+        for (let n = 1; n <= pdf.numPages; n++) {
+          const page = await pdf.getPage(n);
+          const viewport = page.getViewport({ scale: 2 });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+          canvas.className = "mb-3 block h-auto w-full rounded bg-white shadow-sm";
+          canvas.setAttribute("role", "img");
+          canvas.setAttribute("aria-label", `${name}, página ${n} de ${pdf.numPages}`);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("canvas");
+          el.appendChild(canvas);
+          await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+          if (!alive) return;
+          if (n === 1) setState("listo");
+        }
+        setState("listo");
+      } catch {
+        if (alive) setState("error");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [src, name]);
+  return (
+    <div>
+      {state === "cargando" ? <div className="flex h-40 items-center justify-center"><Loader2 className="size-5 animate-spin text-neutral-400" /></div> : null}
+      {state === "error" ? (
+        <p className="p-6 text-center text-sm text-neutral-600">No pudimos mostrar el PDF acá. <a href={src} target="_blank" rel="noopener noreferrer" className="underline">Abrirlo en otra pestaña</a>.</p>
+      ) : null}
+      <div ref={host} />
+    </div>
+  );
 }
 
 const isPdf = (i: PreviewItem) => i.mime === "application/pdf" || i.name.toLowerCase().endsWith(".pdf");
@@ -80,7 +130,7 @@ export function DocPreview({ items, start = 0, onClose }: { items: PreviewItem[]
       <motion.div
         role="dialog"
         aria-label={`Vista previa: ${item.name}`}
-        className="pointer-events-auto relative flex max-h-[88vh] w-[min(94vw,560px)] flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl"
+        className={`pointer-events-auto relative flex max-h-[92vh] ${isPdf(item) ? "w-[min(96vw,780px)]" : "w-[min(94vw,560px)]"} flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl`}
         initial={{ opacity: 0, x: -40 }}
         animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, x: -40 }}
@@ -98,19 +148,23 @@ export function DocPreview({ items, start = 0, onClose }: { items: PreviewItem[]
             <>
               <button type="button" className={btn} onClick={() => turn(-90)} aria-label="Girar a la izquierda"><RotateCcw className="size-4" /></button>
               <button type="button" className={btn} onClick={() => turn(90)} aria-label="Girar a la derecha"><RotateCw className="size-4" /></button>
+            </>
+          ) : null}
+          {src ? (
+            <>
               <button type="button" className={btn} onClick={() => setZoom((z) => Math.max(1, z - 0.5))} disabled={zoom <= 1} aria-label="Alejar"><ZoomOut className="size-4" /></button>
               <button type="button" className={btn} onClick={() => setZoom((z) => Math.min(3, z + 0.5))} disabled={zoom >= 3} aria-label="Acercar"><ZoomIn className="size-4" /></button>
             </>
           ) : null}
           <button type="button" className={btn} onClick={close} aria-label="Cerrar la vista previa"><X className="size-4" /></button>
         </div>
-        <div className="min-h-[280px] flex-1 overflow-auto bg-neutral-100 p-3">
+        <div className={`flex-1 overflow-auto bg-neutral-100 p-3 ${isPdf(item) ? "min-h-[60vh]" : "min-h-[280px]"}`}>
           {loading ? (
             <div className="flex h-64 items-center justify-center"><Loader2 className="size-5 animate-spin text-neutral-400" /></div>
           ) : !src ? (
             <p className="p-6 text-center text-sm text-neutral-500">No se pudo abrir el archivo.</p>
           ) : isPdf(item) ? (
-            <iframe src={src} title={item.name} className="h-[66vh] w-full rounded-lg bg-white" />
+            <div style={{ width: `${zoom * 100}%` }}><PdfPages key={src} src={src} name={item.name} /></div>
           ) : (
             <div className="flex min-h-64 items-center justify-center" style={{ width: `${zoom * 100}%` }}>
               {/* eslint-disable-next-line @next/next/no-img-element -- archivo local o URL firmada */}
