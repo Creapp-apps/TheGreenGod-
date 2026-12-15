@@ -7,12 +7,12 @@ import { tenantHeaderSecret } from "@/lib/tenant/signed-header";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
 import { CODE_RESEND_MS, CODE_TTL_MS, checkCode, generateCode, hashCode, isValidCode, isValidDni, normalizeCode, normalizeDni } from "@/lib/paciente/code";
-import { deliverPatientCode } from "@/lib/paciente/deliver";
+import { codeChannels, deliverPatientCode, type CodeChannel } from "@/lib/paciente/deliver";
 import { endPatientSession, startPatientSession } from "@/lib/paciente/session";
 
 // Ingreso del paciente. Las respuestas son iguales exista o no el DNI: no se revela quién es socio.
 
-export type CodeRequestResult = { ok: true } | { ok: false; error: "dni_invalido" | "limite" | "error" };
+export type CodeRequestResult = { ok: true; canales: CodeChannel[] } | { ok: false; error: "dni_invalido" | "limite" | "error" };
 export type LoginResult = { ok: true } | { ok: false; error: "invalido" | "bloqueado" | "limite" | "error" };
 
 const dniKey = (tenantId: string, dni: string) => createHash("sha256").update(`${tenantId}|dni|${dni}|${tenantHeaderSecret()}`).digest("hex");
@@ -27,15 +27,15 @@ export async function solicitarCodigo(rawDni: string): Promise<CodeRequestResult
     const { data } = await db.from("members").select("id,status,contact:contacts(phone,email)").eq("dni", dni).eq("status", "activo").maybeSingle();
     const m = data as unknown as { id: string; contact: { phone: string | null; email: string | null } | null } | null;
     // Si no es socio activo, se responde igual que si el código hubiera salido.
-    if (!m) return { ok: true };
+    if (!m) return { ok: true, canales: codeChannels() };
     const { data: last } = await db.from("patient_login_codes").select("created_at").eq("member_id", m.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (last && Date.now() - Date.parse((last as { created_at: string }).created_at) < CODE_RESEND_MS) return { ok: true };
+    if (last && Date.now() - Date.parse((last as { created_at: string }).created_at) < CODE_RESEND_MS) return { ok: true, canales: codeChannels() };
     const code = generateCode();
     const { error } = await db.from("patient_login_codes").insert({ member_id: m.id, code_hash: hashCode(code, tenant.id, m.id, tenantHeaderSecret()), expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString() });
     if (error) return { ok: false, error: "error" };
     const via = await deliverPatientCode(tenant.id, { phone: m.contact?.phone ?? null, email: m.contact?.email ?? null }, code);
-    if (!via) console.error("[paciente] no se pudo entregar el código (sin plantilla de WhatsApp ni email)");
-    return { ok: true };
+    if (!via.length) console.error("[paciente] no se pudo entregar el código (sin WhatsApp ni email)");
+    return { ok: true, canales: codeChannels() };
   } catch (e) {
     console.error("[paciente] solicitarCodigo falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error" };

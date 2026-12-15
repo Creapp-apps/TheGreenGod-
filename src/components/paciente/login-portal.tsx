@@ -20,6 +20,7 @@ const ERRORS: Record<string, string> = {
 type Phase = "dni" | "enviando" | "dividiendo" | "codigo" | "verificando" | "rechazado" | "listo";
 
 const N = 6;
+const RESEND_SECONDS = 5 * 60;
 const FIELD = 64;
 const RADIUS = 16;
 const RING_RADII = [300, 372, 452, 542, 644, 758, 884, 1000];
@@ -93,6 +94,8 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const [focused, setFocused] = useState<"dni" | "code" | null>(null);
   const [hover, setHover] = useState(false);
   const [resent, setResent] = useState(false);
+  const [canales, setCanales] = useState<string[]>(["email"]);
+  const [secs, setSecs] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
@@ -101,6 +104,13 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const later = (ms: number, fn: () => void) => { timers.current.push(setTimeout(fn, reduced ? Math.min(ms, 60) : ms)); };
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  // Cuenta regresiva para poder pedir otro código (5 minutos desde el último envío).
+  useEffect(() => {
+    if (secs <= 0) return;
+    const t = setTimeout(() => setSecs((x) => x - 1), 1000);
+    return () => clearTimeout(t);
+  }, [secs]);
 
   // Paralaje suave de los anillos con el puntero.
   useEffect(() => {
@@ -141,6 +151,8 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
     }
     const r = await solicitarCodigo(dni).catch(() => ({ ok: false as const, error: "error" as const }));
     if (!r.ok) { setPhase("dni"); fail(r.error); return; }
+    setCanales(r.canales);
+    setSecs(RESEND_SECONDS);
     setPhase("dividiendo");
     later(650, () => { setPhase("codigo"); codeInput.current?.focus({ preventScroll: true }); });
   }
@@ -176,14 +188,21 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   }
 
   async function resend() {
+    if (secs > 0 || phase !== "codigo") return;
+    const r = await solicitarCodigo(dni).catch(() => null);
+    if (!r || !r.ok) { fail(r?.error ?? "error"); return; }
+    setCanales(r.canales);
+    setSecs(RESEND_SECONDS);
     setResent(true);
-    later(2400, () => setResent(false));
-    await solicitarCodigo(dni).catch(() => null);
+    later(3000, () => setResent(false));
     codeInput.current?.focus({ preventScroll: true });
   }
 
-  const title = split || (done && !sinCodigo) ? "Verificación" : "Mi espacio";
-  const subtitle = done ? "Listo, ya estás adentro." : split ? "Te mandamos un código de 6 números. Ingresalo para entrar." : "Ingresá con tu DNI para ver y pedir tu dispensa.";
+  const destino = canales.includes("whatsapp") ? "tu número de WhatsApp y a tu email" : "tu email";
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+
+  const title = split || (done && !sinCodigo) ? "Verificación" : "Portal de Socio";
+  const subtitle = done ? "Listo, ya estás adentro." : split ? `Te enviaremos un código de 6 cifras a ${destino}.` : "Ingresa tu DNI.";
   const buttonLabel = phase === "enviando" ? "Un momento" : phase === "verificando" ? "Verificando" : done ? "Entrando" : split ? "Verificar" : sinCodigo ? "Entrar" : "Recibir código";
 
   return (
@@ -344,11 +363,12 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
           {buttonLabel}
         </button>
 
-        <div className="mt-5 flex min-h-6 items-center justify-center gap-4 text-sm text-pub-on-night-dim">
+        <div className="mt-5 flex min-h-6 flex-col items-center justify-center gap-2 text-center text-sm text-pub-on-night-dim">
           {split && !done ? (
             <>
+              <p aria-live="polite">{resent ? "Te reenviamos el código." : secs > 0 ? `Podrás pedir otro código en ${clock}` : "Ya podés pedir otro código."}</p>
+              <button type="button" onClick={resend} disabled={phase !== "codigo" || secs > 0} className="underline underline-offset-4 hover:text-pub-on-night disabled:no-underline disabled:opacity-45">No recibí ningún código, reenviar</button>
               <button type="button" onClick={back} disabled={phase !== "codigo"} className="underline underline-offset-4 hover:text-pub-on-night disabled:opacity-50">Cambiar el DNI</button>
-              <button type="button" onClick={resend} disabled={phase !== "codigo" || resent} className="underline underline-offset-4 hover:text-pub-on-night disabled:opacity-50">{resent ? "Código enviado" : "Reenviar código"}</button>
             </>
           ) : (
             <span className="text-xs">Solo para socios y pacientes dados de alta.</span>
