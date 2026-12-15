@@ -135,7 +135,7 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   ],
   [
     "costo",
-    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar|(\w+ )?(va|van|iria|irian) a (salir|costar|cobrar))|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
+    /\b(preci\w*|presio\w*|cuesta\w*|cuesa|costo\w*|costaria|costab\w*|costar\w*|cuanto (sale|salen|salia|seria|es|son|vale|valen|cobran|cobra|cobras|me sale|me cobran|hay que pagar|tengo que pagar|se paga|pago|abono|abonar|(\w+ )?(va|van|iria|irian) a (salir|costar|cobrar))|valor|valores|tarifa\w*|arancel\w*|honorario\w*|presupuesto|cuota\w*|abono|abonar|mensualidad\w*|mensual|pagar|pagos?|se paga|gratis|gratuit\w*|plata|pesos|dolares|lista de precios|efectivo|transferencia|mercado pago|medios de pago|formas de pago|descuento\w*|promo\w*|oferta)\b/,
   ],
   [
     "tiempo",

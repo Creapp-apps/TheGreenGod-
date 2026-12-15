@@ -185,6 +185,8 @@ describe("matchTopic / matchQuestionTopic / isPing", () => {
     ["¿Qué ventajas tiene asociarme?", "beneficios"],
     ["¿Dónde están ubicados?", "ubicacion"],
     ["yo cultivo y quiero fumar de ahí también", "cultivo"],
+    ["Hola quería información sobre cómo asociarme y cuánto costaba. A penas tenga el dinero iniciaré el trámite", "costo"],
+    ["cuánto costaba asociarme", "costo"],
   ] as const)("%s -> %s", (text, topic) => expect(matchTopic(text)).toBe(topic));
 
   test("lo que no es del FAQ no matchea", () => {
