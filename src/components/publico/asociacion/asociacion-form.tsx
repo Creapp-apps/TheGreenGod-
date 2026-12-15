@@ -2,7 +2,7 @@
 
 import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { useEffect, useState } from "react";
-import { Check, HelpCircle } from "lucide-react";
+import { BookOpen, Check, HelpCircle } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, type Variants } from "motion/react";
@@ -20,6 +20,8 @@ import { prefersReducedMotion } from "@/lib/publico/motion";
 import { DatePicker, ageFromDate } from "@/components/publico/date-picker";
 import { AsociacionSuccess } from "./asociacion-success";
 import { FirmaStage } from "./firma-stage";
+import { DocsStage } from "./docs-stage";
+import type { DocKind } from "@/lib/asociacion/documentos";
 
 type FormIn = z.input<typeof asociacionDatosSchema>;
 type FormOut = z.output<typeof asociacionDatosSchema>;
@@ -83,6 +85,10 @@ export function AsociacionForm() {
   const [doc, setDoc] = useState<DjDocument | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
+  // Paso de documentos (DNI y credencial) entre los datos y la firma.
+  const [docsDone, setDocsDone] = useState(false);
+  const [docRefs, setDocRefs] = useState<Partial<Record<DocKind, { file: string; name: string }>>>({});
+  const [cultivoOk, setCultivoOk] = useState(false);
   // Consentimiento informado firmado (obligatorio): de ahí salen el médico, la matrícula y el diagnóstico.
   const up = useUploadItems();
   const [consent, setConsent] = useState<{ file: string; name: string } | null>(null);
@@ -162,6 +168,7 @@ export function AsociacionForm() {
       const res = await previewDeclaracion(withDoc);
       if (res.ok) {
         setDatos(withDoc);
+        setDocsDone(false);
         setDoc(res.doc);
       } else {
         setServerError(leadErrorMessage(res.error));
@@ -177,7 +184,7 @@ export function AsociacionForm() {
     setSigning(true);
     setSignError(null);
     try {
-      const res = await submitAsociacion({ ...datos, firma });
+      const res = await submitAsociacion({ ...datos, firma, documentos: docRefs, cultivo_ok: cultivoOk });
       if (res.ok) setDone(true);
       else setSignError(leadErrorMessage(res.error));
     } catch {
@@ -289,7 +296,8 @@ export function AsociacionForm() {
                 <input id="as-codigo" maxLength={13} className={field}
                   aria-invalid={errors.codigo_vinculacion ? true : undefined} {...register("codigo_vinculacion")} />
                 {errors.codigo_vinculacion && <p className={errCls}>{errors.codigo_vinculacion.message}</p>}
-                <a href="/guias/codigo-vinculacion" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1.5 max-md:px-1 text-sm font-medium text-pub-lime underline underline-offset-2">
+                <a href="/guias/codigo-vinculacion" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-full border border-pub-lime/60 bg-pub-lime/10 px-4 text-sm font-semibold text-pub-lime transition hover:bg-pub-lime hover:text-pub-night active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime max-md:w-full max-md:justify-center">
+                  <BookOpen className="size-4" aria-hidden="true" />
                   ¿Cómo obtengo mi código? Ver la guía paso a paso
                 </a>
               </div>
@@ -384,12 +392,22 @@ export function AsociacionForm() {
           </div>
         </Item>
       </motion.div>
-      {doc && (
+      {doc && !docsDone && (
+        <DocsStage
+          initial={docRefs}
+          cultivoOk={cultivoOk}
+          onBack={() => setDoc(null)}
+          onDone={() => setDocsDone(true)}
+          onUploaded={(kind, ref) => ref && setDocRefs((d) => ({ ...d, [kind]: ref }))}
+          onCultivo={() => setCultivoOk(true)}
+        />
+      )}
+      {doc && docsDone && (
         <FirmaStage
           doc={doc}
           submitting={signing}
           error={signError}
-          onBack={() => setDoc(null)}
+          onBack={() => setDocsDone(false)}
           onConfirm={onSign}
         />
       )}

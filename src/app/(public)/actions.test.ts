@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+vi.mock("next/server", () => ({ after: () => undefined }));
+vi.mock("@/lib/incorporacion/doc-review", () => ({ reviewLeadDocuments: async () => undefined }));
 
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][]; cols?: unknown };
 const calls = vi.hoisted(() => [] as Call[]);

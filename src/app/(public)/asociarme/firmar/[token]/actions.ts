@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
 import { requestTenantDb } from "@/lib/tenant/request-db";
 import type { TenantDb } from "@/lib/tenant/db";
 import { clientIpHash } from "@/lib/publico/client-ip";
@@ -177,6 +179,12 @@ export async function submitByToken(token: string, firma: string, code?: string)
     console.error("[asociacion] no se pudo enviar la confirmación de firma");
   }
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
+  // Los documentos que subió la persona pasan por el lector de IA del equipo, después de responder.
+  if (res.leadId && db.tenantId) {
+    const tid = db.tenantId;
+    const lid = res.leadId;
+    after(() => reviewLeadDocuments(tid, lid));
+  }
   return { ok: true };
 }
 

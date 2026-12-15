@@ -16,9 +16,12 @@ import { isValidLinkCode, normalizeLinkCode } from "@/lib/reprocann/link-code";
 import { parseIntake } from "@/lib/turnos/intake";
 import { checkProof } from "@/lib/turnos/proof-check";
 import { checkConsent, type ConsentCheck, type ConsentExpected } from "@/lib/asociacion/consent-check";
-import { cleanProofName, parsePaymentProof, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_DIR, PROOF_MAX_BYTES, proofPath, proofSigText, sniffProof, type PaymentProof } from "@/lib/turnos/payment-proof";
+import { cleanProofName, parsePaymentProof, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_DIR, PROOF_MAX_BYTES, proofPath, proofSigText, sniffProof, PROOF_FILE_RE, type PaymentProof } from "@/lib/turnos/payment-proof";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
+import { after } from "next/server";
+import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
+import { DOC_KINDS, isDocKind, type DocKind, type DocRef } from "@/lib/asociacion/documentos";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
 import { bookAppointmentCore, listBookableDoctors, listSlotsInRange, saveLinkCode } from "@/lib/turnos/public-booking";
@@ -157,8 +160,27 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
     if (!info) return { ok: false, error: "datos_invalidos" };
     consentCheck = await reviewConsent(db.tenantId, v.consentimiento_doc.file, info.contentType, { nombre: v.nombre, apellido: v.apellido, dni: v.dni });
   }
-  const res = await createAsociacionLead(db, v, v.firma, new Date(), {}, consentCheck);
+  // Documentos del paso previo (DNI y credencial): se confirma que cada archivo exista en la carpeta de ESTA ONG antes de enlazarlo.
+  const docs: Partial<Record<DocKind, DocRef>> = {};
+  const rawDocs = (raw as { documentos?: unknown }).documentos;
+  if (rawDocs && typeof rawDocs === "object" && db.tenantId) {
+    for (const k of DOC_KINDS) {
+      if (k === "consentimiento") continue;
+      const r = (rawDocs as Record<string, unknown>)[k] as { file?: unknown; name?: unknown } | undefined;
+      if (!r || typeof r.file !== "string" || !PROOF_FILE_RE.test(r.file)) continue;
+      const info = await getTenantStorage(db.tenantId).stat(PROOF_BUCKET, `${db.tenantId}/documentos/${r.file}`).catch(() => null);
+      if (info) docs[k] = { file: r.file, name: typeof r.name === "string" ? r.name.slice(0, 120) : "" };
+    }
+  }
+  const cultivoAt = (raw as { cultivo_ok?: unknown }).cultivo_ok === true ? new Date().toISOString() : null;
+  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt);
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
+  // Los documentos que subió la persona pasan por el lector de IA del equipo, después de responder (no demora la firma).
+  if (res.ok && res.leadId && db.tenantId) {
+    const tid = db.tenantId;
+    const lid = res.leadId;
+    after(() => reviewLeadDocuments(tid, lid));
+  }
   return { ok: res.ok, error: res.error };
 }
 
@@ -228,6 +250,44 @@ export async function uploadConsentimiento(form: FormData): Promise<{ ok: true; 
     return { ok: false, error: "error_subir" };
   }
   return { ok: true, doc: { file: name, name: cleanProofName(file instanceof File ? file.name : "") } };
+}
+
+/** Dirección de cultivo de la ONG (para el paso de documentos del formulario web). null = no la cargó: no se exige. */
+export async function getCultivoWeb(): Promise<{ address: string | null }> {
+  const db = await requestTenantDb();
+  if (!db.tenantId) return { address: null };
+  return { address: (await loadOrg(db)).cultivo_address ?? null };
+}
+
+/**
+ * FormData: file. Sube un documento de la persona (DNI o credencial, frente o dorso) desde el formulario web, antes de firmar.
+ * Mismas defensas que el consentimiento: tipo por bytes, nombre del servidor, topes por IP y por ONG.
+ */
+export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string } } | { ok: false; error: string }> {
+  if (!isDocKind(kind) || kind === "consentimiento") return { ok: false, error: "tipo_invalido" };
+  const file = form.get("file");
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
+  if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const sniffed = sniffProof(bytes);
+  if (!sniffed || (sniffed.mime === "application/pdf" && pdfHasActiveContent(bytes))) return { ok: false, error: "tipo_no_permitido" };
+  const db = await requestTenantDb();
+  const tenantId = db.tenantId;
+  if (!tenantId) return { ok: false, error: "error" };
+  // Tope por IP (holgado: son cuatro archivos por solicitud) y por ONG entera.
+  if (await rateLimit("doc_web", await clientIpHash(), null)) return { ok: false, error: "demasiados_intentos" };
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_web").gte("created_at", since);
+  if ((count ?? 0) > PROOF_DAILY_CAP * 2) return { ok: false, error: "demasiados_intentos" };
+  const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
+  const name = cleanProofName(file instanceof File ? file.name : "");
+  try {
+    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `documentos/${stored}`, new Blob([bytes as BlobPart], { type: sniffed.mime }), { contentType: sniffed.mime, upsert: false });
+  } catch (e) {
+    console.error("[asociacion] uploadDocumentoWeb falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error_subir" };
+  }
+  return { ok: true, name, doc: { file: stored, name } };
 }
 
 const isUuidStr = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
