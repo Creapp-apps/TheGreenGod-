@@ -143,3 +143,24 @@ export async function finalizarPedido(orderId: string): Promise<FinalizeResult> 
     return { ok: false, error: "error" };
   }
 }
+
+export type MyOrder = { id: string; number: string; status: string; total: number; submittedAt: string | null; rejectReason: string | null; items: { name: string; quantity: number }[] };
+
+/** Los pedidos finalizados del paciente de la sesión (nunca los de otro socio). */
+export async function misPedidos(): Promise<MyOrder[]> {
+  const me = await requirePatient();
+  const db = getTenantDb(me.tenantId);
+  const { data } = await db
+    .from("patient_orders")
+    .select("id,order_number,status,total,submitted_at,reject_reason")
+    .eq("member_id", me.memberId)
+    .neq("status", "borrador")
+    .order("submitted_at", { ascending: false })
+    .limit(50);
+  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; submitted_at: string | null; reject_reason: string | null }[];
+  if (orders.length === 0) return [];
+  const { data: items } = await db.from("patient_order_items").select("order_id,strain_name,quantity").in("order_id", orders.map((o) => o.id));
+  const by = new Map<string, MyOrder["items"]>();
+  for (const i of (items ?? []) as { order_id: string; strain_name: string; quantity: number }[]) by.set(i.order_id, [...(by.get(i.order_id) ?? []), { name: i.strain_name, quantity: Number(i.quantity) }]);
+  return orders.map((o) => ({ id: o.id, number: formatOrderNumber(o.order_number), status: o.status, total: Number(o.total), submittedAt: o.submitted_at, rejectReason: o.reject_reason, items: by.get(o.id) ?? [] }));
+}

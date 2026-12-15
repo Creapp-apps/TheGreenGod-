@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
-import { useBrandIdentity } from "@/components/brand/brand-identity";
+import { BrandHead } from "./brand-head";
+import { PortalBackdrop } from "./portal-backdrop";
 import { ingresar, ingresarSoloDni, solicitarCodigo } from "@/app/paciente/actions";
 
 // Ingreso del paciente: fondo de anillos orbitales con paralaje, tarjeta de vidrio y un campo que se parte en casilleros
@@ -25,46 +26,14 @@ const FIELD = 64;
 const RADIUS = 16;
 const RING_RADII = [300, 372, 452, 542, 644, 758, 884, 1000];
 const EASE = [0.22, 1, 0.36, 1] as const;
-const HEAD_MASK = "radial-gradient(ellipse 33.6% 40.7% at 50% 54.7%, #000 97%, transparent 100%)";
 const LIME = "var(--color-pub-lime)";
 const NIGHT = "var(--color-pub-night)";
 const mix = (c: string, p: number) => `color-mix(in oklab, ${c} ${p}%, transparent)`;
 
 const keyframes = `
-@keyframes pl-orbit { to { transform: rotate(360deg) } }
-@keyframes pl-wave { 0% { transform: scale(1); opacity: 0 } 10% { opacity: .55 } 100% { transform: scale(3.3); opacity: 0 } }
 @keyframes pl-caret { 0%, 55% { opacity: 1 } 56%, 100% { opacity: 0 } }
 @keyframes pl-spin { to { transform: rotate(360deg) } }
 `;
-
-function Rings({ boost }: { boost: boolean }) {
-  return (
-    <svg viewBox="0 0 2000 2000" aria-hidden="true" className="absolute top-1/2 left-1/2 size-[125vmax] max-w-none -translate-x-1/2 -translate-y-1/2 [transform:translate(calc(-50%+var(--tx,0px)),calc(-50%+var(--ty,0px)))] transition-opacity duration-700" style={{ opacity: boost ? 1 : 0.8 }}>
-      <defs>
-        <linearGradient id="pl-arc" gradientUnits="userSpaceOnUse" x1="300" y1="300" x2="1700" y2="1700">
-          <stop style={{ stopColor: LIME }} />
-          <stop offset=".6" style={{ stopColor: mix(LIME, 45) }} />
-          <stop offset="1" style={{ stopColor: mix(LIME, 15) }} />
-        </linearGradient>
-      </defs>
-      <circle cx="1000" cy="1000" r="300" fill="none" strokeWidth="2" style={{ stroke: mix(LIME, 70), transformOrigin: "1000px 1000px", animation: "pl-wave 7s ease-out infinite" }} />
-      <circle cx="1000" cy="1000" r="300" fill="none" strokeWidth="2" style={{ stroke: mix(LIME, 70), transformOrigin: "1000px 1000px", animation: "pl-wave 7s ease-out 3.5s infinite" }} />
-      {RING_RADII.map((r, i) => {
-        const len = 9 + (i % 3) * 5;
-        return (
-          <g key={r}>
-            <circle cx="1000" cy="1000" r={r} fill="none" strokeWidth="2.5" style={{ stroke: mix(LIME, 17) }} />
-            <circle
-              cx="1000" cy="1000" r={r} fill="none" strokeWidth="5" strokeLinecap="round" pathLength={100} strokeDasharray={`${len} ${100 - len}`}
-              stroke="url(#pl-arc)"
-              style={{ transformOrigin: "1000px 1000px", animation: `pl-orbit ${38 + i * 12}s linear ${-i * 7.3}s infinite ${i % 2 ? "reverse" : "normal"}` }}
-            />
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
 
 function Spinner() {
   return (
@@ -77,9 +46,6 @@ function Spinner() {
 
 export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const router = useRouter();
-  const brand = useBrandIdentity();
-  const logo = brand.markUrl ?? brand.wordmarkUrl;
-  const headOnly = !!brand.markUrl && /green\s*god/i.test(brand.name);
   // `useReducedMotion` vale null en el servidor: se lee recién al montar para que el HTML coincida al hidratar.
   const prefersReduced = useReducedMotion() ?? false;
   const [mounted, setMounted] = useState(false);
@@ -96,7 +62,6 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const [resent, setResent] = useState(false);
   const [canales, setCanales] = useState<string[]>(["email"]);
   const [secs, setSecs] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
   const dniInput = useRef<HTMLInputElement>(null);
@@ -112,22 +77,6 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
     return () => clearTimeout(t);
   }, [secs]);
 
-  // Paralaje suave de los anillos con el puntero.
-  useEffect(() => {
-    const el = root.current;
-    if (!el || reduced) return;
-    let frame = 0, px = 0, py = 0, tx = 0, ty = 0;
-    const move = (e: PointerEvent) => { tx = (e.clientX / window.innerWidth) * 2 - 1; ty = (e.clientY / window.innerHeight) * 2 - 1; };
-    const tick = () => {
-      px += (tx - px) * 0.05; py += (ty - py) * 0.05;
-      el.style.setProperty("--tx", `${px * -14}px`);
-      el.style.setProperty("--ty", `${py * -10}px`);
-      frame = requestAnimationFrame(tick);
-    };
-    window.addEventListener("pointermove", move);
-    frame = requestAnimationFrame(tick);
-    return () => { window.removeEventListener("pointermove", move); cancelAnimationFrame(frame); };
-  }, [reduced]);
 
   const shake = () => { if (!reduced && track.current) animate(track.current, { x: [0, -7, 6, -4, 3, 0] }, { duration: 0.34, ease: "easeOut" }); };
   const fail = (key: string, text?: string) => { setMessage(text ?? ERRORS[key] ?? ERRORS.error); shake(); };
@@ -206,45 +155,23 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const buttonLabel = phase === "enviando" ? "Un momento" : phase === "verificando" ? "Verificando" : done ? "Entrando" : split ? "Verificar" : sinCodigo ? "Entrar" : "Recibir código";
 
   return (
-    <div ref={root} className="m-auto w-full">
+    <div className="m-auto w-full">
       <style>{keyframes}</style>
 
-      {/* Fondo: resplandor + anillos orbitales. Ocupa toda la pantalla, detrás del contenido. */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <div className="absolute inset-0" style={{ background: `radial-gradient(60% 50% at 50% 48%, ${mix(LIME, 13)}, transparent 70%)` }} />
-        <Rings boost={hover || split} />
-        <div className="absolute inset-0" style={{ background: `radial-gradient(80% 70% at 50% 50%, transparent 40%, ${NIGHT} 100%)` }} />
-      </div>
+      <PortalBackdrop boost={hover || split} />
 
       <form
         noValidate
         onSubmit={(e) => { e.preventDefault(); if (split) void submitCode(code); else void submitDni(); }}
         className="relative z-10 mx-auto w-full max-w-sm rounded-[28px] border border-pub-on-night/15 bg-pub-night-2/55 p-7 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_18%,transparent),0_40px_90px_-30px_rgb(0_0_0/.7)] backdrop-blur-2xl backdrop-saturate-150 max-[380px]:p-5"
       >
-        {/* Logo de la ONG; sin logo cargado, su nombre. Nunca un gráfico genérico. */}
         <motion.div
           className="mx-auto mb-4 flex h-36 items-center justify-center"
           initial={reduced ? false : { opacity: 0, y: 12, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: EASE }}
         >
-          {logo && headOnly ? (
-            // El isotipo de The Green God trae el texto en arco arriba: se muestra solo la cabeza (máscara elíptica sobre el PNG de 512×393).
-            <div className="relative h-36 w-40" style={{ filter: `drop-shadow(0 8px 26px ${mix(LIME, 38)})` }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={logo}
-                alt={brand.name}
-                className="absolute max-w-none"
-                style={{ width: 246, left: -41, top: -26, maskImage: HEAD_MASK, WebkitMaskImage: HEAD_MASK }}
-              />
-            </div>
-          ) : logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logo} alt={brand.name} className="max-h-32 w-auto max-w-[14rem] object-contain" style={{ filter: `drop-shadow(0 8px 24px ${mix(LIME, 35)})` }} />
-          ) : (
-            <span className="line-clamp-2 max-w-[14rem] text-center font-pub-serif text-2xl font-semibold leading-tight">{brand.name}</span>
-          )}
+          <BrandHead size={144} />
         </motion.div>
 
         <div className="space-y-1.5 text-center">
