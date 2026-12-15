@@ -13,7 +13,8 @@ import { Select } from "@/components/admin/ui/select";
 import { DatePicker } from "@/components/admin/ui/date-picker";
 import { Checkbox } from "@/components/admin/ui/checkbox";
 import { LegajoDocs, type QueuedDocs } from "./legajo-docs";
-import { MODALIDAD_OPTIONS, SEXO_OPTIONS, REPROCANN_YEARS, addYears, LEGAJO_DOCS, type LegajoKey } from "@/lib/socios/legajo";
+import { CredencialUpload, DocDrop } from "./legajo-uploads";
+import { MODALIDAD_OPTIONS, SEXO_OPTIONS, REPROCANN_YEARS, addYears, LEGAJO_DOCS, type LegajoKey, type LegajoDocKind } from "@/lib/socios/legajo";
 import type { MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
 
@@ -29,6 +30,8 @@ type Props = {
   files?: MemberFile[];
   /** Rótulo del botón final, si no sirve el del modo (p. ej. «Guardar y armar legajo»). */
   submitLabel?: string;
+  /** Conversión: se llama cuando el socio ya se creó y sus documentos en cola ya se subieron. */
+  onSaved?: (memberId: string) => void;
 };
 
 const SUBMIT_LABEL: Record<MemberFormMode, string> = { alta: "Crear socio", edicion: "Guardar cambios", conversion: "Convertir en socio" };
@@ -47,8 +50,8 @@ type StepKey = "personales" | "domicilio" | "reprocann" | "clinica" | "alta" | "
 const STEPS: { key: StepKey; label: string; hint: string }[] = [
   { key: "personales", label: "Datos personales", hint: "Quién es y cómo contactarlo." },
   { key: "domicilio", label: "Domicilio", hint: "Domicilio real, como figura en REPROCANN." },
-  { key: "reprocann", label: "REPROCANN", hint: "Autorización, plantas, transporte y médico tratante." },
-  { key: "clinica", label: "Información clínica", hint: "Lo que consta en el consentimiento informado." },
+  { key: "reprocann", label: "REPROCANN", hint: "Credencial, autorización y plantas." },
+  { key: "clinica", label: "Información clínica", hint: "Médico tratante, consentimiento y lo que consta en él." },
   { key: "alta", label: "Alta y cuota", hint: "Legajo, fecha de alta y cuota de la asociación." },
   { key: "documentos", label: "Documentos", hint: "DNI, credencial y consentimientos firmados." },
 ];
@@ -87,7 +90,7 @@ function stepOfErrors(errors: FieldErrors<MemberFormInput>, steps: StepKey[]): n
   return i < 0 ? 0 : i;
 }
 
-export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [], submitLabel }: Props) {
+export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [], submitLabel, onSaved }: Props) {
   const router = useRouter();
   const steps = STEPS.filter((s) => s.key !== "documentos" || mode !== "conversion");
   const [step, setStep] = useState(0);
@@ -113,6 +116,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const last = step === steps.length - 1;
   const L = (k: LegajoKey) => register(`legajo.${k}`);
   const goto = (n: number) => setStep(n);
+  const onQueue = (k: LegajoDocKind, f: File | null) => setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
@@ -131,7 +135,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       const res = await onSubmit(values as MemberInput);
       if (res && !res.ok) return setServerError(ERRORS[res.error ?? ""] ?? "No pudimos guardar. Probá de nuevo.");
       if (mode === "edicion") return setSaved(true);
-      if (mode === "alta" && res?.memberId) {
+      if (res?.memberId) {
         const failed: string[] = [];
         for (const d of LEGAJO_DOCS) {
           const f = queued[d.kind];
@@ -143,7 +147,8 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           setCreatedId(res.memberId);
           return setServerError(`El socio se creó, pero no se pudo subir: ${failed.join(", ")}. Subilos desde su ficha, en Documentos.`);
         }
-        router.push(`/admin/socios/${res.memberId}`);
+        if (mode === "alta") router.push(`/admin/socios/${res.memberId}`);
+        else onSaved?.(res.memberId);
       }
     },
     (errs) => goto(stepOfErrors(errs, steps.map((s) => s.key))),
@@ -217,6 +222,19 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
 
       {key === "reprocann" && (
         <div className="space-y-6">
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-neutral-800">Credencial REPROCANN</h3>
+            <CredencialUpload
+              memberId={memberId}
+              files={files}
+              queued={queued}
+              onQueue={onQueue}
+              expected={() => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" })}
+              onDatos={(d) => {
+                for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
+              }}
+            />
+          </div>
           <Group title="Autorización" cols="sm:grid-cols-3">
             <Field label="N° de trámite"><input className={input} {...L("tramite")} /></Field>
             <Field label="Modalidad">
@@ -247,6 +265,11 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           <Group title="Plantas" cols="sm:grid-cols-3">
             <Field label="Plantas autorizadas (cantidad)"><input className={input} inputMode="numeric" {...L("plantas_cantidad")} /></Field>
           </Group>
+        </div>
+      )}
+
+      {key === "clinica" && (
+        <div className="space-y-6">
           <Group title="Médico tratante">
             <Field label="Nombre y apellido"><input className={input} {...L("medico")} /></Field>
             <Field label="Matrícula"><input className={input} {...L("matricula")} /></Field>
@@ -257,11 +280,11 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
             <Field label="Paciente: fecha"><Controller control={control} name="legajo.consent_pac_fecha" render={({ field }) => <DatePicker value={String(field.value ?? "")} onChange={field.onChange} aria-label="Fecha del paciente" />} /></Field>
             <Field label="Paciente: hora"><input type="time" className={input} {...L("consent_pac_hora")} /></Field>
           </Group>
-        </div>
-      )}
-
-      {key === "clinica" && (
-        <div className="space-y-4">
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-neutral-800">Consentimiento bilateral informado</h3>
+            <DocDrop kind="consent_reprocann" label="consentimiento bilateral informado firmado por el paciente" memberId={memberId} files={files} queued={queued} onQueue={onQueue} />
+          </div>
+          <div className="space-y-4">
           <Field label="Historia clínica (resumen)"><textarea rows={3} className={input} {...L("resumen")} /></Field>
           <Field label="Diagnóstico(s)"><textarea rows={2} className={input} {...L("diagnostico")} /></Field>
           <Field label="Síntomas"><textarea rows={2} className={input} {...L("sintomas")} /></Field>
@@ -269,6 +292,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           <Field label="Justificación del esquema terapéutico"><textarea rows={3} className={input} {...L("justificacion")} /></Field>
           <Field label="Producto indicado" hint="Por ejemplo: aceite CBD:THC 20:1."><input className={input} {...L("producto")} /></Field>
           <p className="text-xs text-neutral-500">Se guarda también en la historia clínica del socio, para que la vea el médico.</p>
+          </div>
         </div>
       )}
 
@@ -293,7 +317,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
         </div>
       )}
 
-      {key === "documentos" && <LegajoDocs memberId={memberId} files={files} queued={queued} onQueue={(k, f) => setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; })} />}
+      {key === "documentos" && <LegajoDocs memberId={memberId} files={files} queued={queued} onQueue={onQueue} />}
 
       {serverError && (
         <p role="alert" className="text-sm text-red-600">

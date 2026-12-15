@@ -54,11 +54,7 @@ export function ConvertDialog({
 
   async function onSubmit(values: MemberInput) {
     const res = cardId ? await armarLegajo(cardId, values) : await convertLeadToMember(leadId, values);
-    if (res.ok && res.memberId) {
-      if (onDone) onDone(res.memberId);
-      else router.push(`/admin/socios/${res.memberId}`);
-      return { ok: true };
-    }
+    if (res.ok && res.memberId) return { ok: true, memberId: res.memberId };
     return { ok: false, error: res.error };
   }
 
@@ -74,7 +70,7 @@ export function ConvertDialog({
             </button>
           </div>
           {defaults ? (
-            <MemberForm mode="conversion" defaultValues={defaults} onSubmit={onSubmit} submitLabel={cardId ? "Guardar y armar legajo" : undefined} />
+            <MemberForm mode="conversion" defaultValues={defaults} onSubmit={onSubmit} onSaved={(id) => (onDone ? onDone(id) : router.push(`/admin/socios/${id}`))} submitLabel={cardId ? "Guardar y armar legajo" : undefined} />
           ) : (
             <div className="flex justify-center py-8">
               <Loader2 className="size-5 animate-spin text-neutral-400" />
