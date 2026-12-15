@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ExternalLink, FileText, Loader2 } from "lucide-react";
 import { cambiarEstado, comprobanteUrl, type AdminOrder } from "@/app/admin/pedidos/actions";
+import { PROOF_FLAG_LABEL } from "@/lib/paciente/proof-flag";
 import { formatGrams, formatMoney, nextStatuses, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
 
 const TONE: Record<OrderStatus, string> = {
@@ -91,6 +92,11 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                       <a href={`/admin/pedidos/${o.id}/orden`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm hover:bg-neutral-100"><FileText className="size-4" aria-hidden />Orden (PDF)</a>
                       {o.hasProof && <button type="button" disabled={pending} onClick={() => proof(o.id)} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm hover:bg-neutral-100"><ExternalLink className="size-4" aria-hidden />Ver comprobante{o.proofName ? ` (${o.proofName})` : ""}</button>}
                     </div>
+                    {o.proofFlag && (
+                      <p className={`rounded-md px-3 py-2 text-sm ${o.proofFlag.destino === "coincide" && o.proofFlag.monto !== "distinto" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                        Revisión automática: {PROOF_FLAG_LABEL[o.proofFlag.destino]} · {o.proofFlag.monto === "coincide" ? "monto coincide" : o.proofFlag.monto === "distinto" ? `monto distinto${o.proofFlag.leido ? ` (leído ${o.proofFlag.leido})` : ""}` : "monto no leído"}. Confirmá igual que la plata esté acreditada.
+                      </p>
+                    )}
                     {o.rejectReason && <p className="text-sm text-red-700">Motivo del rechazo: {o.rejectReason}</p>}
                     {nextStatuses(o.status).length > 0 && (
                       <div className="space-y-2">

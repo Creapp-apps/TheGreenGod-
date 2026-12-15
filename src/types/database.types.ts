@@ -1017,14 +1017,14 @@ isOneToOne: false
                   Relationships: []
                 },"patient_orders": {
                   Row: {
-                    "created_at": string,"id": string,"member_id": string,"order_number": number,"proof_file": string | null,"proof_name": string | null,"reject_reason": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"status": string,"submitted_at": string | null,"tenant_id": string,"total": number
+                    "created_at": string,"id": string,"member_id": string,"order_number": number,"proof_check": Json | null,"proof_file": string | null,"proof_name": string | null,"reject_reason": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"status": string,"submitted_at": string | null,"tenant_id": string,"total": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"member_id": string,"order_number": number,"proof_file"?: string | null,"proof_name"?: string | null,"reject_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"total"?: number
+                    "created_at"?: string,"id"?: string,"member_id": string,"order_number": number,"proof_check"?: Json | null,"proof_file"?: string | null,"proof_name"?: string | null,"reject_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"total"?: number
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"member_id"?: string,"order_number"?: number,"proof_file"?: string | null,"proof_name"?: string | null,"reject_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"total"?: number
+                    "created_at"?: string,"id"?: string,"member_id"?: string,"order_number"?: number,"proof_check"?: Json | null,"proof_file"?: string | null,"proof_name"?: string | null,"reject_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"total"?: number
                   }
                   Relationships: []
                 },"public_submissions": {
