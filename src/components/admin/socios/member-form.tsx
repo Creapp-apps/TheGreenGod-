@@ -244,12 +244,8 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
             </Field>
           </Group>
           <p className="-mt-3 text-xs text-neutral-500">Con N° de trámite y emisión, el expediente queda cargado como <strong>aprobado</strong> y se activan los avisos de renovación.</p>
-          <Group title="Plantas y transporte" cols="sm:grid-cols-3">
+          <Group title="Plantas" cols="sm:grid-cols-3">
             <Field label="Plantas autorizadas (cantidad)"><input className={input} inputMode="numeric" {...L("plantas_cantidad")} /></Field>
-            <Field label="Estado de las plantas"><input className={input} placeholder="Florecidas, vegetativas…" {...L("plantas_estado")} /></Field>
-            <Field label="Flores secas (gramos)"><input className={input} inputMode="decimal" {...L("flores_g")} /></Field>
-            <Field label="Aceite (frascos)"><input className={input} inputMode="numeric" {...L("aceite_frascos")} /></Field>
-            <Field label="Aceite (ml por frasco)"><input className={input} inputMode="numeric" {...L("aceite_ml")} /></Field>
           </Group>
           <Group title="Médico tratante">
             <Field label="Nombre y apellido"><input className={input} {...L("medico")} /></Field>

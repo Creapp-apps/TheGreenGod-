@@ -7,7 +7,7 @@ export const LEGAJO_MAX_CHARS = 4000;
 export const LEGAJO_KEYS = [
   "numero", "sexo", "nacionalidad",
   "calle", "altura", "piso", "depto", "barrio", "localidad", "cp", "cultivo_domicilio",
-  "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "plantas_estado", "flores_g", "aceite_frascos", "aceite_ml", "medico", "matricula",
+  "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "medico", "matricula",
   "consent_prof_fecha", "consent_prof_hora", "consent_pac_fecha", "consent_pac_hora",
   "resumen", "diagnostico", "sintomas", "tratamiento", "justificacion", "producto",
 ] as const;
@@ -116,8 +116,6 @@ const v = (s?: string) => (s && s.trim() ? s : null);
 
 /** Secciones del legajo en el orden del modelo en papel. Lo que falta sale con value null (el PDF lo muestra como «—»). */
 export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] {
-  const plantas = [l.plantas_cantidad, l.plantas_estado].filter(Boolean).join(" · ");
-  const aceite = [l.aceite_frascos && `${l.aceite_frascos} frasco(s)`, l.aceite_ml && `${l.aceite_ml} ml`].filter(Boolean).join(" · ");
   return [
     {
       titulo: "Datos del paciente",
@@ -147,9 +145,7 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Modalidad", value: l.modalidad ? MODALIDAD_LABEL[l.modalidad] ?? null : null },
         { label: "Emisión", value: fmtIso(l.emision) },
         { label: "Vencimiento", value: fmtIso(l.vencimiento) },
-        { label: "Plantas autorizadas", value: v(plantas) },
-        { label: "Flores secas (transporte)", value: l.flores_g ? `${l.flores_g} g` : null },
-        { label: "Aceite (transporte)", value: v(aceite) },
+        { label: "Plantas autorizadas", value: v(l.plantas_cantidad) },
         { label: "Médico tratante", value: v([l.medico, l.matricula && `Mat. ${l.matricula}`].filter(Boolean).join(" · ")) },
         { label: "Consentimiento (profesional)", value: dateTime(l.consent_prof_fecha, l.consent_prof_hora) },
         { label: "Consentimiento (paciente)", value: dateTime(l.consent_pac_fecha, l.consent_pac_hora) },
