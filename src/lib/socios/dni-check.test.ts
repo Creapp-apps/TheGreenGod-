@@ -57,6 +57,15 @@ describe("DNI: lectura sensible", () => {
     const r = decideDni([{ ...frente, fechaVencimiento: "2020-01-01" }], T);
     expect(r.ok && r.alertas.some((a) => a.id === "dni|vencido")).toBe(true);
   });
+  it("vencimiento impreso mal leído: manda la zona de lectura si pasa su control", () => {
+    // dorso: vencimiento 2031-06-29 con control válido; la foto lo leyó como 2026-06-29 (y «vencido» sería falso)
+    const r = decideDni([frente, { ...dorso, fechaVencimiento: "2026-01-29" }], "2026-12-15");
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|ven" || a.id === "dni|vencido")).toBe(false);
+  });
+  it("vencimiento realmente vencido según la zona de lectura sigue avisando", () => {
+    const r = decideDni([frente, dorso], "2035-01-01");
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|vencido")).toBe(true);
+  });
   it("sin nada legible", () => {
     expect(decideDni([{ esDni: true, calidad: "mala" }], T)).toEqual({ ok: false, error: "no_legible" });
   });

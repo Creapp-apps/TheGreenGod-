@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -80,6 +81,8 @@ export function Board({
   const [armarFor, setArmarFor] = useState<BoardCard | null>(null);
   const [canonFor, setCanonFor] = useState<BoardCard | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Tarjeta recién descartada: es la única que sale del tablero con animación (las que se arrastran no).
+  const [flushId, setFlushId] = useState<string | null>(null);
   const [who, setWho] = useState("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [dragging, setDragging] = useState<{ card: BoardCard; grab: Grab } | null>(null);
@@ -192,16 +195,23 @@ export function Board({
                 {list.length === 0 ? (
                   <p className="px-2 py-4 text-center text-xs text-neutral-400">Nadie en este paso.</p>
                 ) : (
-                  list.map((c) => (
-                    <Card
-                      key={c.id}
-                      card={c}
-                      now={now}
-                      assigneeName={c.assigned_to ? (names.get(c.assigned_to) ?? null) : null}
-                      onAdvance={advance}
-                      onOpen={(c) => setOpenId(c.id)}
-                    />
-                  ))
+                  <AnimatePresence initial={false}>
+                    {list.map((c) => (
+                      <motion.div
+                        key={c.id}
+                        className={flushId === c.id ? "overflow-hidden" : undefined}
+                        exit={flushId === c.id ? { opacity: 0, x: 140, scale: 0.92, height: 0, transition: { opacity: { duration: 0.45 }, x: { duration: 0.5, ease: [0.55, 0, 0.9, 0.4] }, scale: { duration: 0.5 }, height: { duration: 0.35, delay: 0.3 } } } : { opacity: 0, transition: { duration: 0 } }}
+                      >
+                        <Card
+                          card={c}
+                          now={now}
+                          assigneeName={c.assigned_to ? (names.get(c.assigned_to) ?? null) : null}
+                          onAdvance={advance}
+                          onOpen={(c) => setOpenId(c.id)}
+                        />
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
                 )}
               </Column>
             );
@@ -245,6 +255,7 @@ export function Board({
           onArmarLegajo={(c) => setArmarFor(c)}
           onCanon={(c) => setCanonFor(c)}
           onChanged={() => router.refresh()}
+          onDiscarded={(id) => setFlushId(id)}
         />
       )}
       {armarFor && <ConvertDialog leadId={armarFor.lead_id} cardId={armarFor.id} onClose={() => setArmarFor(null)} onDone={() => { setArmarFor(null); router.refresh(); }} />}

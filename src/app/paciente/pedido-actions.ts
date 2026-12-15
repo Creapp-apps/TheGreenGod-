@@ -5,6 +5,8 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
 import { priceCart, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
+import { checkProof } from "@/lib/turnos/proof-check";
+import { buildProofFlag } from "@/lib/paciente/proof-flag";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
 import { notifyPush } from "@/lib/push/send";
 
@@ -103,12 +105,24 @@ export async function adjuntarComprobante(orderId: string, form: FormData): Prom
   if (!sniffed || (sniffed.mime === "application/pdf" && pdfHasActiveContent(bytes))) return { ok: false, error: "tipo_no_permitido" };
   try {
     const db = getTenantDb(me.tenantId);
-    const { data: o } = await db.from("patient_orders").select("id,status").eq("id", orderId).eq("member_id", me.memberId).maybeSingle();
+    const { data: o } = await db.from("patient_orders").select("id,status,total").eq("id", orderId).eq("member_id", me.memberId).maybeSingle();
     if (!o || (o as { status: string }).status !== "borrador") return { ok: false, error: "pedido" };
     const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
     const name = cleanProofName(file instanceof File ? file.name : "");
     await getTenantStorage(me.tenantId).upload(PROOF_BUCKET, `pedidos/${stored}`, new Blob([bytes as BlobPart], { type: sniffed.mime }), { contentType: sniffed.mime, upsert: false });
-    const { error } = await db.from("patient_orders").update({ proof_file: stored, proof_name: name }).eq("id", orderId).eq("member_id", me.memberId);
+    // Marca informativa para administración (nunca bloquea): ¿es un comprobante a la cuenta de la ONG por el monto del pedido?
+    let flag: import("@/types/database.types").Json | null = null;
+    try {
+      const { data: s } = await db.from("business_settings").select("value").eq("key", ORG_SETTINGS_KEY).maybeSingle();
+      const org = parseOrg((s as { value?: unknown } | null)?.value);
+      const verdict = await checkProof(bytes, sniffed.mime, { holder: org.pago_titular ?? "", cuit: null, bank: null, account_type: null, account_number: null, cbu: org.pago_cbu, alias: org.pago_alias, note: null });
+      flag = { ...buildProofFlag(verdict, Number((o as { total: number }).total)) };
+    } catch {
+      flag = null;
+    }
+    let { error } = await db.from("patient_orders").update({ proof_file: stored, proof_name: name, proof_check: flag }).eq("id", orderId).eq("member_id", me.memberId);
+    // Si la columna proof_check todavía no existe (migración 0092 sin aplicar), se guarda el comprobante igual.
+    if (error) ({ error } = await db.from("patient_orders").update({ proof_file: stored, proof_name: name }).eq("id", orderId).eq("member_id", me.memberId));
     return error ? { ok: false, error: "error" } : { ok: true, name };
   } catch (e) {
     console.error("[paciente] adjuntarComprobante falló", e instanceof Error ? e.message : e);
@@ -142,4 +156,25 @@ export async function finalizarPedido(orderId: string): Promise<FinalizeResult> 
     console.error("[paciente] finalizarPedido falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error" };
   }
+}
+
+export type MyOrder = { id: string; number: string; status: string; total: number; submittedAt: string | null; rejectReason: string | null; items: { name: string; quantity: number }[] };
+
+/** Los pedidos finalizados del paciente de la sesión (nunca los de otro socio). */
+export async function misPedidos(): Promise<MyOrder[]> {
+  const me = await requirePatient();
+  const db = getTenantDb(me.tenantId);
+  const { data } = await db
+    .from("patient_orders")
+    .select("id,order_number,status,total,submitted_at,reject_reason")
+    .eq("member_id", me.memberId)
+    .neq("status", "borrador")
+    .order("submitted_at", { ascending: false })
+    .limit(50);
+  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; submitted_at: string | null; reject_reason: string | null }[];
+  if (orders.length === 0) return [];
+  const { data: items } = await db.from("patient_order_items").select("order_id,strain_name,quantity").in("order_id", orders.map((o) => o.id));
+  const by = new Map<string, MyOrder["items"]>();
+  for (const i of (items ?? []) as { order_id: string; strain_name: string; quantity: number }[]) by.set(i.order_id, [...(by.get(i.order_id) ?? []), { name: i.strain_name, quantity: Number(i.quantity) }]);
+  return orders.map((o) => ({ id: o.id, number: formatOrderNumber(o.order_number), status: o.status, total: Number(o.total), submittedAt: o.submitted_at, rejectReason: o.reject_reason, items: by.get(o.id) ?? [] }));
 }

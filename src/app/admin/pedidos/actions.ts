@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
+import type { ProofFlag } from "@/lib/paciente/proof-flag";
 import { PROOF_BUCKET } from "@/lib/turnos/payment-proof";
 import { canTransition, formatOrderNumber, ORDER_STATUSES, type OrderStatus } from "@/lib/paciente/orders";
 
@@ -20,6 +21,7 @@ export type AdminOrder = {
   submittedAt: string | null;
   hasProof: boolean;
   proofName: string | null;
+  proofFlag: ProofFlag | null;
   rejectReason: string | null;
   items: { name: string; quantity: number; unitPrice: number }[];
 };
@@ -30,11 +32,11 @@ export async function listPedidos(): Promise<AdminOrder[]> {
   const db = getTenantDb(tenantId);
   const { data } = await db
     .from("patient_orders")
-    .select("id,order_number,status,total,proof_file,proof_name,submitted_at,reject_reason,member:members(first_name,last_name,dni)")
+    .select("id,order_number,status,total,proof_file,proof_name,proof_check,submitted_at,reject_reason,member:members(first_name,last_name,dni)")
     .neq("status", "borrador")
     .order("submitted_at", { ascending: false })
     .limit(200);
-  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; proof_file: string | null; proof_name: string | null; submitted_at: string | null; reject_reason: string | null; member: { first_name: string; last_name: string; dni: string } | null }[];
+  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; proof_file: string | null; proof_name: string | null; proof_check: ProofFlag | null; submitted_at: string | null; reject_reason: string | null; member: { first_name: string; last_name: string; dni: string } | null }[];
   if (orders.length === 0) return [];
   const { data: items } = await db.from("patient_order_items").select("order_id,strain_name,unit_price,quantity").in("order_id", orders.map((o) => o.id));
   const by = new Map<string, AdminOrder["items"]>();
@@ -51,6 +53,7 @@ export async function listPedidos(): Promise<AdminOrder[]> {
     submittedAt: o.submitted_at,
     hasProof: !!o.proof_file,
     proofName: o.proof_name,
+    proofFlag: o.proof_check ?? null,
     rejectReason: o.reject_reason,
     items: by.get(o.id) ?? [],
   }));

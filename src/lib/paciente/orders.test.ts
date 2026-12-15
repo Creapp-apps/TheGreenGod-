@@ -9,8 +9,12 @@ const catalog = [
 
 describe("priceCart", () => {
   it("usa el precio del catálogo, junta repetidos y suma", () => {
-    const r = priceCart([{ strainId: "a", quantity: 2 }, { strainId: "a", quantity: 0.5 }], catalog);
-    expect(r).toEqual({ ok: true, total: 25000, lines: [{ strainId: "a", name: "Blue Dream", unitPrice: 10000, quantity: 2.5, subtotal: 25000 }] });
+    const r = priceCart([{ strainId: "a", quantity: 20 }, { strainId: "a", quantity: 5 }], catalog);
+    expect(r).toEqual({ ok: true, total: 250000, lines: [{ strainId: "a", name: "Blue Dream", unitPrice: 10000, quantity: 25, subtotal: 250000 }] });
+  });
+  it("exige la dispensa mínima de $200.000", () => {
+    expect(priceCart([{ strainId: "a", quantity: 19.5 }], catalog)).toEqual({ ok: false, error: "minimo_no_alcanzado" });
+    expect(priceCart([{ strainId: "a", quantity: 20 }], catalog)).toMatchObject({ ok: true, total: 200000 });
   });
   it("rechaza vacío, cantidades raras y genéticas sin precio o inexistentes", () => {
     expect(priceCart([], catalog)).toEqual({ ok: false, error: "vacio" });

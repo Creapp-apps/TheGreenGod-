@@ -16,7 +16,7 @@ export default async function PacienteLayout({ children }: { children: React.Rea
   const identity = brandIdentity(await getBranding());
   return (
     <BrandIdentityProvider value={identity}>
-      <div className={`${display.variable} ${sans.variable} pub-root min-h-dvh bg-pub-night font-pub-sans text-pub-on-night antialiased [color-scheme:dark]`}>
+      <div className={`${display.variable} ${sans.variable} pub-root min-h-dvh overflow-x-clip bg-pub-night font-pub-sans text-pub-on-night antialiased [color-scheme:dark]`}>
         <BrandStyle />
         <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4 py-6 sm:py-10">{children}</main>
       </div>

@@ -2,8 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, ExternalLink, FileText, Loader2 } from "lucide-react";
 import { cambiarEstado, comprobanteUrl, type AdminOrder } from "@/app/admin/pedidos/actions";
+import { PROOF_FLAG_LABEL } from "@/lib/paciente/proof-flag";
 import { formatGrams, formatMoney, nextStatuses, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
 
 const TONE: Record<OrderStatus, string> = {
@@ -11,10 +13,11 @@ const TONE: Record<OrderStatus, string> = {
   pago_por_verificar: "bg-amber-100 text-amber-800",
   pago_verificado: "bg-sky-100 text-sky-800",
   preparado: "bg-violet-100 text-violet-800",
+  en_camino: "bg-indigo-100 text-indigo-800",
   entregado: "bg-emerald-100 text-emerald-800",
   rechazado: "bg-red-100 text-red-700",
 };
-const ACTION: Partial<Record<OrderStatus, string>> = { pago_verificado: "Pago verificado", preparado: "Marcar preparado", entregado: "Marcar entregado", rechazado: "Rechazar" };
+const ACTION: Partial<Record<OrderStatus, string>> = { pago_verificado: "Pago verificado", preparado: "Marcar preparado", en_camino: "Marcar en camino", entregado: "Marcar entregado", rechazado: "Rechazar" };
 const ERRORS: Record<string, string> = { no_permitido: "Ese cambio ya no se puede hacer: actualizá la lista.", motivo: "Escribí el motivo del rechazo.", error: "No se pudo guardar. Probá de nuevo." };
 
 const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso)) : "—");
@@ -72,9 +75,18 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                   <span className="font-semibold">{formatMoney(o.total)}</span>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${TONE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
                   <span className="text-sm text-neutral-500">{when(o.submittedAt)}</span>
-                  <ChevronDown className={`size-4 text-neutral-400 transition ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                  <ChevronDown className={`size-4 text-neutral-400 transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`} aria-hidden />
                 </button>
+                <AnimatePresence initial={false}>
                 {isOpen && (
+                  <motion.div
+                    key="detalle"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ height: { type: "spring", stiffness: 260, damping: 32 }, opacity: { duration: 0.25 } }}
+                    className="overflow-hidden"
+                  >
                   <div className="space-y-4 border-t border-neutral-100 bg-neutral-50/60 p-4">
                     <table className="w-full text-sm">
                       <tbody>
@@ -91,6 +103,11 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                       <a href={`/admin/pedidos/${o.id}/orden`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm hover:bg-neutral-100"><FileText className="size-4" aria-hidden />Orden (PDF)</a>
                       {o.hasProof && <button type="button" disabled={pending} onClick={() => proof(o.id)} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm hover:bg-neutral-100"><ExternalLink className="size-4" aria-hidden />Ver comprobante{o.proofName ? ` (${o.proofName})` : ""}</button>}
                     </div>
+                    {o.proofFlag && (
+                      <p className={`rounded-md px-3 py-2 text-sm ${o.proofFlag.destino === "coincide" && o.proofFlag.monto !== "distinto" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                        Revisión automática: {PROOF_FLAG_LABEL[o.proofFlag.destino]} · {o.proofFlag.monto === "coincide" ? "monto coincide" : o.proofFlag.monto === "distinto" ? `monto distinto${o.proofFlag.leido ? ` (leído ${o.proofFlag.leido})` : ""}` : "monto no leído"}. Confirmá igual que la plata esté acreditada.
+                      </p>
+                    )}
                     {o.rejectReason && <p className="text-sm text-red-700">Motivo del rechazo: {o.rejectReason}</p>}
                     {nextStatuses(o.status).length > 0 && (
                       <div className="space-y-2">
@@ -105,7 +122,9 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                       </div>
                     )}
                   </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </li>
             );
           })}

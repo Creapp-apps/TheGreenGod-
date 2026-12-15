@@ -3,8 +3,10 @@
 export const MIN_QTY = 0.5;
 export const MAX_QTY_PER_LINE = 100;
 export const MAX_LINES = 20;
+/** Dispensa mínima por pedido, en pesos. */
+export const MIN_ORDER_TOTAL = 200000;
 
-export const ORDER_STATUSES = ["borrador", "pago_por_verificar", "pago_verificado", "preparado", "entregado", "rechazado"] as const;
+export const ORDER_STATUSES = ["borrador", "pago_por_verificar", "pago_verificado", "preparado", "en_camino", "entregado", "rechazado"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -12,6 +14,7 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   pago_por_verificar: "Pago por verificar",
   pago_verificado: "Pago verificado",
   preparado: "Preparado",
+  en_camino: "En camino",
   entregado: "Entregado",
   rechazado: "Rechazado",
 };
@@ -20,7 +23,8 @@ const NEXT: Record<OrderStatus, readonly OrderStatus[]> = {
   borrador: [],
   pago_por_verificar: ["pago_verificado", "rechazado"],
   pago_verificado: ["preparado", "rechazado"],
-  preparado: ["entregado"],
+  preparado: ["en_camino"],
+  en_camino: ["entregado"],
   entregado: [],
   rechazado: [],
 };
@@ -30,7 +34,7 @@ export const nextStatuses = (from: OrderStatus): readonly OrderStatus[] => NEXT[
 export type CartItem = { strainId: string; quantity: number };
 export type CatalogEntry = { id: string; name: string; price: number | null };
 export type PricedLine = { strainId: string; name: string; unitPrice: number; quantity: number; subtotal: number };
-export type CartError = "vacio" | "demasiadas_lineas" | "cantidad_invalida" | "genetica_no_disponible";
+export type CartError = "vacio" | "demasiadas_lineas" | "cantidad_invalida" | "genetica_no_disponible" | "minimo_no_alcanzado";
 
 const cents = (n: number) => Math.round(n * 100);
 
@@ -57,6 +61,7 @@ export function priceCart(items: readonly CartItem[], catalog: readonly CatalogE
     totalCents += subtotalCents;
     lines.push({ strainId, name: c.name, unitPrice: c.price, quantity, subtotal: subtotalCents / 100 });
   }
+  if (totalCents / 100 < MIN_ORDER_TOTAL) return { ok: false, error: "minimo_no_alcanzado" };
   return { ok: true, lines, total: totalCents / 100 };
 }
 

@@ -6,6 +6,7 @@ import { getVerifiedProfile } from "@/lib/auth/roles";
 import { getProfilePending } from "@/lib/clinica/profile-pending";
 import { visibleCounts } from "@/components/admin/nav-config";
 import { can } from "@/lib/auth/permissions";
+import { getTenantDb } from "@/lib/tenant/db";
 import { countOpen } from "@/lib/incorporacion/overdue";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,11 @@ export async function GET() {
   const configuracion = (await getProfilePending(profile)).total;
   // Solo quien ve Incorporación paga la consulta; visibleCounts deja en 0 al resto.
   const incorporacion = can(role, "socios.editar") ? await countOpen(profile.tenantId) : 0;
-  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes, configuracion, incorporacion }), {
+  // Pedidos de dispensa esperando que administración verifique el pago.
+  const { count: pedidosPend } = can(role, "pedidos")
+    ? await getTenantDb(profile.tenantId).from("patient_orders").select("id", { count: "exact", head: true }).eq("status", "pago_por_verificar")
+    : { count: 0 };
+  return NextResponse.json(visibleCounts(role, { bandeja, turnos, expedientes, ajustes, configuracion, incorporacion, pedidos: pedidosPend ?? 0 }), {
     headers: { "Cache-Control": "no-store" },
   });
 }

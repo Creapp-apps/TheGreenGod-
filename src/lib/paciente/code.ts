@@ -4,7 +4,7 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const CODE_MAX_ATTEMPTS = 5;
 /** Un nuevo código por paciente como mucho cada tanto: corta el spam de mensajes a un teléfono. */
-export const CODE_RESEND_MS = 60 * 1000;
+export const CODE_RESEND_MS = 5 * 60 * 1000;
 
 export const normalizeDni = (raw: string): string => String(raw ?? "").replace(/\D/g, "");
 export const isValidDni = (dni: string): boolean => /^\d{7,8}$/.test(dni);
