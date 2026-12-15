@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Check, Copy, Eye, FileSignature } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Ban, Check, ChevronDown, Copy, Eye, FileSignature } from "lucide-react";
 import { ConfirmModal } from "@/components/admin/ui/confirm-modal";
 import { revealDeclaracionJurada, revokeDeclaracionJurada, type BoardCard } from "@/app/admin/incorporacion/actions";
 import { DJ_ESTADO_LABEL, DJ_EVENTO_LABEL, type DjEstado, type DjLinkStatus } from "@/lib/asociacion/dj-estado";
@@ -173,12 +174,41 @@ export function RevealLink({ conversationId, compact = false }: { conversationId
   );
 }
 
-/** Control de todas las declaraciones juradas generadas: estado de cada una, de un vistazo y al día. */
+const CERRADAS: readonly DjEstado[] = ["firmada", "dada_de_baja", "bloqueada"];
+const HISTORIAL_VISIBLE = 5;
+
+function DjFila({ c }: { c: BoardCard }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold">{c.name}</p>
+        <DjResumen link={c.dj_link} />
+      </div>
+      <DjBadge estado={c.dj_link.estado} />
+      {c.dj_link.estado === "vigente" && c.conversation_id && (
+        <span className="flex flex-wrap items-start gap-2">
+          <RevealLink conversationId={c.conversation_id} compact />
+          <RevokeButton conversationId={c.conversation_id} compact />
+        </span>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Control de las declaraciones juradas generadas. Arriba, lo que pide seguimiento (vigentes y vencidas); las ya cerradas
+ * (firmadas, dadas de baja, bloqueadas) quedan en un historial plegado: se conservan como constancia, sin ensuciar la vista.
+ */
 export function DjOverview({ cards }: { cards: BoardCard[] }) {
+  const [histOpen, setHistOpen] = useState(false);
+  const [all, setAll] = useState(false);
   const rows = cards.filter((c) => c.conversation_id && c.dj_link.estado !== "sin_generar");
   if (rows.length === 0) return null;
   const count = (e: DjEstado) => rows.filter((c) => c.dj_link.estado === e).length;
   const summary: DjEstado[] = ["vigente", "vencida", "firmada", "dada_de_baja", "bloqueada"];
+  const activas = rows.filter((c) => !CERRADAS.includes(c.dj_link.estado));
+  const cerradas = rows.filter((c) => CERRADAS.includes(c.dj_link.estado));
+  const visibles = all ? cerradas : cerradas.slice(0, HISTORIAL_VISIBLE);
   return (
     <section aria-label="Declaraciones juradas generadas" className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -189,26 +219,43 @@ export function DjOverview({ cards }: { cards: BoardCard[] }) {
           <span className="size-2 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" /> En vivo
         </span>
         <div className="ml-auto flex flex-wrap gap-1.5">
-          {summary.map((e) => (count(e) ? <span key={e} className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", TONE[e])}>{count(e)} {DJ_ESTADO_LABEL[e].toLowerCase()}{count(e) > 1 && e !== "firmada" && e !== "dada_de_baja" ? "s" : ""}</span> : null))}
+          {summary.map((e) => (count(e) ? <span key={e} className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", TONE[e])}>{count(e)} {DJ_ESTADO_LABEL[e].toLowerCase()}{count(e) > 1 && e !== "firmada" ? "s" : ""}</span> : null))}
         </div>
       </div>
-      <ul className="divide-y divide-neutral-100">
-        {rows.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{c.name}</p>
-              <DjResumen link={c.dj_link} />
-            </div>
-            <DjBadge estado={c.dj_link.estado} />
-            {c.dj_link.estado === "vigente" && c.conversation_id && (
-              <span className="flex flex-wrap items-start gap-2">
-                <RevealLink conversationId={c.conversation_id} compact />
-                <RevokeButton conversationId={c.conversation_id} compact />
-              </span>
+
+      {activas.length > 0 ? (
+        <ul className="divide-y divide-neutral-100">{activas.map((c) => <DjFila key={c.id} c={c} />)}</ul>
+      ) : (
+        <p className="text-sm text-neutral-500">No hay enlaces vigentes ni vencidos para seguir.</p>
+      )}
+
+      {cerradas.length > 0 && (
+        <div className="border-t border-neutral-100 pt-2">
+          <button type="button" onClick={() => setHistOpen((o) => !o)} aria-expanded={histOpen} className="flex w-full items-center justify-between gap-2 py-1 text-left text-sm font-medium text-neutral-700 hover:text-neutral-900">
+            <span>Historial ({cerradas.length}) <span className="font-normal text-neutral-500">· firmadas, dadas de baja y bloqueadas</span></span>
+            <ChevronDown className={cn("size-4 text-neutral-400 transition-transform duration-300", histOpen && "rotate-180")} aria-hidden="true" />
+          </button>
+          <AnimatePresence initial={false}>
+            {histOpen && (
+              <motion.div
+                key="historial"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ height: { type: "spring", stiffness: 260, damping: 32 }, opacity: { duration: 0.25 } }}
+                className="overflow-hidden"
+              >
+                <ul className="divide-y divide-neutral-100">{visibles.map((c) => <DjFila key={c.id} c={c} />)}</ul>
+                {cerradas.length > HISTORIAL_VISIBLE && (
+                  <button type="button" onClick={() => setAll((v) => !v)} className="mt-1 py-1.5 text-sm font-medium text-neutral-600 underline underline-offset-4 hover:text-neutral-900">
+                    {all ? "Ver menos" : `Ver las ${cerradas.length - HISTORIAL_VISIBLE} anteriores`}
+                  </button>
+                )}
+              </motion.div>
             )}
-          </li>
-        ))}
-      </ul>
+          </AnimatePresence>
+        </div>
+      )}
     </section>
   );
 }
