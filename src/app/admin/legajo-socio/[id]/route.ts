@@ -4,7 +4,7 @@ import { getBrandingForDocument } from "@/lib/brand/branding";
 import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
 import { fichaDisposition } from "@/lib/asociacion/ficha-nombre";
 import { getMember } from "@/app/admin/socios/actions";
-import { LEGAJO_DOCS, legajoChecklist } from "@/lib/socios/legajo";
+import { LEGAJO_DOCS, legajoChecklist, parseLegajo } from "@/lib/socios/legajo";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { buildLegajoPdf, legajoFileBase, type LegajoPdfDoc } from "@/lib/socios/legajo-pdf";
 import { getTenantStorage } from "@/lib/tenant/storage";
@@ -67,7 +67,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     issuedOn: new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date()),
     member: { first_name: m.first_name, last_name: m.last_name, dni: m.dni, birth_date: m.birth_date, joined_at: m.joined_at, address: m.address, province: m.province, phone: m.contact?.phone ?? null, email: m.contact?.email ?? null },
     legajo: m.legajo,
-    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, ...legajoChecklist(files)],
+    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: Boolean(parseLegajo(m.legajo).cultivo_confirmado) }, ...legajoChecklist(files)],
     djPendiente: !djPdf,
     photo: all.find((d) => d.kind === "foto_legajo") ?? null,
     docs: all.filter((d) => d.kind !== "foto_legajo"),

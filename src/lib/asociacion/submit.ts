@@ -74,6 +74,8 @@ export async function createAsociacionLead(
   docs: Partial<Record<DocKind, DocRef>> = {},
   /** Cruce del consentimiento con nombre y DNI (lo calcula el servidor; nunca viene del navegador). */
   consentCheck?: { status: string; motivo?: string; via?: string },
+  /** Cuándo declaró la persona que actualizó el lugar de cultivo en su REPROCANN (del borrador). */
+  cultivoAt?: string | null,
 ): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada; leadId?: string; contactId?: string }> {
   // El texto firmado se vuelve a armar en el servidor: es lo que queda como evidencia.
   const built = buildDeclaracionJurada(toPatient(v), await loadOrg(db), signedAt);
@@ -105,7 +107,7 @@ export async function createAsociacionLead(
     accepted_at: signedAt.toISOString(),
   });
   if (ce) return { ok: false, error: "error" };
-  const subidos = documentosForLead(docs);
+  const subidos = documentosForLead(docs, cultivoAt);
   const dj_hash = createHash("sha256").update(texto).update(firma).digest("hex");
   const { data: created, error: le } = await db
     .from("leads")

@@ -306,6 +306,13 @@ async function attachLeadConsent(db: TenantDb, tenantId: string, leadId: string,
     // `documentos` (migración 0089) puede no existir todavía: si falla esa lectura se pasa al menos el consentimiento.
     let lead = (await db.from("leads").select("consentimiento_doc,documentos").eq("id", leadId).maybeSingle()).data as { consentimiento_doc?: unknown; documentos?: unknown } | null;
     if (!lead) lead = (await db.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).data as { consentimiento_doc?: unknown } | null;
+    // Constancia del paso «actualizá el lugar de cultivo en tu REPROCANN» (viaja en leads.documentos): pasa al legajo.
+    const cv = (lead?.documentos as { cultivo_confirmado?: unknown } | null | undefined)?.cultivo_confirmado;
+    if (typeof cv === "string" && !Number.isNaN(Date.parse(cv))) {
+      const { data: m } = await db.from("members").select("legajo").eq("id", memberId).maybeSingle();
+      const cur = (m as unknown as { legajo?: Record<string, unknown> } | null)?.legajo ?? {};
+      if (!cur.cultivo_confirmado) await db.from("members").update({ legajo: { ...cur, cultivo_confirmado: cv } } as never).eq("id", memberId);
+    }
     const docs = leadDocEntries(lead);
     if (!docs.length) return;
     const { data: cur } = await db.from("members").select("files").eq("id", memberId).maybeSingle();

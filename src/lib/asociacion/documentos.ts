@@ -49,9 +49,11 @@ export function docsFromDraft(data: Record<string, string | undefined>): Partial
 export const faltantes = (docs: Partial<Record<DocKind, DocRef>>) => DOC_SLOTS.filter((s) => !docs[s.kind]);
 
 /** Lo que se guarda en el lead: el consentimiento en su columna de siempre y el resto en `documentos` (null si no hay). */
-export function documentosForLead(docs: Partial<Record<DocKind, DocRef>>): { consentimiento_doc: DocRef | null; documentos: Partial<Record<Exclude<DocKind, "consentimiento">, DocRef>> | null } {
+export function documentosForLead(docs: Partial<Record<DocKind, DocRef>>, cultivoAt?: string | null): { consentimiento_doc: DocRef | null; documentos: (Partial<Record<Exclude<DocKind, "consentimiento">, DocRef>> & { cultivo_confirmado?: string }) | null } {
   const { consentimiento, ...rest } = docs;
-  return { consentimiento_doc: consentimiento ?? null, documentos: Object.keys(rest).length ? rest : null };
+  // Constancia de que la persona declaró haber puesto la dirección de cultivo de la ONG en su REPROCANN (no es un archivo).
+  const extra = cultivoAt ? { cultivo_confirmado: cultivoAt } : {};
+  return { consentimiento_doc: consentimiento ?? null, documentos: Object.keys(rest).length || cultivoAt ? { ...rest, ...extra } : null };
 }
 
 /** Carpeta del almacenamiento donde queda cada tipo (el consentimiento conserva la de siempre). */

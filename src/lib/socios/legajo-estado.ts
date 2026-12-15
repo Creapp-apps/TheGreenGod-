@@ -24,6 +24,7 @@ export function legajoRequisitos(i: LegajoRequisitosInput): { items: LegajoRequi
     { key: "domicilio", label: "Domicilio", ok: filled(m.address) || filled(i.legajo.calle) },
     { key: "dj", label: "Declaración jurada firmada", ok: i.djFirmada },
     { key: "consent_reprocann", label: "Consentimiento REPROCANN", ok: has("consent_reprocann") },
+    { key: "cultivo", label: "Cultivo actualizado a la ONG en REPROCANN", ok: filled(i.legajo.cultivo_confirmado) },
     { key: "medico", label: "Médico y matrícula", ok: filled(i.legajo.medico) && filled(i.legajo.matricula) },
   ];
   return { items, done: items.filter((x) => x.ok).length, total: items.length };

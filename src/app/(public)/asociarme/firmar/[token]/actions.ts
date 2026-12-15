@@ -154,7 +154,7 @@ export async function submitByToken(token: string, firma: string, code?: string)
   }
   let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
-    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data));
+    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data));
   } catch {
     res = { ok: false, error: "error" };
   }

@@ -10,7 +10,7 @@ export const LEGAJO_KEYS = [
   "calle", "altura", "piso", "depto", "barrio", "localidad", "cp", "cultivo_domicilio",
   "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "medico", "matricula",
   "resumen", "diagnostico", "sintomas", "tratamiento", "justificacion", "producto",
-  "verificacion",
+  "verificacion", "cultivo_confirmado",
 ] as const;
 export type LegajoKey = (typeof LEGAJO_KEYS)[number];
 export type Legajo = Partial<Record<LegajoKey, string>>;
@@ -134,6 +134,7 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Código postal", value: v(l.cp) },
         { label: "Provincia", value: v(m.province ?? undefined) },
         { label: "Lugar de cultivo", value: v(l.cultivo_domicilio) ?? "Mismo que el domicilio" },
+        { label: "Cultivo actualizado a la ONG en REPROCANN", value: l.cultivo_confirmado ? `Declarado por el paciente${fmtIso(l.cultivo_confirmado) ? ` el ${fmtIso(l.cultivo_confirmado)}` : ""}` : null },
       ],
     },
     {

@@ -54,7 +54,7 @@ describe("checklist y secciones", () => {
     expect(rep.filas.find((f) => f.label === "N° de trámite")?.value).toBe("99");
     expect(rep.filas.find((f) => f.label === "Emisión")?.value).toBe("01/03/2025");
     expect(rep.filas.find((f) => f.label === "Vencimiento")?.value).toBeNull();
-    expect(s.find((x) => x.titulo === "Domicilio")!.filas.at(-1)?.value).toBe("Mismo que el domicilio");
+    expect(s.find((x) => x.titulo === "Domicilio")!.filas.find((f) => f.label === "Lugar de cultivo")?.value).toBe("Mismo que el domicilio");
   });
 });
 
