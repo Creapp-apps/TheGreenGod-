@@ -21,9 +21,9 @@ export type VerifItem = {
 export type Ack = { id: string; at: string };
 
 export function buildVerificacion(all: Conflict[], acks: Ack[]): string {
-  const items: VerifItem[] = all.map((c) => {
+  const items: VerifItem[] = all.filter((c) => c.severity !== "info").map((c) => {
     const ack = acks.find((a) => a.id === c.id);
-    const it: VerifItem = { c: c.label, m: c.message.slice(0, 220), v: c.values.map((x) => `${x.label}: ${x.value}`).join(" · ").slice(0, 220), s: c.severity, e: ack ? "verificado" : "pendiente" };
+    const it: VerifItem = { c: c.label, m: c.message.slice(0, 220), v: c.values.map((x) => `${x.label}: ${x.value}`).join(" · ").slice(0, 220), s: c.severity as "alerta" | "duda", e: ack ? "verificado" : "pendiente" };
     if (ack) it.t = ack.at;
     return it;
   });

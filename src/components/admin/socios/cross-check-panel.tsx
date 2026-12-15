@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertOctagon, AlertTriangle, CheckCheck } from "lucide-react";
+import { AlertOctagon, AlertTriangle, CheckCheck, Info } from "lucide-react";
 import type { Conflict } from "@/lib/socios/cross-check";
 
 const STEP_LABEL: Record<Conflict["step"], string> = { personales: "Datos personales", domicilio: "Domicilio", reprocann: "REPROCANN", clinica: "Información clínica" };
@@ -22,13 +22,27 @@ export function CrossCheckPanel({
   onAck: (id: string) => void;
   onGoto: (step: Conflict["step"]) => void;
 }) {
+  const infos = conflicts.filter((c) => c.severity === "info");
+  conflicts = conflicts.filter((c) => c.severity !== "info");
+  const notes = infos.map((c) => (
+    <div key={c.id} className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+      <p className="flex items-center gap-1.5 text-sm font-medium text-sky-900"><Info className="size-4 shrink-0" aria-hidden /> {c.message}</p>
+      <ul className="space-y-0.5 text-sm">
+        {c.values.map((v) => <li key={v.source} className="flex flex-wrap gap-2"><span className="w-56 shrink-0 text-xs text-neutral-500">{v.label}</span><span className="min-w-0 flex-1 break-words">{v.value}</span></li>)}
+      </ul>
+      <button type="button" onClick={() => onAck(c.id)} className="rounded-md border border-sky-300 bg-white px-2.5 py-1 text-xs hover:bg-sky-50">Continuar</button>
+    </div>
+  ));
   if (conflicts.length === 0) {
+    if (notes.length) return <div className="space-y-2">{notes}</div>;
     return verified > 0 ? (
       <p className="flex items-center gap-1.5 text-sm text-emerald-700"><CheckCheck className="size-4" aria-hidden /> Datos cruzados: {verified} {verified === 1 ? "dato verificado" : "datos verificados"} por una persona, sin otras incongruencias.</p>
     ) : null;
   }
   const alertas = conflicts.filter((c) => c.severity === "alerta").length;
   return (
+    <div className="space-y-2">
+    {notes}
     <section aria-label="Verificación de datos" className={`space-y-3 rounded-xl border p-4 ${alertas ? "border-red-300 bg-red-50/60" : "border-amber-300 bg-amber-50/60"}`}>
       <div className="flex items-start gap-2">
         {alertas ? <AlertOctagon className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden /> : <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" aria-hidden />}
@@ -60,5 +74,6 @@ export function CrossCheckPanel({
         ))}
       </ul>
     </section>
+    </div>
   );
 }

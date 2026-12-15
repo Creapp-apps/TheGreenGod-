@@ -25,7 +25,8 @@ export type Conflict = {
   id: string;
   field: string;
   label: string;
-  severity: "alerta" | "duda";
+  /** «info»: no es una incongruencia, solo una nota (p. ej. domicilio real distinto del de cultivo). */
+  severity: "alerta" | "duda" | "info";
   message: string;
   values: ConflictValue[];
   /** Paso del formulario donde se corrige. */
@@ -69,11 +70,6 @@ const RULES: Rule[] = [
   { field: "nacimiento", label: "Fecha de nacimiento", step: "personales", form: (f) => f.birth_date ?? undefined, apply: "birth_date", cmp: cmpText, severity: "alerta" },
   { field: "sexo", label: "Sexo", step: "personales", form: (f) => L(f, "sexo"), apply: "legajo.sexo", cmp: cmpText, severity: "alerta" },
   { field: "nacionalidad", label: "Nacionalidad", step: "personales", form: (f) => L(f, "nacionalidad"), apply: "legajo.nacionalidad", cmp: cmpLoose, severity: "duda" },
-  { field: "calle", label: "Calle", step: "domicilio", form: (f) => L(f, "calle"), apply: "legajo.calle", cmp: cmpStreet, severity: "duda" },
-  { field: "altura", label: "Número", step: "domicilio", form: (f) => L(f, "altura"), apply: "legajo.altura", cmp: cmpDigits, severity: "duda" },
-  { field: "localidad", label: "Localidad", step: "domicilio", form: (f) => L(f, "localidad"), apply: "legajo.localidad", cmp: cmpLoose, severity: "duda" },
-  { field: "provincia", label: "Provincia", step: "domicilio", form: (f) => f.province ?? undefined, apply: "province", cmp: cmpLoose, severity: "duda" },
-  { field: "cp", label: "Código postal", step: "domicilio", form: (f) => L(f, "cp"), apply: "legajo.cp", cmp: cmpDigits, severity: "duda" },
   { field: "tramite", label: "N° de trámite", step: "reprocann", form: (f) => L(f, "tramite"), apply: "legajo.tramite", cmp: cmpText, severity: "alerta" },
   { field: "emision", label: "Fecha de emisión", step: "reprocann", form: (f) => L(f, "emision"), apply: "legajo.emision", cmp: cmpText, severity: "alerta" },
   { field: "vencimiento", label: "Fecha de vencimiento", step: "reprocann", form: (f) => L(f, "vencimiento"), apply: "legajo.vencimiento", cmp: cmpText, severity: "alerta" },
@@ -95,6 +91,32 @@ function isoToDmy(v: string) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
 }
 const show = (field: string, v: string) => (SHOW[field] ?? ((x: string) => x))(v);
+
+
+/** El domicilio real (DNI) y el de cultivo (credencial) suelen ser distintos: no es una incongruencia, solo se avisa. */
+const addr = (d?: Observed) => (d && has(d.calle) ? { calle: d.calle, altura: d.altura, localidad: d.localidad } : null);
+const addrText = (a: { calle: string; altura?: string; localidad?: string }) => [[a.calle, a.altura].filter(has).join(" "), a.localidad].filter(has).join(", ");
+function domicilioNote(form: FormSnapshot, obs: Observations): Conflict | null {
+  const real = addr(obs.dni?.datos);
+  if (!real) return null;
+  const cult = addr(obs.credencial?.datos) ?? (has(L(form, "calle")) ? { calle: L(form, "calle")!, altura: L(form, "altura"), localidad: L(form, "localidad") } : null);
+  if (!cult) return null;
+  const same = cmpStreet(real.calle, cult.calle) === "igual" && (!has(real.altura) || !has(cult.altura) || cmpDigits(real.altura, cult.altura) === "igual");
+  if (same) return null;
+  const cultLabel = obs.credencial?.datos && addr(obs.credencial.datos) ? "Domicilio de cultivo (credencial)" : "Domicilio cargado en el legajo";
+  return {
+    id: `domicilio|${norm(addrText(real))}|${norm(addrText(cult))}`,
+    field: "domicilio",
+    label: "Domicilio",
+    severity: "info",
+    message: "Domicilio real distinto del domicilio de cultivo.",
+    step: "domicilio",
+    values: [
+      { source: "dni", label: "Domicilio real (DNI)", value: addrText(real) },
+      { source: obs.credencial?.datos && addr(obs.credencial.datos) ? "credencial" : "legajo", label: cultLabel, value: addrText(cult) },
+    ],
+  };
+}
 
 /** Todo lo que no cierra entre el legajo y los documentos leídos, y dentro del propio legajo. */
 export function crossCheck(form: FormSnapshot, obs: Observations, today = new Date().toISOString().slice(0, 10)): Conflict[] {
@@ -130,6 +152,8 @@ export function crossCheck(form: FormSnapshot, obs: Observations, today = new Da
       step: r.step,
     });
   }
+  const dom = domicilioNote(form, obs);
+  if (dom) out.push(dom);
   // Coherencia interna del legajo.
   const solo = (id: string, field: string, label: string, severity: Conflict["severity"], message: string, step: Conflict["step"], value: string) =>
     out.push({ id, field, label, severity, message, step, values: [{ source: "legajo", label: SOURCE_LABEL.legajo, value }] });
@@ -152,5 +176,6 @@ export function crossCheck(form: FormSnapshot, obs: Observations, today = new Da
     if (age < 18 || age > 100) solo(`edad|${form.birth_date}`, "birth_date", "Fecha de nacimiento", "duda", age < 18 ? "La persona sería menor de 18 años." : "La edad resultante supera los 100 años.", "personales", isoToDmy(form.birth_date));
   }
   for (const src of ["dni", "credencial", "consentimiento"] as const) out.push(...(obs[src]?.alertas ?? []));
-  return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "alerta" ? -1 : 1));
+  const rank = { alerta: 0, duda: 1, info: 2 } as const;
+  return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
 }

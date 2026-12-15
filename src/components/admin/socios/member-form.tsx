@@ -240,7 +240,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
 
       <CrossCheckPanel
         conflicts={conflicts}
-        verified={allConflicts.length - conflicts.length}
+        verified={allConflicts.filter((c) => c.severity !== "info").length - conflicts.filter((c) => c.severity !== "info").length}
         onApply={setAt}
         onAck={(id) => setAcks((a) => [...a, { id, at: new Date().toISOString() }])}
         onGoto={(k) => goto(Math.max(0, steps.findIndex((x) => x.key === k)))}

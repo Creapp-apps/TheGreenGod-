@@ -39,7 +39,8 @@ describe("cruce de datos", () => {
   it("DNI: nacimiento, sexo y domicilio distinto; el nombre se aplica separado", () => {
     const dni = { datos: { nombre: "OSCAR SEBASTIAN VERON", apellido: "VERON", nombres: "OSCAR SEBASTIAN", nacimiento: "2001-10-24", sexo: "F", calle: "Parente", altura: "460" }, alertas: [{ id: "dni|calidad-mala", field: "dni_doc", label: "DNI (foto)", severity: "alerta" as const, message: "mala", step: "personales" as const, values: [] }] };
     const c = crossCheck(form, { dni }, T);
-    expect(c.map((x) => x.field)).toEqual(expect.arrayContaining(["nacimiento", "dni_doc", "calle", "altura"]));
+    expect(c.map((x) => x.field)).toEqual(expect.arrayContaining(["nacimiento", "dni_doc", "domicilio"]));
+    expect(c.find((x) => x.field === "domicilio")).toMatchObject({ severity: "info", message: "Domicilio real distinto del domicilio de cultivo." });
     expect(c.some((x) => x.field === "sexo")).toBe(false); // el legajo no tiene sexo cargado: no hay con qué cruzar
     expect(c.find((x) => x.field === "nacimiento")?.values[1]).toMatchObject({ value: "24/10/2001", apply: "birth_date", raw: "2001-10-24" });
   });
