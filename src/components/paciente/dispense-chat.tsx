@@ -63,20 +63,22 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const end = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion() ?? false;
   // La luz «habla» un instante cada vez que el asistente suma un mensaje.
-  const [speaking, setSpeaking] = useState(false);
+  const [speaking, setSpeaking] = useState(true);
   useEffect(() => {
-    if (log[log.length - 1]?.who !== "bot") return;
-    setSpeaking(true);
+    if (!speaking) return;
     const t = setTimeout(() => setSpeaking(false), 1600);
     return () => clearTimeout(t);
-  }, [log]);
+  }, [speaking]);
   const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" ? "idle" : "listening";
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [log, stage, current, cart.length]);
 
-  const say = useCallback((...l: Line[]) => setLog((x) => [...x, ...l]), []);
+  const say = useCallback((...l: Line[]) => {
+    setLog((x) => [...x, ...l]);
+    if (l.some((m) => m.who === "bot")) setSpeaking(true);
+  }, []);
   const byId = (id: string) => catalog?.find((s) => s.id === id);
   const total = cart.reduce((n, i) => n + (byId(i.strainId)?.price ?? 0) * i.quantity, 0);
   const brand = useBrandIdentity();
@@ -304,9 +306,12 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 /** Cantidad de gramos: cada cambio sube o baja el número con un deslizamiento suave según el sentido. */
 function Grams({ value }: { value: number }) {
   const reduced = useReducedMotion() ?? false;
-  const prev = useRef(value);
-  const dir = value >= prev.current ? 1 : -1;
-  useEffect(() => { prev.current = value; }, [value]);
+  const [prev, setPrev] = useState(value);
+  const [dir, setDir] = useState(1);
+  if (value !== prev) {
+    setDir(value > prev ? 1 : -1);
+    setPrev(value);
+  }
   return (
     <div className="relative grid h-12 min-w-32 place-items-center overflow-hidden" aria-live="polite">
       <AnimatePresence mode="popLayout" initial={false}>

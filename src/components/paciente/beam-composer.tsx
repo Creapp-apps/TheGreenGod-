@@ -26,7 +26,9 @@ export function BeamComposer({ phase, hint, children }: { phase: BeamPhase; hint
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const phaseRef = useRef(phase);
-  phaseRef.current = phase;
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
 
   useEffect(() => {
     const el = root.current;

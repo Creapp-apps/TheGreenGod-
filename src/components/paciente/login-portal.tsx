@@ -1,5 +1,6 @@
 "use client";
 
+import { useMounted } from "./use-mounted";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
@@ -24,7 +25,6 @@ const N = 6;
 const RESEND_SECONDS = 5 * 60;
 const FIELD = 64;
 const RADIUS = 16;
-const RING_RADII = [300, 372, 452, 542, 644, 758, 884, 1000];
 const EASE = [0.22, 1, 0.36, 1] as const;
 const LIME = "var(--color-pub-lime)";
 const NIGHT = "var(--color-pub-night)";
@@ -48,10 +48,7 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const router = useRouter();
   // `useReducedMotion` vale null en el servidor: se lee recién al montar para que el HTML coincida al hidratar.
   const prefersReduced = useReducedMotion() ?? false;
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useMounted();
   const reduced = mounted && prefersReduced;
   const [phase, setPhase] = useState<Phase>("dni");
   const [dni, setDni] = useState("");

@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/refs -- componente de 21st.dev: el motor de animación vive en refs y se lee al renderizar a propósito. */
 
 // Thermal Printer by Louis Studios (21st.dev). Impresora térmica que imprime un ticket línea por línea, con teclas FEED y TEAR.
 // Todo es DOM y CSS; el papel se mueve con un reloj de requestAnimationFrame que se pausa fuera de pantalla y en pestañas ocultas.
