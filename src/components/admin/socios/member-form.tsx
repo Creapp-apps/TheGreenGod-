@@ -97,7 +97,8 @@ function stepOfErrors(errors: FieldErrors<MemberFormInput>, steps: StepKey[]): n
 
 export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = [], submitLabel, onSaved }: Props) {
   const router = useRouter();
-  const steps = STEPS.filter((s) => s.key !== "documentos" || mode !== "conversion");
+  // «Armar legajo» (conversión): sin Documentos (se suben en sus pasos) ni Alta y cuota (la cuota y el alta se definen al cobrar el canon).
+  const steps = STEPS.filter((s) => mode !== "conversion" || (s.key !== "documentos" && s.key !== "alta"));
   const [step, setStep] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
