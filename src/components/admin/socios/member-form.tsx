@@ -14,6 +14,8 @@ import { DatePicker } from "@/components/admin/ui/date-picker";
 import { Checkbox } from "@/components/admin/ui/checkbox";
 import { LegajoDocs, type QueuedDocs } from "./legajo-docs";
 import { CredencialUpload, DocDrop } from "./legajo-uploads";
+import { analizarConsentimiento } from "@/app/admin/socios/consent-extract-actions";
+import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { MODALIDAD_OPTIONS, SEXO_OPTIONS, REPROCANN_YEARS, addYears, LEGAJO_DOCS, type LegajoKey, type LegajoDocKind } from "@/lib/socios/legajo";
 import type { MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
@@ -117,6 +119,29 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const L = (k: LegajoKey) => register(`legajo.${k}`);
   const goto = (n: number) => setStep(n);
   const onQueue = (k: LegajoDocKind, f: File | null) => setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
+  const CLINICAL_LABELS: Record<string, string> = { resumen: "historia clínica", diagnostico: "diagnóstico", sintomas: "síntomas", tratamiento: "tratamiento", justificacion: "justificación", producto: "producto" };
+  const CONSENT_ERRORS: Record<string, string> = {
+    no_es_consentimiento: "Ese archivo no parece el consentimiento bilateral informado. Subí el consentimiento firmado por el paciente.",
+    dni_distinto: "El consentimiento es de otra persona: el DNI no coincide con el del legajo.",
+    no_legible: "No pudimos leer la información clínica del consentimiento. Probá con un archivo más nítido.",
+    sin_ia: "La verificación con IA no está disponible ahora. Cargá los datos a mano.",
+    fallo: "No pudimos analizar el consentimiento. Probá de nuevo.",
+  };
+  async function analyzeConsent(file: File) {
+    try {
+      const fd = new FormData();
+      fd.set("file", (await compressForUpload(file, 4.5 * 1024 * 1024)).file);
+      fd.set("nombre", getValues("first_name") ?? "");
+      fd.set("apellido", getValues("last_name") ?? "");
+      fd.set("dni", getValues("dni") ?? "");
+      const res = await analizarConsentimiento(fd);
+      if (!res.ok) return { error: ("detalle" in res && res.detalle) || CONSENT_ERRORS[res.error] || CONSENT_ERRORS.fallo };
+      for (const [k, v] of Object.entries(res.datos)) setValue(`legajo.${k as LegajoKey}`, v, { shouldDirty: true });
+      return { avisos: res.avisos, loaded: Object.keys(res.datos).map((k) => CLINICAL_LABELS[k] ?? k) };
+    } catch (err) {
+      return { error: err instanceof UploadCompressError ? err.message : CONSENT_ERRORS.fallo };
+    }
+  }
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
@@ -282,7 +307,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           </Group>
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-neutral-800">Consentimiento bilateral informado</h3>
-            <DocDrop kind="consent_reprocann" label="consentimiento bilateral informado firmado por el paciente" memberId={memberId} files={files} queued={queued} onQueue={onQueue} />
+            <DocDrop kind="consent_reprocann" label="consentimiento bilateral informado firmado por el paciente" memberId={memberId} files={files} queued={queued} onQueue={onQueue} analyze={analyzeConsent} />
           </div>
           <div className="space-y-4">
           <Field label="Historia clínica (resumen)"><textarea rows={3} className={input} {...L("resumen")} /></Field>

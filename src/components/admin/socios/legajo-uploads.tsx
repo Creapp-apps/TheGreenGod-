@@ -126,12 +126,16 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
   );
 }
 
-/** Un documento suelto del legajo (p. ej. el consentimiento firmado), con arrastrar y soltar. */
-export function DocDrop({ kind, label, ...c }: Common & { kind: LegajoDocKind; label: string }) {
+export type DocAnalysis = { error?: string; avisos?: string[]; loaded?: string[] };
+
+/** Un documento suelto del legajo (p. ej. el consentimiento firmado), con arrastrar y soltar y, si se pasa `analyze`, lectura con IA. */
+export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoDocKind; label: string; analyze?: (file: File) => Promise<DocAnalysis> }) {
   const router = useRouter();
   const up = useUploadItems();
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [avisos, setAvisos] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState<string[]>([]);
   const queued = c.queued[kind];
   const saved = c.files.find((f) => f.kind === kind);
 
@@ -139,11 +143,27 @@ export function DocDrop({ kind, label, ...c }: Common & { kind: LegajoDocKind; l
     const file = picked[0];
     if (!file) return;
     setError(null);
+    setAvisos([]);
+    setLoaded([]);
     if (!matchesAccept(file, ACCEPT)) return setError("Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP.");
-    if (!c.memberId) return c.onQueue(kind, file);
-    const id = up.add(file, { progress: 10 });
+    if (!analyze && !c.memberId) return c.onQueue(kind, file);
+    const id = up.add(file, { progress: 10, message: analyze ? "Leyendo el documento con IA…" : undefined });
     start(async () => {
-      const res = await uploadMemberFile(c.memberId!, file, kind, (progress, message) => up.patch(id, { progress, message }));
+      if (analyze) {
+        const r = await analyze(file);
+        if (r.error) {
+          up.patch(id, { status: "error", errorMessage: r.error });
+          return setError(r.error);
+        }
+        setAvisos(r.avisos ?? []);
+        setLoaded(r.loaded ?? []);
+        up.patch(id, { progress: 70 });
+      }
+      if (!c.memberId) {
+        c.onQueue(kind, file);
+        return up.remove(id);
+      }
+      const res = await uploadMemberFile(c.memberId, file, kind, (progress, message) => up.patch(id, { progress, message }));
       if (!res.ok) return up.patch(id, { status: "error", errorMessage: res.error });
       up.patch(id, { status: "completed", progress: 100, message: undefined });
       setTimeout(() => up.remove(id), 1500);
@@ -154,15 +174,17 @@ export function DocDrop({ kind, label, ...c }: Common & { kind: LegajoDocKind; l
   const shown = saved ? { name: saved.name } : queued ? { name: queued.name } : null;
   return (
     <div className="space-y-2">
-      {shown ? (
+      {shown && !busy ? (
         <div className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
           <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{shown.name}</span>
-          {queued ? <button type="button" onClick={() => c.onQueue(kind, null)} aria-label={`Quitar ${queued.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button> : null}
+          {queued ? <button type="button" onClick={() => { c.onQueue(kind, null); setLoaded([]); setAvisos([]); }} aria-label={`Quitar ${queued.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button> : null}
         </div>
       ) : (
-        <FileUploadCard compact maxFiles={1} ariaLabel={`Adjuntar ${label}`} dropLabel={`Subí el ${label}.`} hint="PDF, JPG, PNG o WebP. Si pesa más de 10 MB se comprime solo." accept={ACCEPT} disabled={busy} files={up.items} onFilesChange={pick} onFileRemove={up.remove} />
+        <FileUploadCard compact maxFiles={1} ariaLabel={`Adjuntar ${label}`} dropLabel={`Subí el ${label}.`} hint={analyze ? "PDF, JPG, PNG o WebP. Se lee con IA y se completa la información clínica." : "PDF, JPG, PNG o WebP. Si pesa más de 10 MB se comprime solo."} accept={ACCEPT} disabled={busy} files={up.items} onFilesChange={pick} onFileRemove={up.remove} />
       )}
+      {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Documento verificado. Se completó: {loaded.join(", ")}. Revisá los datos antes de seguir.</p> : null}
+      {avisos.map((a) => <p key={a} role="status" className="text-sm text-amber-700">{a}</p>)}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
     </div>
   );
