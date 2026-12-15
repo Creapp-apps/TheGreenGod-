@@ -5,6 +5,7 @@ import { splitAddress } from "@/lib/socios/address-split";
 import { leadDocEntries } from "@/lib/asociacion/documentos";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { syncLegajo } from "@/lib/socios/legajo-sync";
+import { withLegajoNumero } from "@/lib/socios/legajo-numero";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
@@ -157,7 +158,9 @@ export async function convertLeadToMember(
   }
 
   // solo columnas de MemberInput: tenant_id/status/source_lead_id del cuerpo no llegan a la base
-  const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input, full_name));
+  const { contact: contactData, member: memberDraft } = splitInput(pickMemberInput(input, full_name));
+  // N° de legajo correlativo de 4 cifras si no vino cargado.
+  const memberData = await withLegajoNumero(supabase, memberDraft as { legajo?: Record<string, string | undefined> });
 
   // Cupo de socios del plan: ANTES de insertar el socio (un rechazo no toca el lead).
   // En legajo no cuenta como socio: el cupo se controla al finalizar la conversión.

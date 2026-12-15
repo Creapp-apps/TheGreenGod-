@@ -16,6 +16,7 @@ import {
 } from "@/lib/socios/contacts";
 import { parseLegajo, hasLegajoData, type Legajo } from "@/lib/socios/legajo";
 import { syncLegajo } from "@/lib/socios/legajo-sync";
+import { withLegajoNumero } from "@/lib/socios/legajo-numero";
 import type { FeePeriod, MemberOrigin, MemberStatus } from "@/lib/socios/types";
 
 export type MemberInput = {
@@ -98,7 +99,8 @@ export async function createMember(
   const supabase = getTenantDb(tenantId);
   input = pickMemberInput(input, full_name) as MemberInput;
 
-  const { contact: contactData, member: memberData } = splitInput(input);
+  const { contact: contactData, member: memberDraft } = splitInput(input);
+  const memberData = await withLegajoNumero(supabase, memberDraft as { legajo?: Record<string, string | undefined> });
   const email = input.email?.trim() || null;
   const phone = input.phone?.trim() || null;
 
