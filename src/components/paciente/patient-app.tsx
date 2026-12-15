@@ -22,7 +22,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Argentina/Buenos_Aires" }) : "");
 
-const glass = "border border-pub-on-night/12 bg-pub-night-2/50 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_14%,transparent),0_24px_60px_-30px_rgb(0_0_0/.7)]";
+const glass = "border border-pub-on-night/12 bg-pub-night-2/75 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_14%,transparent),0_24px_60px_-30px_rgb(0_0_0/.7)]";
 
 /** Botón del menú: los cuatro comparten tamaño y estilo. Vidrio fino, ícono en recuadro lima, resplandor suave al pasar. */
 function MenuTile({ icon: Icon, label, hint, onClick, order, accent = false }: { icon: typeof IdCard; label: string; hint: string; onClick: () => void; order: number; accent?: boolean }) {
@@ -34,10 +34,10 @@ function MenuTile({ icon: Icon, label, hint, onClick, order, accent = false }: {
       initial={reduced ? false : { opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.55, delay: 0.12 + order * 0.07, ease: EASE }}
-      className={`group relative flex aspect-[4/3] w-full flex-col justify-between overflow-hidden rounded-[26px] p-5 text-left transition-[transform,border-color] duration-300 hover:border-pub-lime/50 active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime sm:p-6 ${glass}`}
+      className={`group relative flex aspect-[4/3] w-full flex-col justify-between overflow-hidden rounded-[26px] p-5 text-left transition-[border-color,scale] duration-300 hover:border-pub-lime/50 active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime sm:p-6 ${glass}`}
     >
       {/* Resplandor que se enciende al pasar el mouse. */}
-      <span aria-hidden="true" className="absolute inset-0 opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-100 group-focus-visible:opacity-100" style={{ background: `radial-gradient(70% 70% at 20% 0%, ${mix(LIME, accent ? 34 : 24)}, transparent 70%)` }} />
+      <span aria-hidden="true" className="absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100 group-focus-visible:opacity-100" style={{ background: `radial-gradient(70% 70% at 20% 0%, ${mix(LIME, accent ? 34 : 24)}, transparent 70%)` }} />
       {accent && <span aria-hidden="true" className="absolute inset-0 opacity-70" style={{ background: `radial-gradient(70% 70% at 20% 0%, ${mix(LIME, 14)}, transparent 70%)` }} />}
       <span className="relative flex items-start justify-between">
         <span className="grid size-12 place-items-center rounded-2xl text-pub-night" style={{ background: `linear-gradient(135deg, ${LIME}, ${mix(LIME, 60)})`, boxShadow: `0 10px 24px -10px ${mix(LIME, 60)}` }}>
@@ -226,9 +226,9 @@ export function PatientApp({ me }: { me: PatientView }) {
             custom={dir}
             className="flex flex-1 flex-col"
             variants={{
-              enter: (d: number) => ({ opacity: 0, x: reduced ? 0 : d * 36, filter: reduced ? "blur(0px)" : "blur(6px)" }),
-              center: { opacity: 1, x: 0, filter: "blur(0px)", transition: { duration: reduced ? 0 : 0.45, ease: EASE } },
-              exit: (d: number) => ({ opacity: 0, x: reduced ? 0 : d * -28, filter: reduced ? "blur(0px)" : "blur(4px)", transition: { duration: reduced ? 0 : 0.22, ease: "easeIn" } }),
+              enter: (d: number) => ({ opacity: 0, x: reduced ? 0 : d * 36 }),
+              center: { opacity: 1, x: 0, transition: { duration: reduced ? 0 : 0.45, ease: EASE } },
+              exit: (d: number) => ({ opacity: 0, x: reduced ? 0 : d * -28, transition: { duration: reduced ? 0 : 0.22, ease: "easeIn" } }),
             }}
             initial="enter"
             animate="center"

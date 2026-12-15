@@ -163,7 +163,7 @@ export function LoginPortal({ sinCodigo = false }: { sinCodigo?: boolean }) {
       <form
         noValidate
         onSubmit={(e) => { e.preventDefault(); if (split) void submitCode(code); else void submitDni(); }}
-        className="relative z-10 mx-auto w-full max-w-sm rounded-[28px] border border-pub-on-night/15 bg-pub-night-2/55 p-7 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_18%,transparent),0_40px_90px_-30px_rgb(0_0_0/.7)] backdrop-blur-2xl backdrop-saturate-150 max-[380px]:p-5"
+        className="relative z-10 mx-auto w-full max-w-sm rounded-[28px] border border-pub-on-night/15 bg-pub-night-2/80 p-7 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_18%,transparent),0_40px_90px_-30px_rgb(0_0_0/.7)] max-[380px]:p-5"
       >
         <motion.div
           className="mx-auto mb-4 flex h-36 items-center justify-center"
