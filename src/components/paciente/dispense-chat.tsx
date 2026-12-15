@@ -10,6 +10,8 @@ import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turno
 import { matchesAccept } from "@/components/ui/file-upload-card";
 import { TYPE_LABEL, type StrainType } from "@/lib/catalogo/strain";
 import type { PatientView } from "./patient-app";
+import { ThermalPrinter } from "@/components/ui/thermal-printer";
+import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { BeamComposer, type BeamPhase } from "./beam-composer";
 
 type Line = { text: string; who: "bot" | "me" };
@@ -67,6 +69,30 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     const t = setTimeout(() => setSpeaking(false), 1600);
     return () => clearTimeout(t);
   }, [log]);
+  const brand = useBrandIdentity();
+  // Ticket de la orden, para la impresora del cierre. Una línea por renglón (ver el marcado en ui/thermal-printer).
+  const slip = order
+    ? [
+        `# ${brand.name.toUpperCase().slice(0, 24)}`,
+        "^Orden de dispensa",
+        "=",
+        `Orden | ${order.number}`,
+        `Socio | ${me.firstName.slice(0, 16)}`,
+        `Fecha | ${new Date().toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`,
+        "-",
+        ...cart.flatMap((i) => {
+          const st = byId(i.strainId);
+          return st ? [`${st.name.slice(0, 18)} | ${formatMoney(st.price * i.quantity)}`, `  ${formatGrams(i.quantity)} x ${formatMoney(st.price)}`] : [];
+        }),
+        "-",
+        `* TOTAL | ${formatMoney(order.total)}`,
+        "=",
+        "^Pago por verificar",
+        "^Te avisamos cuando",
+        "^este listo para retirar",
+        "# Gracias!",
+      ]
+    : [];
   const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" ? "idle" : "listening";
 
   useEffect(() => {
@@ -244,6 +270,25 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
             <span className="mx-auto grid size-16 place-items-center rounded-full bg-pub-lime text-pub-night"><Check className="size-9" strokeWidth={3} aria-hidden /></span>
             <p className="font-pub-serif text-2xl font-semibold">¡Recibimos tu pedido {order.number}!</p>
             <p className="text-pub-on-night-dim">Verificamos tu pago y te avisamos cuando esté listo para retirar.</p>
+            <ThermalPrinter
+              lines={slip}
+              model="DISPENSA"
+              caption="ORDEN DE PEDIDO"
+              feedLabel="PAPEL"
+              tearLabel="CORTAR"
+              width={340}
+              speed={7}
+              autoTear={0}
+              reprint={false}
+              body="var(--color-pub-night-2)"
+              bodyDark="var(--color-pub-night)"
+              color="var(--color-pub-on-night)"
+              muted="var(--color-pub-on-night-dim)"
+              accent="var(--color-pub-lime)"
+              ariaLabel="Ticket de tu orden"
+              style={{ height: Math.round(70 + (302 + (slip.length + 1) * 45) * 0.413), minHeight: 0 }}
+            />
+            <p className="text-sm text-pub-on-night-dim">Tocá CORTAR para arrancar tu ticket.</p>
             <a href={`/paciente/orden/${order.id}?descargar=1`} className={`${ghost} w-full`}><FileText className="size-5" aria-hidden />Descargar mi orden</a>
             <button type="button" onClick={onExit} className={`${primary} w-full`}>Volver al inicio</button>
           </div>
