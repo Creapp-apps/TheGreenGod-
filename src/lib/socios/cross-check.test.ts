@@ -8,25 +8,25 @@ const T = "2026-12-15";
 
 describe("cruce de datos", () => {
   it("todo coincide: sin alertas", () => {
-    expect(crossCheck(form, { credencial: cred, consentimiento: { nombre: "Veron, Oscar Sebastian", dni: "43.861.563" } }, T)).toEqual([]);
+    expect(crossCheck(form, { credencial: { datos: cred }, consentimiento: { datos: { nombre: "Veron, Oscar Sebastian", dni: "43.861.563" } } }, T)).toEqual([]);
   });
   it("DNI distinto: alerta con el valor de cada fuente", () => {
-    const c = crossCheck(form, { consentimiento: { dni: "43861568" } }, T);
+    const c = crossCheck(form, { consentimiento: { datos: { dni: "43861568" } } }, T);
     expect(c).toHaveLength(1);
     expect(c[0]).toMatchObject({ field: "dni", severity: "alerta" });
     expect(c[0].values.map((v) => v.value)).toEqual(["43861563", "43861568"]);
     expect(c[0].values[1].apply).toBe("dni");
   });
   it("nombre parcial es duda; otro nombre es alerta", () => {
-    expect(crossCheck(form, { credencial: { nombre: "Oscar VERON" } }, T)[0].severity).toBe("duda");
-    expect(crossCheck(form, { credencial: { nombre: "Juan Perez" } }, T)[0].severity).toBe("alerta");
+    expect(crossCheck(form, { credencial: { datos: { nombre: "Oscar VERON" } } }, T)[0].severity).toBe("duda");
+    expect(crossCheck(form, { credencial: { datos: { nombre: "Juan Perez" } } }, T)[0].severity).toBe("alerta");
   });
   it("credencial y consentimiento se contrastan con el legajo", () => {
-    const c = crossCheck({ ...form, dni: "" }, { credencial: { dni: "111111111" }, consentimiento: { dni: "222222222" } }, T);
+    const c = crossCheck({ ...form, dni: "" }, { credencial: { datos: { dni: "111111111" } }, consentimiento: { datos: { dni: "222222222" } } }, T);
     expect(c.some((x) => x.field === "dni")).toBe(true);
   });
   it("trámite y fechas distintos", () => {
-    const c = crossCheck(form, { credencial: { tramite: "506901", vencimiento: "2029-12-13" } }, T);
+    const c = crossCheck(form, { credencial: { datos: { tramite: "506901", vencimiento: "2029-12-13" } } }, T);
     expect(c.map((x) => x.field)).toEqual(expect.arrayContaining(["tramite", "vencimiento"]));
   });
   it("coherencia interna: vencida y sin 3 años", () => {
@@ -35,5 +35,16 @@ describe("cruce de datos", () => {
   });
   it("menor de edad: duda", () => {
     expect(crossCheck({ ...form, birth_date: "2015-01-01" }, {}, T)[0]).toMatchObject({ field: "birth_date", severity: "duda" });
+  });
+  it("DNI: nacimiento, sexo y domicilio distinto; el nombre se aplica separado", () => {
+    const dni = { datos: { nombre: "OSCAR SEBASTIAN VERON", apellido: "VERON", nombres: "OSCAR SEBASTIAN", nacimiento: "2001-10-24", sexo: "F", calle: "Parente", altura: "460" }, alertas: [{ id: "dni|calidad-mala", field: "dni_doc", label: "DNI (foto)", severity: "alerta" as const, message: "mala", step: "personales" as const, values: [] }] };
+    const c = crossCheck(form, { dni }, T);
+    expect(c.map((x) => x.field)).toEqual(expect.arrayContaining(["nacimiento", "dni_doc", "calle", "altura"]));
+    expect(c.some((x) => x.field === "sexo")).toBe(false); // el legajo no tiene sexo cargado: no hay con qué cruzar
+    expect(c.find((x) => x.field === "nacimiento")?.values[1]).toMatchObject({ value: "24/10/2001", apply: "birth_date", raw: "2001-10-24" });
+  });
+  it("DNI contra credencial cuando el legajo no tiene el dato", () => {
+    const c = crossCheck({ ...form, dni: "" }, { dni: { datos: { dni: "43861563" } }, credencial: { datos: { dni: "43861569" } } }, T);
+    expect(c.some((x) => x.field === "dni")).toBe(true);
   });
 });

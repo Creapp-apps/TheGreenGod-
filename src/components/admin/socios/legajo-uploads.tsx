@@ -4,8 +4,10 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Sparkles, X } from "lucide-react";
 import { analizarCredencial } from "@/app/admin/socios/credential-actions";
+import { analizarDni } from "@/app/admin/socios/dni-actions";
+import type { DniData } from "@/lib/socios/dni-check";
 import type { CredentialData } from "@/lib/socios/credential-check";
-import type { Observed } from "@/lib/socios/cross-check";
+import type { DocObservation, Observed } from "@/lib/socios/cross-check";
 import type { LegajoDocKind } from "@/lib/socios/legajo";
 import { MEMBER_FILE_LIMITS, type MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
@@ -36,22 +38,40 @@ async function keep(c: Common, kind: LegajoDocKind, file: File): Promise<string 
   return res.ok ? null : res.error;
 }
 
-/** Credencial REPROCANN: se analiza con IA, se rechaza lo que no es una credencial del paciente y se completan los datos del legajo. */
-export function CredencialUpload(c: Common & { expected: () => { nombre: string; apellido: string; dni: string }; onDatos: (d: CredentialData, observado: Observed) => void }) {
+/** Documento de hasta dos archivos (frente y dorso, o ambas caras juntas) que se lee con IA y se guarda en el legajo. */
+function MultiDocUpload({
+  kinds,
+  ariaLabel,
+  dropLabel,
+  hint,
+  busyMessage,
+  doneText,
+  run,
+  ...c
+}: Common & {
+  kinds: [LegajoDocKind, LegajoDocKind];
+  ariaLabel: string;
+  dropLabel: string;
+  hint: string;
+  busyMessage: string;
+  doneText: string;
+  /** Recibe los archivos (ya achicados) y devuelve el error a mostrar, o lo que se completó. Rechazar = no se guarda nada. */
+  run: (fd: FormData) => Promise<{ error?: string; loaded?: string[] }>;
+}) {
   const router = useRouter();
   const up = useUploadItems();
   const [busy, start] = useTransition();
   const [loaded, setLoaded] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const hasQueued = Boolean(c.queued.credencial || c.queued.credencial_dorso);
-  const hasSaved = c.files.some((f) => f.kind === "credencial" || f.kind === "credencial_dorso");
+  const hasQueued = Boolean(c.queued[kinds[0]] || c.queued[kinds[1]]);
+  const hasSaved = c.files.some((f) => kinds.includes(f.kind as LegajoDocKind));
 
   function pick(picked: File[]) {
     if (picked.length === 0) return;
     setError(null);
     setLoaded([]);
     if (picked.some((f) => !matchesAccept(f, ACCEPT))) return setError("Ese formato no se acepta. Subí un PDF, JPG, PNG o WebP.");
-    const ids = picked.map((f) => up.add(f, { progress: 15, message: "Analizando la credencial con IA…" }));
+    const ids = picked.map((f) => up.add(f, { progress: 15, message: busyMessage }));
     const fail = (msg: string) => {
       ids.forEach((id) => up.patch(id, { status: "error", errorMessage: msg }));
       setError(msg);
@@ -60,16 +80,10 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
       try {
         const fd = new FormData();
         for (const f of picked) fd.append("file", (await compressForUpload(f, ANALYSIS_MAX)).file);
-        const e = c.expected();
-        fd.set("nombre", e.nombre);
-        fd.set("apellido", e.apellido);
-        fd.set("dni", e.dni);
         ids.forEach((id) => up.patch(id, { progress: 50 }));
-        const res = await analizarCredencial(fd);
-        if (!res.ok) return fail(res.detalle ?? ERRORS[res.error] ?? ERRORS.fallo);
-        c.onDatos(res.datos, res.observado);
-        setLoaded(Object.keys(res.datos).map((k) => LABELS[k] ?? k));
-        const kinds: LegajoDocKind[] = ["credencial", "credencial_dorso"];
+        const res = await run(fd);
+        if (res.error) return fail(res.error);
+        setLoaded(res.loaded ?? []);
         for (const [i, f] of picked.entries()) {
           const err = await keep(c, kinds[i], f);
           if (err) setError(err);
@@ -78,7 +92,7 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
         setTimeout(() => ids.forEach(up.remove), 1500);
         if (c.memberId) router.refresh();
       } catch (err) {
-        fail(err instanceof UploadCompressError ? err.message : ERRORS.fallo);
+        fail(err instanceof UploadCompressError ? err.message : "No pudimos analizar el archivo. Probá de nuevo.");
       }
     });
   }
@@ -87,38 +101,78 @@ export function CredencialUpload(c: Common & { expected: () => { nombre: string;
     <div className="space-y-2">
       {hasQueued ? (
         <ul className="space-y-1.5">
-          {(["credencial", "credencial_dorso"] as const).map((k) => {
+          {kinds.map((k) => {
             const f = c.queued[k];
             return f ? (
               <li key={k} className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
                 <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{f.name} <span className="text-xs text-neutral-500">· {formatBytes(f.size)}</span></span>
-                <button type="button" onClick={() => { c.onQueue("credencial", null); c.onQueue("credencial_dorso", null); setLoaded([]); }} aria-label={`Quitar ${f.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
+                <button type="button" onClick={() => { kinds.forEach((x) => c.onQueue(x, null)); setLoaded([]); }} aria-label={`Quitar ${f.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
               </li>
             ) : null;
           })}
         </ul>
       ) : (
-        <FileUploadCard
-          compact
-          multiple
-          maxFiles={2}
-          ariaLabel="Adjuntar la credencial REPROCANN"
-          dropLabel="Subí la credencial REPROCANN del paciente."
-          hint="Un archivo con las dos caras, o el frente y el dorso juntos. PDF, JPG, PNG o WebP. Se lee con IA y se completan los datos."
-          accept={ACCEPT}
-          disabled={busy}
-          files={up.items}
-          onFilesChange={pick}
-          onFileRemove={up.remove}
-        />
+        <FileUploadCard compact multiple maxFiles={2} ariaLabel={ariaLabel} dropLabel={dropLabel} hint={hint} accept={ACCEPT} disabled={busy} files={up.items} onFilesChange={pick} onFileRemove={up.remove} />
       )}
-      {hasSaved && !hasQueued ? <p className="text-xs text-neutral-500">La credencial ya está en los documentos de este socio. Subir otra solo vuelve a leer los datos.</p> : null}
-      {loaded.length > 0 ? (
-        <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Credencial leída. Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p>
-      ) : null}
+      {hasSaved && !hasQueued ? <p className="text-xs text-neutral-500">Ya está en los documentos de este socio. Subir otro solo vuelve a leer los datos.</p> : null}
+      {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> {doneText} Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p> : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
     </div>
+  );
+}
+
+/** Credencial REPROCANN: se analiza con IA, se rechaza lo que no es una credencial y se completan los datos del legajo. */
+export function CredencialUpload({ expected, onDatos, ...c }: Common & { expected: () => { nombre: string; apellido: string; dni: string }; onDatos: (d: CredentialData, observado: Observed) => void }) {
+  return (
+    <MultiDocUpload
+      {...c}
+      kinds={["credencial", "credencial_dorso"]}
+      ariaLabel="Adjuntar la credencial REPROCANN"
+      dropLabel="Subí la credencial REPROCANN del paciente."
+      hint="Un archivo con las dos caras, o el frente y el dorso juntos. PDF, JPG, PNG o WebP. Se lee con IA y se completan los datos."
+      busyMessage="Analizando la credencial con IA…"
+      doneText="Credencial leída."
+      run={async (fd) => {
+        const e = expected();
+        fd.set("nombre", e.nombre);
+        fd.set("apellido", e.apellido);
+        fd.set("dni", e.dni);
+        const res = await analizarCredencial(fd);
+        if (!res.ok) return { error: res.detalle ?? ERRORS[res.error] ?? ERRORS.fallo };
+        onDatos(res.datos, res.observado);
+        return { loaded: Object.keys(res.datos).map((k) => LABELS[k] ?? k) };
+      }}
+    />
+  );
+}
+
+const DNI_ERRORS: Record<string, string> = {
+  no_es_dni: "Ese archivo no parece un DNI argentino. Subí la foto del DNI del paciente (frente y dorso).",
+  no_legible: "No pudimos leer el DNI. Sacá la foto de nuevo con buena luz, sin reflejos y con toda la tarjeta a la vista.",
+  sin_ia: "La verificación con IA no está disponible ahora. Cargá los datos a mano.",
+  fallo: "No pudimos analizar el DNI. Probá de nuevo.",
+};
+const DNI_LABELS: Record<string, string> = { dni: "DNI", nacimiento: "fecha de nacimiento", sexo: "sexo", nacionalidad: "nacionalidad" };
+
+/** DNI del paciente (fotos de celular): lectura sensible; ante cualquier duda avisa en el panel de verificación. */
+export function DniUpload({ onResult, ...c }: Common & { onResult: (d: DniData, o: DocObservation) => void }) {
+  return (
+    <MultiDocUpload
+      {...c}
+      kinds={["dni_frente", "dni_dorso"]}
+      ariaLabel="Adjuntar el DNI del paciente"
+      dropLabel="Subí las fotos del DNI del paciente."
+      hint="Frente y dorso, o una foto con los dos lados. Fotos del celular sirven: con buena luz, sin reflejos y con toda la tarjeta a la vista."
+      busyMessage="Leyendo el DNI con IA…"
+      doneText="DNI leído."
+      run={async (fd) => {
+        const res = await analizarDni(fd);
+        if (!res.ok) return { error: ("detalle" in res && res.detalle) || DNI_ERRORS[res.error] || DNI_ERRORS.fallo };
+        onResult(res.datos, { datos: res.observado, alertas: res.alertas });
+        return { loaded: Object.keys(res.datos).map((k) => DNI_LABELS[k] ?? k) };
+      }}
+    />
   );
 }
 

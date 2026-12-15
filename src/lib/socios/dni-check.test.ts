@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { cuilValido, decideDni, mrzCheck, parseMrz, checkDniFiles } from "./dni-check";
+
+const T = "2026-12-15";
+const dorso = { esDni: true, lado: "dorso", calidad: "buena", cuil: "20-43861563-7", domicilio: "PARENTE 460 - MONTE GRANDE - ESTEBAN ECHEVERRÍA - BUENOS AIRES", calle: "Parente", altura: "460", localidad: "Monte Grande", partido: "Esteban Echeverría", provincia: "Buenos Aires",
+  mrz1: "IDARG43861563<6<<<<<<<<<<<<<<<", mrz2: "0110233M3106291ARG<<<<<<<<<<<6", mrz3: "VERON<<OSCAR<SEBASTIAN<<<<<<<<<" };
+const frente = { esDni: true, lado: "frente", calidad: "buena", apellido: "VERON", nombres: "OSCAR SEBASTIAN", numeroDocumento: "43.861.563", sexo: "M", nacionalidad: "ARGENTINA", fechaNacimiento: "2001-10-23", fechaEmision: "2016-06-29", fechaVencimiento: "2031-06-29" };
+
+describe("MRZ y CUIL", () => {
+  it("dígitos de control", () => {
+    expect(mrzCheck("43861563<")).toBe(6);
+    expect(mrzCheck("011023")).toBe(3);
+    expect(mrzCheck("310629")).toBe(1);
+    expect(cuilValido("20-43861563-7")).toBe(true);
+    expect(cuilValido("20-43861568-7")).toBe(false);
+  });
+  it("parsea las tres líneas del DNI de Oscar", () => {
+    expect(parseMrz(dorso.mrz1, dorso.mrz2, dorso.mrz3, T)).toEqual({ doc: "43861563", docOk: true, nacimiento: "2001-10-23", nacimientoOk: true, sexo: "M", vencimiento: "2031-06-29", vencimientoOk: true, apellido: "VERON", nombres: "OSCAR SEBASTIAN" });
+  });
+});
+
+describe("DNI: lectura sensible", () => {
+  it("frente + dorso consistentes: sin alertas y con datos", () => {
+    const r = decideDni([frente, dorso], T);
+    expect(r).toMatchObject({ ok: true, alertas: [], datos: { dni: "43861563", nacimiento: "2001-10-23", sexo: "M", nacionalidad: "Argentina" } });
+    expect(r.ok && r.observado).toMatchObject({ nombre: "OSCAR SEBASTIAN VERON", calle: "Parente", altura: "460", localidad: "Esteban Echeverría / Monte Grande" });
+  });
+  it("rechaza lo que no es un DNI", () => {
+    expect(decideDni([{ esDni: false }], T)).toEqual({ ok: false, error: "no_es_dni" });
+  });
+  it("foto de mala calidad: alerta inmediata", () => {
+    const r = decideDni([{ ...frente, calidad: "mala" }], T);
+    expect(r.ok && r.alertas[0]).toMatchObject({ severity: "alerta" });
+  });
+  it("campos dudosos que marca la IA", () => {
+    const r = decideDni([{ ...frente, camposDudosos: ["numeroDocumento"] }], T);
+    expect(r.ok && r.alertas.some((a) => a.message.includes("número de documento"))).toBe(true);
+  });
+  it("número que no coincide entre frente y zona de lectura", () => {
+    const r = decideDni([{ ...frente, numeroDocumento: "43861568" }, dorso], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|numero" && a.severity === "alerta")).toBe(true);
+  });
+  it("MRZ mal leído: no pasa el control", () => {
+    const r = decideDni([frente, { ...dorso, mrz2: "0110238M3106291ARG<<<<<<<<<<<6" }], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|mrz-nac")).toBe(true);
+  });
+  it("fecha de nacimiento impresa distinta de la MRZ", () => {
+    const r = decideDni([{ ...frente, fechaNacimiento: "2001-10-28" }, dorso], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|nac")).toBe(true);
+  });
+  it("las dos fotos dicen cosas distintas", () => {
+    const r = decideDni([frente, { ...frente, lado: "frente", numeroDocumento: "43861560" }], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|dos-fotos-numeroDocumento")).toBe(true);
+  });
+  it("vencido: duda", () => {
+    const r = decideDni([{ ...frente, fechaVencimiento: "2020-01-01" }], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|vencido")).toBe(true);
+  });
+  it("sin nada legible", () => {
+    expect(decideDni([{ esDni: true, calidad: "mala" }], T)).toEqual({ ok: false, error: "no_legible" });
+  });
+  it("falla del modelo: no acepta", async () => {
+    expect(await checkDniFiles([{ bytes: new Uint8Array(1), mime: "image/jpeg" }], { extract: async () => { throw new Error("x"); } })).toEqual({ ok: false, error: "fallo" });
+  });
+});

@@ -1,4 +1,5 @@
 // Legajo del socio (members.legajo, migración 0080): ficha de alta de la ONG. Todo texto, todo opcional: se carga de a poco.
+import { parseVerificacion } from "./verificacion";
 import type { MemberFile } from "./member-extras";
 
 export const LEGAJO_MAX_CHARS = 4000;
@@ -10,6 +11,7 @@ export const LEGAJO_KEYS = [
   "tramite", "modalidad", "emision", "vencimiento", "plantas_cantidad", "medico", "matricula",
   "consent_prof_fecha", "consent_prof_hora", "consent_pac_fecha", "consent_pac_hora",
   "resumen", "diagnostico", "sintomas", "tratamiento", "justificacion", "producto",
+  "verificacion",
 ] as const;
 export type LegajoKey = (typeof LEGAJO_KEYS)[number];
 export type Legajo = Partial<Record<LegajoKey, string>>;
@@ -162,12 +164,27 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Producto indicado", value: v(l.producto) },
       ],
     },
+    ...verificacionSection(l),
     {
       titulo: "Alta en la asociación",
       filas: [
         { label: "N° de legajo", value: v(l.numero) },
         { label: "Fecha de alta", value: fmtIso(m.joined_at) },
       ],
+    },
+  ];
+}
+
+function verificacionSection(l: Legajo): LegajoSection[] {
+  const items = parseVerificacion(l.verificacion);
+  if (items.length === 0) return [];
+  return [
+    {
+      titulo: "Verificación de datos",
+      filas: items.map((i) => ({
+        label: `${i.c} · ${i.e === "verificado" ? "Verificado" : "PENDIENTE de verificar"}`,
+        value: `${i.m}${i.v ? ` (${i.v})` : ""}${i.e === "verificado" && i.p ? ` · Verificado por ${i.p}${fmtIso(i.t) ? ` el ${fmtIso(i.t)}` : ""}` : ""}`,
+      })),
     },
   ];
 }

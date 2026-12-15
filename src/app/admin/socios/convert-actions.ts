@@ -75,7 +75,7 @@ export async function convertLeadToMember(
   stage: "socio" | "legajo" = "socio",
 ): Promise<ConvertResult> {
   // permiso de rol ANTES de tocar la base (getTenantDb no mira el rol; antes también lo frenaba la RLS)
-  const { tenantId, id: userId } = await requirePermission("socios.editar");
+  const { tenantId, id: userId, full_name } = await requirePermission("socios.editar");
   const supabase = getTenantDb(tenantId);
 
   const { data: leadData } = await supabase
@@ -157,7 +157,7 @@ export async function convertLeadToMember(
   }
 
   // solo columnas de MemberInput: tenant_id/status/source_lead_id del cuerpo no llegan a la base
-  const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input));
+  const { contact: contactData, member: memberData } = splitInput(pickMemberInput(input, full_name));
 
   // Cupo de socios del plan: ANTES de insertar el socio (un rechazo no toca el lead).
   // En legajo no cuenta como socio: el cupo se controla al finalizar la conversión.

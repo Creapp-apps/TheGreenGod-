@@ -2,12 +2,14 @@
 // y detecta incongruencias dentro del propio legajo. No bloquea nada: avisa para que una persona verifique y, si fue un error de
 // lectura, lo corrija. Puro y testeable.
 
-export type DocSource = "credencial" | "consentimiento";
-export const SOURCE_LABEL: Record<DocSource | "legajo", string> = { legajo: "Legajo", credencial: "Credencial REPROCANN", consentimiento: "Consentimiento" };
+export type DocSource = "dni" | "credencial" | "consentimiento";
+export const SOURCE_LABEL: Record<DocSource | "legajo", string> = { legajo: "Legajo", dni: "DNI", credencial: "Credencial REPROCANN", consentimiento: "Consentimiento" };
 
 /** Datos que un documento permite contrastar. */
-export type Observed = Partial<Record<"nombre" | "dni" | "calle" | "altura" | "localidad" | "provincia" | "cp" | "tramite" | "emision" | "vencimiento" | "plantas" | "modalidad" | "medico" | "matricula", string>>;
-export type Observations = Partial<Record<DocSource, Observed>>;
+export type Observed = Partial<Record<"nombre" | "apellido" | "nombres" | "nacimiento" | "sexo" | "nacionalidad" | "dni" | "calle" | "altura" | "localidad" | "provincia" | "cp" | "tramite" | "emision" | "vencimiento" | "plantas" | "modalidad" | "medico" | "matricula", string>>;
+/** Lo que se leyó de un documento y los avisos propios de esa lectura (calidad de la foto, dudas, incongruencias dentro del mismo documento). */
+export type DocObservation = { datos: Observed; alertas?: Conflict[] };
+export type Observations = Partial<Record<DocSource, DocObservation>>;
 
 export type FormSnapshot = {
   first_name?: string | null;
@@ -64,6 +66,9 @@ const L = (f: FormSnapshot, k: string) => f.legajo?.[k];
 const RULES: Rule[] = [
   { field: "nombre", label: "Nombre y apellido", step: "personales", form: (f) => [f.first_name, f.last_name].filter(has).join(" "), cmp: cmpName, severity: "alerta" },
   { field: "dni", label: "DNI", step: "personales", form: (f) => f.dni ?? undefined, apply: "dni", cmp: cmpDigits, severity: "alerta" },
+  { field: "nacimiento", label: "Fecha de nacimiento", step: "personales", form: (f) => f.birth_date ?? undefined, apply: "birth_date", cmp: cmpText, severity: "alerta" },
+  { field: "sexo", label: "Sexo", step: "personales", form: (f) => L(f, "sexo"), apply: "legajo.sexo", cmp: cmpText, severity: "alerta" },
+  { field: "nacionalidad", label: "Nacionalidad", step: "personales", form: (f) => L(f, "nacionalidad"), apply: "legajo.nacionalidad", cmp: cmpLoose, severity: "duda" },
   { field: "calle", label: "Calle", step: "domicilio", form: (f) => L(f, "calle"), apply: "legajo.calle", cmp: cmpStreet, severity: "duda" },
   { field: "altura", label: "Número", step: "domicilio", form: (f) => L(f, "altura"), apply: "legajo.altura", cmp: cmpDigits, severity: "duda" },
   { field: "localidad", label: "Localidad", step: "domicilio", form: (f) => L(f, "localidad"), apply: "legajo.localidad", cmp: cmpLoose, severity: "duda" },
@@ -79,6 +84,8 @@ const RULES: Rule[] = [
 ];
 
 const SHOW: Record<string, (v: string) => string> = {
+  nacimiento: isoToDmy,
+  sexo: (v) => ({ M: "Masculino", F: "Femenino", X: "No binario / X" })[v] ?? v,
   emision: isoToDmy,
   vencimiento: isoToDmy,
   modalidad: (v) => (v === "autocultivo" ? "Autocultivo" : v === "cultivo_solidario" ? "Cultivo solidario (ONG)" : v),
@@ -96,9 +103,13 @@ export function crossCheck(form: FormSnapshot, obs: Observations, today = new Da
     const entries: ConflictValue[] = [];
     const mine = r.form(form);
     if (has(mine)) entries.push({ source: "legajo", label: SOURCE_LABEL.legajo, value: mine });
-    for (const src of ["credencial", "consentimiento"] as const) {
-      const v = obs[src]?.[r.field];
-      if (has(v)) entries.push({ source: src, label: SOURCE_LABEL[src], value: v, apply: r.apply });
+    for (const src of ["dni", "credencial", "consentimiento"] as const) {
+      const d = obs[src]?.datos;
+      const v = d?.[r.field];
+      if (!has(v)) continue;
+      // El nombre del DNI viene separado (apellido / nombres): aplicarlo completa Nombre y Apellido como corresponde.
+      const nameApply = r.field === "nombre" && src === "dni" && has(d?.nombres) && has(d?.apellido);
+      entries.push({ source: src, label: SOURCE_LABEL[src], value: v, apply: nameApply ? "@nombre" : r.apply, ...(nameApply ? { raw: `${d!.nombres}|${d!.apellido}` } : {}) });
     }
     if (entries.length < 2) continue;
     const ref = entries[0];
@@ -115,7 +126,7 @@ export function crossCheck(form: FormSnapshot, obs: Observations, today = new Da
       label: r.label,
       severity: sev,
       message: worst === "parcial" ? `${r.label}: coincide en parte, puede faltar o sobrar una palabra.` : `${r.label}: no coincide entre las fuentes.`,
-      values: entries.map((e) => ({ ...e, raw: e.value, value: show(r.field, e.value) })),
+      values: entries.map((e) => ({ ...e, raw: e.raw ?? e.value, value: show(r.field, e.value) })),
       step: r.step,
     });
   }
@@ -140,5 +151,6 @@ export function crossCheck(form: FormSnapshot, obs: Observations, today = new Da
     const age = (Date.parse(today) - Date.parse(form.birth_date)) / (365.25 * 864e5);
     if (age < 18 || age > 100) solo(`edad|${form.birth_date}`, "birth_date", "Fecha de nacimiento", "duda", age < 18 ? "La persona sería menor de 18 años." : "La edad resultante supera los 100 años.", "personales", isoToDmy(form.birth_date));
   }
+  for (const src of ["dni", "credencial", "consentimiento"] as const) out.push(...(obs[src]?.alertas ?? []));
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "alerta" ? -1 : 1));
 }

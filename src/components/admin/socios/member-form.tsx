@@ -13,7 +13,8 @@ import { Select } from "@/components/admin/ui/select";
 import { DatePicker } from "@/components/admin/ui/date-picker";
 import { Checkbox } from "@/components/admin/ui/checkbox";
 import { LegajoDocs, type QueuedDocs } from "./legajo-docs";
-import { CredencialUpload, DocDrop } from "./legajo-uploads";
+import { CredencialUpload, DniUpload, DocDrop } from "./legajo-uploads";
+import { buildVerificacion, type Ack } from "@/lib/socios/verificacion";
 import { CrossCheckPanel } from "./cross-check-panel";
 import { crossCheck, type Observations } from "@/lib/socios/cross-check";
 import { analizarConsentimiento } from "@/app/admin/socios/consent-extract-actions";
@@ -103,7 +104,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const [queued, setQueued] = useState<QueuedDocs>({});
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [observed, setObserved] = useState<Observations>({});
-  const [acks, setAcks] = useState<string[]>([]);
+  const [acks, setAcks] = useState<Ack[]>([]);
   const top = useRef<HTMLDivElement>(null);
   const {
     register,
@@ -125,13 +126,22 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
   const goto = (n: number) => setStep(n);
   const onQueue = (k: LegajoDocKind, f: File | null) => {
     setQueued((q) => { const n = { ...q }; if (f) n[k] = f; else delete n[k]; return n; });
+    if (!f && (k === "dni_frente" || k === "dni_dorso")) setObserved((o) => ({ ...o, dni: undefined }));
     if (!f && (k === "credencial" || k === "credencial_dorso")) setObserved((o) => ({ ...o, credencial: undefined }));
     if (!f && k === "consent_reprocann") setObserved((o) => ({ ...o, consentimiento: undefined }));
   };
   const w = watch();
   const allConflicts = crossCheck({ first_name: w.first_name, last_name: w.last_name, dni: w.dni, birth_date: w.birth_date as string | null, province: w.province as string | null, legajo: w.legajo }, observed);
-  const conflicts = allConflicts.filter((c) => !acks.includes(c.id));
-  const setAt = (path: string, value: string) => setValue(path as never, value as never, { shouldDirty: true });
+  const conflicts = allConflicts.filter((c) => !acks.some((a) => a.id === c.id));
+  const setAt = (path: string, value: string) => {
+    if (path === "@nombre") {
+      const [nombres, apellido] = value.split("|");
+      const cap = (x: string) => x.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+      setValue("first_name", cap(nombres ?? ""), { shouldDirty: true });
+      return setValue("last_name", cap(apellido ?? ""), { shouldDirty: true });
+    }
+    setValue(path as never, value as never, { shouldDirty: true });
+  };
   const CLINICAL_LABELS: Record<string, string> = { resumen: "historia clínica", diagnostico: "diagnóstico", sintomas: "síntomas", tratamiento: "tratamiento", justificacion: "justificación", producto: "producto" };
   const CONSENT_ERRORS: Record<string, string> = {
     no_es_consentimiento: "Ese archivo no parece el consentimiento bilateral informado. Subí el consentimiento firmado por el paciente.",
@@ -151,7 +161,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       for (const [k, v] of Object.entries(res.datos)) setValue(`legajo.${k as LegajoKey}`, v, { shouldDirty: true });
       if (res.observado.medico && !getValues("legajo.medico")) setValue("legajo.medico", res.observado.medico, { shouldDirty: true });
       if (res.observado.matricula && !getValues("legajo.matricula")) setValue("legajo.matricula", res.observado.matricula, { shouldDirty: true });
-      setObserved((o) => ({ ...o, consentimiento: res.observado }));
+      setObserved((o) => ({ ...o, consentimiento: { datos: res.observado } }));
       return { loaded: Object.keys(res.datos).map((k) => CLINICAL_LABELS[k] ?? k) };
     } catch (err) {
       return { error: err instanceof UploadCompressError ? err.message : CONSENT_ERRORS.fallo };
@@ -172,7 +182,10 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     async (values) => {
       setServerError(null);
       setSaved(false);
-      const res = await onSubmit(values as MemberInput);
+      // Lo que dio duda (y lo que una persona verificó) queda en el legajo; el servidor deja constancia de quién.
+      const verificacion = Object.keys(observed).length || acks.length ? buildVerificacion(allConflicts, acks) : undefined;
+      const toSave = verificacion === undefined ? values : { ...values, legajo: { ...(values.legajo ?? {}), verificacion } };
+      const res = await onSubmit(toSave as MemberInput);
       if (res && !res.ok) return setServerError(ERRORS[res.error ?? ""] ?? "No pudimos guardar. Probá de nuevo.");
       if (mode === "edicion") return setSaved(true);
       if (res?.memberId) {
@@ -229,12 +242,29 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
         conflicts={conflicts}
         verified={allConflicts.length - conflicts.length}
         onApply={setAt}
-        onAck={(id) => setAcks((a) => [...a, id])}
+        onAck={(id) => setAcks((a) => [...a, { id, at: new Date().toISOString() }])}
         onGoto={(k) => goto(Math.max(0, steps.findIndex((x) => x.key === k)))}
       />
 
       {key === "personales" && (
         <div className="space-y-6">
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-neutral-800">DNI del paciente</h3>
+            <DniUpload
+              memberId={memberId}
+              files={files}
+              queued={queued}
+              onQueue={onQueue}
+              onResult={(d, o) => {
+                setObserved((x) => ({ ...x, dni: o }));
+                // Solo se completa lo que está vacío: lo que ya está cargado se cruza y, si difiere, avisa.
+                if (d.dni && !getValues("dni")) setValue("dni", d.dni, { shouldDirty: true });
+                if (d.nacimiento && !getValues("birth_date")) setValue("birth_date", d.nacimiento, { shouldDirty: true });
+                if (d.sexo && !getValues("legajo.sexo")) setValue("legajo.sexo", d.sexo, { shouldDirty: true });
+                if (d.nacionalidad && !getValues("legajo.nacionalidad")) setValue("legajo.nacionalidad", d.nacionalidad, { shouldDirty: true });
+              }}
+            />
+          </div>
           <Group>
             <Field label="Nombre" required error={errors.first_name?.message}><input className={input} {...register("first_name")} /></Field>
             <Field label="Apellido" required error={errors.last_name?.message}><input className={input} {...register("last_name")} /></Field>
@@ -280,7 +310,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               expected={() => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" })}
               onDatos={(d, observado) => {
                 for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
-                setObserved((o) => ({ ...o, credencial: observado }));
+                setObserved((o) => ({ ...o, credencial: { datos: observado } }));
               }}
             />
           </div>
