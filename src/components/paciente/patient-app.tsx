@@ -10,6 +10,7 @@ import { misDatos, type MyData } from "@/app/paciente/datos-actions";
 import { formatGrams, formatMoney, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
 import { BrandHead } from "./brand-head";
 import { DispenseChat } from "./dispense-chat";
+import { Typewriter } from "./typewriter";
 import { PortalBackdrop } from "./portal-backdrop";
 
 type View = "inicio" | "dispensa" | "datos" | "pedidos";
@@ -25,15 +26,24 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-
 const glass = "border border-pub-on-night/12 bg-pub-night-2/75 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_14%,transparent),0_24px_60px_-30px_rgb(0_0_0/.7)]";
 
 /** Botón del menú: los cuatro comparten tamaño y estilo. Vidrio fino, ícono en recuadro lima, resplandor suave al pasar. */
+/** De dónde llega cada botón (cada uno desde su esquina de la pantalla) antes de acomodarse en el centro. */
+const FROM = [
+  { x: "-75vw", y: "-60vh" },
+  { x: "75vw", y: "-60vh" },
+  { x: "-75vw", y: "60vh" },
+  { x: "75vw", y: "60vh" },
+];
+
 function MenuTile({ icon: Icon, label, hint, onClick, order, accent = false }: { icon: typeof IdCard; label: string; hint: string; onClick: () => void; order: number; accent?: boolean }) {
   const reduced = useReducedMotion() ?? false;
   return (
     <motion.button
       type="button"
       onClick={onClick}
-      initial={reduced ? false : { opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.55, delay: 0.12 + order * 0.07, ease: EASE }}
+      initial={reduced ? false : { opacity: 0, rotate: order % 2 ? 8 : -8, ...FROM[order] }}
+      animate={{ opacity: 1, rotate: 0, x: 0, y: 0 }}
+      // Resorte flojo: pasan de largo, rebotan entre sí y se acomodan. La opacidad sube rápido, sin rebote.
+      transition={{ type: "spring", stiffness: 150, damping: 11, mass: 1.05, delay: 0.7 + order * 0.12, opacity: { duration: 0.35, delay: 0.7 + order * 0.12 } }}
       className={`group relative flex aspect-[4/3] w-full flex-col justify-between overflow-hidden rounded-[26px] p-5 text-left transition-[border-color,scale] duration-300 hover:border-pub-lime/50 active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime sm:p-6 ${glass}`}
     >
       {/* Resplandor que se enciende al pasar el mouse. */}
@@ -46,8 +56,8 @@ function MenuTile({ icon: Icon, label, hint, onClick, order, accent = false }: {
         <ArrowUpRight className="size-5 text-pub-on-night-dim transition-[transform,color] duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-pub-lime" aria-hidden />
       </span>
       <span className="relative block">
-        <span className="block font-pub-serif text-xl font-semibold leading-tight sm:text-2xl">{label}</span>
-        <span className="mt-1 block text-sm leading-snug text-pub-on-night-dim">{hint}</span>
+        <span className="block font-pub-serif text-xl font-semibold leading-tight sm:text-2xl"><Typewriter text={label} delay={1700 + order * 140} speed={34} caret={false} /></span>
+        <span className="mt-1 block text-sm leading-snug text-pub-on-night-dim"><Typewriter text={hint} delay={2000 + order * 140} speed={22} caret={false} /></span>
       </span>
     </motion.button>
   );
@@ -201,11 +211,11 @@ export function PatientApp({ me }: { me: PatientView }) {
   else {
     body = (
       <div className="m-auto w-full space-y-8">
-        <motion.div className="space-y-3 text-center" initial={reduced ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
-          <div className="flex justify-center"><BrandHead size={120} /></div>
-          <p className="text-xs font-medium tracking-[0.28em] text-pub-lime uppercase">Portal de Socio</p>
-          <h1 className="font-pub-serif text-3xl font-semibold tracking-tight sm:text-4xl">Hola, {me.firstName}</h1>
-        </motion.div>
+        <div className="space-y-3 text-center">
+          <motion.div className="flex justify-center" initial={reduced ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 1.1, ease: EASE }}><BrandHead size={120} /></motion.div>
+          <p className="text-xs font-medium tracking-[0.28em] text-pub-lime uppercase"><Typewriter text="Portal de Socio" delay={500} speed={45} /></p>
+          <h1 className="font-pub-serif text-3xl font-semibold tracking-tight sm:text-4xl"><Typewriter text={`Hola, ${me.firstName}`} delay={1100} speed={55} /></h1>
+        </div>
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           <MenuTile order={0} accent icon={ShoppingBag} label="Dispensarme" hint="Armá tu pedido" onClick={() => go("dispensa")} />
           <MenuTile order={1} icon={ReceiptText} label="Mis pedidos" hint="Seguí tus pedidos" onClick={() => go("pedidos")} />
@@ -219,8 +229,8 @@ export function PatientApp({ me }: { me: PatientView }) {
   return (
     <div className="relative flex flex-1 flex-col">
       <PortalBackdrop />
-      <div className="relative z-10 flex flex-1 flex-col overflow-x-clip">
-        <AnimatePresence mode="wait" initial={false} custom={dir}>
+      <div className="relative z-10 flex flex-1 flex-col">
+        <AnimatePresence mode="wait" custom={dir}>
           <motion.div
             key={view}
             custom={dir}
