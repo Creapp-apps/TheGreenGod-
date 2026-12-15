@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Check, Copy, FileText, Loader2, Minus, Plus, UploadCloud, X } from "lucide-react";
 import { adjuntarComprobante, catalogoPaciente, crearPedido, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo } from "@/app/paciente/pedido-actions";
 import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_QTY, type CartItem } from "@/lib/paciente/orders";
@@ -44,6 +45,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion() ?? false;
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -115,14 +117,16 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 
       <div className="flex-1 space-y-3" aria-live="polite">
         {log.map((l, i) => (
-          <div key={i} className={`flex ${l.who === "me" ? "justify-end" : "justify-start"}`}>
-            <p className={`max-w-[85%] rounded-3xl px-5 py-3 text-lg leading-snug ${l.who === "me" ? "rounded-br-lg bg-pub-lime text-pub-night" : "rounded-bl-lg bg-pub-night-2 text-pub-on-night"}`}>{l.text}</p>
-          </div>
+          <motion.div key={i} initial={reduced ? false : { opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className={`flex ${l.who === "me" ? "justify-end" : "justify-start"}`}>
+            <p className={`max-w-[85%] rounded-3xl px-5 py-3 text-lg leading-snug ${l.who === "me" ? "rounded-br-lg bg-pub-lime text-pub-night" : "rounded-bl-lg border border-pub-on-night/10 bg-pub-night-2/70 text-pub-on-night backdrop-blur-md"}`}>{l.text}</p>
+          </motion.div>
         ))}
       </div>
 
-      <section className="space-y-4 rounded-3xl border border-pub-line-dark bg-pub-night-2/40 p-4 sm:p-5">
+      <section className="space-y-4 rounded-3xl border border-pub-on-night/12 bg-pub-night-2/50 p-4 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_14%,transparent)] backdrop-blur-xl sm:p-5">
         {error && <p role="alert" className="rounded-xl bg-red-400/10 px-4 py-3 text-red-300">{error}</p>}
+
+        <motion.div key={stage} className="space-y-4" initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
 
         {stage === "bienvenida" && (
           <button type="button" disabled={busy} onClick={openCatalog} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Ver el catálogo</button>
@@ -215,6 +219,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
           </div>
         )}
         <div ref={end} />
+        </motion.div>
       </section>
     </div>
   );

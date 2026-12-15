@@ -2,14 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowUpRight, FileText, IdCard, LogOut, ReceiptText, ShoppingBag } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowLeft, ArrowUpRight, Download, ExternalLink, FileText, IdCard, LogOut, ReceiptText, ShoppingBag } from "lucide-react";
 import { salir } from "@/app/paciente/actions";
 import { misPedidos, type MyOrder } from "@/app/paciente/pedido-actions";
+import { misDatos, type MyData } from "@/app/paciente/datos-actions";
 import { formatGrams, formatMoney, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
 import { BrandHead } from "./brand-head";
 import { DispenseChat } from "./dispense-chat";
 import { PortalBackdrop } from "./portal-backdrop";
+
+type View = "inicio" | "dispensa" | "datos" | "pedidos";
 
 export type PatientView = { firstName: string; lastName: string; dni: string; legajo: string | null; phone: string | null; email: string | null; reprocannVence: string | null };
 
@@ -17,7 +20,6 @@ const LIME = "var(--color-pub-lime)";
 const mix = (c: string, p: number) => `color-mix(in oklab, ${c} ${p}%, transparent)`;
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-const fmt = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split("-").reverse().join("/") : null);
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Argentina/Buenos_Aires" }) : "");
 
 const glass = "border border-pub-on-night/12 bg-pub-night-2/50 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_0_color-mix(in_oklab,var(--color-pub-on-night)_14%,transparent),0_24px_60px_-30px_rgb(0_0_0/.7)]";
@@ -64,6 +66,71 @@ function Back({ onClick }: { onClick: () => void }) {
     <button type="button" onClick={onClick} className="inline-flex min-h-11 items-center gap-2 text-pub-on-night-dim transition hover:text-pub-on-night">
       <ArrowLeft className="size-5" aria-hidden />Volver
     </button>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="space-y-3" aria-hidden="true">
+      {[0, 1, 2].map((i) => <div key={i} className={`h-28 animate-pulse rounded-3xl ${glass}`} style={{ animationDelay: `${i * 120}ms` }} />)}
+    </div>
+  );
+}
+
+/** «Mis datos»: todo lo cargado durante el trámite y acceso a toda su documentación (ver o descargar). */
+function Datos({ onBack }: { onBack: () => void }) {
+  const reduced = useReducedMotion() ?? false;
+  const [data, setData] = useState<MyData | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    misDatos().then((d) => alive && setData(d)).catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, []);
+  const rise = (i: number) => ({ initial: reduced ? false : { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.5, delay: 0.05 + i * 0.07, ease: EASE } }) as const;
+
+  return (
+    <div className="space-y-6 pb-8">
+      <Back onClick={onBack} />
+      <h1 className="font-pub-serif text-3xl font-semibold">Mis datos</h1>
+      {failed && <p role="alert" className="rounded-2xl bg-red-400/10 px-4 py-3 text-red-300">No pudimos cargar tus datos. Volvé a ingresar.</p>}
+      {!data && !failed && <Skeleton />}
+      {data && (
+        <>
+          {data.sections.map((sec, i) => (
+            <motion.section key={sec.title} {...rise(i)} className={`rounded-3xl ${glass}`}>
+              <h2 className="px-5 pt-5 text-xs font-medium tracking-[0.2em] text-pub-lime uppercase">{sec.title}</h2>
+              <dl className="divide-y divide-pub-on-night/10 px-5 pb-2">
+                {sec.rows.map(([k, v]) => (
+                  <div key={k} className="flex items-baseline justify-between gap-6 py-3.5">
+                    <dt className="shrink-0 text-sm text-pub-on-night-dim">{k}</dt>
+                    <dd className="text-right font-semibold break-words">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </motion.section>
+          ))}
+
+          <motion.section {...rise(data.sections.length)} className="space-y-3">
+            <h2 className="text-xs font-medium tracking-[0.2em] text-pub-lime uppercase">Mi documentación</h2>
+            <ul className="space-y-3">
+              {data.docs.map((d) => (
+                <li key={d.kind} className={`flex items-center gap-4 rounded-3xl p-4 ${glass}`}>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-pub-lime/15 text-pub-lime"><FileText className="size-5" strokeWidth={1.75} aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold leading-tight">{d.label}</span>
+                    <span className="block text-sm text-pub-on-night-dim">{d.hint}</span>
+                  </span>
+                  <a href={`/paciente/documento/${d.kind}`} target="_blank" rel="noopener" aria-label={`Ver ${d.label} (${d.hint})`} className="grid size-11 place-items-center rounded-full border border-pub-on-night/15 transition hover:border-pub-lime"><ExternalLink className="size-4" aria-hidden /></a>
+                  <a href={`/paciente/documento/${d.kind}?descargar=1`} aria-label={`Descargar ${d.label} (${d.hint})`} className="grid size-11 place-items-center rounded-full border border-pub-on-night/15 transition hover:border-pub-lime"><Download className="size-4" aria-hidden /></a>
+                </li>
+              ))}
+            </ul>
+          </motion.section>
+          <p className="text-sm text-pub-on-night-dim">Si algo no está bien, avisale al equipo: los datos los actualiza la asociación.</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -114,7 +181,13 @@ function Orders({ onBack }: { onBack: () => void }) {
 export function PatientApp({ me }: { me: PatientView }) {
   const router = useRouter();
   const reduced = useReducedMotion() ?? false;
-  const [view, setView] = useState<"inicio" | "dispensa" | "datos" | "pedidos">("inicio");
+  const [view, setView] = useState<View>("inicio");
+  // Dirección de la transición: entrar a una sección empuja hacia la izquierda; volver al inicio, hacia la derecha.
+  const [dir, setDir] = useState(1);
+  const go = (v: View) => {
+    setDir(v === "inicio" ? -1 : 1);
+    setView(v);
+  };
 
   const exit = async () => {
     await salir();
@@ -122,33 +195,10 @@ export function PatientApp({ me }: { me: PatientView }) {
   };
 
   let body: React.ReactNode;
-  if (view === "dispensa") body = <DispenseChat me={me} onExit={() => setView("inicio")} />;
-  else if (view === "pedidos") body = <Orders onBack={() => setView("inicio")} />;
-  else if (view === "datos") {
-    const rows: [string, string | null][] = [
-      ["Nombre", `${me.firstName} ${me.lastName}`],
-      ["DNI", me.dni],
-      ["N° de legajo", me.legajo],
-      ["Teléfono", me.phone],
-      ["Email", me.email],
-      ["REPROCANN vigente hasta", fmt(me.reprocannVence)],
-    ];
-    body = (
-      <div className="space-y-6">
-        <Back onClick={() => setView("inicio")} />
-        <h1 className="font-pub-serif text-3xl font-semibold">Mis datos</h1>
-        <dl className={`divide-y divide-pub-on-night/10 rounded-3xl ${glass}`}>
-          {rows.map(([k, v]) => (
-            <div key={k} className="flex items-baseline justify-between gap-4 px-5 py-4">
-              <dt className="text-sm text-pub-on-night-dim">{k}</dt>
-              <dd className="text-right text-lg font-semibold">{v || "—"}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-sm text-pub-on-night-dim">Si algo no está bien, avisale al equipo: los datos los actualiza la asociación.</p>
-      </div>
-    );
-  } else {
+  if (view === "dispensa") body = <DispenseChat me={me} onExit={() => go("inicio")} />;
+  else if (view === "pedidos") body = <Orders onBack={() => go("inicio")} />;
+  else if (view === "datos") body = <Datos onBack={() => go("inicio")} />;
+  else {
     body = (
       <div className="m-auto w-full space-y-8">
         <motion.div className="space-y-3 text-center" initial={reduced ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
@@ -157,9 +207,9 @@ export function PatientApp({ me }: { me: PatientView }) {
           <h1 className="font-pub-serif text-3xl font-semibold tracking-tight sm:text-4xl">Hola, {me.firstName}</h1>
         </motion.div>
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <MenuTile order={0} accent icon={ShoppingBag} label="Dispensarme" hint="Armá tu pedido" onClick={() => setView("dispensa")} />
-          <MenuTile order={1} icon={ReceiptText} label="Mis pedidos" hint="Seguí tus pedidos" onClick={() => setView("pedidos")} />
-          <MenuTile order={2} icon={IdCard} label="Mis datos" hint="Tu información" onClick={() => setView("datos")} />
+          <MenuTile order={0} accent icon={ShoppingBag} label="Dispensarme" hint="Armá tu pedido" onClick={() => go("dispensa")} />
+          <MenuTile order={1} icon={ReceiptText} label="Mis pedidos" hint="Seguí tus pedidos" onClick={() => go("pedidos")} />
+          <MenuTile order={2} icon={IdCard} label="Mis datos" hint="Tu información" onClick={() => go("datos")} />
           <MenuTile order={3} icon={LogOut} label="Salir" hint="Cerrar la sesión" onClick={exit} />
         </div>
       </div>
@@ -169,7 +219,25 @@ export function PatientApp({ me }: { me: PatientView }) {
   return (
     <div className="relative flex flex-1 flex-col">
       <PortalBackdrop />
-      <div className="relative z-10 flex flex-1 flex-col">{body}</div>
+      <div className="relative z-10 flex flex-1 flex-col overflow-x-clip">
+        <AnimatePresence mode="wait" initial={false} custom={dir}>
+          <motion.div
+            key={view}
+            custom={dir}
+            className="flex flex-1 flex-col"
+            variants={{
+              enter: (d: number) => ({ opacity: 0, x: reduced ? 0 : d * 36, filter: reduced ? "blur(0px)" : "blur(6px)" }),
+              center: { opacity: 1, x: 0, filter: "blur(0px)", transition: { duration: reduced ? 0 : 0.45, ease: EASE } },
+              exit: (d: number) => ({ opacity: 0, x: reduced ? 0 : d * -28, filter: reduced ? "blur(0px)" : "blur(4px)", transition: { duration: reduced ? 0 : 0.22, ease: "easeIn" } }),
+            }}
+            initial="enter"
+            animate="center"
+            exit="exit"
+          >
+            {body}
+          </motion.div>
+        </AnimatePresence>
+      </div>
     </div>
   );
 }
