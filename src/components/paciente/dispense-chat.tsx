@@ -45,7 +45,9 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [log, stage, current, cart.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [log, stage, current, cart.length]);
 
   const say = useCallback((...l: Line[]) => setLog((x) => [...x, ...l]), []);
   const byId = (id: string) => catalog?.find((s) => s.id === id);

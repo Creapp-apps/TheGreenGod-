@@ -71,6 +71,29 @@ export async function ingresar(rawDni: string, rawCode: string): Promise<LoginRe
   }
 }
 
+/** Modo de prueba: con PATIENT_CODE_REQUIRED=0 el ingreso es solo con el DNI (sin código). Por defecto el código es obligatorio. */
+export async function codigoRequerido(): Promise<boolean> {
+  return process.env.PATIENT_CODE_REQUIRED?.trim() !== "0";
+}
+
+export async function ingresarSoloDni(rawDni: string): Promise<LoginResult> {
+  if (await codigoRequerido()) return { ok: false, error: "invalido" };
+  const dni = normalizeDni(rawDni);
+  if (!isValidDni(dni)) return { ok: false, error: "invalido" };
+  try {
+    const tenant = await getOngTenant();
+    if (await rateLimit("paciente_ingreso", await clientIpHash(), null)) return { ok: false, error: "limite" };
+    const { data } = await getTenantDb(tenant.id).from("members").select("id").eq("dni", dni).eq("status", "activo").maybeSingle();
+    const m = data as { id: string } | null;
+    if (!m) return { ok: false, error: "invalido" };
+    await startPatientSession(tenant.id, m.id);
+    return { ok: true };
+  } catch (e) {
+    console.error("[paciente] ingresarSoloDni falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error" };
+  }
+}
+
 export async function salir(): Promise<void> {
   await endPatientSession();
 }

@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
-import { ingresar, solicitarCodigo } from "@/app/paciente/actions";
+import { ingresar, ingresarSoloDni, solicitarCodigo } from "@/app/paciente/actions";
 
 const ERRORS: Record<string, string> = {
   dni_invalido: "Revisá el DNI: tiene 7 u 8 números.",
@@ -17,7 +17,7 @@ const field = "min-h-14 w-full rounded-2xl border border-pub-line-dark bg-pub-ni
 const primary = "inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-pub-lime px-8 text-lg font-semibold text-pub-night transition hover:brightness-95 active:scale-[.98] disabled:opacity-50";
 
 /** Ingreso del paciente: DNI → código que le llega por WhatsApp (o email) → sesión. */
-export function LoginForm() {
+export function LoginForm({ sinCodigo = false }: { sinCodigo?: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState<"dni" | "codigo">("dni");
   const [dni, setDni] = useState("");
@@ -28,6 +28,12 @@ export function LoginForm() {
   const send = () =>
     start(async () => {
       setError(null);
+      if (sinCodigo) {
+        const r = await ingresarSoloDni(dni);
+        if (r.ok) router.refresh();
+        else setError(r.error === "invalido" ? "No encontramos ese DNI entre los socios activos." : ERRORS[r.error]);
+        return;
+      }
       const r = await solicitarCodigo(dni);
       if (r.ok) setStep("codigo");
       else setError(ERRORS[r.error]);
@@ -50,7 +56,7 @@ export function LoginForm() {
       {step === "dni" ? (
         <form onSubmit={(e) => { e.preventDefault(); send(); }} className="space-y-4">
           <input className={field} inputMode="numeric" autoComplete="off" autoFocus placeholder="DNI" aria-label="DNI" value={dni} onChange={(e) => setDni(e.target.value.replace(/\D/g, "").slice(0, 8))} />
-          <button type="submit" disabled={pending || dni.length < 7} className={primary}>{pending && <Loader2 className="size-5 animate-spin" aria-hidden />}Recibir código</button>
+          <button type="submit" disabled={pending || dni.length < 7} className={primary}>{pending && <Loader2 className="size-5 animate-spin" aria-hidden />}{sinCodigo ? "Entrar" : "Recibir código"}</button>
         </form>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); enter(); }} className="space-y-4">
