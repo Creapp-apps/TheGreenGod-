@@ -66,6 +66,10 @@ const orgBase = z.object({
   reprocann_registration: optText,
   /** Dirección de cultivo de la ONG: la que cada paciente tiene que poner como lugar de cultivo en su REPROCANN antes de subir la credencial. */
   cultivo_address: optText,
+  /** Datos de cobro que ve el paciente al pagar su pedido de dispensa. */
+  pago_alias: optText,
+  pago_cbu: optText,
+  pago_titular: optText,
   legal_address: optText,
   city: optText,
   province: optText,
@@ -117,6 +121,9 @@ export type OrgSettings = {
   cuit: string | null;
   reprocann_registration: string | null;
   cultivo_address: string | null;
+  pago_alias: string | null;
+  pago_cbu: string | null;
+  pago_titular: string | null;
   legal_address: string | null;
   city: string | null;
   province: string | null;
@@ -133,6 +140,9 @@ export const EMPTY_ORG: OrgSettings = {
   cuit: null,
   reprocann_registration: null,
   cultivo_address: null,
+  pago_alias: null,
+  pago_cbu: null,
+  pago_titular: null,
   legal_address: null,
   city: null,
   province: null,
@@ -154,6 +164,9 @@ export function parseOrg(value: unknown): OrgSettings {
     cuit: str("cuit"),
     reprocann_registration: str("reprocann_registration"),
     cultivo_address: str("cultivo_address"),
+    pago_alias: str("pago_alias"),
+    pago_cbu: str("pago_cbu"),
+    pago_titular: str("pago_titular"),
     legal_address: str("legal_address"),
     city: str("city"),
     province: str("province"),

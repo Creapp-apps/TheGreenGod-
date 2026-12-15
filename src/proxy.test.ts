@@ -295,7 +295,7 @@ describe("proxy: cabeceras de caché", () => {
   test("cada ruta de primer nivel de src/app está clasificada: privada (no-store) o pública (Vary: Host)", async () => {
     const appDir = path.join(process.cwd(), "src/app");
     const dirs = (d: string) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-    const PRIVATE = new Set(["admin", "plataforma", "login", "recuperar", "invitacion", "acceso-denegado"]);
+    const PRIVATE = new Set(["admin", "plataforma", "login", "recuperar", "invitacion", "acceso-denegado", "paciente"]);
     const NOT_PROXIED_OR_DEV = new Set(["api", "ui-mobile"]); // api: cron/webhooks/badges sin Host; ui-mobile: galería de desarrollo
     const groups = dirs(appDir).filter((n) => n.startsWith("("));
     const publicRoutes = groups.flatMap((g) => dirs(path.join(appDir, g)));

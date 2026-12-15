@@ -60,6 +60,7 @@ export function StrainForm({ strain }: { strain?: Strain }) {
     published: strain?.published ?? false,
     unavailable: strain?.unavailable ?? false,
     sort_order: String(strain?.sort_order ?? 0),
+    price_per_gram: strain?.price_per_gram?.toString().replace(".", ",") ?? "",
   });
   const [photos, setPhotos] = useState<PhotoChanges>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -201,6 +202,9 @@ export function StrainForm({ strain }: { strain?: Strain }) {
           checked={v.unavailable}
           onChange={(e) => set("unavailable", e.target.checked)}
         />
+        <Field label="Precio por gramo" hint="En pesos. Lo ve el paciente al pedir su dispensa; sin precio la genética no se puede pedir." error={errors.price_per_gram}>
+          <input className={`${input} max-w-40`} inputMode="decimal" placeholder="10000" value={v.price_per_gram} onChange={(e) => set("price_per_gram", e.target.value)} />
+        </Field>
         <Field label="Orden" hint="Menor número aparece primero." error={errors.sort_order}>
           <input className={`${input} max-w-28`} inputMode="numeric" value={v.sort_order} onChange={(e) => set("sort_order", e.target.value)} />
         </Field>

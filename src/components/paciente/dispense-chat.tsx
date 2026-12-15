@@ -1,0 +1,294 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, Copy, FileText, Loader2, Minus, Plus, UploadCloud, X } from "lucide-react";
+import { adjuntarComprobante, catalogoPaciente, crearPedido, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo } from "@/app/paciente/pedido-actions";
+import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_QTY, type CartItem } from "@/lib/paciente/orders";
+import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
+import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
+import { matchesAccept } from "@/components/ui/file-upload-card";
+import { TYPE_LABEL, type StrainType } from "@/lib/catalogo/strain";
+import type { PatientView } from "./patient-app";
+
+type Line = { text: string; who: "bot" | "me" };
+type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "creando" | "pago" | "listo";
+
+const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold transition active:scale-[.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
+const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
+const ghost = `${btn} border border-pub-line-dark text-pub-on-night hover:border-pub-lime`;
+const QUICK = [1, 2, 5, 10];
+const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
+
+const ERR: Record<string, string> = {
+  sesion: "Tu sesión venció. Volvé a ingresar.",
+  genetica_no_disponible: "Una de las genéticas ya no está disponible. Volvé al catálogo.",
+  cantidad_invalida: "Revisá las cantidades.",
+  vacio: "Tu pedido está vacío.",
+  error: "No pudimos hacerlo ahora. Probá de nuevo.",
+  archivo_grande: "El archivo pesa demasiado. Probá con otra foto.",
+  tipo_no_permitido: "Subí una foto (JPG, PNG, WebP) o un PDF.",
+  archivo_invalido: "No pudimos leer el archivo. Probá con otro.",
+  sin_comprobante: "Subí el comprobante de pago para finalizar.",
+};
+
+/** Chat simulado y guiado: el paciente solo elige entre opciones (nunca escribe), de la bienvenida al comprobante de pago. */
+export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => void }) {
+  const [stage, setStage] = useState<Stage>("bienvenida");
+  const [log, setLog] = useState<Line[]>([{ who: "bot", text: `¡Hola ${me.firstName}! Espero que estés muy bien 🌿` }, { who: "bot", text: "Te acompaño a armar tu pedido de dispensa. ¿Empezamos?" }]);
+  const [catalog, setCatalog] = useState<PatientStrain[] | null>(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [current, setCurrent] = useState<PatientStrain | null>(null);
+  const [qty, setQty] = useState(1);
+  const [photo, setPhoto] = useState(0);
+  const [order, setOrder] = useState<{ id: string; number: string; total: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [log, stage, current, cart.length]);
+
+  const say = useCallback((...l: Line[]) => setLog((x) => [...x, ...l]), []);
+  const byId = (id: string) => catalog?.find((s) => s.id === id);
+  const total = cart.reduce((n, i) => n + (byId(i.strainId)?.price ?? 0) * i.quantity, 0);
+
+  async function openCatalog() {
+    setError(null);
+    say({ who: "me", text: "Ver el catálogo" });
+    setBusy(true);
+    try {
+      const c = catalog ?? (await catalogoPaciente());
+      setCatalog(c);
+      say({ who: "bot", text: c.length ? "Estas son las genéticas disponibles. Tocá una para ver su detalle." : "Por ahora no hay genéticas disponibles para pedir. Probá más tarde." });
+      setStage("catalogo");
+    } catch {
+      setError(ERR.sesion);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openStrain(s: PatientStrain) {
+    setCurrent(s);
+    setQty(1);
+    setPhoto(0);
+    say({ who: "me", text: s.name }, { who: "bot", text: `${s.name}. El valor es de ${formatMoney(s.price)} el gramo. ¿Cuántos gramos querés?` });
+    setStage("detalle");
+  }
+
+  function addToCart() {
+    if (!current) return;
+    setCart((c) => {
+      const has = c.find((i) => i.strainId === current.id);
+      return has ? c.map((i) => (i.strainId === current.id ? { ...i, quantity: Math.min(MAX_QTY_PER_LINE, i.quantity + qty) } : i)) : [...c, { strainId: current.id, quantity: qty }];
+    });
+    say({ who: "me", text: `${formatGrams(qty)} de ${current.name}` }, { who: "bot", text: "¡Agregado! ¿Querés sumar otra genética o terminamos?" });
+    setStage("agregado");
+  }
+
+  async function confirm() {
+    setError(null);
+    setStage("creando");
+    say({ who: "me", text: "Confirmar pedido" });
+    const r = await crearPedido(cart);
+    if (!r.ok) {
+      setError(ERR[r.error] ?? ERR.error);
+      setStage("resumen");
+      return;
+    }
+    setOrder({ id: r.orderId, number: r.number, total: r.total });
+    say({ who: "bot", text: `Listo, generé tu orden de dispensa N° ${r.number} por ${formatMoney(r.total)}. Te llevo al pago…` });
+    setTimeout(() => setStage("pago"), 2200);
+  }
+
+  const lines = cart.map((i) => ({ ...i, s: byId(i.strainId)! })).filter((l) => l.s);
+
+  return (
+    <div className="flex flex-1 flex-col gap-4">
+      <header className="flex items-center gap-3">
+        {stage !== "pago" && stage !== "listo" && stage !== "creando" && (
+          <button type="button" onClick={onExit} aria-label="Volver al inicio" className="grid size-11 place-items-center rounded-full border border-pub-line-dark hover:border-pub-lime"><ArrowLeft className="size-5" aria-hidden /></button>
+        )}
+        <h1 className="font-pub-serif text-2xl font-semibold">Dispensarme</h1>
+      </header>
+
+      <div className="flex-1 space-y-3" aria-live="polite">
+        {log.map((l, i) => (
+          <div key={i} className={`flex ${l.who === "me" ? "justify-end" : "justify-start"}`}>
+            <p className={`max-w-[85%] rounded-3xl px-5 py-3 text-lg leading-snug ${l.who === "me" ? "rounded-br-lg bg-pub-lime text-pub-night" : "rounded-bl-lg bg-pub-night-2 text-pub-on-night"}`}>{l.text}</p>
+          </div>
+        ))}
+      </div>
+
+      <section className="space-y-4 rounded-3xl border border-pub-line-dark bg-pub-night-2/40 p-4 sm:p-5">
+        {error && <p role="alert" className="rounded-xl bg-red-400/10 px-4 py-3 text-red-300">{error}</p>}
+
+        {stage === "bienvenida" && (
+          <button type="button" disabled={busy} onClick={openCatalog} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Ver el catálogo</button>
+        )}
+
+        {stage === "catalogo" && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              {catalog?.map((s) => (
+                <button key={s.id} type="button" onClick={() => openStrain(s)} className="overflow-hidden rounded-2xl border border-pub-line-dark bg-pub-night text-left transition hover:border-pub-lime active:scale-[.97]">
+                  {s.images[0] ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s.images[0]} alt="" className="aspect-square w-full object-cover" /> : <div className="aspect-square w-full bg-pub-night-2" />}
+                  <div className="p-3">
+                    <p className="font-semibold leading-tight">{s.name}</p>
+                    <p className="text-sm text-pub-on-night-dim">{typeLabel(s.type)} · {formatMoney(s.price)}/g</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+            {cart.length > 0 && <button type="button" onClick={() => { say({ who: "me", text: "Terminar mi pedido" }, { who: "bot", text: "Este es el resumen de tu pedido. Revisalo y confirmalo." }); setStage("resumen"); }} className={`${primary} w-full`}>Terminar mi pedido ({cart.length})</button>}
+          </>
+        )}
+
+        {stage === "detalle" && current && (
+          <>
+            {current.images.length > 0 && (
+              <div className="space-y-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={current.images[photo]} alt={current.name} className="aspect-[4/3] w-full rounded-2xl object-cover" />
+                {current.images.length > 1 && (
+                  <div className="flex justify-center gap-2">{current.images.map((_, i) => <button key={i} type="button" aria-label={`Foto ${i + 1}`} onClick={() => setPhoto(i)} className={`size-3 rounded-full ${i === photo ? "bg-pub-lime" : "bg-pub-on-night/30"}`} />)}</div>
+                )}
+              </div>
+            )}
+            <div className="space-y-2">
+              <p className="text-sm text-pub-on-night-dim">{typeLabel(current.type)}{current.thc ? ` · THC ${current.thc}` : ""}{current.cbd ? ` · CBD ${current.cbd}` : ""}</p>
+              {current.description && <p>{current.description}</p>}
+              {[...current.effects, ...current.flavors].length > 0 && <div className="flex flex-wrap gap-2">{[...current.effects, ...current.flavors].map((t) => <span key={t} className="rounded-full border border-pub-line-dark px-3 py-1 text-sm">{t}</span>)}</div>}
+              <p className="text-xl font-semibold text-pub-lime">El valor es de {formatMoney(current.price)} el gramo</p>
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-center justify-center gap-4">
+                <button type="button" aria-label="Menos" onClick={() => setQty((q) => Math.max(MIN_QTY, q - 0.5))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Minus className="size-6" aria-hidden /></button>
+                <p className="min-w-28 text-center font-pub-serif text-4xl font-semibold">{formatGrams(qty)}</p>
+                <button type="button" aria-label="Más" onClick={() => setQty((q) => Math.min(MAX_QTY_PER_LINE, q + 0.5))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Plus className="size-6" aria-hidden /></button>
+              </div>
+              <div className="flex justify-center gap-2">{QUICK.map((n) => <button key={n} type="button" onClick={() => setQty(n)} className={`min-h-11 min-w-14 rounded-full border px-4 font-semibold ${qty === n ? "border-pub-lime bg-pub-lime/15" : "border-pub-line-dark"}`}>{n} g</button>)}</div>
+              <p className="text-center text-pub-on-night-dim">Subtotal: <b className="text-pub-on-night">{formatMoney(current.price * qty)}</b></p>
+            </div>
+            <div className="grid gap-2">
+              <button type="button" onClick={addToCart} className={primary}>Agregar al pedido</button>
+              <button type="button" onClick={() => { say({ who: "me", text: "Volver al catálogo" }); setStage("catalogo"); }} className={ghost}>Volver al catálogo</button>
+            </div>
+          </>
+        )}
+
+        {stage === "agregado" && (
+          <div className="grid gap-2">
+            <button type="button" onClick={() => { say({ who: "me", text: "Sumar otra genética" }, { who: "bot", text: "Elegí la que quieras sumar." }); setStage("catalogo"); }} className={ghost}>Sumar otra genética</button>
+            <button type="button" onClick={() => { say({ who: "me", text: "Terminar mi pedido" }, { who: "bot", text: "Este es el resumen de tu pedido. Revisalo y confirmalo." }); setStage("resumen"); }} className={primary}>Terminar mi pedido</button>
+          </div>
+        )}
+
+        {(stage === "resumen" || stage === "creando") && (
+          <>
+            <ul className="divide-y divide-pub-line-dark">
+              {lines.map((l) => (
+                <li key={l.strainId} className="flex items-center justify-between gap-3 py-3">
+                  <div><p className="font-semibold">{l.s.name}</p><p className="text-sm text-pub-on-night-dim">{formatGrams(l.quantity)} × {formatMoney(l.s.price)}</p></div>
+                  <div className="flex items-center gap-3"><b>{formatMoney(l.s.price * l.quantity)}</b><button type="button" aria-label={`Quitar ${l.s.name}`} disabled={stage === "creando"} onClick={() => setCart((c) => c.filter((i) => i.strainId !== l.strainId))} className="grid size-9 place-items-center rounded-full border border-pub-line-dark"><X className="size-4" aria-hidden /></button></div>
+                </li>
+              ))}
+            </ul>
+            <p className="flex items-baseline justify-between text-xl"><span>Total</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(total)}</b></p>
+            <div className="grid gap-2">
+              <button type="button" disabled={stage === "creando" || cart.length === 0} onClick={confirm} className={primary}>{stage === "creando" && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar pedido</button>
+              <button type="button" disabled={stage === "creando"} onClick={() => { say({ who: "me", text: "Seguir agregando" }); setStage("catalogo"); }} className={ghost}>Seguir agregando</button>
+            </div>
+          </>
+        )}
+
+        {stage === "pago" && order && <PaymentScreen order={order} onDone={() => setStage("listo")} />}
+
+        {stage === "listo" && order && (
+          <div className="space-y-4 text-center">
+            <span className="mx-auto grid size-16 place-items-center rounded-full bg-pub-lime text-pub-night"><Check className="size-9" strokeWidth={3} aria-hidden /></span>
+            <p className="font-pub-serif text-2xl font-semibold">¡Recibimos tu pedido {order.number}!</p>
+            <p className="text-pub-on-night-dim">Verificamos tu pago y te avisamos cuando esté listo para retirar.</p>
+            <a href={`/paciente/orden/${order.id}?descargar=1`} className={`${ghost} w-full`}><FileText className="size-5" aria-hidden />Descargar mi orden</a>
+            <button type="button" onClick={onExit} className={`${primary} w-full`}>Volver al inicio</button>
+          </div>
+        )}
+        <div ref={end} />
+      </section>
+    </div>
+  );
+}
+
+/** Datos de pago + comprobante (arrastrar y soltar). Finalizar solo con el comprobante adjunto. */
+function PaymentScreen({ order, onDone }: { order: { id: string; number: string; total: number }; onDone: () => void }) {
+  const [pay, setPay] = useState<PaymentInfo | null>(null);
+  const [proof, setProof] = useState<{ name: string; preview?: string } | null>(null);
+  const [state, setState] = useState<"idle" | "uploading" | "finishing">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { datosDePago().then(setPay).catch(() => setPay({ alias: null, cbu: null, titular: null })); }, []);
+  useEffect(() => () => { if (proof?.preview) URL.revokeObjectURL(proof.preview); }, [proof]);
+
+  async function pick(f: File | undefined) {
+    if (!f) return;
+    setError(null);
+    if (!matchesAccept(f, PROOF_ACCEPT)) return setError(ERR.tipo_no_permitido);
+    if (f.size > PROOF_PICK_MAX_BYTES) return setError("El archivo pesa demasiado. Elegí uno de menos de 30 MB.");
+    setState("uploading");
+    try {
+      const send = f.size > PROOF_MAX_BYTES ? (await compressForUpload(f, PROOF_MAX_BYTES)).file : f;
+      const fd = new FormData();
+      fd.set("file", send);
+      const r = await adjuntarComprobante(order.id, fd);
+      if (r.ok) setProof({ name: r.name || f.name, preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined });
+      else setError(ERR[r.error] ?? ERR.error);
+    } catch (e) {
+      setError(e instanceof UploadCompressError ? e.message : ERR.error);
+    } finally {
+      setState("idle");
+    }
+  }
+
+  async function finish() {
+    setState("finishing");
+    setError(null);
+    const r = await finalizarPedido(order.id);
+    if (r.ok) return onDone();
+    setError(ERR[r.error] ?? ERR.error);
+    setState("idle");
+  }
+
+  const copy = (k: string, v: string) => navigator.clipboard?.writeText(v).then(() => { setCopied(k); setTimeout(() => setCopied(null), 1500); }).catch(() => {});
+  const rows = [["Alias", pay?.alias], ["CBU / CVU", pay?.cbu], ["Titular", pay?.titular]].filter(([, v]) => v) as [string, string][];
+
+  return (
+    <div className="space-y-5">
+      <div className="text-center"><p className="text-pub-on-night-dim">Total a pagar · Orden {order.number}</p><p className="font-pub-serif text-4xl font-semibold text-pub-lime">{formatMoney(order.total)}</p><a href={`/paciente/orden/${order.id}`} target="_blank" rel="noopener" className="mt-1 inline-flex min-h-10 items-center gap-1.5 text-sm underline underline-offset-4"><FileText className="size-4" aria-hidden />Ver mi orden (PDF)</a></div>
+      <div className="space-y-2 rounded-2xl border border-pub-line-dark p-4">
+        <p className="text-sm font-semibold uppercase tracking-wide text-pub-on-night-dim">Datos para el pago</p>
+        {pay === null ? <Loader2 className="size-5 animate-spin" aria-hidden /> : rows.length === 0 ? <p>Pedile los datos de pago al equipo por WhatsApp y subí acá el comprobante.</p> : rows.map(([k, v]) => (
+          <div key={k} className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-sm text-pub-on-night-dim">{k}</p><p className="break-all text-lg font-semibold">{v}</p></div><button type="button" onClick={() => copy(k, v)} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-pub-line-dark px-3 text-sm"><Copy className="size-4" aria-hidden />{copied === k ? "Copiado" : "Copiar"}</button></div>
+        ))}
+      </div>
+
+      <input ref={input} type="file" accept={PROOF_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Comprobante de pago" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      <button
+        type="button"
+        onClick={() => input.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files?.[0]); }}
+        disabled={state !== "idle"}
+        className={`flex min-h-40 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-5 text-center transition ${proof ? "border-pub-lime bg-pub-lime/10" : over ? "border-pub-lime bg-pub-lime/10" : "border-pub-line-dark"}`}
+      >
+        {state === "uploading" ? <><Loader2 className="size-8 animate-spin" aria-hidden /><span>Subiendo…</span></> : proof ? (
+          <>{proof.preview /* eslint-disable-next-line @next/next/no-img-element */ ? <img src={proof.preview} alt="" className="max-h-28 rounded-lg" /> : <FileText className="size-10" aria-hidden />}<span className="font-semibold text-pub-lime">{proof.name}</span><span className="text-sm text-pub-on-night-dim">Tocá para cambiarlo</span></>
+        ) : <><UploadCloud className="size-10" aria-hidden /><span className="text-lg font-semibold">Arrastrá tu comprobante o tocá para elegirlo</span><span className="text-sm text-pub-on-night-dim">Foto o PDF</span></>}
+      </button>
+      {error && <p role="alert" className="text-red-300">{error}</p>}
+      <button type="button" disabled={!proof || state !== "idle"} onClick={finish} className={`${primary} w-full`}>{state === "finishing" && <Loader2 className="size-5 animate-spin" aria-hidden />}Finalizar</button>
+    </div>
+  );
+}

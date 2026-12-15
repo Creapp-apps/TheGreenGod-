@@ -991,6 +991,42 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"patient_login_codes": {
+                  Row: {
+                    "attempts": number,"code_hash": string,"created_at": string,"expires_at": string,"id": string,"member_id": string,"tenant_id": string,"used_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"code_hash": string,"created_at"?: string,"expires_at": string,"id"?: string,"member_id": string,"tenant_id"?: string,"used_at"?: string | null
+                  }
+                  Update: {
+                    "attempts"?: number,"code_hash"?: string,"created_at"?: string,"expires_at"?: string,"id"?: string,"member_id"?: string,"tenant_id"?: string,"used_at"?: string | null
+                  }
+                  Relationships: []
+                },"patient_order_items": {
+                  Row: {
+                    "id": string,"order_id": string,"quantity": number,"strain_id": string | null,"strain_name": string,"tenant_id": string,"unit_price": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"order_id": string,"quantity": number,"strain_id"?: string | null,"strain_name": string,"tenant_id"?: string,"unit_price": number
+                  }
+                  Update: {
+                    "id"?: string,"order_id"?: string,"quantity"?: number,"strain_id"?: string | null,"strain_name"?: string,"tenant_id"?: string,"unit_price"?: number
+                  }
+                  Relationships: []
+                },"patient_orders": {
+                  Row: {
+                    "created_at": string,"id": string,"member_id": string,"order_number": number,"proof_file": string | null,"proof_name": string | null,"reject_reason": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"status": string,"submitted_at": string | null,"tenant_id": string,"total": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"member_id": string,"order_number": number,"proof_file"?: string | null,"proof_name"?: string | null,"reject_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"total"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"member_id"?: string,"order_number"?: number,"proof_file"?: string | null,"proof_name"?: string | null,"reject_reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"tenant_id"?: string,"total"?: number
+                  }
+                  Relationships: []
                 },"public_submissions": {
                   Row: {
                     "created_at": string,"id": string,"identity_hash": string | null,"ip_hash": string | null,"kind": string,"tenant_id": string
@@ -1177,14 +1213,14 @@ isOneToOne: false
                   ]
                 },"strains": {
                   Row: {
-                    "cbd_pct": number | null,"cbd_pct_max": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"images": (string)[],"lineage": string | null,"name": string,"profile": Json | null,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"thc_pct_max": number | null,"type": string,"unavailable": boolean,"updated_at": string,"uses": (string)[]
+                    "cbd_pct": number | null,"cbd_pct_max": number | null,"created_at": string,"description": string | null,"effects": (string)[],"flavors": (string)[],"id": string,"image_url": string | null,"images": (string)[],"lineage": string | null,"name": string,"price_per_gram": number | null,"profile": Json | null,"published": boolean,"slug": string,"sort_order": number,"tenant_id": string,"terpenes": (string)[],"thc_pct": number | null,"thc_pct_max": number | null,"type": string,"unavailable": boolean,"updated_at": string,"uses": (string)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "cbd_pct"?: number | null,"cbd_pct_max"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name": string,"profile"?: Json | null,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"thc_pct_max"?: number | null,"type": string,"unavailable"?: boolean,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"cbd_pct_max"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name": string,"price_per_gram"?: number | null,"profile"?: Json | null,"published"?: boolean,"slug": string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"thc_pct_max"?: number | null,"type": string,"unavailable"?: boolean,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Update: {
-                    "cbd_pct"?: number | null,"cbd_pct_max"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name"?: string,"profile"?: Json | null,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"thc_pct_max"?: number | null,"type"?: string,"unavailable"?: boolean,"updated_at"?: string,"uses"?: (string)[]
+                    "cbd_pct"?: number | null,"cbd_pct_max"?: number | null,"created_at"?: string,"description"?: string | null,"effects"?: (string)[],"flavors"?: (string)[],"id"?: string,"image_url"?: string | null,"images"?: (string)[],"lineage"?: string | null,"name"?: string,"price_per_gram"?: number | null,"profile"?: Json | null,"published"?: boolean,"slug"?: string,"sort_order"?: number,"tenant_id"?: string,"terpenes"?: (string)[],"thc_pct"?: number | null,"thc_pct_max"?: number | null,"type"?: string,"unavailable"?: boolean,"updated_at"?: string,"uses"?: (string)[]
                   }
                   Relationships: [
                     {
