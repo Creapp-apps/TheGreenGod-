@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 const bumpUsage = vi.hoisted(() => vi.fn());
 const peekUsage = vi.hoisted(() => vi.fn());
@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchQuestionTopic, matchTopic, splitQuestion } from "./nlu";
+import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -277,5 +277,15 @@ describe("splitQuestion (datos + pregunta en un mismo mensaje)", () => {
 describe("isPing: saludos con signos", () => {
   test.each(["Buenas", "Buenas!", "buenas!!", "¡Buenas!", "Hola!", "Buenas tardes!", "Buen día", "Como estan?"])("%s", (t) => {
     expect(isPing(t)).toBe(true);
+  });
+});
+
+describe("matchTopics (preguntas dobles)", () => {
+  it("separa asociarme y costo en el orden preguntado", () => {
+    expect(matchTopics("Hola quería información sobre cómo asociarme y cuánto costaba. A penas tenga el dinero iniciaré el trámite")).toEqual(["asociarme", "costo"]);
+  });
+  it("una sola consulta devuelve un solo tema", () => {
+    expect(matchTopics("cuánto cuesta la cuota de socio")).toHaveLength(1);
+    expect(matchTopics("gracias")).toEqual([]);
   });
 });

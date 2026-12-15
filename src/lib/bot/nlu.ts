@@ -173,6 +173,21 @@ export function matchTopic(text: string): TopicId | null {
   return TOPIC_PATTERNS.find(([, re]) => re.test(norm))?.[0] ?? null;
 }
 
+/**
+ * Todos los temas que toca un mensaje con varias consultas («cómo asociarme y cuánto costaba»), en el orden en que se preguntan.
+ * Se mira cada tramo por separado (cortado en «y», comas, puntos y «?»): un tema por tramo, sin repetir. «Información sobre»
+ * es relleno y no cuenta como tema. Un mensaje de una sola consulta devuelve a lo sumo un tema.
+ */
+export function matchTopics(text: string): TopicId[] {
+  const out: TopicId[] = [];
+  for (const part of text.split(/[.,;?!¿¡\n]+|\s+y\s+|\s+ademas\s+|\s+tambien\s+/i)) {
+    const clean = normalize(part).replace(/\b(quer\w+ |quisiera |necesito |me gustaria )?(saber |tener )?info(rmacion)?( (sobre|acerca de|de|del))?\b/gi, " ");
+    const t = matchTopic(clean) ?? matchTopic(part);
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
 /** Arranque de una pregunta o pedido (sobre texto normalizado): distingue «Quiero saber precios» de un dato. */
 const QUESTION_START =
   /^(quiero|queria|quisiera|quisiese|necesito|necesitaba|necesitaria|me gustaria|me encantaria|antes (de|que)|primero|me interesa|busco|puedo|podes|podria|podrian|pueden|me (podes|podrias|pueden|podrian|dicen|decis|pasas|pasan|explicas|explican|interesa|gustaria)|pasame|pasenme|decime|decime|avisame|cuanto|cuanta|cuantos|cuantas|como|que|cual|cuales|cuando|donde|adonde|hay|tienen|tiene|hacen|hace|es|son|era|saber|info|informacion|consulta|consultar|una pregunta|una consulta|tengo (una )?(duda|pregunta|consulta)|disculpa|disculpen|perdon|perdone|alguien|ustedes|aceptan|trabajan|atienden)\b/;

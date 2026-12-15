@@ -31,7 +31,7 @@ import type { BotOption, BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize, splitQuestion, type TopicId } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -607,6 +607,13 @@ async function runBotUnlocked(
   const out: OutMessage[] = [...outcome.out];
   // La pregunta que venía mezclada con los datos se responde primero; después, lo de siempre (anotado / qué falta / resumen).
   if (preguntaMixta) out.unshift({ body: temaMessage(preguntaMixta, siteBase, await getFaq()).body });
+  // Dos preguntas en un mismo mensaje («cómo asociarme y cuánto costaba»): además del tema respondido, se contesta el otro primero
+  // (el del último mensaje conserva los botones). Máximo uno extra, y solo si el turno respondió un tema del FAQ.
+  const respondido = outcome.session.answers.ult;
+  if (text && respondido && !preguntaMixta && !outcome.handoff && outcome.session.state === "consulta_tema" && out.length > 0) {
+    const otro = matchTopics(text).find((t) => t !== respondido && t !== "datos" && t !== "web");
+    if (otro) out.unshift({ body: temaMessage(otro, siteBase, await getFaq()).body });
+  }
   let session = outcome.session;
   let handoff = !!outcome.handoff;
   let leadUpdate: { status?: LeadStatus } = { ...outcome.leadUpdate };
