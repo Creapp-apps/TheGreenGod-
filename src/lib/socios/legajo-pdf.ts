@@ -19,11 +19,14 @@ export type LegajoPdfInput = {
   photo?: { bytes: Uint8Array } | null;
   /** Documentos que se anexan al final: DNI, credencial REPROCANN y consentimiento firmado. */
   docs?: LegajoPdfDoc[];
+  /** La declaración jurada firmada es obligatoria: si falta, el legajo lo dice en una hoja propia. */
+  djPendiente?: boolean;
 };
 export type LegajoPdfDoc = { kind: string; label: string; mime: string; bytes: Uint8Array };
 
 /** Orden y agrupación de los anexos: el DNI y la credencial comparten hoja (frente y dorso). */
 const ANEXOS: { title: string; kinds: string[] }[] = [
+  { title: "Declaración jurada firmada", kinds: ["dj"] },
   { title: "DNI del paciente", kinds: ["dni_frente", "dni_dorso"] },
   { title: "Credencial REPROCANN", kinds: ["credencial", "credencial_dorso"] },
   { title: "Consentimiento bilateral informado firmado", kinds: ["consent_reprocann"] },
@@ -216,6 +219,21 @@ export async function buildLegajoPdf(i: LegajoPdfInput): Promise<Uint8Array> {
         const pg = pdf.addPage([W, H]);
         pg.drawText(winAnsiSafe(`${group.title}: no se pudo incluir la copia. Está en los documentos del socio.`), { x: MX, y: H / 2, size: 10, font, color: muted });
       }
+    }
+  }
+
+  if (i.djPendiente) {
+    page = pdf.addPage([W, H]);
+    y = await header();
+    page.drawText(winAnsiSafe("DECLARACIÓN JURADA FIRMADA"), { x: MX, y, size: 9.5, font: bold, color: accent });
+    y -= 8;
+    page.drawLine({ start: { x: MX, y }, end: { x: W - MX, y }, thickness: 0.5, color: line });
+    y -= 40;
+    page.drawText("PENDIENTE", { x: MX, y, size: 22, font: bold, color: rgb(0.75, 0.4, 0.1) });
+    y -= 26;
+    for (const t of wrap("Este legajo no está completo: falta la declaración jurada firmada por el paciente, que es un documento obligatorio. Se anexa acá apenas esté firmada.", font, 11, W - MX * 2)) {
+      page.drawText(t, { x: MX, y, size: 11, font, color: ink });
+      y -= 16;
     }
   }
 

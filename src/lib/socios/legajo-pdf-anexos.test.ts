@@ -57,4 +57,19 @@ describe("anexos del PDF del legajo", () => {
     });
     expect((await PDFDocument.load(out)).getPageCount()).toBeGreaterThan(2);
   });
+
+  it("la declaración jurada es obligatoria: se anexa si está y, si falta, el legajo lo dice", async () => {
+    const dj = await PDFDocument.create();
+    dj.addPage([595, 842]);
+    const base = {
+      brandName: "ONG", primary: "#2f5d46", logo: null, issuedOn: "01/01/2026",
+      member: { first_name: "Ana", last_name: "Paz", dni: "1", birth_date: null, joined_at: null, address: null, province: null, phone: null, email: null },
+      legajo: {}, checklist: [],
+    };
+    const sin = (await PDFDocument.load(await buildLegajoPdf(base))).getPageCount();
+    const con = (await PDFDocument.load(await buildLegajoPdf({ ...base, docs: [{ kind: "dj", label: "DJ", mime: "application/pdf", bytes: await dj.save() }] }))).getPageCount();
+    const falta = (await PDFDocument.load(await buildLegajoPdf({ ...base, djPendiente: true }))).getPageCount();
+    expect(con).toBe(sin + 1);
+    expect(falta).toBe(sin + 1);
+  });
 });
