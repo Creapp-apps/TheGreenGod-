@@ -88,7 +88,7 @@ export const NODES: ChatNode[] = [
     id: "cultivo",
     label: "Si me asocio, ¿puedo cultivar por mi cuenta?",
     answer: [
-      "Exacto: si te asociás a una ONG (no solo a la nuestra) tenés que renunciar a tu derecho de cultivar de forma autónoma. Tu cultivo pasa a estar asociado a la ONG. Esto es así en cualquier ONG.",
+      "Si te asociás a una ONG (no solo a la nuestra) tenés que renunciar a tu derecho de cultivar de forma autónoma. Tu cultivo pasa a estar asociado a la ONG. Esto es así en cualquier ONG.",
       "La función de la ONG es «cultivar por vos» y que accedas a una medicina con los estándares que pide la ley (estudios PCR, análisis cromatográfico de cannabinoides, etc.).",
       "Por eso, al darte de alta en la ONG, cambiás tu dirección de cultivo en el REPROCANN a la de la ONG, para que el sistema pueda validar que TU CULTIVO está en nuestra ONG.",
     ],
