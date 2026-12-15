@@ -45,7 +45,13 @@ export function toIso(s?: string): string | undefined {
   const b = t.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
   if (a) [y, m, d] = [+a[1], +a[2], +a[3]];
   else if (b) [d, m, y] = [+b[1], +b[2], +b[3]];
-  else return undefined;
+  else {
+    // Como lo imprime el DNI: «31 DIC / DEC 2005», «29 JUN/ JUN 2016».
+    const c = t.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().match(/^(\d{1,2})\s*(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)[A-Z]*\s*\/?\s*(?:[A-Z]+\s+)?(\d{4})$/);
+    const mi = c ? ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"].indexOf(c[2] === "SET" ? "SEP" : c[2]) : -1;
+    if (!c || mi < 0) return undefined;
+    [d, m, y] = [+c[1], mi + 1, +c[3]];
+  }
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return undefined;
   return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;

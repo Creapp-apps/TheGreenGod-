@@ -9,6 +9,9 @@ describe("credencial REPROCANN", () => {
   it("toIso", () => {
     expect(toIso("12/12/2026")).toBe("2026-12-12");
     expect(toIso("31/02/2026")).toBeUndefined();
+    expect(toIso("31 DIC / DEC 2005")).toBe("2005-12-31");
+    expect(toIso("29 JUN/ JUN 2016")).toBe("2016-06-29");
+    expect(toIso("10 ENE / JAN 2039")).toBe("2039-01-10");
     expect(toIso("basura")).toBeUndefined();
   });
   it("dorso: extrae los 5 datos y lo observado", () => {

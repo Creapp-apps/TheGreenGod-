@@ -19,6 +19,8 @@ export type DniResult =
 export const extractSchema = z.object({
   esDni: z.boolean(),
   lado: z.string().optional(),
+  formato: z.string().optional(),
+  nombreEncabezado: z.string().optional(),
   calidad: z.string().optional(),
   camposDudosos: z.array(z.string()).optional(),
   apellido: z.string().optional(),
@@ -181,6 +183,9 @@ export function decideDni(xs: Extracted[], today = new Date().toISOString().slic
   if (sexo && mrz.sexo && sexo !== mrz.sexo) out.push(alerta("sexo", `El sexo no coincide dentro del DNI: ${sexo} (impreso) y ${mrz.sexo} (zona de lectura).`, "alerta"));
   if (ap && mrz.apellido && !sameWords(ap, mrz.apellido)) out.push(alerta("apellido", `El apellido no coincide dentro del DNI: ${ap} (impreso) y ${mrz.apellido} (zona de lectura).`, "alerta"));
   if (no && mrz.nombres && !sameWords(no, mrz.nombres)) out.push(alerta("nombres", `El nombre no coincide dentro del DNI: ${no} (impreso) y ${mrz.nombres} (zona de lectura).`, "alerta"));
+  // DNI digital (captura de Mi Argentina): el nombre completo del encabezado de la pantalla tiene que ser el mismo de la tarjeta.
+  const enc = pick("nombreEncabezado");
+  if (enc && (ap || no) && !sameWords(enc, [no, ap].filter(Boolean).join(" "))) out.push(alerta("encabezado", `El nombre del encabezado de la pantalla no coincide con el de la tarjeta: ${enc} y ${[no, ap].filter(Boolean).join(" ")}.`, "alerta"));
   if (ven && ven < today) out.push(alerta("vencido", "El DNI figura vencido.", "duda", ven));
   if (nac && nac > today) out.push(alerta("nac-futura", "La fecha de nacimiento leída es futura.", "alerta", nac));
 
@@ -225,12 +230,12 @@ export function decideDni(xs: Extracted[], today = new Date().toISOString().slic
 // ---------------------------------------------------------------- IA
 
 const SYSTEM =
-  "Analizás fotos de un DNI argentino (tarjeta). Suelen ser fotos de celular: torcidas, giradas, con reflejos, sombras, dedos encima o desenfocadas. Leé con MUCHO cuidado, dígito por dígito. " +
+  "Analizás imágenes de un DNI argentino. Pueden ser (a) fotos de la tarjeta física, casi siempre de celular: torcidas, giradas, con reflejos, sombras, dedos encima o desenfocadas, o (b) CAPTURAS DE PANTALLA del «DNI Digital» de la app Mi Argentina: se ve la barra de la app, el nombre completo de la persona arriba de la tarjeta, la tarjeta en pantalla (frente o dorso, con trama de fondo), un código QR y botones como «Ver detalle» o «Desactivar DNI». Las capturas SON un DNI válido: marcá esDni=true y formato=«digital» (formato=«tarjeta» para la foto de la tarjeta física). En el DNI digital no hay líneas de texto de máquina ni CUIL: dejá mrz1, mrz2, mrz3 y cuil vacíos, y copiá en nombreEncabezado el nombre completo que aparece arriba de la tarjeta. Leé con MUCHO cuidado, dígito por dígito. " +
   "Marcá esDni=true SOLO si es realmente un DNI argentino (frente o dorso). No lo es una credencial, un consentimiento, otro documento ni una foto cualquiera. " +
-  "lado: «frente» (foto, apellido, nombre, número, fechas), «dorso» (domicilio, lugar de nacimiento, CUIL, tres líneas de texto de máquina), «ambos» o «desconocido». " +
+  "lado: «frente» (foto, apellido, nombre, número, fechas), «dorso» (domicilio, lugar de nacimiento y, en la tarjeta física, CUIL y tres líneas de texto de máquina), «ambos» o «desconocido». " +
   "calidad: SOLO del TEXTO (números, nombres, fechas, líneas de abajo), no del retrato ni del fondo: «buena» si se lee sin esfuerzo; «regular» si algo cuesta; «mala» si hay texto borroso, cortado, tapado o con reflejos. " +
   "camposDudosos: lista los campos que NO pudiste leer con total seguridad, usando solo estos nombres: apellido, nombres, numeroDocumento, sexo, fechaNacimiento, cuil, mrz. No marques el retrato, la nacionalidad, la fecha de emisión ni el domicilio. " +
-  "Transcribí exactamente lo que se ve, sin corregir ni deducir: apellido, nombres (todos), numeroDocumento (solo dígitos, ej. 43861563), sexo (M, F o X), nacionalidad, fechaNacimiento, fechaEmision y fechaVencimiento en formato AAAA-MM-DD, cuil (con o sin guiones). " +
+  "Transcribí exactamente lo que se ve, sin corregir ni deducir: apellido, nombres (todos), numeroDocumento (solo dígitos, ej. 43861563), sexo (M, F o X), nacionalidad, fechaNacimiento, fechaEmision y fechaVencimiento en formato AAAA-MM-DD (el DNI las imprime como «31 DIC / DEC 2005»: convertilas), cuil (con o sin guiones). " +
   "Del dorso: domicilio completo tal cual y, separado, calle, altura (número), localidad (barrio o localidad), partido (municipio) y provincia. " +
   "Las tres líneas de texto de máquina de abajo (empiezan con «IDARG»), copiadas carácter por carácter, incluidos los signos «<», en mrz1, mrz2 y mrz3. " +
   "Si ves el retrato en color del titular (la foto de la cara, NO la imagen fantasma ni el holograma), devolvé fotoCaja = [ymin, xmin, ymax, xmax] de la cara con un poco de margen, en milésimas de la imagen tal como la ves (0 a 1000), y fotoRotacion = grados en sentido horario (0, 90, 180 o 270) que hay que girar ese recorte para que la cara quede derecha. Si no se ve el retrato, dejalos vacíos. "

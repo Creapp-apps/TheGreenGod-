@@ -77,4 +77,15 @@ describe("DNI: lectura sensible", () => {
     const bad = decideDni([{ ...frente, fotoCaja: [0, 0, 10, 10] }], T);
     expect(bad.ok && bad.foto).toBeUndefined();
   });
+  it("DNI digital (captura de Mi Argentina): sin zona de lectura ni CUIL, con encabezado", () => {
+    const frenteDigital = { esDni: true, formato: "digital", lado: "frente", calidad: "buena", nombreEncabezado: "Thomás Nahuel Quiroga", apellido: "QUIROGA", nombres: "Thomás Nahuel", numeroDocumento: "46.982.196", sexo: "M", nacionalidad: "ARGENTINA", fechaNacimiento: "31 DIC / DEC 2005", fechaEmision: "10 ENE / JAN 2024", fechaVencimiento: "10 ENE / JAN 2039" };
+    const dorsoDigital = { esDni: true, formato: "digital", lado: "dorso", calidad: "buena", nombreEncabezado: "Thomás Nahuel Quiroga", domicilio: "MENDOZA 257 ARGENTINO, CHAMICAL, 5380", calle: "Mendoza", altura: "257", localidad: "Argentino", partido: "Chamical" };
+    const r = decideDni([frenteDigital, dorsoDigital], T);
+    expect(r).toMatchObject({ ok: true, alertas: [], datos: { dni: "46982196", nacimiento: "2005-12-31", sexo: "M" } });
+    expect(r.ok && r.observado).toMatchObject({ nombre: "Thomás Nahuel QUIROGA", calle: "Mendoza", altura: "257" });
+  });
+  it("DNI digital: si el encabezado no coincide con la tarjeta, alerta", () => {
+    const r = decideDni([{ esDni: true, formato: "digital", calidad: "buena", nombreEncabezado: "Juan Perez", apellido: "QUIROGA", nombres: "Thomás Nahuel", numeroDocumento: "46982196" }], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|encabezado")).toBe(true);
+  });
 });
