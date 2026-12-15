@@ -167,6 +167,7 @@ export const COPY = {
     /** Mensaje con el link de firma (botón "Revisar y firmar"). */
     linkFirma:
       "✅ ¡Listo! Ya preparamos tu solicitud. Tocá el botón para revisarla y firmarla. 🔒\n\n" +
+      "⚠️ Antes de subir tu credencial, actualizá el *lugar de cultivo* en tu REPROCANN con la dirección de {{ong.name}} (te la mostramos en el enlace). Sin ese cambio no podemos darte el alta.\n\n" +
       "El enlace vence en 48 h y se puede usar una sola vez.",
     linkLabel: "Revisar y firmar",
     /** Borrador vencido o con un dato que la web no acepta: se vuelve a cargar desde el nombre. */

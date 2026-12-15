@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { decideCredential, mergeResults, toIso, checkCredentialFile } from "./credential-check";
+import { cultivoAlert, decideCredential, mergeResults, toIso, checkCredentialFile } from "./credential-check";
 
 const exp = { nombre: "Oscar Sebastian", apellido: "Veron", dni: "43861563" };
 const dorso = { esCredencial: true, tramite: "506900", emision: "12/12/2026", vencimiento: "2029-12-12", modalidad: "Paciente con autocultivo", plantas: "9" };
@@ -40,5 +40,20 @@ describe("credencial REPROCANN", () => {
   it("falla del modelo: no acepta", async () => {
     const r = await checkCredentialFile(new Uint8Array(1), "image/png", exp, { extract: async () => { throw new Error("x"); } });
     expect(r).toEqual({ ok: false, error: "fallo" });
+  });
+});
+
+describe("cultivoAlert", () => {
+  const org = "Av. San Martín 1234, Chamical";
+  it("coincide con la dirección de la ONG: sin alerta", () => {
+    expect(cultivoAlert({ calle: "San Martin", altura: "1234", localidad: "Chamical" }, org)).toBeNull();
+  });
+  it("otra calle o altura: alerta roja", () => {
+    expect(cultivoAlert({ calle: "Mendoza", altura: "257" }, org)?.severity).toBe("alerta");
+    expect(cultivoAlert({ calle: "San Martin", altura: "99" }, org)?.severity).toBe("alerta");
+  });
+  it("sin dirección de la ONG o sin domicilio leído: no opina", () => {
+    expect(cultivoAlert({ calle: "Mendoza" }, null)).toBeNull();
+    expect(cultivoAlert({}, org)).toBeNull();
   });
 });

@@ -14,6 +14,15 @@ export const DOC_SLOTS: { kind: DocKind; label: string; hint: string; /** Tipo d
   { kind: "credencial_dorso", label: "Credencial REPROCANN · dorso", hint: "El dorso de la credencial (donde está el código QR).", legajoKind: "credencial_dorso" },
 ];
 
+/** Clave del borrador donde queda la constancia (fecha ISO) de que la persona actualizó el lugar de cultivo en su REPROCANN. */
+export const CULTIVO_KEY = "cultivo_ok";
+/** Las credenciales no se pueden subir hasta confirmar el cambio de domicilio de cultivo. */
+export const isCredencialKind = (k: DocKind) => k === "credencial_frente" || k === "credencial_dorso";
+export const cultivoConfirmedAt = (data: Record<string, string | undefined>): string | null => {
+  const v = data[CULTIVO_KEY];
+  return typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null;
+};
+
 export const isDocKind = (v: unknown): v is DocKind => (DOC_KINDS as readonly unknown[]).includes(v);
 export const draftKey = (k: DocKind) => `doc_${k}`;
 

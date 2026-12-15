@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { docsByToken, submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { cultivoByToken, docsByToken, submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { AsociacionSuccess } from "./asociacion-success";
@@ -16,6 +16,7 @@ export function FirmarPorLink({
   needsCode,
   chatUrl,
   initialDocs = {},
+  initialCultivo = null,
 }: {
   token: string;
   doc: DjDocument | null;
@@ -23,7 +24,10 @@ export function FirmarPorLink({
   chatUrl: string | null;
   /** Documentos que ya subió en este enlace (si volvió a abrirlo). */
   initialDocs?: Partial<Record<DocKind, { name: string }>>;
+  /** Dirección de cultivo de la ONG y si ya confirmó el cambio en su REPROCANN. */
+  initialCultivo?: { address: string | null; confirmedAt: string | null } | null;
 }) {
+  const [cultivo, setCultivo] = useState(initialCultivo);
   // Con código de ingreso (link generado por el equipo): la declaración recién se muestra al validarlo.
   const [doc, setDoc] = useState<DjDocument | null>(initialDoc);
   const [code, setCode] = useState("");
@@ -61,6 +65,8 @@ export function FirmarPorLink({
       const r = await unlockByToken(token, code);
       if (r.ok) {
         const subidos = await docsByToken(token, code).catch(() => null);
+        const cv = await cultivoByToken(token, code).catch(() => null);
+        if (cv) setCultivo(cv);
         if (subidos) {
           setDocs(subidos);
           if (DOC_SLOTS.every((s) => subidos[s.kind])) setStep("firma");
@@ -123,7 +129,7 @@ export function FirmarPorLink({
     return (
       <div>
         <p className="mb-5 text-center text-xs font-semibold uppercase tracking-widest text-pub-lime">Paso 1 de 2 · Documentos</p>
-        <DocumentosStep token={token} code={needsCode ? code : undefined} initial={docs} onDone={() => setStep("firma")} />
+        <DocumentosStep token={token} code={needsCode ? code : undefined} initial={docs} cultivo={cultivo} onDone={() => setStep("firma")} />
       </div>
     );
   }

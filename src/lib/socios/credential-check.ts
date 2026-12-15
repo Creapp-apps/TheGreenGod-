@@ -2,7 +2,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { hasLlmKey, resolveBotModel } from "@/lib/bot/llm-model";
 import { thinkingOptions } from "@/lib/bot/interpreter";
-import type { Observed } from "@/lib/socios/cross-check";
+import type { Conflict, Observed } from "@/lib/socios/cross-check";
 
 // Lectura y verificación de la credencial REPROCANN del paciente (frente, dorso o ambas caras en una imagen).
 // La IA SOLO extrae lo que se ve; la decisión de aceptar o rechazar la toma este código, para que un texto escrito dentro
@@ -11,7 +11,7 @@ import type { Observed } from "@/lib/socios/cross-check";
 export type CredentialExpected = { nombre?: string; apellido?: string; dni?: string };
 export type CredentialData = { tramite?: string; modalidad?: "autocultivo" | "cultivo_solidario"; emision?: string; vencimiento?: string; plantas_cantidad?: string };
 export type CredentialResult =
-  | { ok: true; datos: CredentialData; observado: Observed }
+  | { ok: true; datos: CredentialData; observado: Observed; alertas?: Conflict[] }
   | { ok: false; error: "no_es_credencial" | "no_legible" | "sin_ia" | "fallo"; detalle?: string };
 
 export const extractSchema = z.object({
@@ -98,6 +98,37 @@ export function decideCredential(x: Extracted): CredentialResult {
 }
 
 /** Une los datos de varios archivos (frente + dorso): vale el primero que trae cada campo. */
+const plain = (v?: string) => (v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * El lugar de cultivo de la credencial tiene que ser la dirección de cultivo de la ONG: si el paciente no lo cambió en su
+ * REPROCANN, el legajo queda con una incongruencia legal. Puro: null si coincide, no hay dirección de la ONG o no se leyó el domicilio.
+ */
+export function cultivoAlert(obs: Observed, orgAddress: string | null | undefined): Conflict | null {
+  const calle = plain(obs.calle);
+  if (!orgAddress || !calle) return null;
+  const org = plain(orgAddress);
+  const orgWords = new Set(org.split(" "));
+  const calleWords = calle.split(" ").filter((w) => w.length > 2 && !["avenida", "calle", "pasaje"].includes(w));
+  const calleOk = calleWords.length === 0 || calleWords.every((w) => orgWords.has(w));
+  const altura = (obs.altura ?? "").replace(/\D/g, "");
+  const alturaOk = !altura || org.split(" ").includes(altura);
+  if (calleOk && alturaOk) return null;
+  const leido = [[obs.calle, obs.altura].filter(Boolean).join(" "), obs.localidad].filter(Boolean).join(", ");
+  return {
+    id: `cultivo-org|${plain(leido)}|${org}`,
+    field: "cultivo_org",
+    label: "Lugar de cultivo",
+    severity: "alerta",
+    message: "El lugar de cultivo de la credencial no es la dirección de cultivo de la ONG. El paciente tiene que actualizarlo en su REPROCANN y subir la credencial nueva.",
+    step: "reprocann",
+    values: [
+      { source: "credencial", label: "Cultivo en la credencial", value: leido },
+      { source: "legajo", label: "Dirección de cultivo de la ONG", value: orgAddress },
+    ],
+  };
+}
+
 export function mergeResults(rs: CredentialResult[]): CredentialResult {
   const bad = rs.find((r) => !r.ok);
   if (bad) return bad;

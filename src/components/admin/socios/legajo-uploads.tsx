@@ -10,7 +10,7 @@ import { PreviewButton, useDocPreview, useObjectUrl, type PreviewItem } from "@/
 import { getMemberFileUrl } from "@/app/admin/socios/extras-actions";
 import type { DniData } from "@/lib/socios/dni-check";
 import type { CredentialData } from "@/lib/socios/credential-check";
-import type { DocObservation, Observed } from "@/lib/socios/cross-check";
+import type { Conflict, DocObservation, Observed } from "@/lib/socios/cross-check";
 import type { LegajoDocKind } from "@/lib/socios/legajo";
 import { MEMBER_FILE_LIMITS, type MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
@@ -130,7 +130,7 @@ function MultiDocUpload({
 }
 
 /** Credencial REPROCANN: se analiza con IA, se rechaza lo que no es una credencial y se completan los datos del legajo. */
-export function CredencialUpload({ expected, onDatos, ...c }: Common & { expected: () => { nombre: string; apellido: string; dni: string }; onDatos: (d: CredentialData, observado: Observed) => void }) {
+export function CredencialUpload({ expected, onDatos, ...c }: Common & { expected: () => { nombre: string; apellido: string; dni: string }; onDatos: (d: CredentialData, observado: Observed, alertas?: Conflict[]) => void }) {
   return (
     <MultiDocUpload
       {...c}
@@ -147,7 +147,7 @@ export function CredencialUpload({ expected, onDatos, ...c }: Common & { expecte
         fd.set("dni", e.dni);
         const res = await analizarCredencial(fd);
         if (!res.ok) return { error: res.detalle ?? ERRORS[res.error] ?? ERRORS.fallo };
-        onDatos(res.datos, res.observado);
+        onDatos(res.datos, res.observado, res.alertas);
         return { loaded: Object.keys(res.datos).map((k) => LABELS[k] ?? k) };
       }}
     />

@@ -308,9 +308,9 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               queued={queued}
               onQueue={onQueue}
               expected={() => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" })}
-              onDatos={(d, observado) => {
+              onDatos={(d, observado, alertas) => {
                 for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
-                setObserved((o) => ({ ...o, credencial: { datos: observado } }));
+                setObserved((o) => ({ ...o, credencial: { datos: observado, alertas } }));
               }}
             />
           </div>
