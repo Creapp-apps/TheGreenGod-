@@ -103,6 +103,10 @@ export type LegajoMemberData = {
   phone: string | null;
   email: string | null;
 };
+/** Nombre como lo muestra el DNI: nombres primero y apellido al final («Thomás Nahuel Quiroga»), sin coma ni inversión. */
+export const fullName = (m: { first_name: string; last_name: string }) =>
+  `${m.first_name} ${m.last_name}`.replace(/\S+/g, (w) => (w === w.toLowerCase() || w === w.toUpperCase() ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w)).replace(/\s+/g, " ").trim();
+
 export type LegajoSection = { titulo: string; filas: { label: string; value: string | null }[] };
 
 export function fmtIso(iso: string | null | undefined): string | null {
@@ -118,7 +122,7 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
     {
       titulo: "Datos del paciente",
       filas: [
-        { label: "Apellido y nombre", value: `${m.last_name}, ${m.first_name}` },
+        { label: "Nombre y apellido", value: fullName(m) },
         { label: "DNI", value: v(m.dni) },
         { label: "Fecha de nacimiento", value: fmtIso(m.birth_date) },
         { label: "Sexo", value: l.sexo ? SEXO_LABEL[l.sexo] ?? null : null },

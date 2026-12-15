@@ -5,7 +5,7 @@ import { hexToRgb, wrap } from "@/lib/asociacion/ficha-pdf";
 import { sniffImageType } from "@/lib/brand/assets";
 import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import { drawFitted, jpegOrientation } from "./pdf-image";
-import { fmtIso, legajoSections, type Legajo, type LegajoMemberData } from "./legajo";
+import { fmtIso, fullName, legajoSections, type Legajo, type LegajoMemberData } from "./legajo";
 
 export type LegajoPdfInput = {
   brandName: string;
@@ -90,7 +90,7 @@ export async function buildLegajoPdf(i: LegajoPdfInput): Promise<Uint8Array> {
     drawFitted(cover, photo.img, photo.orientation, { x: (W - fw) / 2, y: fy, w: fw, h: fh });
     y = fy - 34;
   }
-  const nameLines = wrap(winAnsiSafe(`${i.member.last_name}, ${i.member.first_name}`), bold, 24, W - MX * 2);
+  const nameLines = wrap(winAnsiSafe(fullName(i.member)), bold, 24, W - MX * 2);
   for (const l of nameLines.slice(0, 2)) {
     centered(cover, l, y, 24, bold);
     y -= 30;
