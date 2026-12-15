@@ -11,7 +11,7 @@ import { getBrandingForDocument } from "@/lib/brand/branding";
 export async function deliverPatientCode(tenantId: string, to: { phone: string | null; email: string | null }, code: string): Promise<"whatsapp" | "email" | null> {
   const template = process.env.PATIENT_CODE_WA_TEMPLATE?.trim();
   if (template && to.phone) {
-    const r = await sendTemplateForTenant(tenantId, to.phone, { name: template, language: process.env.PATIENT_CODE_WA_LANG?.trim() || "es_AR", params: [code] }).catch(() => null);
+    const r = await sendTemplateForTenant(tenantId, to.phone, { name: template, language: process.env.PATIENT_CODE_WA_LANG?.trim() || "es_AR", params: [code], codeButton: true }).catch(() => null);
     if (r && r.ok) return "whatsapp";
   }
   if (to.email) {

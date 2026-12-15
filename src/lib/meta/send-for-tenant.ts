@@ -51,5 +51,5 @@ export const sendMessageForTenant = (tenantId: string, channel: Channel, recipie
 export const sendReactionForTenant = (tenantId: string, channel: Channel, recipient: string, targetMessageId: string, emoji: Reaction | null) =>
   run(tenantId, (creds) => sendReaction(creds, channel, recipient, targetMessageId, emoji));
 
-export const sendTemplateForTenant = (tenantId: string, recipient: string, template: { name: string; language: string; params: string[] }) =>
+export const sendTemplateForTenant = (tenantId: string, recipient: string, template: { name: string; language: string; params: string[]; codeButton?: boolean }) =>
   run(tenantId, (creds) => sendWhatsAppTemplate(creds, recipient, template));
