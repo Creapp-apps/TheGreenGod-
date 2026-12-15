@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+vi.mock("next/server", () => ({ after: () => undefined }));
+vi.mock("@/lib/incorporacion/doc-review", () => ({ reviewLeadDocuments: async () => undefined }));
 
 type Row = {
   tenant_id?: string;

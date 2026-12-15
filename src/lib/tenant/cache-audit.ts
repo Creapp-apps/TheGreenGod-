@@ -106,6 +106,10 @@ export const MODULE_CACHE_ALLOWLIST: Record<string, CacheEntry> = {
     class: "sin_datos_de_ong",
     why: "Componente de cliente: vive en la pestaña de un navegador, que tiene una sola sesión y un solo Host (una ONG); no existe en el servidor.",
   },
+  "src/lib/ui/flush-sound.ts::ctx": {
+    class: "sin_datos_de_ong",
+    why: "Contexto de audio del navegador (Web Audio): solo existe en la pestaña del cliente y no guarda datos de ninguna ONG.",
+  },
 };
 
 /** Usos de React `cache()` y otros. Clave: `archivo::nombre`. Un uso nuevo sin entrada acá es hallazgo `sin_clasificar`. */

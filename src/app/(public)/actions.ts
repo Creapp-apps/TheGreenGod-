@@ -19,6 +19,8 @@ import { checkConsent, type ConsentCheck, type ConsentExpected } from "@/lib/aso
 import { cleanProofName, parsePaymentProof, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_DIR, PROOF_MAX_BYTES, proofPath, proofSigText, sniffProof, PROOF_FILE_RE, type PaymentProof } from "@/lib/turnos/payment-proof";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
+import { after } from "next/server";
+import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
 import { DOC_KINDS, isDocKind, type DocKind, type DocRef } from "@/lib/asociacion/documentos";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
@@ -173,6 +175,12 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   const cultivoAt = (raw as { cultivo_ok?: unknown }).cultivo_ok === true ? new Date().toISOString() : null;
   const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt);
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
+  // Los documentos que subió la persona pasan por el lector de IA del equipo, después de responder (no demora la firma).
+  if (res.ok && res.leadId && db.tenantId) {
+    const tid = db.tenantId;
+    const lid = res.leadId;
+    after(() => reviewLeadDocuments(tid, lid));
+  }
   return { ok: res.ok, error: res.error };
 }
 
