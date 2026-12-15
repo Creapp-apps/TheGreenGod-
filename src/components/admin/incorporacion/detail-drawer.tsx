@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { Check, ChevronDown, Circle, ClipboardList, Copy, FileSignature, Loader2, MessageCircle, MessageSquare, X } from "lucide-react";
+import { playFlush, unlockAudio } from "@/lib/ui/flush-sound";
+import { Check, ChevronDown, Circle, ClipboardList, Copy, FileSignature, Loader2, MessageCircle, MessageSquare, Trash2, X } from "lucide-react";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
@@ -35,6 +36,7 @@ export function DetailDrawer({
   onArmarLegajo,
   onCanon,
   onChanged,
+  onDiscarded,
 }: {
   card: BoardCard;
   plan: IncorporacionPlan;
@@ -43,11 +45,14 @@ export function DetailDrawer({
   onArmarLegajo: (card: BoardCard) => void;
   onCanon: (card: BoardCard) => void;
   onChanged: () => void;
+  /** Se avisa al tablero antes de cerrar, para que la tarjeta salga con animación. */
+  onDiscarded?: (id: string) => void;
 }) {
   const [notes, setNotes] = useState(card.notes ?? "");
   const [assigned, setAssigned] = useState(card.assigned_to ?? "");
   const [copied, setCopied] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [flushing, setFlushing] = useState(false);
   const [reason, setReason] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [datosOpen, setDatosOpen] = useState(false);
@@ -141,6 +146,11 @@ export function DetailDrawer({
     start(async () => {
       const res = await moveCard(card.id, "descartada", reason);
       if (!res.ok) return setStatus(moveErrorMessage(res.error));
+      // «Cisterna»: la ficha se va girando hacia abajo con su sonido; recién después se cierra el panel y la tarjeta sale del tablero.
+      setFlushing(true);
+      playFlush();
+      await new Promise((r) => setTimeout(r, reduce ? 300 : 800));
+      onDiscarded?.(card.id);
       close(onChanged);
     });
   }
@@ -206,7 +216,11 @@ export function DetailDrawer({
   return (
     <AnimatedModal onClose={onClose} label={`Incorporación de ${card.name}`} maxWidth="max-w-2xl">
       {(close) => (
-        <div className="flex min-h-full flex-col">
+        <motion.div
+          className="flex min-h-full origin-center flex-col"
+          animate={flushing ? { opacity: 0, scale: 0.55, rotate: reduce ? 0 : -14, y: reduce ? 0 : 140 } : { opacity: 1, scale: 1, rotate: 0, y: 0 }}
+          transition={flushing ? { duration: 0.75, ease: [0.55, 0, 0.9, 0.4] } : { duration: 0 }}
+        >
           {/* Encabezado fijo: quién es y en qué paso está. */}
           <header className="sticky top-0 z-20 space-y-3 border-b border-neutral-100 bg-white/95 px-6 pt-5 pb-3 backdrop-blur">
             <div className="flex items-start justify-between gap-3">
@@ -417,7 +431,7 @@ export function DetailDrawer({
                 </p>
                 <input className={input} placeholder="Motivo (opcional)" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
                 <div className="flex gap-2">
-                  <button type="button" disabled={pending} onClick={() => discard(close)} className="rounded-md bg-red-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">Descartar</button>
+                  <button type="button" disabled={pending} onClick={() => { unlockAudio(); discard(close); }} className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">{pending && <Loader2 className="size-4 animate-spin" aria-hidden />}Descartar</button>
                   <button type="button" onClick={() => setDiscarding(false)} className="rounded-md border border-neutral-200 bg-white px-3 py-2 text-sm">Cancelar</button>
                 </div>
               </div>
@@ -430,13 +444,13 @@ export function DetailDrawer({
                 </Link>
               )}
               {open && !discarding && (
-                <button type="button" onClick={() => setDiscarding(true)} className="ml-auto text-sm text-neutral-500 underline hover:text-red-700">
-                  No avanza: descartar
+                <button type="button" onClick={() => setDiscarding(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 active:scale-[.98]">
+                  <Trash2 className="size-4" aria-hidden /> No avanza: descartar
                 </button>
               )}
             </div>
           </footer>
-        </div>
+        </motion.div>
       )}
     </AnimatedModal>
   );
