@@ -4,9 +4,10 @@ import { getBrandingForDocument } from "@/lib/brand/branding";
 import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
 import { fichaDisposition } from "@/lib/asociacion/ficha-nombre";
 import { getMember } from "@/app/admin/socios/actions";
-import { legajoChecklist } from "@/lib/socios/legajo";
+import { LEGAJO_DOCS, legajoChecklist } from "@/lib/socios/legajo";
 import { parseFiles } from "@/lib/socios/member-extras";
-import { buildLegajoPdf, legajoFileBase } from "@/lib/socios/legajo-pdf";
+import { buildLegajoPdf, legajoFileBase, type LegajoPdfDoc } from "@/lib/socios/legajo-pdf";
+import { getTenantStorage } from "@/lib/tenant/storage";
 
 // «Legajo de paciente» en PDF (carátula, ficha, control de documentos y firmas).
 //   GET /admin/legajo-socio/:memberId               -> se abre en el navegador
@@ -22,6 +23,27 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const { data } = await getTenantDb(tenantId).from("members").select("files").eq("id", id).maybeSingle();
   const files = parseFiles((data as { files?: unknown } | null)?.files);
+  // Foto del legajo, DNI, credencial y consentimiento firmado: se anexan al PDF. Lo que no se pueda leer, se omite.
+  const storage = getTenantStorage(tenantId);
+  const fetchFile = async (path: string): Promise<Uint8Array | null> => {
+    try {
+      const res = await fetch(await storage.signedUrl("org-documents", path, 60));
+      if (!res.ok) return null;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      return buf.length <= 12 * 1024 * 1024 ? buf : null;
+    } catch {
+      return null;
+    }
+  };
+  const kinds = ["foto_legajo", "dni_frente", "dni_dorso", "credencial", "credencial_dorso", "consent_reprocann"];
+  const loaded = await Promise.all(
+    kinds.map(async (k) => {
+      const f = files.find((x) => x.kind === k);
+      const bytes = f ? await fetchFile(f.path) : null;
+      return f && bytes ? { kind: k, label: LEGAJO_DOCS.find((d) => d.kind === k)?.label ?? k, mime: f.mime, bytes } : null;
+    }),
+  );
+  const all = loaded.filter((d): d is LegajoPdfDoc => Boolean(d));
   const brand = await getBrandingForDocument(tenantId);
   const logo = await fetchLogoBytes(brand.logoMarkUrl, tenantId);
   const bytes = await buildLegajoPdf({
@@ -32,6 +54,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     member: { first_name: m.first_name, last_name: m.last_name, dni: m.dni, birth_date: m.birth_date, joined_at: m.joined_at, address: m.address, province: m.province, phone: m.contact?.phone ?? null, email: m.contact?.email ?? null },
     legajo: m.legajo,
     checklist: legajoChecklist(files),
+    photo: all.find((d) => d.kind === "foto_legajo") ?? null,
+    docs: all.filter((d) => d.kind !== "foto_legajo"),
   });
 
   const download = new URL(request.url).searchParams.get("descargar") === "1";

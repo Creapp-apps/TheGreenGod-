@@ -4,6 +4,7 @@ import { winAnsiSafe } from "@/lib/asociacion/declaracion-pdf";
 import { hexToRgb, wrap } from "@/lib/asociacion/ficha-pdf";
 import { sniffImageType } from "@/lib/brand/assets";
 import { sanitizeMetaText } from "@/lib/brand/sanitize";
+import { drawFitted, jpegOrientation } from "./pdf-image";
 import { fmtIso, legajoSections, type Legajo, type LegajoMemberData } from "./legajo";
 
 export type LegajoPdfInput = {
@@ -14,7 +15,19 @@ export type LegajoPdfInput = {
   member: LegajoMemberData;
   legajo: Legajo;
   checklist: { label: string; done: boolean }[];
+  /** Foto del legajo (recortada del DNI): avatar de la carátula. */
+  photo?: { bytes: Uint8Array } | null;
+  /** Documentos que se anexan al final: DNI, credencial REPROCANN y consentimiento firmado. */
+  docs?: LegajoPdfDoc[];
 };
+export type LegajoPdfDoc = { kind: string; label: string; mime: string; bytes: Uint8Array };
+
+/** Orden y agrupación de los anexos: el DNI y la credencial comparten hoja (frente y dorso). */
+const ANEXOS: { title: string; kinds: string[] }[] = [
+  { title: "DNI del paciente", kinds: ["dni_frente", "dni_dorso"] },
+  { title: "Credencial REPROCANN", kinds: ["credencial", "credencial_dorso"] },
+  { title: "Consentimiento bilateral informado firmado", kinds: ["consent_reprocann"] },
+];
 
 const W = 595.28;
 const H = 841.89;
@@ -52,18 +65,28 @@ export async function buildLegajoPdf(i: LegajoPdfInput): Promise<Uint8Array> {
   const cover = pdf.addPage([W, H]);
   cover.drawRectangle({ x: 0, y: H - 22, width: W, height: 22, color: accent });
   cover.drawRectangle({ x: 0, y: 0, width: W, height: 10, color: accent });
-  let y = H - 120;
+  const photo = await embedImage(pdf, i.photo?.bytes);
+  let y = photo ? H - 96 : H - 120;
   if (logoImg) {
-    const s = Math.min(90 / logoImg.height, 220 / logoImg.width, 1.5);
+    const s = Math.min((photo ? 60 : 90) / logoImg.height, 220 / logoImg.width, 1.5);
     cover.drawImage(logoImg, { x: (W - logoImg.width * s) / 2, y: y - logoImg.height * s + 30, width: logoImg.width * s, height: logoImg.height * s });
     y -= logoImg.height * s + 10;
   }
   centered(cover, brand.toUpperCase(), y - 10, 13, bold, muted);
-  y -= 90;
+  y -= photo ? 56 : 90;
   centered(cover, "LEGAJO DE PACIENTE", y, 30, bold, accent);
   y -= 16;
   cover.drawLine({ start: { x: W / 2 - 70, y }, end: { x: W / 2 + 70, y }, thickness: 1.5, color: accent });
   y -= 52;
+  if (photo) {
+    // Avatar del paciente (foto del DNI), con marco.
+    const fw = 100;
+    const fh = 125;
+    const fy = y - fh + 22;
+    cover.drawRectangle({ x: (W - fw) / 2 - 3, y: fy - 3, width: fw + 6, height: fh + 6, color: rgb(1, 1, 1), borderColor: accent, borderWidth: 1.5 });
+    drawFitted(cover, photo.img, photo.orientation, { x: (W - fw) / 2, y: fy, w: fw, h: fh });
+    y = fy - 34;
+  }
   const nameLines = wrap(winAnsiSafe(`${i.member.last_name}, ${i.member.first_name}`), bold, 24, W - MX * 2);
   for (const l of nameLines.slice(0, 2)) {
     centered(cover, l, y, 24, bold);
@@ -154,12 +177,66 @@ export async function buildLegajoPdf(i: LegajoPdfInput): Promise<Uint8Array> {
   y -= 54;
   page.drawText("Fecha: ____ / ____ / ________", { x: MX, y, size: 10, font, color: muted });
 
+  // ------------------------------------------------------------ anexos: DNI, credencial y consentimiento firmado
+  const docs = i.docs ?? [];
+  for (const group of ANEXOS) {
+    const items = group.kinds.map((k) => docs.find((d) => d.kind === k)).filter((d): d is LegajoPdfDoc => Boolean(d));
+    if (items.length === 0) continue;
+    const pdfs = items.filter((d) => d.mime === "application/pdf");
+    const imgs = items.filter((d) => d.mime !== "application/pdf");
+    if (imgs.length) {
+      page = pdf.addPage([W, H]);
+      y = await header();
+      page.drawText(winAnsiSafe(group.title).toUpperCase(), { x: MX, y, size: 9.5, font: bold, color: accent });
+      y -= 8;
+      page.drawLine({ start: { x: MX, y }, end: { x: W - MX, y }, thickness: 0.5, color: line });
+      y -= 14;
+      const slot = Math.min(330, (y - 70 - 18 * imgs.length) / imgs.length);
+      for (const d of imgs) {
+        page.drawText(winAnsiSafe(d.label), { x: MX, y, size: 9, font, color: muted });
+        y -= 8;
+        const e = await embedImage(pdf, d.bytes);
+        if (e) {
+          drawFitted(page, e.img, e.orientation, { x: MX, y: y - slot, w: W - MX * 2, h: slot });
+        } else {
+          page.drawText("Formato de imagen no incluible en el PDF: está en los documentos del socio.", { x: MX, y: y - 20, size: 9, font, color: muted });
+        }
+        y -= slot + 10;
+      }
+    }
+    for (const d of pdfs) {
+      try {
+        const src = await PDFDocument.load(d.bytes, { ignoreEncryption: true, updateMetadata: false });
+        const copied = await pdf.copyPages(src, src.getPageIndices());
+        copied.forEach((pg, n) => {
+          pdf.addPage(pg);
+          if (n === 0) pg.drawText(winAnsiSafe(`${group.title} - copia incluida en el legajo`), { x: MX, y: pg.getHeight() - 16, size: 7.5, font, color: muted });
+        });
+      } catch {
+        const pg = pdf.addPage([W, H]);
+        pg.drawText(winAnsiSafe(`${group.title}: no se pudo incluir la copia. Está en los documentos del socio.`), { x: MX, y: H / 2, size: 10, font, color: muted });
+      }
+    }
+  }
+
   const pages = pdf.getPages();
   pages.slice(1).forEach((pg, n) => {
     pg.drawText("Documento confidencial: contiene datos personales y de salud. Uso interno de la asociación.", { x: MX, y: 38, size: 7.5, font, color: muted });
     pg.drawText(`${n + 2}/${pages.length}`, { x: W - MX - 20, y: 38, size: 7.5, font, color: muted });
   });
   return pdf.save();
+}
+
+async function embedImage(pdf: PDFDocument, bytes?: Uint8Array | null): Promise<{ img: Awaited<ReturnType<PDFDocument["embedPng"]>>; orientation: number } | null> {
+  if (!bytes) return null;
+  const kind = sniffImageType(bytes);
+  try {
+    if (kind === "image/png") return { img: await pdf.embedPng(bytes), orientation: 1 };
+    if (kind === "image/jpeg") return { img: await pdf.embedJpg(bytes), orientation: jpegOrientation(bytes) };
+  } catch {
+    return null;
+  }
+  return null; // WebP y otros: pdf-lib no los incluye
 }
 
 /** «Nombre Apellido - Legajo de Paciente» (sin caracteres que los sistemas de archivos rechazan). */
