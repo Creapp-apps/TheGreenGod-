@@ -6,7 +6,7 @@ import { namesMatch } from "@/lib/asociacion/consent-check";
 // La IA solo transcribe: acá se decide qué avisar y qué datos vacíos de la solicitud se pueden completar. Nunca se pisa un dato ya cargado.
 
 export type DocEstado = "ok" | "aviso" | "no_corresponde" | "sin_revisar";
-export type DocAnalisis = { estado: DocEstado; mensajes: string[]; at: string };
+export type DocAnalisis = { estado: DocEstado; mensajes: string[]; at: string; /** El archivo trae frente y dorso juntos: el otro lado se da por cargado. */ ambasCaras?: boolean };
 
 export type LeadSnapshot = { dni: string | null; nombre: string; fecha_nacimiento: string | null; domicilio: string | null; localidad: string | null; provincia: string | null; medico_tratante: string | null; medico_matricula: string | null; diagnostico: string | null };
 export type LeadPatch = Partial<Record<"dni" | "fecha_nacimiento" | "domicilio" | "localidad" | "provincia" | "medico_tratante" | "medico_matricula" | "diagnostico", string>>;

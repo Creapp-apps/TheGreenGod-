@@ -171,6 +171,13 @@ function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; da
   const [errors, setErrors] = useState<Record<string, string>>({});
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
   const okCount = docs.filter((d) => d.ok || local[d.kind]).length;
+  // Frente y dorso en un solo archivo: el dorso se oculta (ya está cargado) y el frente pasa a decir «frente y dorso».
+  const bothFor = (kind: string) => {
+    const other = kind.endsWith("_dorso") ? kind.replace("_dorso", "_frente") : kind.replace("_frente", "_dorso");
+    const own = local[kind]?.analisis ?? docs.find((x) => x.kind === kind)?.analisis;
+    const par = local[other]?.analisis ?? docs.find((x) => x.kind === other)?.analisis;
+    return !!(own?.ambasCaras && par?.ambasCaras);
+  };
 
   async function pick(kind: string, f: File | undefined) {
     if (!f || busy) return;
@@ -184,7 +191,8 @@ function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; da
       fd.set("file", send);
       const r = await subirDocumentoSolicitud(cardId, kind, fd);
       if (r.ok) {
-        setLocal((l) => ({ ...l, [kind]: { name: r.name || f.name, analisis: r.analisis, completados: r.completados } }));
+        const item = { name: r.name || f.name, analisis: r.analisis, completados: r.completados };
+        setLocal((l) => ({ ...l, [kind]: item, ...(r.tambien ? { [r.tambien]: { ...item, completados: [] } } : {}) }));
         onUploaded?.();
       } else {
         setErrors((e) => ({ ...e, [kind]: UPLOAD_ERR[r.error] ?? UPLOAD_ERR.error }));
@@ -208,8 +216,10 @@ function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; da
       </div>
       <p className="text-xs text-neutral-500">Si la persona te los mandó por WhatsApp, arrastralos acá o tocá «Subir»: cuentan como completados y la IA los lee y completa los datos que falten.</p>
       <ul className="space-y-2">
-        {docs.map((d) => {
+        {docs.filter((d) => !(d.kind.endsWith("_dorso") && bothFor(d.kind))).map((d) => {
           const l = local[d.kind];
+          const juntas = d.kind.endsWith("_frente") && bothFor(d.kind);
+          const label = juntas ? d.label.replace("· frente", "· frente y dorso") : d.label;
           const ok = d.ok || !!l;
           const a = l?.analisis ?? d.analisis;
           const st = a ? ESTADO_STYLE[a.estado] : null;
@@ -224,7 +234,7 @@ function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; da
             >
               <div className="flex items-center gap-2">
                 {isBusy ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : ok ? <Check className="size-4 shrink-0 text-emerald-700" aria-hidden /> : <Circle className="size-4 shrink-0 text-neutral-400" aria-hidden />}
-                <span className={cn("min-w-0 flex-1 truncate font-medium", !ok && "text-neutral-500")}>{d.label}</span>
+                <span className={cn("min-w-0 flex-1 truncate font-medium", !ok && "text-neutral-500")}>{label}</span>
                 {isBusy ? <span className="text-xs text-neutral-500">Subiendo y leyendo…</span> : (
                   <span className="flex shrink-0 items-center gap-1.5">
                     {d.ok && data && <a href={`/admin/leads/${data.leadId}/documento/${d.kind}`} target="_blank" rel="noopener noreferrer" className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs hover:bg-neutral-50">Ver</a>}
@@ -233,7 +243,7 @@ function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; da
                     </button>
                   </span>
                 )}
-                <input ref={(el) => { inputs.current[d.kind] = el; }} type="file" accept={PROOF_ACCEPT} className="sr-only" tabIndex={-1} aria-label={`Subir ${d.label}`} onChange={(e) => { void pick(d.kind, e.target.files?.[0]); e.target.value = ""; }} />
+                <input ref={(el) => { inputs.current[d.kind] = el; }} type="file" accept={PROOF_ACCEPT} className="sr-only" tabIndex={-1} aria-label={`Subir ${label}`} onChange={(e) => { void pick(d.kind, e.target.files?.[0]); e.target.value = ""; }} />
               </div>
               {!ok && !isBusy && <p className="mt-1 pl-6 text-xs text-neutral-400">Arrastrá el archivo acá o tocá «Subir».</p>}
               {errors[d.kind] && <p role="alert" className="mt-1.5 pl-6 text-xs text-red-700">{errors[d.kind]}</p>}

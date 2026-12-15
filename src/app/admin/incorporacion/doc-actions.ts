@@ -10,14 +10,22 @@ import { loadOrg } from "@/lib/asociacion/submit";
 import { checkDniFiles } from "@/lib/socios/dni-check";
 import { checkCredentialFile, cultivoAlert } from "@/lib/socios/credential-check";
 import { extractConsent } from "@/lib/socios/consent-extract";
+import { detectSides } from "@/lib/incorporacion/doc-sides";
 import { crossWarnings, fillFromObserved, FIELD_LABEL, summarize, type DocAnalisis, type LeadPatch, type LeadSnapshot } from "@/lib/incorporacion/doc-analysis";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = "/admin/incorporacion";
 
 export type UploadDocResult =
-  | { ok: true; name: string; analisis: DocAnalisis; completados: string[] }
+  | { ok: true; name: string; analisis: DocAnalisis; completados: string[]; /** Otro lugar que quedó cubierto por el mismo archivo (frente y dorso juntos). */ tambien?: DocKind }
   | { ok: false; error: "no_permitido" | "archivo_invalido" | "archivo_grande" | "tipo_no_permitido" | "solicitud" | "error" };
+
+const PAIR: Partial<Record<DocKind, { tipo: "dni" | "credencial"; slot: "frente" | "dorso"; other: DocKind }>> = {
+  dni_frente: { tipo: "dni", slot: "frente", other: "dni_dorso" },
+  dni_dorso: { tipo: "dni", slot: "dorso", other: "dni_frente" },
+  credencial_frente: { tipo: "credencial", slot: "frente", other: "credencial_dorso" },
+  credencial_dorso: { tipo: "credencial", slot: "dorso", other: "credencial_frente" },
+};
 
 type LeadRow = LeadSnapshot & { consentimiento_doc: unknown; documentos: unknown };
 
@@ -54,18 +62,28 @@ export async function subirDocumentoSolicitud(cardId: string, kind: string, form
   // Lectura con IA (detector + extractor). Cualquier falla queda como «sin revisar»: el documento se guarda igual.
   let analisis: DocAnalisis = summarize({ ok: false, error: "fallo" }, []);
   let patch: LeadPatch = {};
-  try {
-    const out = await analyze(tenantId, kind, bytes, sniffed.mime, lead);
+  // Detector de caras (solo DNI y credencial): ¿trae el frente y el dorso juntos? Corre en paralelo con la lectura.
+  const pair = PAIR[kind];
+  const [out, sides] = await Promise.all([
+    analyze(tenantId, kind, bytes, sniffed.mime, lead).catch(() => null),
+    pair ? detectSides(bytes, sniffed.mime, pair.tipo, pair.slot) : Promise.resolve(null),
+  ]);
+  if (out) {
     analisis = out.analisis;
     patch = out.patch;
-  } catch {
-    /* queda sin revisar */
+  }
+  let tambien: DocKind | undefined;
+  if (pair && sides?.ambas) {
+    tambien = pair.other;
+    analisis = { ...analisis, ambasCaras: true, mensajes: [...analisis.mensajes, "Detectamos el frente y el dorso en el mismo archivo: se cargaron las dos caras."] };
+  } else if (pair && sides?.cara) {
+    analisis = { ...analisis, estado: analisis.estado === "ok" ? "aviso" : analisis.estado, mensajes: [...analisis.mensajes, `Esto parece el ${sides.cara}, no el ${pair.slot}.`] };
   }
 
   const ref = { file: stored, name };
   const cur = lead.documentos && typeof lead.documentos === "object" ? (lead.documentos as Record<string, unknown>) : {};
   const prevAnalisis = cur.analisis && typeof cur.analisis === "object" ? (cur.analisis as Record<string, unknown>) : {};
-  const documentos = { ...cur, ...(kind === "consentimiento" ? {} : { [kind]: ref }), analisis: { ...prevAnalisis, [kind]: analisis } };
+  const documentos = { ...cur, ...(kind === "consentimiento" ? {} : { [kind]: ref }), ...(tambien ? { [tambien]: ref } : {}), analisis: { ...prevAnalisis, [kind]: analisis, ...(tambien ? { [tambien]: analisis } : {}) } };
   const update: Record<string, unknown> = { documentos, ...patch };
   if (kind === "consentimiento") update.consentimiento_doc = ref;
   let { error } = await db.from("leads").update(update as never).eq("id", leadId);
@@ -73,7 +91,7 @@ export async function subirDocumentoSolicitud(cardId: string, kind: string, form
   if (error && kind === "consentimiento") ({ error } = await db.from("leads").update({ consentimiento_doc: ref, ...patch } as never).eq("id", leadId));
   if (error) return { ok: false, error: "error" };
   revalidatePath(PAGE);
-  return { ok: true, name, analisis, completados: (Object.keys(patch) as (keyof LeadPatch)[]).map((k) => FIELD_LABEL[k]) };
+  return { ok: true, name, analisis, completados: (Object.keys(patch) as (keyof LeadPatch)[]).map((k) => FIELD_LABEL[k]), tambien };
 }
 
 async function loadLead(db: ReturnType<typeof getTenantDb>, id: string): Promise<LeadRow | null> {

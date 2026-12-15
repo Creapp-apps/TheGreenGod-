@@ -46,7 +46,7 @@ export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequest
   const docs: RequestDoc[] = DOC_SLOTS.map((s) => {
     const a = analisis[s.kind] as Partial<DocAnalisis> | undefined;
     const valid = subidos.has(s.kind) && a && typeof a.estado === "string" && ["ok", "aviso", "no_corresponde", "sin_revisar"].includes(a.estado) && Array.isArray(a.mensajes);
-    return { kind: s.kind, label: s.label, ok: subidos.has(s.kind), ...(valid ? { analisis: { estado: a!.estado!, mensajes: a!.mensajes!.filter((m): m is string => typeof m === "string").slice(0, 4), at: String(a!.at ?? "") } } : {}) };
+    return { kind: s.kind, label: s.label, ok: subidos.has(s.kind), ...(valid ? { analisis: { estado: a!.estado!, mensajes: a!.mensajes!.filter((m): m is string => typeof m === "string").slice(0, 4), at: String(a!.at ?? ""), ...(a!.ambasCaras === true ? { ambasCaras: true } : {}) } } : {}) };
   });
   const nac = l.fecha_nacimiento;
   const nacFmt = nac && /^\d{4}-\d{2}-\d{2}$/.test(nac) ? nac.split("-").reverse().join("/") : null;
