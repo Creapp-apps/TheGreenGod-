@@ -164,7 +164,10 @@ export function decideDni(xs: Extracted[], today = new Date().toISOString().slic
     if (cal.some((c) => c.startsWith("mala"))) out.push(alerta("calidad-mala", "El texto del DNI se lee muy mal (borroso, torcido, con reflejos o cortado): la lectura puede tener errores. Verificá los datos contra el DNI.", "alerta"));
     else if (cal.some((c) => c.startsWith("regular"))) out.push(alerta("calidad-regular", "El texto del DNI no es del todo nítido: revisá los datos leídos contra el DNI.", "duda"));
   }
-  for (const f of new Set(xs.flatMap((x) => x.camposDudosos ?? []))) {
+  // Una duda solo cuenta si ESE archivo trae el campo: el dorso (o una captura del reverso) no tiene apellido, nombre ni número,
+  // y que el modelo los liste como «dudosos» ahí no es una lectura dudosa. En el DNI digital tampoco hay CUIL ni zona de lectura.
+  const trae = (x: Extracted, f: string) => Boolean(t((f === "mrz" ? x.mrz1 : (x as Record<string, unknown>)[f]) as string | undefined, 200));
+  for (const f of new Set(xs.flatMap((x) => (x.camposDudosos ?? []).filter((d) => trae(x, d))))) {
     if (!(f in confirmed) || confirmed[f]) continue;
     out.push(alerta(`duda-${norm(f)}`, `No se pudo leer con seguridad: ${FIELD_LABEL[f] ?? f}. Verificalo contra el DNI.`, "duda"));
   }

@@ -88,4 +88,14 @@ describe("DNI: lectura sensible", () => {
     const r = decideDni([{ esDni: true, formato: "digital", calidad: "buena", nombreEncabezado: "Juan Perez", apellido: "QUIROGA", nombres: "Thomás Nahuel", numeroDocumento: "46982196" }], T);
     expect(r.ok && r.alertas.some((a) => a.id === "dni|encabezado")).toBe(true);
   });
+  it("el dorso no trae apellido, nombre ni número: que el modelo los marque dudosos ahí no alarma", () => {
+    const frente = { esDni: true, formato: "digital", lado: "frente", calidad: "buena", apellido: "QUIROGA", nombres: "Thomás Nahuel", numeroDocumento: "46.982.196", sexo: "M", fechaNacimiento: "31 DIC / DEC 2005" };
+    const dorso = { esDni: true, formato: "digital", lado: "dorso", calidad: "buena", domicilio: "MENDOZA 257 ARGENTINO, CHAMICAL, 5380", camposDudosos: ["apellido", "nombres", "numeroDocumento", "sexo", "fechaNacimiento"] };
+    const r = decideDni([frente, dorso], T);
+    expect(r.ok && r.alertas).toEqual([]);
+  });
+  it("una duda en un archivo que sí trae el campo se sigue avisando", () => {
+    const r = decideDni([{ esDni: true, calidad: "buena", apellido: "QUIROGA", nombres: "Ana", numeroDocumento: "46982196", camposDudosos: ["numeroDocumento"] }], T);
+    expect(r.ok && r.alertas.some((a) => a.id === "dni|duda-numerodocumento")).toBe(true);
+  });
 });
