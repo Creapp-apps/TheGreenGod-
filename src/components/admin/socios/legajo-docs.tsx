@@ -8,6 +8,7 @@ import { LEGAJO_DOCS, legajoChecklist, type LegajoDocKind } from "@/lib/socios/l
 import { MEMBER_FILE_LIMITS, type MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
 import { formatBytes } from "@/lib/org/documents";
+import { PreviewButton, useDocPreview } from "@/components/admin/ui/doc-preview";
 import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
 import { useUploadItems } from "@/components/ui/use-upload-items";
 
@@ -22,6 +23,7 @@ export type QueuedDocs = Partial<Record<LegajoDocKind, File>>;
 export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: string; files: MemberFile[]; queued: QueuedDocs; onQueue: (kind: LegajoDocKind, file: File | null) => void }) {
   const router = useRouter();
   const up = useUploadItems();
+  const preview = useDocPreview();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -96,6 +98,7 @@ export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: st
               ) : q ? (
                 <div className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">{q.name} <span className="text-xs text-neutral-500">· {formatBytes(q.size)}</span></span>
+                  <PreviewButton onClick={() => preview.open([{ name: q.name, mime: q.type, file: q }])} />
                   <button type="button" onClick={() => onQueue(d.kind, null)} aria-label={`Quitar ${q.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
                 </div>
               ) : (
@@ -117,6 +120,7 @@ export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: st
         })}
       </ul>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {preview.node}
     </div>
   );
 }

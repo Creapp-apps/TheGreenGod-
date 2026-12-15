@@ -33,3 +33,24 @@ export async function cropPortrait(file: File, caja: [number, number, number, nu
     bmp.close();
   }
 }
+
+/** Gira una imagen (para corregir la foto de legajo que quedó al revés) y devuelve un JPG nuevo. */
+export async function rotateImageFile(file: File, deg: 90 | 180 | 270): Promise<File> {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  try {
+    const quarter = deg !== 180;
+    const canvas = document.createElement("canvas");
+    canvas.width = quarter ? bmp.height : bmp.width;
+    canvas.height = quarter ? bmp.width : bmp.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas");
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.9));
+    if (!blob) throw new Error("canvas");
+    return new File([blob], file.name, { type: "image/jpeg" });
+  } finally {
+    bmp.close();
+  }
+}

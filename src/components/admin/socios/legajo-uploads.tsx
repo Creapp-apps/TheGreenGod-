@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Sparkles, X } from "lucide-react";
+import { CheckCircle2, RotateCw, Sparkles, X } from "lucide-react";
 import { analizarCredencial } from "@/app/admin/socios/credential-actions";
 import { analizarDni } from "@/app/admin/socios/dni-actions";
-import { cropPortrait } from "@/lib/files/crop-portrait";
+import { cropPortrait, rotateImageFile } from "@/lib/files/crop-portrait";
+import { PreviewButton, useDocPreview, type PreviewItem } from "@/components/admin/ui/doc-preview";
+import { getMemberFileUrl } from "@/app/admin/socios/extras-actions";
 import type { DniData } from "@/lib/socios/dni-check";
 import type { CredentialData } from "@/lib/socios/credential-check";
 import type { DocObservation, Observed } from "@/lib/socios/cross-check";
@@ -64,8 +66,10 @@ function MultiDocUpload({
   const [busy, start] = useTransition();
   const [loaded, setLoaded] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const preview = useDocPreview();
   const hasQueued = Boolean(c.queued[kinds[0]] || c.queued[kinds[1]]);
   const hasSaved = c.files.some((f) => kinds.includes(f.kind as LegajoDocKind));
+  const queuedItems: PreviewItem[] = kinds.flatMap((k) => (c.queued[k] ? [{ name: c.queued[k]!.name, mime: c.queued[k]!.type, file: c.queued[k]! }] : []));
 
   function pick(picked: File[]) {
     if (picked.length === 0) return;
@@ -108,6 +112,7 @@ function MultiDocUpload({
               <li key={k} className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
                 <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{f.name} <span className="text-xs text-neutral-500">· {formatBytes(f.size)}</span></span>
+                <PreviewButton onClick={() => preview.open(queuedItems, Math.max(0, queuedItems.findIndex((q) => q.file === f)))} />
                 <button type="button" onClick={() => { kinds.forEach((x) => c.onQueue(x, null)); setLoaded([]); }} aria-label={`Quitar ${f.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
               </li>
             ) : null;
@@ -119,6 +124,7 @@ function MultiDocUpload({
       {hasSaved && !hasQueued ? <p className="text-xs text-neutral-500">Ya está en los documentos de este socio. Subir otro solo vuelve a leer los datos.</p> : null}
       {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> {doneText} Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p> : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {preview.node}
     </div>
   );
 }
@@ -157,7 +163,8 @@ const DNI_ERRORS: Record<string, string> = {
 const DNI_LABELS: Record<string, string> = { dni: "DNI", nacimiento: "fecha de nacimiento", sexo: "sexo", nacionalidad: "nacionalidad" };
 
 /** Vista previa de la foto de legajo recortada del DNI. */
-function FotoLegajo({ file, onRemove }: { file: File; onRemove: () => void }) {
+function FotoLegajo({ file, onRemove, onReplace }: { file: File; onRemove: () => void; onReplace: (f: File) => void }) {
+  const preview = useDocPreview();
   const url = useMemo(() => URL.createObjectURL(file), [file]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   return (
@@ -168,7 +175,10 @@ function FotoLegajo({ file, onRemove }: { file: File; onRemove: () => void }) {
         <p className="font-medium">Foto del legajo</p>
         <p className="text-xs text-neutral-500">Recortada del DNI. Si no se ve bien, pedile otra foto al paciente y subila en Documentos.</p>
       </div>
+      <PreviewButton onClick={() => preview.open([{ name: "Foto del legajo", mime: file.type, file }])} />
+      <button type="button" onClick={() => void rotateImageFile(file, 90).then(onReplace, () => undefined)} aria-label="Girar la foto del legajo" className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><RotateCw className="size-4" /></button>
       <button type="button" onClick={onRemove} aria-label="Quitar la foto del legajo" className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button>
+      {preview.node}
     </div>
   );
 }
@@ -202,7 +212,7 @@ export function DniUpload({ onResult, ...c }: Common & { onResult: (d: DniData, 
           return { loaded: Object.keys(res.datos).map((k) => DNI_LABELS[k] ?? k) };
         }}
       />
-      {foto ? <FotoLegajo file={foto} onRemove={() => c.onQueue("foto_legajo", null)} /> : null}
+      {foto ? <FotoLegajo file={foto} onRemove={() => c.onQueue("foto_legajo", null)} onReplace={(f) => c.onQueue("foto_legajo", f)} /> : null}
     </div>
   );
 }
@@ -216,6 +226,7 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<string[]>([]);
+  const preview = useDocPreview();
   const queued = c.queued[kind];
   const saved = c.files.find((f) => f.kind === kind);
 
@@ -256,6 +267,15 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
         <div className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
           <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{shown.name}</span>
+          <PreviewButton
+            onClick={() =>
+              preview.open([
+                queued
+                  ? { name: queued.name, mime: queued.type, file: queued }
+                  : { name: saved!.name, mime: saved!.mime, load: async () => { const r = await getMemberFileUrl(c.memberId ?? "", saved!.id); return r.ok ? r.url ?? null : null; } },
+              ])
+            }
+          />
           {queued ? <button type="button" onClick={() => { c.onQueue(kind, null); setLoaded([]); }} aria-label={`Quitar ${queued.name}`} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-200"><X className="size-4" /></button> : null}
         </div>
       ) : (
@@ -263,6 +283,7 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
       )}
       {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> Documento leído. Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p> : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {preview.node}
     </div>
   );
 }
