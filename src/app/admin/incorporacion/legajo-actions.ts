@@ -89,7 +89,14 @@ export async function confirmarLegajo(cardId: string): Promise<{ ok: boolean }> 
   return stamp(cardId, "legajo_confirmed_at");
 }
 
-export type CanonInput = { account_id: string; amount: string; paid_on: string; sinConfirmar?: boolean };
+export type CanonInput = {
+  account_id: string;
+  amount: string;
+  paid_on: string;
+  sinConfirmar?: boolean;
+  /** false = dar de alta sin registrar el pago (el canon se cobra más adelante). Por defecto se registra. */
+  registrar?: boolean;
+};
 
 /**
  * «Canon pagado»: ingreso en Caja (categoría de sistema «Alta de socio») y, recién si entró, el alta del socio.
@@ -125,10 +132,13 @@ async function registrarCanon(cardId: string, pago: CanonInput): Promise<{ ok: b
   if (member.status === "activo") return { ok: true };
   if (!card.legajo_confirmed_at && !pago.sinConfirmar) return { ok: false, error: "legajo_sin_confirmar" };
 
-  const amount = parseAmount(pago.amount);
-  if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
-  if (!UUID.test(pago.account_id)) return { ok: false, error: "Elegí una caja." };
-  if (!isIsoDate(pago.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
+  const registrar = pago.registrar !== false;
+  const amount = registrar ? parseAmount(pago.amount) : null;
+  if (registrar) {
+    if (amount === null) return { ok: false, error: "Ingresá un monto mayor a cero." };
+    if (!UUID.test(pago.account_id)) return { ok: false, error: "Elegí una caja." };
+    if (!isIsoDate(pago.paid_on)) return { ok: false, error: "Elegí la fecha de pago." };
+  }
 
   // El cupo se mira ANTES de cobrar: si no hay lugar, no queda un ingreso suelto que un reintento duplicaría.
   try {
@@ -136,6 +146,13 @@ async function registrarCanon(cardId: string, pago: CanonInput): Promise<{ ok: b
   } catch (e) {
     if (e instanceof QuotaError) return { ok: false, error: e.code };
     throw e;
+  }
+
+  // Alta sin pago: la persona queda como socia y el canon se cobra después (no hay ingreso en Caja).
+  if (!registrar) {
+    const fin = await finalizeConversion(card.lead_id, card.member_id);
+    revalidatePath(PAGE);
+    return fin;
   }
 
   const categoryId = await ensureCanonCategory(db);

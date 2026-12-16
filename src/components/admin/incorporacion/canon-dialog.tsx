@@ -30,6 +30,8 @@ export function CanonDialog({
   const [amount, setAmount] = useState(altaMonto ? String(altaMonto) : "");
   const [paidOn, setPaidOn] = useState(today);
   const [sinConfirmar, setSinConfirmar] = useState(false);
+  // El canon puede cobrarse después del alta: sin tildar, solo se da de alta.
+  const [registrar, setRegistrar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const confirmed = !!card.legajo?.confirmedAt;
@@ -51,29 +53,35 @@ export function CanonDialog({
   function submit(close: (after?: unknown) => void) {
     setError(null);
     start(async () => {
-      const r = await registrarCanonPagado(card.id, { account_id: account, amount, paid_on: paidOn, sinConfirmar }, tipo);
+      const r = await registrarCanonPagado(card.id, { account_id: account, amount, paid_on: paidOn, sinConfirmar, registrar }, tipo);
       if (r.ok) return close(onDone);
       setError(r.error === "legajo_sin_confirmar" ? "El legajo todavía no está confirmado. Tildá «Continuar igual» si querés registrar el canon de todos modos." : (r.error ?? "No pudimos registrar el canon."));
     });
   }
 
   return (
-    <AnimatedModal onClose={onClose} label="Canon pagado" maxWidth="max-w-md" busy={pending}>
+    <AnimatedModal onClose={onClose} label="Dar de alta" maxWidth="max-w-md" busy={pending}>
       {(close) => (
         <div className="space-y-4 p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Canon pagado</h2>
+            <h2 className="text-lg font-semibold">Dar de alta como {tipo === "paciente" ? "paciente" : "socio"}</h2>
             <button type="button" onClick={() => close()} aria-label="Cerrar" className="rounded-md p-1 hover:bg-neutral-100">
               <X className="size-4" />
             </button>
           </div>
-          <p className="text-sm text-neutral-600">Se registra el ingreso en Caja y {card.name} pasa a ser {tipo === "paciente" ? "paciente" : "socia"}.</p>
+          <p className="text-sm text-neutral-600">{card.name} pasa a ser {tipo === "paciente" ? "paciente" : "socia"}. El canon se puede registrar ahora o más adelante.</p>
           {!confirmed && (
             <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
               <input type="checkbox" checked={sinConfirmar} onChange={(e) => setSinConfirmar(e.target.checked)} className="mt-0.5" />
               <span>El legajo todavía no está confirmado por la persona. Continuar igual.</span>
             </label>
           )}
+          <label className="flex items-start gap-2 rounded-lg border border-neutral-200 p-3 text-sm text-neutral-800">
+            <input type="checkbox" checked={registrar} onChange={(e) => setRegistrar(e.target.checked)} className="mt-0.5" />
+            <span>Registrar ahora el pago del canon en Caja</span>
+          </label>
+          {registrar && (
+            <>
           <label className="block space-y-1 text-sm">
             <span className="text-neutral-600">Caja</span>
             <select className={input} value={account} onChange={(e) => setAccount(e.target.value)} disabled={!accounts}>
@@ -93,14 +101,16 @@ export function CanonDialog({
               <input className={input} type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
             </label>
           </div>
+            </>
+          )}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <button
             type="button"
-            disabled={pending || !account || (!confirmed && !sinConfirmar)}
+            disabled={pending || (registrar && !account) || (!confirmed && !sinConfirmar)}
             onClick={() => submit(close)}
             className="w-full rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
           >
-            {pending ? "Registrando…" : tipo === "paciente" ? "Registrar canon y dar de alta como paciente" : "Registrar canon y dar de alta como socio"}
+            {pending ? "Guardando…" : `${registrar ? "Registrar canon y dar" : "Dar"} de alta como ${tipo === "paciente" ? "paciente" : "socio"}`}
           </button>
         </div>
       )}
