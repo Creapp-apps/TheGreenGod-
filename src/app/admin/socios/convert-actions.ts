@@ -263,9 +263,11 @@ export async function getConvertPrefill(leadId: string): Promise<{
   address: string | null;
   province: string | null;
   legajo: Legajo;
+  /** Documentos que la persona (o el equipo) ya cargó en la solicitud: el legajo los toma de ahí. */
+  docs: { kind: string; leadKind: string; name: string; mime: string }[];
 }> {
   const { tenantId } = await requirePermission("socios.editar");
-  const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null, birth_date: null, address: null, province: null, legajo: {} as Legajo };
+  const empty = { display_name: null, phone: null, email: null, contact_id: null, dni: null, birth_date: null, address: null, province: null, legajo: {} as Legajo, docs: [] };
   const { data } = await getTenantDb(tenantId)
     .from("leads")
     .select("contact_id,notes,contact:contacts(display_name,phone,email)")
@@ -289,12 +291,28 @@ export async function getConvertPrefill(leadId: string): Promise<{
     address: r?.domicilio ?? null,
     province: r?.provincia ?? null,
     legajo,
+    docs: await leadDocsForForm(tenantId, leadId),
     display_name: row.contact?.display_name ?? null,
     phone: row.contact?.phone ?? null,
     email: row.contact?.email ?? null,
     contact_id: row.contact_id,
     dni: r?.dni?.replace(/\D/g, "") || /DNI:\s*([\w.\-]+)/i.exec(row.notes ?? "")?.[1]?.replace(/\D/g, "") || null,
   };
+}
+
+async function leadDocsForForm(tenantId: string, leadId: string) {
+  const db = getTenantDb(tenantId);
+  try {
+    let lead = (await db.from("leads").select("consentimiento_doc,documentos").eq("id", leadId).maybeSingle()).data as { consentimiento_doc?: unknown; documentos?: unknown } | null;
+    if (!lead) lead = (await db.from("leads").select("consentimiento_doc").eq("id", leadId).maybeSingle()).data as { consentimiento_doc?: unknown } | null;
+    return leadDocEntries(lead).map((d) => {
+      const ext = d.file.split(".").pop() ?? "pdf";
+      const mime = ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+      return { kind: d.legajoKind, leadKind: d.kind, name: d.name, mime };
+    });
+  } catch {
+    return [];
+  }
 }
 
 /**

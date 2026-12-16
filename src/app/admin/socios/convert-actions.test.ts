@@ -289,6 +289,7 @@ describe("getConvertPrefill", () => {
       address: null,
       province: null,
       legajo: {},
+      docs: [],
     });
   });
 

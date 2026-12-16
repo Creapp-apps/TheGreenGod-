@@ -12,6 +12,7 @@ import {
 } from "@/app/admin/socios/convert-actions";
 import { armarLegajo } from "@/app/admin/incorporacion/legajo-actions";
 import type { MemberInput } from "@/app/admin/socios/actions";
+import type { MemberFile } from "@/lib/socios/member-extras";
 
 export function ConvertDialog({
   leadId,
@@ -28,12 +29,17 @@ export function ConvertDialog({
 }) {
   const router = useRouter();
   const [defaults, setDefaults] = useState<Partial<MemberFormInput> | null>(null);
+  // Documentos ya cargados en la solicitud: se muestran como agregados (su `path` es el enlace para verlos).
+  const [files, setFiles] = useState<MemberFile[]>([]);
 
   useEffect(() => {
     let alive = true;
     getConvertPrefill(leadId).then((p) => {
       if (!alive) return;
       const [first = "", ...rest] = (p.display_name ?? "").trim().split(/\s+/);
+      setFiles(
+        p.docs.map((d) => ({ id: `lead:${d.leadKind}`, name: d.name, path: `/admin/leads/${leadId}/documento/${d.leadKind}`, mime: d.mime, size: 0, by: null, at: "", kind: d.kind })),
+      );
       setDefaults({
         first_name: first,
         last_name: rest.join(" "),
@@ -70,7 +76,7 @@ export function ConvertDialog({
             </button>
           </div>
           {defaults ? (
-            <MemberForm mode="conversion" defaultValues={defaults} onSubmit={onSubmit} onSaved={(id) => (onDone ? onDone(id) : router.push(`/admin/socios/${id}`))} submitLabel={cardId ? "Guardar y armar legajo" : undefined} />
+            <MemberForm mode="conversion" defaultValues={defaults} files={files} onSubmit={onSubmit} onSaved={(id) => (onDone ? onDone(id) : router.push(`/admin/socios/${id}`))} submitLabel={cardId ? "Guardar y armar legajo" : undefined} />
           ) : (
             <div className="flex justify-center py-8">
               <Loader2 className="size-5 animate-spin text-neutral-400" />
