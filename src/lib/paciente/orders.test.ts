@@ -1,5 +1,6 @@
+import { parsePlans, type Plan } from "./plans";
 import { describe, expect, it } from "vitest";
-import { canTransition, formatMoney, formatOrderNumber, priceCart } from "./orders";
+import { canTransition, formatMoney, formatOrderNumber, priceCart, priceCartForPlan } from "./orders";
 import { checkCode, generateCode, hashCode, isValidCode, normalizeDni } from "./code";
 
 const catalog = [
@@ -60,5 +61,39 @@ describe("código de ingreso", () => {
   });
   it("el mismo código en otra persona da otro hash", () => {
     expect(hashCode("123456", "t", "m1", "p")).not.toBe(hashCode("123456", "t", "m2", "p"));
+  });
+});
+
+
+describe("priceCartForPlan", () => {
+  const plata: Plan = { ...parsePlans([{ slug: "plata", cuota: 90000 }])[1] };
+  const cat = [
+    { id: "a", name: "A", desdePlan: null },
+    { id: "b", name: "B", desdePlan: 2 },
+    { id: "c", name: "C", desdePlan: 3 },
+  ];
+  it("gramos exactos del plan: ok y el total es la cuota (sin precio por gramo)", () => {
+    const r = priceCartForPlan([{ strainId: "a", quantity: 12 }, { strainId: "b", quantity: 8 }], plata, cat);
+    expect(r).toMatchObject({ ok: true, total: 90000 });
+    expect(r.ok && r.lines.every((l) => l.unitPrice === 0 && l.subtotal === 0)).toBe(true);
+  });
+  it("junta repetidos", () => {
+    expect(priceCartForPlan([{ strainId: "a", quantity: 10 }, { strainId: "a", quantity: 10 }], plata, cat).ok).toBe(true);
+  });
+  it("de menos o de más: plan_incompleto", () => {
+    expect(priceCartForPlan([{ strainId: "a", quantity: 19 }], plata, cat)).toEqual({ ok: false, error: "plan_incompleto" });
+    expect(priceCartForPlan([{ strainId: "a", quantity: 20.5 }], plata, cat)).toEqual({ ok: false, error: "plan_incompleto" });
+  });
+  it("cantidad inválida: 0,3 g o más de 40 g en una línea", () => {
+    expect(priceCartForPlan([{ strainId: "a", quantity: 0.3 }], plata, cat)).toEqual({ ok: false, error: "cantidad_invalida" });
+    expect(priceCartForPlan([{ strainId: "a", quantity: 41 }], { ...plata, gramos: 41 }, cat)).toEqual({ ok: false, error: "cantidad_invalida" });
+  });
+  it("genética de un plan superior o inexistente: genetica_no_disponible", () => {
+    expect(priceCartForPlan([{ strainId: "c", quantity: 20 }], plata, cat)).toEqual({ ok: false, error: "genetica_no_disponible" });
+    expect(priceCartForPlan([{ strainId: "zzz", quantity: 20 }], plata, cat)).toEqual({ ok: false, error: "genetica_no_disponible" });
+  });
+  it("plan sin cuota: plan_no_disponible; carrito vacío: vacio", () => {
+    expect(priceCartForPlan([{ strainId: "a", quantity: 20 }], { ...plata, cuota: null }, cat)).toEqual({ ok: false, error: "plan_no_disponible" });
+    expect(priceCartForPlan([], plata, cat)).toEqual({ ok: false, error: "vacio" });
   });
 });

@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Check, ChevronDown, Copy, FileText, Loader2, MapPin, Minus, Plus, Store, Truck, UploadCloud, X } from "lucide-react";
-import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
-import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_ORDER_TOTAL, type CartItem } from "@/lib/paciente/orders";
+import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, datosDePago, finalizarPedido, planesPaciente, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
+import { formatGrams, formatMoney, MAX_QTY_PER_LINE, type CartItem } from "@/lib/paciente/orders";
+import type { Plan } from "@/lib/paciente/plans";
+import { PlanPicker } from "./plan-picker";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
 import { matchesAccept } from "@/components/ui/file-upload-card";
@@ -15,7 +17,7 @@ import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { BeamComposer, type BeamPhase } from "./beam-composer";
 
 type Line = { text: string; who: "bot" | "me" };
-type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "entrega" | "envio" | "creando" | "pago" | "listo" | "listoRetiro";
+type Stage = "bienvenida" | "plan" | "catalogo" | "detalle" | "agregado" | "resumen" | "entrega" | "envio" | "creando" | "pago" | "listo" | "listoRetiro";
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold transition active:scale-[.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
@@ -25,7 +27,8 @@ const DEFAULT_QTY = 20;
 const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
 
 const HINT: Record<Stage, string> = {
-  bienvenida: "Tocá «Ver el catálogo» para empezar",
+  bienvenida: "Tocá «Elegir mi plan» para empezar",
+  plan: "Elegí el plan que mejor te acompañe",
   catalogo: "Elegí una genética de la lista",
   detalle: "Elegí cuántos gramos querés",
   agregado: "¿Sumás otra genética o terminamos?",
@@ -43,7 +46,8 @@ const ERR: Record<string, string> = {
   genetica_no_disponible: "Una de las genéticas ya no está disponible. Volvé al catálogo.",
   cantidad_invalida: "Revisá las cantidades.",
   vacio: "Tu pedido está vacío.",
-  minimo_no_alcanzado: `La dispensa mínima es de ${formatMoney(MIN_ORDER_TOTAL)}. Sumá más gramos.`,
+  plan_incompleto: "Para confirmar, repartí todos los gramos de tu plan entre las genéticas.",
+  plan_no_disponible: "Ese plan ya no está disponible. Elegí otro.",
   error: "No pudimos hacerlo ahora. Probá de nuevo.",
   archivo_grande: "El archivo pesa demasiado. Probá con otra foto.",
   tipo_no_permitido: "Subí una foto (JPG, PNG, WebP) o un PDF.",
@@ -62,6 +66,8 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [photo, setPhoto] = useState(0);
   const [order, setOrder] = useState<{ id: string; number: string; total: number } | null>(null);
   const [ship, setShip] = useState<ShippingData | null>(null);
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -84,7 +90,8 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     if (l.some((m) => m.who === "bot")) setSpeaking(true);
   }, []);
   const byId = (id: string) => catalog?.find((s) => s.id === id);
-  const total = cart.reduce((n, i) => n + (byId(i.strainId)?.price ?? 0) * i.quantity, 0);
+  const used = cart.reduce((n, i) => n + i.quantity, 0);
+  const left = plan ? Math.max(0, plan.gramos - used) : 0;
   const brand = useBrandIdentity();
   // Ticket de la orden, para la impresora del cierre. Una línea por renglón (ver el marcado en ui/thermal-printer).
   const slip = order
@@ -98,10 +105,11 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
         "-",
         ...cart.flatMap((i) => {
           const st = byId(i.strainId);
-          return st ? [`${st.name.slice(0, 18)} | ${formatMoney(st.price * i.quantity)}`, `  ${formatGrams(i.quantity)} x ${formatMoney(st.price)}`] : [];
+          return st ? [`${st.name.slice(0, 18)} | ${formatGrams(i.quantity)}`] : [];
         }),
         "-",
-        `* TOTAL | ${formatMoney(order.total)}`,
+        `Plan | ${(plan?.nombre ?? "").slice(0, 16)}`,
+        `* CUOTA | ${formatMoney(order.total)}`,
         "=",
         "^Pago por verificar",
         "^Te avisamos cuando",
@@ -110,14 +118,30 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
       ]
     : [];
 
-  async function openCatalog() {
+  async function openPlans() {
     setError(null);
-    say({ who: "me", text: "Ver el catálogo" });
+    say({ who: "me", text: "Elegir mi plan" });
     setBusy(true);
     try {
-      const c = catalog ?? (await catalogoPaciente());
-      setCatalog(c);
-      say({ who: "bot", text: c.length ? "Estas son las genéticas disponibles. Tocá una para ver su detalle." : "Por ahora no hay genéticas disponibles para pedir. Probá más tarde." });
+      const p = plans ?? (await planesPaciente());
+      setPlans(p);
+      say({ who: "bot", text: p.length ? "Estos son los planes de la asociación. Cada uno cubre una cantidad mensual y se abona por adelantado. Elegí el que mejor acompañe tu tratamiento." : "Por ahora no hay planes disponibles. Probá más tarde." });
+      if (p.length) setStage("plan");
+    } catch {
+      setError(ERR.sesion);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickPlan(p: Plan) {
+    setError(null);
+    say({ who: "me", text: `Plan ${p.nombre}` }, { who: "bot", text: `Plan ${p.nombre}: ${formatGrams(p.gramos)} al mes. Repartí tus gramos entre las genéticas que quieras.` });
+    setBusy(true);
+    try {
+      setCatalog(await catalogoPaciente(p.slug));
+      setPlan(p);
+      setCart([]);
       setStage("catalogo");
     } catch {
       setError(ERR.sesion);
@@ -128,9 +152,9 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 
   function openStrain(s: PatientStrain) {
     setCurrent(s);
-    setQty(DEFAULT_QTY);
+    setQty(Math.max(1, Math.min(DEFAULT_QTY, left)));
     setPhoto(0);
-    say({ who: "me", text: s.name }, { who: "bot", text: `${s.name}. El valor es de ${formatMoney(s.price)} el gramo (la dispensa mínima es de ${formatMoney(MIN_ORDER_TOTAL)}). ¿Cuántos gramos querés?` });
+    say({ who: "me", text: s.name }, { who: "bot", text: `${s.name}. Te quedan ${formatGrams(left)} de tu plan. ¿Cuántos gramos querés?` });
     setStage("detalle");
   }
 
@@ -156,7 +180,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     setShip(null);
     setStage("creando");
     say({ who: "me", text: "Dale, paso a buscarlo" });
-    const r = await crearPedido(cart, "retiro");
+    const r = await crearPedido(cart, "retiro", plan?.slug);
     const done = r.ok ? await confirmarRetiro(r.orderId) : null;
     if (!r.ok || !done?.ok) {
       setError(ERR[r.ok ? (done && !done.ok ? done.error : "error") : r.error] ?? ERR.error);
@@ -187,7 +211,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     setError(null);
     setStage("creando");
     say({ who: "me", text: "Confirmar envío" });
-    const r = await crearPedido(cart, "envio");
+    const r = await crearPedido(cart, "envio", plan?.slug);
     if (!r.ok) {
       setError(ERR[r.error] ?? ERR.error);
       setStage("envio");
@@ -223,18 +247,21 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
         <motion.div key={stage} className="space-y-4" initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
 
         {stage === "bienvenida" && (
-          <button type="button" disabled={busy} onClick={openCatalog} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Ver el catálogo</button>
+          <button type="button" disabled={busy} onClick={openPlans} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Elegir mi plan</button>
         )}
 
-        {stage === "catalogo" && (
+        {stage === "plan" && plans && <PlanPicker plans={plans} me={me} onPick={pickPlan} />}
+
+        {stage === "catalogo" && plan && (
           <>
+            <PlanProgress plan={plan} used={used} />
             <div className="grid grid-cols-2 gap-3">
               {catalog?.map((s) => (
-                <button key={s.id} type="button" onClick={() => openStrain(s)} className="overflow-hidden rounded-2xl border border-pub-line-dark bg-pub-night text-left transition hover:border-pub-lime active:scale-[.97]">
+                <button key={s.id} type="button" disabled={!!s.bloqueadaPor || left <= 0} onClick={() => openStrain(s)} className="overflow-hidden disabled:opacity-50 rounded-2xl border border-pub-line-dark bg-pub-night text-left transition hover:border-pub-lime active:scale-[.97]">
                   {s.images[0] ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s.images[0]} alt="" className="aspect-square w-full object-cover" /> : <div className="aspect-square w-full bg-pub-night-2" />}
                   <div className="p-3">
                     <p className="font-semibold leading-tight">{s.name}</p>
-                    <p className="text-sm text-pub-on-night-dim">{typeLabel(s.type)} · {formatMoney(s.price)}/g</p>
+                    <p className="text-sm text-pub-on-night-dim">{s.bloqueadaPor ? `Disponible desde el plan ${s.bloqueadaPor}` : typeLabel(s.type)}</p>
                   </div>
                 </button>
               ))}
@@ -264,17 +291,15 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
               <p className="text-sm text-pub-on-night-dim">{typeLabel(current.type)}{current.thc ? ` · THC ${current.thc}` : ""}{current.cbd ? ` · CBD ${current.cbd}` : ""}</p>
               {current.description && <p>{current.description}</p>}
               {[...current.effects, ...current.flavors].length > 0 && <div className="flex flex-wrap gap-2">{[...current.effects, ...current.flavors].map((t) => <span key={t} className="rounded-full border border-pub-line-dark px-3 py-1 text-sm">{t}</span>)}</div>}
-              <p className="text-xl font-semibold text-pub-lime">El valor es de {formatMoney(current.price)} el gramo</p>
             </div>
             <div className="space-y-3">
               <div className="flex items-center justify-center gap-4">
                 <button type="button" aria-label="Menos" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Minus className="size-6" aria-hidden /></button>
                 <Grams value={qty} />
-                <button type="button" aria-label="Más" onClick={() => setQty((q) => Math.min(MAX_QTY_PER_LINE, q + 1))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Plus className="size-6" aria-hidden /></button>
+                <button type="button" aria-label="Más" onClick={() => setQty((q) => Math.min(MAX_QTY_PER_LINE, left, q + 1))} className="grid size-14 place-items-center rounded-full border border-pub-line-dark active:scale-95"><Plus className="size-6" aria-hidden /></button>
               </div>
-              <div className="flex justify-center gap-2">{QUICK.map((n) => <button key={n} type="button" onClick={() => setQty(n)} className="relative min-h-11 min-w-14 rounded-full border border-pub-line-dark px-4 font-semibold transition-colors duration-300 active:scale-95">{qty === n && <motion.span layoutId="qty-chip" transition={{ type: "spring", stiffness: 380, damping: 32 }} className="absolute -inset-px rounded-full border border-pub-lime bg-pub-lime/15" />}<span className="relative">{n} g</span></button>)}</div>
-              <p className="text-center text-pub-on-night-dim">Subtotal: <b className="text-pub-on-night">{formatMoney(current.price * qty)}</b></p>
-              <p className="text-center text-sm text-pub-on-night-dim">Dispensa mínima: {formatMoney(MIN_ORDER_TOTAL)} por pedido</p>
+              <div className="flex justify-center gap-2">{QUICK.filter((n) => n <= left).map((n) => <button key={n} type="button" onClick={() => setQty(n)} className="relative min-h-11 min-w-14 rounded-full border border-pub-line-dark px-4 font-semibold transition-colors duration-300 active:scale-95">{qty === n && <motion.span layoutId="qty-chip" transition={{ type: "spring", stiffness: 380, damping: 32 }} className="absolute -inset-px rounded-full border border-pub-lime bg-pub-lime/15" />}<span className="relative">{n} g</span></button>)}</div>
+              <p className="text-center text-sm text-pub-on-night-dim">Te quedan {formatGrams(left)} de tu plan {plan?.nombre}</p>
             </div>
             <div className="grid gap-2">
               <button type="button" onClick={addToCart} className={primary}>Agregar al pedido</button>
@@ -295,15 +320,16 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
             <ul className="divide-y divide-pub-line-dark">
               {lines.map((l) => (
                 <li key={l.strainId} className="flex items-center justify-between gap-3 py-3">
-                  <div><p className="font-semibold">{l.s.name}</p><p className="text-sm text-pub-on-night-dim">{formatGrams(l.quantity)} × {formatMoney(l.s.price)}</p></div>
-                  <div className="flex items-center gap-3"><b>{formatMoney(l.s.price * l.quantity)}</b><button type="button" aria-label={`Quitar ${l.s.name}`} disabled={stage === "creando"} onClick={() => setCart((c) => c.filter((i) => i.strainId !== l.strainId))} className="grid size-9 place-items-center rounded-full border border-pub-line-dark"><X className="size-4" aria-hidden /></button></div>
+                  <div><p className="font-semibold">{l.s.name}</p><p className="text-sm text-pub-on-night-dim">{formatGrams(l.quantity)}</p></div>
+                  <div className="flex items-center gap-3"><button type="button" aria-label={`Quitar ${l.s.name}`} disabled={stage === "creando"} onClick={() => setCart((c) => c.filter((i) => i.strainId !== l.strainId))} className="grid size-9 place-items-center rounded-full border border-pub-line-dark"><X className="size-4" aria-hidden /></button></div>
                 </li>
               ))}
             </ul>
-            <p className="flex items-baseline justify-between text-xl"><span>Total</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(total)}</b></p>
-            {total < MIN_ORDER_TOTAL && <p className="text-center text-sm text-amber-300">La dispensa mínima es de {formatMoney(MIN_ORDER_TOTAL)}. Te faltan {formatMoney(MIN_ORDER_TOTAL - total)}.</p>}
+            {plan && <PlanProgress plan={plan} used={used} />}
+            <p className="flex items-baseline justify-between text-xl"><span>Cuota del plan {plan?.nombre}</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(plan?.cuota ?? 0)}</b></p>
+            {left > 0 && <p className="text-center text-sm text-amber-300">Te faltan {formatGrams(left)} para completar tu plan.</p>}
             <div className="grid gap-2">
-              <button type="button" disabled={stage === "creando" || cart.length === 0 || total < MIN_ORDER_TOTAL} onClick={confirm} className={primary}>{stage === "creando" && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar pedido</button>
+              <button type="button" disabled={stage === "creando" || left > 0} onClick={confirm} className={primary}>{stage === "creando" && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar pedido</button>
               <button type="button" disabled={stage === "creando"} onClick={() => { say({ who: "me", text: "Seguir agregando" }); setStage("catalogo"); }} className={ghost}>Seguir agregando</button>
             </div>
           </>
@@ -380,6 +406,17 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 }
 
 /** Cantidad de gramos: cada cambio sube o baja el número con un deslizamiento suave según el sentido. */
+/** Barra «X de N g» del plan. */
+function PlanProgress({ plan, used }: { plan: Plan; used: number }) {
+  const pct = Math.min(100, (used / plan.gramos) * 100);
+  return (
+    <div className="space-y-1.5" aria-label={`${formatGrams(used)} de ${formatGrams(plan.gramos)} de tu plan ${plan.nombre}`}>
+      <p className="flex justify-between text-sm"><span className="text-pub-on-night-dim">Plan {plan.nombre}</span><b>{formatGrams(used)} de {formatGrams(plan.gramos)}</b></p>
+      <div className="h-2 overflow-hidden rounded-full bg-pub-on-night/15"><div className="h-full rounded-full bg-pub-lime transition-[width] duration-500" style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+}
+
 function Grams({ value }: { value: number }) {
   const reduced = useReducedMotion() ?? false;
   const [prev, setPrev] = useState(value);

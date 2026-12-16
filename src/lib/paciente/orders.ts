@@ -34,7 +34,7 @@ export const nextStatuses = (from: OrderStatus): readonly OrderStatus[] => NEXT[
 export type CartItem = { strainId: string; quantity: number };
 export type CatalogEntry = { id: string; name: string; price: number | null };
 export type PricedLine = { strainId: string; name: string; unitPrice: number; quantity: number; subtotal: number };
-export type CartError = "vacio" | "demasiadas_lineas" | "cantidad_invalida" | "genetica_no_disponible" | "minimo_no_alcanzado";
+export type CartError = "vacio" | "demasiadas_lineas" | "cantidad_invalida" | "genetica_no_disponible" | "minimo_no_alcanzado" | "plan_incompleto" | "plan_no_disponible";
 
 const cents = (n: number) => Math.round(n * 100);
 
@@ -63,6 +63,39 @@ export function priceCart(items: readonly CartItem[], catalog: readonly CatalogE
   }
   if (totalCents / 100 < MIN_ORDER_TOTAL) return { ok: false, error: "minimo_no_alcanzado" };
   return { ok: true, lines, total: totalCents / 100 };
+}
+
+export type PlanCatalogEntry = { id: string; name: string; /** Rank mínimo del plan para pedirla (null = todos). */ desdePlan: number | null };
+
+/**
+ * Pedido por plan: la cuota la fija el plan (no hay precio por gramo) y los gramos tienen que completar el plan exactamente.
+ * Las genéticas de un plan superior o que no están en el catálogo se rechazan.
+ */
+export function priceCartForPlan(
+  items: readonly CartItem[],
+  plan: Pick<{ gramos: number; cuota: number | null; rank: number }, "gramos" | "cuota" | "rank">,
+  catalog: readonly PlanCatalogEntry[],
+): { ok: true; lines: PricedLine[]; total: number } | { ok: false; error: CartError } {
+  if (plan.cuota == null || !(plan.cuota > 0)) return { ok: false, error: "plan_no_disponible" };
+  if (!Array.isArray(items) || items.length === 0) return { ok: false, error: "vacio" };
+  const merged = new Map<string, number>();
+  for (const it of items) {
+    if (!it || typeof it.strainId !== "string" || !validQuantity(it.quantity)) return { ok: false, error: "cantidad_invalida" };
+    merged.set(it.strainId, (merged.get(it.strainId) ?? 0) + it.quantity);
+  }
+  if (merged.size > MAX_LINES) return { ok: false, error: "demasiadas_lineas" };
+  const byId = new Map(catalog.map((c) => [c.id, c]));
+  const lines: PricedLine[] = [];
+  let halfGrams = 0;
+  for (const [strainId, quantity] of merged) {
+    const c = byId.get(strainId);
+    if (!c || (c.desdePlan != null && c.desdePlan > plan.rank)) return { ok: false, error: "genetica_no_disponible" };
+    if (quantity > MAX_QTY_PER_LINE) return { ok: false, error: "cantidad_invalida" };
+    halfGrams += Math.round(quantity * 2);
+    lines.push({ strainId, name: c.name, unitPrice: 0, quantity, subtotal: 0 });
+  }
+  if (halfGrams !== Math.round(plan.gramos * 2)) return { ok: false, error: "plan_incompleto" };
+  return { ok: true, lines, total: plan.cuota };
 }
 
 const ARS = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
