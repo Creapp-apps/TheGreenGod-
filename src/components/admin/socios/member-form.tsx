@@ -195,6 +195,38 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
     setObserved((o) => ({ ...o, credencial: { datos: observado, alertas } }));
   }
+  // Archivos de la solicitud: se bajan por la ruta de documentos y se leen como si se acabaran de subir.
+  const grabLead = async (f: MemberFile) => {
+    const r = await fetch(`${f.path}?bytes=1`);
+    if (!r.ok) throw new Error("fetch");
+    const blob = await r.blob();
+    return (await compressForUpload(new File([blob], f.name, { type: f.mime || blob.type }), 4.5 * 1024 * 1024)).file;
+  };
+  const [fotoFalta, setFotoFalta] = useState(false);
+  const [fotoBusy, setFotoBusy] = useState(false);
+  /** Lee el DNI ya cargado: completa los datos y recorta la foto del legajo. Avisa si no se pudo recortar. */
+  async function readLeadDni(dni: MemberFile[]) {
+    setFotoFalta(false);
+    try {
+      const picked = await Promise.all(dni.map(grabLead));
+      const fd = new FormData();
+      picked.forEach((x) => fd.append("file", x));
+      const res = await analizarDni(fd);
+      if (!res.ok) return setFotoFalta(true);
+      applyDni(res.datos, { datos: res.observado, alertas: res.alertas });
+      const src = res.foto ? picked[res.foto.archivo] : undefined;
+      if (!res.foto || !src) return setFotoFalta(true);
+      try {
+        onQueue("foto_legajo", await cropPortrait(src, res.foto.caja, res.foto.rotacion));
+      } catch (err) {
+        console.error("[legajo] no se pudo recortar la foto del DNI", err);
+        setFotoFalta(true);
+      }
+    } catch (err) {
+      console.error("[legajo] no se pudo leer el DNI cargado", err);
+      setFotoFalta(true);
+    }
+  }
   // «Armar legajo» desde una solicitud: los documentos que ya se cargaron se leen con IA al abrir, igual que si se subieran ahora.
   const [leyendo, setLeyendo] = useState(false);
   const leadRan = useRef(false);
@@ -204,12 +236,6 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     leadRan.current = true;
     let alive = true;
     setLeyendo(true);
-    const grab = async (f: MemberFile) => {
-      const r = await fetch(`${f.path}?bytes=1`);
-      if (!r.ok) throw new Error("fetch");
-      const blob = await r.blob();
-      return (await compressForUpload(new File([blob], f.name, { type: f.mime || blob.type }), 4.5 * 1024 * 1024)).file;
-    };
     const of = (...k: string[]) => lead.filter((f) => k.includes(f.kind ?? ""));
     (async () => {
       const exp = () => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" });
@@ -217,24 +243,11 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       const cred = of("credencial", "credencial_dorso");
       const cons = of("consent_reprocann")[0];
       // De a uno: cada lectura completa campos vacíos y la siguiente los cruza con lo ya cargado.
-      if (dni.length) {
-        try {
-          const picked = await Promise.all(dni.map(grab));
-          const fd = new FormData();
-          picked.forEach((x) => fd.append("file", x));
-          const res = await analizarDni(fd);
-          if (alive && res.ok) {
-            applyDni(res.datos, { datos: res.observado, alertas: res.alertas });
-            if (res.foto && picked[res.foto.archivo]) {
-              try { onQueue("foto_legajo", await cropPortrait(picked[res.foto.archivo], res.foto.caja, res.foto.rotacion)); } catch { /* sin foto automática */ }
-            }
-          }
-        } catch { /* se completa a mano */ }
-      }
+      if (dni.length) await readLeadDni(dni);
       if (cred.length && alive) {
         try {
           const fd = new FormData();
-          (await Promise.all(cred.map(grab))).forEach((x) => fd.append("file", x));
+          (await Promise.all(cred.map(grabLead))).forEach((x) => fd.append("file", x));
           const e = exp();
           fd.set("nombre", e.nombre); fd.set("apellido", e.apellido); fd.set("dni", e.dni);
           const res = await analizarCredencial(fd);
@@ -242,7 +255,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
         } catch { /* se completa a mano */ }
       }
       if (cons && alive) {
-        try { await analyzeConsent(await grab(cons)); } catch { /* se completa a mano */ }
+        try { await analyzeConsent(await grabLead(cons)); } catch { /* se completa a mano */ }
       }
     })().finally(() => alive && setLeyendo(false));
     return () => { alive = false; };
@@ -327,6 +340,23 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
         onGoto={(k) => goto(Math.max(0, steps.findIndex((x) => x.key === k)))}
       />
 
+      {!leyendo && fotoFalta && !queued.foto_legajo && !files.some((f) => f.kind === "foto_legajo") && files.some((f) => f.id.startsWith("lead:dni")) && (
+        <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          No pudimos recortar la foto del legajo desde el DNI cargado.
+          <button
+            type="button"
+            disabled={fotoBusy}
+            onClick={async () => {
+              setFotoBusy(true);
+              await readLeadDni(files.filter((f) => f.kind === "dni_frente" || f.kind === "dni_dorso"));
+              setFotoBusy(false);
+            }}
+            className="rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium hover:bg-amber-100 disabled:opacity-50"
+          >
+            {fotoBusy ? "Recortando…" : "Reintentar"}
+          </button>
+        </p>
+      )}
       {leyendo && (
         <p role="status" className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
           <Loader2 className="size-4 animate-spin" aria-hidden /> Leyendo con IA los documentos ya cargados para completar los datos…
