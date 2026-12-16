@@ -4,6 +4,7 @@ import { notifyPush } from "@/lib/push/send";
 import type { TenantDb } from "@/lib/tenant/db";
 import { resolveTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
+import { refreshContactFromForm } from "@/lib/asociacion/contact-refresh";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
 import { activeAvailability, type Availability, type TimeOff, type ApptSpan } from "@/lib/turnos/types";
 
@@ -292,6 +293,7 @@ export async function bookAppointmentCore(
 
   const c = await resolveContactId(db, { email, phone, display: v.nombre });
   if (c.error || !c.contactId) return { ok: false, error: "error" };
+  if (c.found) await refreshContactFromForm(db, c.contactId, { display: v.nombre, email, phone });
 
   // Tope por contact_id (matchee por email o teléfono, el mismo contacto siempre cuenta).
   const { count } = await db

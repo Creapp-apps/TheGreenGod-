@@ -21,12 +21,14 @@ export function AsociacionModal({ open, onClose, initialChoice = null }: Props) 
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.body.setAttribute("data-overlay", "");
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
+      document.body.removeAttribute("data-overlay");
       document.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);

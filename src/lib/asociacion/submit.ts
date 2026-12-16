@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { buildDeclaracionJurada, djPlainText, type DjPatient } from "@/lib/asociacion/declaracion-jurada";
 import { resolveContactId } from "@/lib/socios/contacts";
-import { contactCompletion, replacedName, type ContactBasics } from "@/lib/asociacion/contact-complete";
+import { refreshContactFromForm } from "@/lib/asociacion/contact-refresh";
 import type { AsociacionDatosInput } from "@/lib/publico/schemas";
 import type { CopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { TenantDb } from "@/lib/tenant/db";
@@ -92,19 +92,8 @@ export async function createAsociacionLead(
   });
   if (c.error || !c.contactId) return { ok: false, error: "error" };
   // Contacto que ya existía (el del chat): se completan su email y su nombre con lo firmado. Mejor esfuerzo.
-  let nombreAnterior: string | null = null;
-  if (c.found) {
-    try {
-      const { data: cur } = await db.from("contacts").select("display_name,email,phone").eq("id", c.contactId).maybeSingle();
-      const signed = { display: `${v.nombre} ${v.apellido}`.trim(), email: v.email ?? null, phone: v.telefono ?? null };
-      const patch = cur ? contactCompletion(cur as ContactBasics, signed) : {};
-      // Si el nombre firmado reemplaza por completo a otro, queda anotado en el lead para que el equipo lo sepa.
-      nombreAnterior = cur ? replacedName(cur as ContactBasics, signed) : null;
-      if (Object.keys(patch).length) await db.from("contacts").update(patch).eq("id", c.contactId);
-    } catch {
-      console.error("[asociacion] no se pudo completar el contacto con los datos firmados");
-    }
-  }
+  const signed = { display: `${v.nombre} ${v.apellido}`.trim(), email: v.email ?? null, phone: v.telefono ?? null };
+  const { nombreAnterior, emailAnterior } = c.found ? await refreshContactFromForm(db, c.contactId, signed) : { nombreAnterior: null, emailAnterior: null };
   const { error: ce } = await db.from("consents").insert({
     contact_id: c.contactId,
     kind: "asociacion_web",
@@ -127,7 +116,16 @@ export async function createAsociacionLead(
       medico_tratante: v.medico_tratante,
       medico_matricula: v.medico_matricula,
       diagnostico: v.diagnostico,
-      ...(nombreAnterior ? { notes: `El contacto ya existía con el nombre «${nombreAnterior}» (mismo email o teléfono). Se actualizó al nombre firmado.` } : {}),
+      ...(nombreAnterior || emailAnterior
+        ? {
+            notes: [
+              nombreAnterior ? `El contacto ya existía con el nombre «${nombreAnterior}» (mismo email o teléfono). Se actualizó al nombre firmado.` : null,
+              emailAnterior ? `Tenía otro email cargado («${emailAnterior}»). Se actualizó al email firmado.` : null,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          }
+        : {}),
       dj_firma: firma,
       dj_firmada_at: signedAt.toISOString(),
       dj_version: built.doc.version,

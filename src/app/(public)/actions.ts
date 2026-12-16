@@ -18,6 +18,7 @@ import { checkProof } from "@/lib/turnos/proof-check";
 import { checkConsent, type ConsentCheck, type ConsentExpected } from "@/lib/asociacion/consent-check";
 import { cleanProofName, parsePaymentProof, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_DIR, PROOF_MAX_BYTES, proofPath, proofSigText, sniffProof, PROOF_FILE_RE, type PaymentProof } from "@/lib/turnos/payment-proof";
 import { resolveContactId } from "@/lib/socios/contacts";
+import { refreshContactFromForm } from "@/lib/asociacion/contact-refresh";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 import { after } from "next/server";
 import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
@@ -94,6 +95,7 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
     display: v.nombre,
   });
   if (c.error || !c.contactId) return { ok: false, error: "error" };
+  if (c.found) await refreshContactFromForm(db, c.contactId, { display: v.nombre, email: v.email ?? null, phone: v.telefono ?? null });
   const { error: ce } = await db.from("consents").insert({
     contact_id: c.contactId,
     kind: "lead_web",

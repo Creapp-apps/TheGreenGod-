@@ -130,6 +130,20 @@ html:has(.pub-root) body {
   background: var(--color-pub-night);
 }
 
+/* La barra de scroll reserva su lugar siempre: splash, verificación de edad y modales bloquean el scroll
+   (overflow:hidden) y, sin esto, el ancho de la página cambia al abrirlos/cerrarlos y todo el hero se re-acomoda. */
+html:has(.pub-root) {
+  scrollbar-gutter: stable;
+}
+
+/* Con una capa encima (splash, edad, modal) las animaciones infinitas de la portada no se ven pero igual
+   se repintan cada cuadro bajo el desenfoque del fondo: se pausan mientras tanto. */
+html[data-splash] .cta-anim,
+html[data-age] .cta-anim,
+body[data-overlay] .cta-anim {
+  animation-play-state: paused !important;
+}
+
 @layer base {
   body {
     overflow-x: clip;

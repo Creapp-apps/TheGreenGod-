@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
@@ -59,6 +59,20 @@ export function AsociacionCelebration({
   const isClient = useIsClient();
   const router = useRouter();
   const reduced = prefersReducedMotion();
+  // Salida suave: la pantalla se funde y se aleja antes de cerrar el modal y volver al inicio (no de golpe).
+  const [leaving, setLeaving] = useState(false);
+  const left = useRef(false);
+  const finish = () => {
+    if (left.current) return;
+    left.current = true;
+    onClose?.();
+    router.push("/");
+  };
+  const leave = () => {
+    if (leaving) return;
+    if (reduced) return finish();
+    setLeaving(true);
+  };
   if (!isClient) return null;
 
   const words = title.split(" ");
@@ -67,7 +81,16 @@ export function AsociacionCelebration({
   const btnMotion = reduced ? {} : { whileHover: { scale: 1.06 }, whileTap: { scale: 0.97 }, transition: { type: "spring" as const, stiffness: 380, damping: 24 } };
 
   return createPortal(
-    <div role="status" aria-live="polite" className="fixed inset-0 z-[120] overflow-y-auto bg-pub-night">
+    <motion.div
+      role="status"
+      aria-live="polite"
+      className="fixed inset-0 z-[120] overflow-y-auto bg-pub-night"
+      animate={leaving ? { opacity: 0, scale: 1.04, filter: "blur(10px)" } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
+      transition={{ duration: 0.65, ease: [0.4, 0, 0.2, 1] }}
+      onAnimationComplete={() => {
+        if (leaving) finish();
+      }}
+    >
       {/* Resplandor de fondo que respira. */}
       <motion.div
         aria-hidden="true"
@@ -200,20 +223,20 @@ export function AsociacionCelebration({
             <motion.button
               type="button"
               autoFocus
-              onClick={() => {
-                onClose?.();
-                router.push("/");
-              }}
+              onClick={leave}
+              disabled={leaving}
               className={btn}
               {...btnMotion}
             >
               Volver al inicio
-              <ArrowRight className="size-5" aria-hidden="true" />
+              <motion.span aria-hidden="true" className="inline-flex" animate={leaving ? { x: 10, opacity: 0 } : { x: 0, opacity: 1 }} transition={{ duration: 0.3 }}>
+                <ArrowRight className="size-5" />
+              </motion.span>
             </motion.button>
           )}
         </motion.div>
       </div>
-    </div>,
+    </motion.div>,
     document.body,
   );
 }
