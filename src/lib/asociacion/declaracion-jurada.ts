@@ -1,3 +1,4 @@
+import { capitalDeProvincia } from "./capitales";
 import type { OrgSettings } from "@/lib/org/settings";
 
 // Texto de la Declaración Jurada del Paciente (Res. 1780/2025 del Ministerio de Salud).
@@ -85,7 +86,7 @@ export function buildDeclaracionJurada(
       title: "DECLARACIÓN JURADA PACIENTE.",
       subtitle: "Res 1780/2025 Ministerio de Salud de la Nación",
       paragraphs,
-      closing: `En prueba de conformidad, firmo la presente declaración jurada en la ciudad de ${clean(patient.localidad)}, a los ${day} días del mes de ${month} del año ${year}.`,
+      closing: `En prueba de conformidad, firmo la presente declaración jurada en la ciudad de ${capitalDeProvincia(patient.provincia) ?? clean(patient.localidad)}, a los ${day} días del mes de ${month} del año ${year}.`,
       signature: { label: "Firma del paciente", aclaracion: full, dni: clean(patient.dni) },
       version: sinMedico ? `${DJ_VERSION}-medico-a-designar` : DJ_VERSION,
     },

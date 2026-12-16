@@ -71,9 +71,9 @@ describe("buildDeclaracionJurada", () => {
     expect(withReg).toContain("(inscripción N° 123/2026)");
   });
 
-  test("cierre con ciudad del paciente y fecha en letras (hora de Buenos Aires)", () => {
+  test("cierre con la capital de la provincia del paciente y fecha en letras (hora de Buenos Aires)", () => {
     expect(build().closing).toBe(
-      "En prueba de conformidad, firmo la presente declaración jurada en la ciudad de Olivos, a los 30 días del mes de noviembre del año 2026.",
+      "En prueba de conformidad, firmo la presente declaración jurada en la ciudad de Buenos Aires, a los 30 días del mes de noviembre del año 2026.",
     );
   });
 
