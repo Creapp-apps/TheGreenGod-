@@ -5,7 +5,7 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
 import { priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
-import { offeredPlans, parsePlans, PLANS_SETTINGS_KEY, type Plan } from "@/lib/paciente/plans";
+import { applyDiscount, consecutiveMonths, offeredPlans, parsePermanencia, parsePlans, permanenceDiscount, PERMANENCIA_KEY, PLANS_SETTINGS_KEY, type Plan } from "@/lib/paciente/plans";
 import { checkProof } from "@/lib/turnos/proof-check";
 import { buildProofFlag } from "@/lib/paciente/proof-flag";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
@@ -26,10 +26,29 @@ async function loadPlans(db: ReturnType<typeof getTenantDb>): Promise<Plan[]> {
   return parsePlans((data as { value?: unknown } | null)?.value);
 }
 
-/** Los planes que la ONG ofrece (con cuota). El paciente nunca ve nada de precio por gramo. */
-export async function planesPaciente(): Promise<Plan[]> {
+export type PatientPlan = Plan & { /** Cuota de este mes, con el descuento por permanencia ya aplicado. */ cuotaFinal: number; descuentoPct: number; mesesSeguidos: number };
+
+const PAID = ["pago_verificado", "preparado", "en_camino", "entregado"];
+
+/** Meses seguidos con plan pagado y el descuento que les corresponde (sin escalones configurados: 0 %). */
+async function permanencia(db: ReturnType<typeof getTenantDb>, memberId: string): Promise<{ meses: number; pct: number }> {
+  const [{ data: cfg }, { data: rows }] = await Promise.all([
+    db.from("business_settings").select("value").eq("key", PERMANENCIA_KEY).maybeSingle(),
+    db.from("patient_orders").select("submitted_at").eq("member_id", memberId).not("plan_slug", "is", null).in("status", PAID),
+  ]);
+  const steps = parsePermanencia((cfg as { value?: unknown } | null)?.value);
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit" });
+  const months = ((rows ?? []) as { submitted_at: string | null }[]).flatMap((r) => (r.submitted_at ? [fmt.format(new Date(r.submitted_at))] : []));
+  const meses = consecutiveMonths(months, new Date());
+  return { meses, pct: permanenceDiscount(meses, steps) };
+}
+
+/** Los planes que la ONG ofrece (con cuota), con la cuota de este mes para el paciente. Nunca hay precio por gramo. */
+export async function planesPaciente(): Promise<PatientPlan[]> {
   const me = await requirePatient();
-  return offeredPlans(await loadPlans(getTenantDb(me.tenantId)));
+  const db = getTenantDb(me.tenantId);
+  const { meses, pct } = await permanencia(db, me.memberId);
+  return offeredPlans(await loadPlans(db)).map((p) => ({ ...p, cuotaFinal: applyDiscount(p.cuota ?? 0, pct), descuentoPct: pct, mesesSeguidos: meses }));
 }
 
 /** Genéticas publicadas y disponibles. Las que piden un plan superior al elegido vienen marcadas (`bloqueadaPor`). */
@@ -91,7 +110,8 @@ export async function crearPedido(items: CartItem[], entrega: Delivery = "retiro
     let strains = ids.length ? (await q("id,name,desde_plan")).data : [];
     if (!strains) strains = (await q("id,name")).data;
     const catalog = ((strains ?? []) as unknown as { id: string; name: string; desde_plan?: number | null }[]).map((s) => ({ id: s.id, name: s.name, desdePlan: s.desde_plan ?? null }));
-    const priced = priceCartForPlan(items, plan, catalog);
+    const { pct } = await permanencia(db, me.memberId);
+    const priced = priceCartForPlan(items, { ...plan, cuota: applyDiscount(plan.cuota ?? 0, pct) }, catalog);
     if (!priced.ok) return { ok: false, error: priced.error };
 
     await db.from("patient_orders").delete().eq("member_id", me.memberId).eq("status", "borrador");

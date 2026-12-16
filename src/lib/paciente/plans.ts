@@ -56,3 +56,44 @@ export function parsePlans(value: unknown): Plan[] {
 
 /** Planes que se muestran al paciente: solo los que tienen cuota. */
 export const offeredPlans = (plans: readonly Plan[]): Plan[] => plans.filter((p) => p.cuota != null && p.cuota > 0);
+
+// ── Descuento por permanencia ───────────────────────────────────────────────────────────────────────────────────────
+// Meses seguidos con un plan pagado: a los 3, 6, 12… la cuota del mes siguiente baja un escalón (configurable por ONG).
+
+export const PERMANENCIA_KEY = "planes_permanencia";
+export type PermanenciaStep = { desde: number; pct: number };
+
+const stepSchema = z.object({ desde: z.number().int().min(1).max(120), pct: z.number().gt(0).max(50) });
+
+/** Escalones guardados, ordenados de menor a mayor; lo inválido se descarta. Sin configurar = sin descuento. */
+export function parsePermanencia(value: unknown): PermanenciaStep[] {
+  const list = Array.isArray(value) ? value : [];
+  return list
+    .map((x) => stepSchema.safeParse(x))
+    .flatMap((r) => (r.success ? [r.data] : []))
+    .sort((a, b) => a.desde - b.desde);
+}
+
+const monthIndex = (ym: string): number | null => {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null;
+};
+
+/**
+ * Meses seguidos con plan pagado que terminan en el MES ANTERIOR a `now` (los meses van como «AAAA-MM» en hora de Argentina).
+ * El mes en curso no cuenta, así pedir dos planes el mismo mes no sube el descuento.
+ */
+export function consecutiveMonths(paidMonths: readonly string[], now: Date): number {
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit" }).format(now).split("-");
+  const have = new Set(paidMonths.map(monthIndex).filter((n): n is number => n !== null));
+  let n = 0;
+  for (let i = Number(y) * 12 + Number(m) - 2; have.has(i); i--) n++;
+  return n;
+}
+
+/** Porcentaje del escalón más alto alcanzado con `months` meses seguidos (0 si no llega a ninguno). */
+export const permanenceDiscount = (months: number, steps: readonly PermanenciaStep[]): number =>
+  steps.reduce((pct, s) => (months >= s.desde && s.pct > pct ? s.pct : pct), 0);
+
+/** Cuota con el descuento aplicado, en pesos enteros y nunca menor a 1. */
+export const applyDiscount = (cuota: number, pct: number): number => Math.max(1, Math.round(cuota * (1 - pct / 100)));

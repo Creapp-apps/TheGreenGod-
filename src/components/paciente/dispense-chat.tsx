@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Check, ChevronDown, Copy, FileText, Loader2, MapPin, Minus, Plus, Store, Truck, UploadCloud, X } from "lucide-react";
-import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, datosDePago, finalizarPedido, planesPaciente, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
+import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, datosDePago, finalizarPedido, planesPaciente, type PatientPlan, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
 import { formatGrams, formatMoney, MAX_QTY_PER_LINE, type CartItem } from "@/lib/paciente/orders";
-import type { Plan } from "@/lib/paciente/plans";
 import { PlanPicker } from "./plan-picker";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
@@ -66,8 +65,8 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [photo, setPhoto] = useState(0);
   const [order, setOrder] = useState<{ id: string; number: string; total: number } | null>(null);
   const [ship, setShip] = useState<ShippingData | null>(null);
-  const [plans, setPlans] = useState<Plan[] | null>(null);
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [plans, setPlans] = useState<PatientPlan[] | null>(null);
+  const [plan, setPlan] = useState<PatientPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -134,7 +133,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     }
   }
 
-  async function pickPlan(p: Plan) {
+  async function pickPlan(p: PatientPlan) {
     setError(null);
     say({ who: "me", text: `Plan ${p.nombre}` }, { who: "bot", text: `Plan ${p.nombre}: ${formatGrams(p.gramos)} al mes. Repartí tus gramos entre las genéticas que quieras.` });
     setBusy(true);
@@ -326,7 +325,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
               ))}
             </ul>
             {plan && <PlanProgress plan={plan} used={used} />}
-            <p className="flex items-baseline justify-between text-xl"><span>Cuota del plan {plan?.nombre}</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(plan?.cuota ?? 0)}</b></p>
+            <p className="flex items-baseline justify-between text-xl"><span>Cuota del plan {plan?.nombre}</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(plan?.cuotaFinal ?? 0)}</b></p>
             {left > 0 && <p className="text-center text-sm text-amber-300">Te faltan {formatGrams(left)} para completar tu plan.</p>}
             <div className="grid gap-2">
               <button type="button" disabled={stage === "creando" || left > 0} onClick={confirm} className={primary}>{stage === "creando" && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar pedido</button>
@@ -407,7 +406,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 
 /** Cantidad de gramos: cada cambio sube o baja el número con un deslizamiento suave según el sentido. */
 /** Barra «X de N g» del plan. */
-function PlanProgress({ plan, used }: { plan: Plan; used: number }) {
+function PlanProgress({ plan, used }: { plan: Pick<PatientPlan, "nombre" | "gramos">; used: number }) {
   const pct = Math.min(100, (used / plan.gramos) * 100);
   return (
     <div className="space-y-1.5" aria-label={`${formatGrams(used)} de ${formatGrams(plan.gramos)} de tu plan ${plan.nombre}`}>

@@ -1,10 +1,11 @@
 import { PlanesForm } from "@/components/admin/ajustes/planes-form";
-import { getPlanes } from "./actions";
+import { PermanenciaForm } from "@/components/admin/ajustes/permanencia-form";
+import { getPermanencia, getPlanes } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlanesPage() {
-  const planes = await getPlanes();
+  const [planes, permanencia] = await Promise.all([getPlanes(), getPermanencia()]);
   return (
     <div className="max-w-3xl space-y-4">
       <div>
@@ -15,6 +16,7 @@ export default async function PlanesPage() {
         </p>
       </div>
       <PlanesForm defaultValues={planes} />
+      <PermanenciaForm defaultValues={permanencia} />
     </div>
   );
 }
