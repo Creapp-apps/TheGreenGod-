@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Check, ChevronDown, Copy, FileText, Loader2, Minus, Plus, UploadCloud, X } from "lucide-react";
-import { adjuntarComprobante, catalogoPaciente, crearPedido, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo } from "@/app/paciente/pedido-actions";
+import { ArrowLeft, Check, ChevronDown, Copy, FileText, Loader2, MapPin, Minus, Plus, Store, Truck, UploadCloud, X } from "lucide-react";
+import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, datosDePago, finalizarPedido, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
 import { formatGrams, formatMoney, MAX_QTY_PER_LINE, MIN_ORDER_TOTAL, type CartItem } from "@/lib/paciente/orders";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
@@ -15,7 +15,7 @@ import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { BeamComposer, type BeamPhase } from "./beam-composer";
 
 type Line = { text: string; who: "bot" | "me" };
-type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "creando" | "pago" | "listo";
+type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "entrega" | "envio" | "creando" | "pago" | "listo" | "listoRetiro";
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold transition active:scale-[.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
@@ -30,9 +30,12 @@ const HINT: Record<Stage, string> = {
   detalle: "Elegí cuántos gramos querés",
   agregado: "¿Sumás otra genética o terminamos?",
   resumen: "Revisá tu pedido y confirmalo",
+  entrega: "¿Retirás en la sede o te lo enviamos?",
+  envio: "Revisá tus datos y confirmá el envío",
   creando: "Generando tu orden…",
   pago: "Subí el comprobante de pago",
   listo: "¡Pedido recibido!",
+  listoRetiro: "¡Pedido recibido!",
 };
 
 const ERR: Record<string, string> = {
@@ -58,6 +61,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   const [qty, setQty] = useState(DEFAULT_QTY);
   const [photo, setPhoto] = useState(0);
   const [order, setOrder] = useState<{ id: string; number: string; total: number } | null>(null);
+  const [ship, setShip] = useState<ShippingData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -69,7 +73,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     const t = setTimeout(() => setSpeaking(false), 1600);
     return () => clearTimeout(t);
   }, [speaking]);
-  const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" ? "idle" : "listening";
+  const phase: BeamPhase = busy || stage === "creando" ? "thinking" : speaking ? "speaking" : stage === "listo" || stage === "listoRetiro" ? "idle" : "listening";
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -140,19 +144,58 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     setStage("agregado");
   }
 
-  async function confirm() {
+  function confirm() {
     setError(null);
+    say({ who: "me", text: "Confirmar pedido" }, { who: "bot", text: "¿Pasás a buscarlo por la sede de la ONG o te lo enviamos a domicilio?" });
+    setStage("entrega");
+  }
+
+  /** Retiro en la sede: se crea el pedido y queda para coordinar, sin pago por adelantado. */
+  async function pickup() {
+    setError(null);
+    setShip(null);
     setStage("creando");
-    say({ who: "me", text: "Confirmar pedido" });
-    const r = await crearPedido(cart);
-    if (!r.ok) {
-      setError(ERR[r.error] ?? ERR.error);
-      setStage("resumen");
+    say({ who: "me", text: "Dale, paso a buscarlo" });
+    const r = await crearPedido(cart, "retiro");
+    const done = r.ok ? await confirmarRetiro(r.orderId) : null;
+    if (!r.ok || !done?.ok) {
+      setError(ERR[r.ok ? (done && !done.ok ? done.error : "error") : r.error] ?? ERR.error);
+      setStage("entrega");
       return;
     }
     setOrder({ id: r.orderId, number: r.number, total: r.total });
-    say({ who: "bot", text: `Listo, generé tu orden de dispensa N° ${r.number} por ${formatMoney(r.total)}. Te llevo al pago…` });
-    setTimeout(() => setStage("pago"), 2200);
+    say({ who: "bot", text: `¡Excelente ${me.firstName}! En breve se comunican con vos para coordinar el retiro 🌿` });
+    setStage("listoRetiro");
+  }
+
+  /** Envío: primero se muestran los datos para que los verifique. */
+  async function askShipping() {
+    setError(null);
+    say({ who: "me", text: "Enviar a domicilio" }, { who: "bot", text: "Perfecto. Revisá que tus datos de contacto y tu dirección estén bien: a ahí te lo enviamos." });
+    setBusy(true);
+    try {
+      setShip(await datosDeEnvio());
+      setStage("envio");
+    } catch {
+      setError(ERR.sesion);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmShipping() {
+    setError(null);
+    setStage("creando");
+    say({ who: "me", text: "Confirmar envío" });
+    const r = await crearPedido(cart, "envio");
+    if (!r.ok) {
+      setError(ERR[r.error] ?? ERR.error);
+      setStage("envio");
+      return;
+    }
+    setOrder({ id: r.orderId, number: r.number, total: r.total });
+    say({ who: "bot", text: `Listo, generé tu orden N° ${r.number} por ${formatMoney(r.total)}. Los envíos se abonan POR ADELANTADO: para despacharlo necesitamos tu pago y el comprobante. Te llevo al pago…` });
+    setTimeout(() => setStage("pago"), 2600);
   }
 
   const lines = cart.map((i) => ({ ...i, s: byId(i.strainId)! })).filter((l) => l.s);
@@ -160,7 +203,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   return (
     <div className="flex flex-1 flex-col gap-4">
       <header className="flex items-center gap-3">
-        {stage !== "pago" && stage !== "listo" && stage !== "creando" && (
+        {stage !== "pago" && stage !== "listo" && stage !== "listoRetiro" && stage !== "creando" && (
           <button type="button" onClick={onExit} aria-label="Volver al inicio" className="grid size-11 place-items-center rounded-full border border-pub-line-dark hover:border-pub-lime"><ArrowLeft className="size-5" aria-hidden /></button>
         )}
         <h1 className="font-pub-serif text-2xl font-semibold">Dispensarme</h1>
@@ -247,7 +290,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
           </div>
         )}
 
-        {(stage === "resumen" || stage === "creando") && (
+        {(stage === "resumen" || (stage === "creando" && !ship)) && (
           <>
             <ul className="divide-y divide-pub-line-dark">
               {lines.map((l) => (
@@ -264,6 +307,39 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
               <button type="button" disabled={stage === "creando"} onClick={() => { say({ who: "me", text: "Seguir agregando" }); setStage("catalogo"); }} className={ghost}>Seguir agregando</button>
             </div>
           </>
+        )}
+
+        {stage === "entrega" && (
+          <div className="grid gap-2">
+            <button type="button" onClick={pickup} className={primary}><Store className="size-5" aria-hidden />Dale, paso a buscarlo</button>
+            <button type="button" onClick={askShipping} disabled={busy} className={ghost}>{busy ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Truck className="size-5" aria-hidden />}Enviar a domicilio</button>
+            <button type="button" onClick={() => { say({ who: "me", text: "Volver al resumen" }); setStage("resumen"); }} className="text-center text-sm text-pub-on-night-dim underline">Volver al resumen</button>
+          </div>
+        )}
+
+        {(stage === "envio" || (stage === "creando" && ship)) && ship && (
+          <div className="space-y-4">
+            <dl className="divide-y divide-pub-line-dark rounded-2xl border border-pub-line-dark px-4">
+              {([["Nombre", ship.name], ["DNI", ship.dni], ["Teléfono", ship.phone], ["Email", ship.email], ["Dirección de envío", ship.address]] as const).map(([k, v]) => (
+                <div key={k} className="flex items-start justify-between gap-4 py-3"><dt className="text-sm text-pub-on-night-dim">{k}</dt><dd className="text-right font-semibold">{v || "—"}</dd></div>
+              ))}
+            </dl>
+            {!ship.complete && <p className="flex items-start gap-2 rounded-xl bg-amber-300/10 px-4 py-3 text-sm text-amber-200"><MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />Falta tu dirección o un dato de contacto. Avisanos para completarlo, o elegí retirarlo en la sede.</p>}
+            <p className="rounded-xl border border-pub-lime/40 bg-pub-lime/10 px-4 py-3 text-sm">Los envíos se abonan <b>por adelantado</b>: al confirmar te pasamos los datos de pago y subís el comprobante.</p>
+            <div className="grid gap-2">
+              <button type="button" disabled={stage === "creando" || !ship.complete} onClick={confirmShipping} className={primary}>{stage === "creando" && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar envío</button>
+              <button type="button" disabled={stage === "creando"} onClick={() => { say({ who: "me", text: "Volver" }); setStage("entrega"); }} className={ghost}>Volver</button>
+            </div>
+          </div>
+        )}
+
+        {stage === "listoRetiro" && order && (
+          <div className="space-y-4 text-center">
+            <span className="mx-auto grid size-16 place-items-center rounded-full bg-pub-lime text-pub-night"><Check className="size-9" strokeWidth={3} aria-hidden /></span>
+            <p className="font-pub-serif text-2xl font-semibold">¡Excelente {me.firstName}!</p>
+            <p className="text-pub-on-night-dim">Tu pedido {order.number} quedó registrado. En breve se comunican con vos para coordinar el retiro.</p>
+            <button type="button" onClick={onExit} className={`${primary} w-full`}>Volver al inicio</button>
+          </div>
         )}
 
         {stage === "pago" && order && <PaymentScreen order={order} onDone={() => setStage("listo")} />}

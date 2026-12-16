@@ -29,12 +29,10 @@ export function CanonDialog({
   const [account, setAccount] = useState("");
   const [amount, setAmount] = useState(altaMonto ? String(altaMonto) : "");
   const [paidOn, setPaidOn] = useState(today);
-  const [sinConfirmar, setSinConfirmar] = useState(false);
   // El canon puede cobrarse después del alta: sin tildar, solo se da de alta.
   const [registrar, setRegistrar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const confirmed = !!card.legajo?.confirmedAt;
 
   useEffect(() => {
     let alive = true;
@@ -53,9 +51,9 @@ export function CanonDialog({
   function submit(close: (after?: unknown) => void) {
     setError(null);
     start(async () => {
-      const r = await registrarCanonPagado(card.id, { account_id: account, amount, paid_on: paidOn, sinConfirmar, registrar }, tipo);
+      const r = await registrarCanonPagado(card.id, { account_id: account, amount, paid_on: paidOn, registrar }, tipo);
       if (r.ok) return close(onDone);
-      setError(r.error === "legajo_sin_confirmar" ? "El legajo todavía no está confirmado. Tildá «Continuar igual» si querés registrar el canon de todos modos." : (r.error ?? "No pudimos registrar el canon."));
+      setError((r.error ?? "No pudimos registrar el canon."));
     });
   }
 
@@ -70,12 +68,6 @@ export function CanonDialog({
             </button>
           </div>
           <p className="text-sm text-neutral-600">{card.name} pasa a ser {tipo === "paciente" ? "paciente" : "socia"}. El canon se puede registrar ahora o más adelante.</p>
-          {!confirmed && (
-            <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-              <input type="checkbox" checked={sinConfirmar} onChange={(e) => setSinConfirmar(e.target.checked)} className="mt-0.5" />
-              <span>El legajo todavía no está confirmado por la persona. Continuar igual.</span>
-            </label>
-          )}
           <label className="flex items-start gap-2 rounded-lg border border-neutral-200 p-3 text-sm text-neutral-800">
             <input type="checkbox" checked={registrar} onChange={(e) => setRegistrar(e.target.checked)} className="mt-0.5" />
             <span>Registrar ahora el pago del canon en Caja</span>
@@ -106,7 +98,7 @@ export function CanonDialog({
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <button
             type="button"
-            disabled={pending || (registrar && !account) || (!confirmed && !sinConfirmar)}
+            disabled={pending || (registrar && !account)}
             onClick={() => submit(close)}
             className="w-full rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
           >

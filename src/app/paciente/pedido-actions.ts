@@ -9,6 +9,7 @@ import { checkProof } from "@/lib/turnos/proof-check";
 import { buildProofFlag } from "@/lib/paciente/proof-flag";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
 import { notifyPush } from "@/lib/push/send";
+import { composeAddress, parseLegajo } from "@/lib/socios/legajo";
 
 // Acciones del paciente con sesión. Todo se recalcula y se valida en el servidor; el paciente solo toca lo suyo.
 
@@ -31,12 +32,31 @@ export async function catalogoPaciente(): Promise<PatientStrain[]> {
   }));
 }
 
+export type Delivery = "retiro" | "envio";
+export type ShippingData = { name: string; dni: string; phone: string; email: string; address: string; complete: boolean };
+
+/** Datos de contacto y domicilio del paciente de la sesión, para que los verifique antes de confirmar un envío. */
+export async function datosDeEnvio(): Promise<ShippingData> {
+  const me = await requirePatient();
+  const { data } = await getTenantDb(me.tenantId)
+    .from("members")
+    .select("first_name,last_name,dni,address,province,legajo,contact:contacts(phone,email)")
+    .eq("id", me.memberId)
+    .maybeSingle();
+  const m = data as unknown as { first_name: string; last_name: string; dni: string | null; address: string | null; province: string | null; legajo: unknown; contact: { phone: string | null; email: string | null } | null } | null;
+  const l = parseLegajo(m?.legajo);
+  const street = composeAddress(l) ?? m?.address ?? "";
+  const address = [street, l.cp ? `CP ${l.cp}` : "", m?.province ?? ""].filter(Boolean).join(", ");
+  const out = { name: `${m?.first_name ?? ""} ${m?.last_name ?? ""}`.trim(), dni: m?.dni ?? "", phone: m?.contact?.phone ?? "", email: m?.contact?.email ?? "", address };
+  return { ...out, complete: !!out.address && !!(out.phone || out.email) };
+}
+
 export type CreateOrderResult =
   | { ok: true; orderId: string; number: string; total: number; lines: PricedLine[] }
   | { ok: false; error: CartError | "sesion" | "error" };
 
 /** Crea el pedido (en borrador) desde el carrito. Un paciente tiene un solo borrador abierto: se reemplaza. */
-export async function crearPedido(items: CartItem[]): Promise<CreateOrderResult> {
+export async function crearPedido(items: CartItem[], entrega: Delivery = "retiro"): Promise<CreateOrderResult> {
   let me;
   try {
     me = await requirePatient();
@@ -57,7 +77,11 @@ export async function crearPedido(items: CartItem[]): Promise<CreateOrderResult>
     for (let attempt = 0; attempt < 5; attempt++) {
       const { data: last } = await db.from("patient_orders").select("order_number").order("order_number", { ascending: false }).limit(1).maybeSingle();
       const n = ((last as { order_number: number } | null)?.order_number ?? 0) + 1;
-      const { data: created, error } = await db.from("patient_orders").insert({ order_number: n, member_id: me.memberId, total: priced.total }).select("id").single();
+      const base = { order_number: n, member_id: me.memberId, total: priced.total };
+      // El envío guarda una copia del domicilio y contacto que el paciente verificó. Sin la columna (migración 0095 sin aplicar) se crea igual.
+      const ship = entrega === "envio" ? await datosDeEnvio() : null;
+      let { data: created, error } = await db.from("patient_orders").insert({ ...base, delivery: entrega, delivery_address: ship ? `${ship.name} · DNI ${ship.dni} · ${[ship.phone, ship.email].filter(Boolean).join(" · ")} · ${ship.address}` : null } as never).select("id").single();
+      if (error && (error as { code?: string }).code !== "23505") ({ data: created, error } = await db.from("patient_orders").insert(base).select("id").single());
       if (error) {
         if ((error as { code?: string }).code === "23505") continue;
         return { ok: false, error: "error" };
@@ -126,6 +150,31 @@ export async function adjuntarComprobante(orderId: string, form: FormData): Prom
     return error ? { ok: false, error: "error" } : { ok: true, name };
   } catch (e) {
     console.error("[paciente] adjuntarComprobante falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error" };
+  }
+}
+
+/** Retiro en la sede: no lleva pago por adelantado. El pedido queda para que el equipo se comunique y coordine el retiro. */
+export async function confirmarRetiro(orderId: string): Promise<FinalizeResult> {
+  let me;
+  try {
+    me = await requirePatient();
+  } catch {
+    return { ok: false, error: "sesion" };
+  }
+  if (!UUID.test(orderId)) return { ok: false, error: "pedido" };
+  try {
+    const db = getTenantDb(me.tenantId);
+    const { data: o } = await db.from("patient_orders").select("id,status,order_number,total,delivery").eq("id", orderId).eq("member_id", me.memberId).maybeSingle();
+    const order = o as { id: string; status: string; order_number: number; total: number; delivery?: string } | null;
+    if (!order || order.status !== "borrador" || (order.delivery ?? "retiro") !== "retiro") return { ok: false, error: "pedido" };
+    const { data: done, error } = await db.from("patient_orders").update({ status: "pago_por_verificar", submitted_at: new Date().toISOString() }).eq("id", orderId).eq("status", "borrador").select("id");
+    if (error || !done?.length) return { ok: false, error: "error" };
+    const number = formatOrderNumber(order.order_number);
+    await notifyPush(me.tenantId, "pedido", { title: "Pedido nuevo (retiro en sede)", body: `${me.firstName} ${me.lastName} hizo el pedido ${number} por ${formatMoney(Number(order.total))}: pasa a retirarlo.`, url: "/admin/pedidos", tag: `pedido-${number}` });
+    return { ok: true, number };
+  } catch (e) {
+    console.error("[paciente] confirmarRetiro falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error" };
   }
 }
