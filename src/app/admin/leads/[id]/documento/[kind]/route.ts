@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string; kind: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string; kind: string }> }) {
   const { tenantId } = await requirePermission("bandeja");
   const { id, kind } = await params;
   if (!UUID.test(id) || !isDocKind(kind)) return new Response("Not found", { status: 404 });
@@ -21,6 +21,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!doc) return new Response("Not found", { status: 404 });
   try {
     const url = await getTenantStorage(tenantId).signedUrl("org-documents", `${tenantId}/${doc.dir}/${doc.file}`, 300);
+    // ?bytes=1: devuelve el archivo mismo (el legajo lo lee con IA desde el navegador sin tocar el almacenamiento directo).
+    if (new URL(req.url).searchParams.get("bytes") === "1") {
+      const r = await fetch(url);
+      if (!r.ok) return new Response("No se pudo abrir el documento.", { status: 502 });
+      return new Response(r.body, { headers: { "content-type": r.headers.get("content-type") ?? "application/octet-stream", "cache-control": "private, no-store" } });
+    }
     return Response.redirect(url, 302);
   } catch {
     return new Response("No se pudo abrir el documento.", { status: 502 });
