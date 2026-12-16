@@ -103,6 +103,16 @@ export function LinkCodeGate({
   const reduce = useReducedMotion();
   if (!state) return <GateSkeleton />;
 
+  // Sin ningún profesional activo, o ninguno con datos de cobro cargados, no hay a quién reservarle ni dónde pagar:
+  // se corta acá, antes de la historia clínica.
+  if (doctors.length === 0 || payments.length === 0) {
+    return (
+      <p role="alert" className="rounded-xl border border-pub-line bg-pub-mist p-5 text-base leading-relaxed text-pub-ink">
+        La ONG todavía no tiene profesionales disponibles. Por favor, comunicate con alguien del equipo para recibir asistencia.
+      </p>
+    );
+  }
+
   let view: React.ReactNode;
   if (booked) {
     view = <PostBooking ticket={booked.ticket} steps={STEPS} onDone={onDone} stagger={stagger} slideIn={slideIn} btnCls={btn} />;
