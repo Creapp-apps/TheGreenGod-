@@ -24,6 +24,7 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
     items: [
       { href: "/admin/ajustes/bot", label: "Consultas del bot", Icon: Bot },
       { href: "/admin/ajustes/incorporacion", label: "Incorporación de socios", Icon: ClipboardList },
+      { href: "/admin/ajustes/planes", label: "Planes de membresía", Icon: ClipboardList },
     ],
   },
   {

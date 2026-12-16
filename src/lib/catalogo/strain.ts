@@ -63,6 +63,8 @@ export type Strain = {
   sort_order: number;
   /** Precio por gramo para los pedidos del portal del paciente (sin precio: no se puede pedir). */
   price_per_gram?: number | null;
+  /** Plan mínimo (rank 1..4) para pedirla en la dispensa; vacío = todos los planes. */
+  desde_plan?: number | null;
 };
 
 /** Slug URL-safe a partir del nombre ("Blue Dream #2" -> "blue-dream-2"). */
@@ -133,6 +135,7 @@ export const strainSchema = z.object({
   published: z.boolean().default(false),
   unavailable: z.boolean().default(false),
   price_per_gram: price.default(null),
+  desde_plan: z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().min(1).max(4).nullable()).default(null),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
 }).superRefine((v, ctx) => {
   for (const k of ["thc", "cbd"] as const) {
