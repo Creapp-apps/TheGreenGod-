@@ -1,11 +1,11 @@
 // Pasos del tablero de incorporación y reglas de movimiento. Lógica pura: sin base ni red.
-// El tablero sigue el estado real del paciente: se mueve libremente entre las tres columnas; el cierre lo marca la
-// conversión a socio (activa) o el descarte.
+// El tablero tiene dos columnas de trabajo y dos zonas de cierre (Socio y Paciente): el cierre lo marca el alta (activa) o el descarte.
+// «reprocann_tramite» ya no es una columna: queda en el tipo solo por las filas viejas (la migración 0094 las pasa a revisión médica).
 
 export const STEPS = ["en_proceso", "en_revision_medica", "reprocann_tramite", "activa", "descartada"] as const;
 export type OnboardingStep = (typeof STEPS)[number];
 
-export const BOARD_STEPS: readonly OnboardingStep[] = ["en_proceso", "en_revision_medica", "reprocann_tramite"];
+export const BOARD_STEPS: readonly OnboardingStep[] = ["en_proceso", "en_revision_medica"];
 export const CLOSED_STEPS: readonly OnboardingStep[] = ["activa", "descartada"];
 
 export type MoveVerdict =
