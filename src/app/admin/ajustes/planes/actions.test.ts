@@ -13,7 +13,7 @@ vi.mock("@/lib/auth/roles", () => ({
 }));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb: () => h.db }));
 
-import { guardarPlanes } from "./actions";
+import { guardarPermanencia, guardarPlanes } from "./actions";
 
 let requests: RecordedRequest[];
 beforeEach(() => {
@@ -39,6 +39,19 @@ describe("guardarPlanes", () => {
     const res = await guardarPlanes(planes);
     expect(res.ok).toBe(false);
     expect(Object.keys(res.fieldErrors ?? {})).toEqual(["bronce.gramos", "plata.cuota"]);
+    expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
+  });
+});
+
+describe("guardarPermanencia", () => {
+  test("guarda los escalones ordenados en la clave planes_permanencia", async () => {
+    expect(await guardarPermanencia([{ desde: 6, pct: 5 }, { desde: 3, pct: 3 }])).toEqual({ ok: true });
+    const post = requests.filter((r) => r.method === "POST");
+    expect(post[0].body).toMatchObject({ tenant_id: A, key: "planes_permanencia", value: [{ desde: 3, pct: 3 }, { desde: 6, pct: 5 }] });
+  });
+  test("un escalón inválido (0 meses o más de 50 %) no guarda nada", async () => {
+    expect((await guardarPermanencia([{ desde: 0, pct: 3 }])).ok).toBe(false);
+    expect((await guardarPermanencia([{ desde: 3, pct: 80 }])).ok).toBe(false);
     expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
   });
 });
