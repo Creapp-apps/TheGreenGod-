@@ -16,6 +16,7 @@ import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/
 import { CULTIVO_KEY, cultivoConfirmedAt, docsFromDraft, draftKey, encodeDocRef, isCredencialKind, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
 import { saveDraftField } from "@/lib/asociacion/borrador";
 import { detectSides } from "@/lib/incorporacion/doc-sides";
+import { inspectUpload } from "@/lib/asociacion/doc-gate";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
 
@@ -101,7 +102,7 @@ const DOC_DAILY_CAP = PROOF_DAILY_CAP * 2;
  * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Sube un documento del trámite desde el enlace de firma.
  * El tipo sale de los bytes, el nombre lo genera el servidor y solo con un enlace vivo (y su código, si lo pide) se anota en el borrador.
  */
-export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string; tambien?: DocKind } | { ok: false; error: string }> {
+export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string; tambien?: DocKind; aviso?: { leido: string } } | { ok: false; error: string }> {
   if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
@@ -117,6 +118,14 @@ export async function uploadDocByToken(token: string, kind: string, form: FormDa
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_firma").gte("created_at", since);
   if ((count ?? 0) > DOC_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
+  // Revisión con IA antes de guardar: un archivo que claramente es otro documento se rechaza (sin guardarlo); si la credencial trae un
+  // cultivo distinto al de la ONG, solo se avisa. Las credenciales de una sola hoja (frente y dorso juntos) dejan de pedir el dorso.
+  const [gate, verdict] = await Promise.all([
+    inspectUpload(kind, bytes, sniffed.mime, kind === "credencial_frente" ? (await loadOrg(db)).cultivo_address : null),
+    kind === "credencial_frente" ? detectSides(bytes, sniffed.mime, "credencial", "frente") : Promise.resolve(null),
+  ]);
+  if (gate.wrong) return { ok: false, error: "documento_incorrecto" };
+  const aviso = gate.cultivo;
   const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
   const name = cleanProofName(file instanceof File ? file.name : "");
   try {
@@ -127,17 +136,16 @@ export async function uploadDocByToken(token: string, kind: string, form: FormDa
     return { ok: false, error: "error_subir" };
   }
   await db.from("public_submissions").insert({ kind: "doc_firma", ip_hash: await clientIpHash(), identity_hash: null });
-  // Credencial de una sola hoja (frente y dorso juntos): el dorso queda cubierto por el mismo archivo y ya no se pide.
-  const verdict = kind === "credencial_frente" ? await detectSides(bytes, sniffed.mime, "credencial", "frente") : null;
+  const extra = aviso ? { aviso } : {};
   if (verdict?.ambas) {
     try {
       await saveDraftField(db, draft.conversationId, draftKey("credencial_dorso"), encodeDocRef({ file: stored, name }));
-      return { ok: true, name, tambien: "credencial_dorso" };
+      return { ok: true, name, tambien: "credencial_dorso", ...extra };
     } catch {
       /* si no se pudo anotar, el dorso se sigue pidiendo */
     }
   }
-  return { ok: true, name };
+  return { ok: true, name, ...extra };
 }
 
 /** Valida el código de ingreso (5 errores anulan el link) y devuelve la declaración para firmar. */

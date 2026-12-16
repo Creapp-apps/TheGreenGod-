@@ -23,6 +23,7 @@ import { after } from "next/server";
 import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
 import { DOC_KINDS, docDir, isDocKind, type DocKind, type DocRef } from "@/lib/asociacion/documentos";
 import { detectSides } from "@/lib/incorporacion/doc-sides";
+import { inspectUpload } from "@/lib/asociacion/doc-gate";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
 import { bookAppointmentCore, listBookableDoctors, listSlotsInRange, saveLinkCode } from "@/lib/turnos/public-booking";
@@ -264,7 +265,7 @@ export async function getCultivoWeb(): Promise<{ address: string | null }> {
  * FormData: file. Sube un documento de la persona (DNI o credencial, frente o dorso) desde el formulario web, antes de firmar.
  * Mismas defensas que el consentimiento: tipo por bytes, nombre del servidor, topes por IP y por ONG.
  */
-export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string }; tambien?: DocKind } | { ok: false; error: string }> {
+export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string }; tambien?: DocKind; aviso?: { leido: string } } | { ok: false; error: string }> {
   if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
@@ -280,6 +281,14 @@ export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_web").gte("created_at", since);
   if ((count ?? 0) > PROOF_DAILY_CAP * 2) return { ok: false, error: "demasiados_intentos" };
+  // Revisión con IA antes de guardar: un archivo que claramente es otro documento se rechaza (sin guardarlo); si la credencial trae un
+  // cultivo distinto al de la ONG, solo se avisa. Las credenciales de una sola hoja (frente y dorso juntos) dejan de pedir el dorso.
+  const [gate, verdict] = await Promise.all([
+    inspectUpload(kind, bytes, sniffed.mime, kind === "credencial_frente" ? (await loadOrg(db)).cultivo_address : null),
+    kind === "credencial_frente" ? detectSides(bytes, sniffed.mime, "credencial", "frente") : Promise.resolve(null),
+  ]);
+  if (gate.wrong) return { ok: false, error: "documento_incorrecto" };
+  const aviso = gate.cultivo;
   const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
   const name = cleanProofName(file instanceof File ? file.name : "");
   try {
@@ -288,9 +297,7 @@ export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<
     console.error("[asociacion] uploadDocumentoWeb falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error_subir" };
   }
-  // Credenciales de una sola hoja (frente y dorso juntos): si la IA ve las dos caras, el dorso ya no se pide. Ante la duda, se pide.
-  const verdict = kind === "credencial_frente" ? await detectSides(bytes, sniffed.mime, "credencial", "frente") : null;
-  return { ok: true, name, doc: { file: stored, name }, ...(verdict?.ambas ? { tambien: "credencial_dorso" as const } : {}) };
+  return { ok: true, name, doc: { file: stored, name }, ...(verdict?.ambas ? { tambien: "credencial_dorso" as const } : {}), ...(aviso ? { aviso } : {}) };
 }
 
 const isUuidStr = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);

@@ -14,7 +14,41 @@ type Props = {
   error: string | null;
   onBack: () => void;
   onConfirm: (firmaPng: string) => void;
+  /** La solicitud ya se envió: la hoja firmada se dispersa en hojas sueltas antes del cierre. */
+  leaving?: boolean;
 };
+
+// Hojas sueltas que salen disparadas al enviar (determinista: el render tiene que ser puro).
+const SHEETS = Array.from({ length: 11 }, (_, i) => {
+  const a = (i / 11) * Math.PI * 2 + (i % 3) * 0.4;
+  const r = 34 + ((i * 37) % 30);
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.75 - 6, rz: ((i * 53) % 160) - 80, rx: ((i * 71) % 180) - 90, ry: ((i * 29) % 180) - 90, s: 0.5 + ((i * 17) % 30) / 100, d: i * 0.035 };
+});
+
+function SheetBurst() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" style={{ perspective: 1200 }}>
+      {SHEETS.map((h, i) => (
+        <motion.div
+          key={i}
+          className="absolute flex w-[min(34vw,210px)] flex-col gap-2 rounded-md bg-gradient-to-b from-[#fffef9] to-[#f1eee1] p-4 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.6)]"
+          style={{ aspectRatio: "3 / 4", transformStyle: "preserve-3d" }}
+          initial={{ x: 0, y: 0, rotateX: 0, rotateY: 0, rotateZ: 0, scale: 1.15, opacity: 1 }}
+          animate={{ x: `${h.x}vw`, y: `${h.y}vh`, rotateX: h.rx, rotateY: h.ry, rotateZ: h.rz, scale: h.s, opacity: [1, 1, 0] }}
+          transition={{ duration: 1.05, delay: h.d, ease: [0.22, 1, 0.36, 1], opacity: { duration: 1.05, delay: h.d, times: [0, 0.6, 1] } }}
+        >
+          <span className="h-2 w-2/3 rounded-full bg-[#1d1d1b]/25" />
+          {[100, 92, 96, 70, 88, 60].map((w, j) => (
+            <span key={j} className="h-1.5 rounded-full bg-[#1d1d1b]/12" style={{ width: `${w}%` }} />
+          ))}
+          <svg viewBox="0 0 60 24" className="mt-auto h-6 w-16 text-[#1c2a6b]" aria-hidden="true">
+            <path d="M2 20 C 10 2, 14 22, 22 8 S 38 18, 44 6 S 54 14, 58 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
 
 const noopSubscribe = () => () => {};
 const useIsClient = () => useSyncExternalStore(noopSubscribe, () => true, () => false);
@@ -22,7 +56,7 @@ const useIsClient = () => useSyncExternalStore(noopSubscribe, () => true, () => 
 // Paso de firma: la declaración jurada como una hoja de papel en 3D (se despliega al
 // entrar y se inclina suavemente con el mouse). Hay que leerla hasta el final y firmar a
 // mano; recién ahí se habilita "Enviar solicitud de asociación".
-export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props) {
+export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving = false }: Props) {
   const isClient = useIsClient();
   const reduced = prefersReducedMotion();
   const [read, setRead] = useState(false);
@@ -79,7 +113,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
 
   if (!isClient) return null;
 
-  const canSend = read && !!firma && !submitting;
+  const canSend = read && !!firma && !submitting && !leaving;
 
   return createPortal(
     <motion.div
@@ -92,7 +126,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
       exit={{ opacity: 0 }}
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
     >
-      <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className={`flex items-center justify-between gap-3 px-4 py-3 transition-opacity duration-300 sm:px-6 ${leaving ? "pointer-events-none opacity-0" : ""}`}>
         <button
           type="button"
           onClick={onBack}
@@ -118,7 +152,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
         onPointerLeave={flatten}
       >
         {/* Hojas apiladas detrás, para dar volumen de "block de papel". */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-y-6 w-full max-w-[680px] sm:inset-y-8">
+        <div aria-hidden="true" className={`pointer-events-none absolute inset-y-6 w-full max-w-[680px] transition-opacity duration-300 sm:inset-y-8 ${leaving ? "opacity-0" : ""}`}>
           <div className="absolute inset-0 -rotate-[1.6deg] rounded-md bg-[#e9e5d6] shadow-lg" />
           <div className="absolute inset-0 rotate-[1.1deg] rounded-md bg-[#f1eee1] shadow-lg" />
         </div>
@@ -127,8 +161,8 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
           className="relative flex h-full max-h-[820px] w-full max-w-[680px] flex-col py-3 sm:py-4"
           style={{ rotateX: reduced ? 0 : rotateX, rotateY: reduced ? 0 : rotateY, transformStyle: "preserve-3d" }}
           initial={reduced ? { opacity: 0 } : { opacity: 0, rotateX: -62, y: 90, scale: 0.94 }}
-          animate={reduced ? { opacity: 1 } : { opacity: 1, rotateX: 0, y: 0, scale: 1 }}
-          transition={{ duration: reduced ? 0.2 : 0.85, ease: [0.16, 1, 0.3, 1] }}
+          animate={leaving ? (reduced ? { opacity: 0 } : { opacity: 0, rotateX: 16, y: -30, scale: 0.84 }) : reduced ? { opacity: 1 } : { opacity: 1, rotateX: 0, y: 0, scale: 1 }}
+          transition={leaving ? { duration: 0.45, ease: [0.4, 0, 1, 1] } : { duration: reduced ? 0.2 : 0.85, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-gradient-to-b from-[#fffef9] to-[#fbf8ef] text-[#1d1d1b] shadow-[0_30px_60px_-20px_rgba(0,0,0,0.65),0_2px_0_rgba(255,255,255,0.6)_inset]">
             <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-8 sm:px-12 sm:py-10">
@@ -169,9 +203,10 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
             )}
           </div>
         </motion.div>
+        {leaving && !reduced && <SheetBurst />}
       </div>
 
-      <footer className="flex flex-col items-center gap-2 px-4 pt-2 pb-4 sm:pb-5">
+      <footer className={`flex flex-col items-center gap-2 px-4 pt-2 pb-4 transition-opacity duration-300 sm:pb-5 ${leaving ? "pointer-events-none opacity-0" : ""}`}>
         {error && (
           <p role="alert" className="max-w-xl rounded-md border border-red-500 bg-red-950/60 px-3 py-2 text-center text-sm text-red-200">
             {error}

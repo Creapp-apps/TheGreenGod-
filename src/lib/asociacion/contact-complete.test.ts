@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { contactCompletion } from "./contact-complete";
+import { contactCompletion, replacedName } from "./contact-complete";
 
 const firmado = { display: "Oscar Sebastian Veron", email: "veronsebastian042@gmail.com", phone: "5491126739723" };
 
@@ -16,8 +16,14 @@ describe("contactCompletion", () => {
   test("no pisa un email ni un teléfono ya cargados", () => {
     expect(contactCompletion({ display_name: "Oscar Sebastian Veron", email: "otro@x.com", phone: "999" }, firmado)).toEqual({});
   });
-  test("no pisa un nombre distinto (otra persona con el mismo teléfono)", () => {
-    expect(contactCompletion({ display_name: "María Gómez", email: "m@x.com", phone: "1" }, firmado)).toEqual({});
+  test("un nombre totalmente distinto se reemplaza por el firmado (lo declarado bajo juramento manda)", () => {
+    expect(contactCompletion({ display_name: "María Gómez", email: "m@x.com", phone: "1" }, firmado)).toEqual({ display_name: "Oscar Sebastian Veron" });
+  });
+  test("replacedName: avisa solo cuando reemplaza a otra persona, no a una versión parcial", () => {
+    expect(replacedName({ display_name: "María Gómez", email: null, phone: null }, firmado)).toBe("María Gómez");
+    expect(replacedName({ display_name: "Sebastian Veron", email: null, phone: null }, firmado)).toBeNull();
+    expect(replacedName({ display_name: "Contacto", email: null, phone: null }, firmado)).toBeNull();
+    expect(replacedName({ display_name: "Oscar Sebastian Veron", email: null, phone: null }, firmado)).toBeNull();
   });
   test("ignora tildes y mayúsculas al comparar nombres", () => {
     expect(contactCompletion({ display_name: "SEBASTIÁN veron", email: "a@b.com", phone: "1" }, { ...firmado, display: "Oscar Sebastián Veron" })).toEqual({ display_name: "Oscar Sebastián Veron" });

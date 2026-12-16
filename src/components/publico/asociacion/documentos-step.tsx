@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BadgeCheck, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, HeartHandshake, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { BadgeCheck, BookOpen, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, HeartHandshake, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { confirmCultivoByToken, unconfirmCultivoByToken, uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import { DOC_SLOTS, isCredencialKind, type DocKind } from "@/lib/asociacion/documentos";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
@@ -10,7 +10,7 @@ import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turno
 import { matchesAccept } from "@/components/ui/file-upload-card";
 import { cn } from "@/lib/utils";
 
-type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; preview?: string; /** El archivo trae frente y dorso: el dorso no se pide. */ both?: boolean };
+type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; preview?: string; /** El archivo trae frente y dorso: el dorso no se pide. */ both?: boolean; /** Advertencia (no bloquea): el cultivo de la credencial no coincide con el de la ONG. */ aviso?: string };
 const EMPTY: Slot = { status: "empty", progress: 0 };
 
 const ICONS: Record<DocKind, typeof IdCard> = {
@@ -26,6 +26,7 @@ const ERRORS: Record<string, string> = {
   tipo_no_permitido: "Ese archivo no es válido. Subí una foto (JPG, PNG, WebP) o un PDF.",
   enlace_invalido: "El enlace venció. Pedile a nuestro asistente uno nuevo.",
   archivo_grande: "El archivo pesa demasiado. Probá con otra foto.",
+  documento_incorrecto: "Este archivo no parece ser el documento que pedimos. Revisá que sea el correcto y probá de nuevo.",
   cultivo_pendiente: "Primero actualizá el domicilio de cultivo en tu REPROCANN y confirmalo arriba.",
 };
 
@@ -51,13 +52,14 @@ function Ring({ done, total }: { done: number; total: number }) {
           className="stroke-pub-lime"
           initial={false}
           animate={{ pathLength: done / total }}
-          transition={{ type: "spring", stiffness: 120, damping: 18 }}
+          // Con resorte, al bajar a 0 «rebota» a un valor negativo: el trazo se vuelve inválido y el aro se ve entero un instante.
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
         />
       </svg>
       <span className="absolute inset-0 grid place-items-center font-pub-serif text-lg font-semibold text-pub-on-night">
         <AnimatePresence mode="wait" initial={false}>
           {full ? (
-            <motion.span key="ok" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}>
+            <motion.span key="ok" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.3, opacity: 0 }} transition={{ duration: 0.18 }}>
               <Check className="size-7 text-pub-lime" strokeWidth={3} />
             </motion.span>
           ) : (
@@ -169,6 +171,13 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
         )}
       </div>
 
+      {done && slot.aviso && (
+        <div role="alert" className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-400/50 bg-amber-400/10 p-3 text-sm text-amber-100">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-300" aria-hidden />
+          <p><strong className="font-semibold text-amber-200">Advertencia:</strong> {slot.aviso}</p>
+        </div>
+      )}
+
       {/* Barra de avance: una franja lima que se desliza mientras sube. */}
       <AnimatePresence>
         {busy && (
@@ -224,6 +233,53 @@ function CultivoStep({ address, confirmed, busy, error, onConfirm, onUnconfirm }
   );
 }
 
+/** Advertencia (no bloquea) cuando el lugar de cultivo de la credencial subida no es el de la ONG: explica la causa y lleva a la guía. */
+function CultivoMismatchNotice({ message, onClose }: { message: string; onClose: () => void }) {
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <motion.div className="fixed inset-0 z-50 grid place-items-center p-4" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+      <button type="button" aria-label="Cerrar advertencia" onClick={onClose} className="absolute inset-0 cursor-default bg-black/65 backdrop-blur-sm" />
+      <motion.div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="cultivo-warn-title"
+        aria-describedby="cultivo-warn-desc"
+        className="relative w-full max-w-sm rounded-3xl border border-amber-400/60 bg-pub-night-2 p-7 text-center shadow-2xl"
+        initial={reduce ? false : { opacity: 0, scale: 0.9, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
+        transition={spring}
+      >
+        <motion.span className="mx-auto grid size-14 place-items-center rounded-full bg-amber-400 text-pub-night" initial={reduce ? false : { scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ ...spring, delay: 0.1 }}>
+          <TriangleAlert className="size-7" aria-hidden />
+        </motion.span>
+        <p className="mt-4 text-xs font-bold uppercase tracking-widest text-amber-300">Advertencia</p>
+        <h3 id="cultivo-warn-title" className="mt-1 font-pub-serif text-xl font-semibold text-pub-on-night">El lugar de cultivo no coincide</h3>
+        <p id="cultivo-warn-desc" className="mt-2 text-pub-on-night-dim">{message}</p>
+        <p className="mt-3 font-semibold text-pub-on-night">Mirá la guía detallada para realizar este trámite acá:</p>
+        <a
+          href="/guias/domicilio-cultivo"
+          target="_blank"
+          rel="noreferrer"
+          autoFocus
+          className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-pub-lime px-8 text-base font-bold text-pub-night shadow-lg shadow-pub-lime/20 transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime"
+        >
+          <BookOpen className="size-5" aria-hidden />
+          Ver la guía paso a paso
+        </a>
+        <button type="button" onClick={onClose} className="mt-3 text-sm text-pub-on-night-dim underline underline-offset-4 hover:text-pub-on-night">
+          Entendido, continúo igual
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 /** Aviso central al elegir «los envío después»: explica qué sigue y recién ahí pasa a la firma. */
 function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: () => void }) {
   const reduce = useReducedMotion();
@@ -267,7 +323,7 @@ function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: 
  * Paso previo a la firma: la persona sube sus documentos (consentimiento, DNI y credencial REPROCANN, frente y dorso).
  * Los archivos se suben de a uno (el servidor anota cada uno en el borrador) y quedan guardados aunque cierre la página.
  */
-export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string }; /** El mismo archivo trae también la otra cara (frente y dorso juntos). */ tambien?: DocKind } | { ok: false; error: string };
+export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string }; /** El mismo archivo trae también la otra cara (frente y dorso juntos). */ tambien?: DocKind; /** Advertencia sin bloqueo: el cultivo de la credencial no es el de la ONG. */ aviso?: { leido: string } } | { ok: false; error: string };
 
 export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, kinds, upload, confirmCultivo: confirmCultivoFn, unconfirmCultivo: unconfirmCultivoFn, initialBoth, onUploaded }: {
   token?: string;
@@ -299,6 +355,8 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
     coveredRef.current = covered;
   }, [covered]);
   const [notice, setNotice] = useState(false);
+  // Advertencia modal (no bloquea) cuando el cultivo de la credencial no coincide con el de la ONG.
+  const [cultivoWarn, setCultivoWarn] = useState<string | null>(null);
   // Paso previo obligatorio (si la ONG cargó su dirección de cultivo): hasta confirmarlo, las credenciales quedan bloqueadas.
   const cultivoAddress = cultivo?.address ?? null;
   const [cultivoOk, setCultivoOk] = useState(Boolean(cultivo?.confirmedAt));
@@ -361,11 +419,13 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
         fd.set("file", toSend);
         const r: DocUploadResult = upload ? await upload(kind, fd) : await uploadDocByToken(token, kind, fd, code);
         if (r.ok) {
+          const avisoMsg = r.aviso ? `El lugar de cultivo de tu credencial${r.aviso.leido ? ` (${r.aviso.leido})` : ""} no coincide con el de la ONG${cultivoAddress ? ` (${cultivoAddress})` : ""}. Podés continuar igual: el equipo te va a ayudar a actualizarlo en tu REPROCANN.` : undefined;
           const old = previews.current[kind];
           if (old) URL.revokeObjectURL(old);
           const preview = f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined;
           previews.current[kind] = preview;
-          patch(kind, { status: "done", progress: 100, name: r.name || f.name, preview, message: undefined, both: Boolean(r.tambien) });
+          patch(kind, { status: "done", progress: 100, name: r.name || f.name, preview, message: undefined, both: Boolean(r.tambien), aviso: avisoMsg });
+          if (avisoMsg) setCultivoWarn(avisoMsg);
           onUploaded?.(kind, r.doc);
           const other = PAIRED[kind];
           if (r.tambien) {
@@ -386,7 +446,7 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
         clearInterval(tick);
       }
     },
-    [token, code, patch, upload, onUploaded],
+    [token, code, patch, upload, onUploaded, cultivoAddress, setCultivoWarn],
   );
 
   const pick = useCallback(
@@ -448,6 +508,7 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
         </button>
       </div>
       <AnimatePresence>{notice && <SkipNotice onClose={() => setNotice(false)} onContinue={onDone} />}</AnimatePresence>
+      <AnimatePresence>{cultivoWarn && <CultivoMismatchNotice message={cultivoWarn} onClose={() => setCultivoWarn(null)} />}</AnimatePresence>
       <p className="sr-only" aria-live="polite">{doneCount} de {total} documentos subidos</p>
     </div>
   );

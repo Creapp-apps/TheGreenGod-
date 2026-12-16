@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cultivoByToken, docsByToken, submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
-import { AsociacionSuccess } from "./asociacion-success";
+import { prefersReducedMotion } from "@/lib/publico/motion";
+import { AsociacionCelebration } from "./asociacion-celebration";
 import { FirmaStage } from "./firma-stage";
 import { DocumentosStep } from "./documentos-step";
 import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
@@ -38,6 +39,7 @@ export function FirmarPorLink({
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
+  const [sent, setSent] = useState(false);
   // Primero los documentos, después la firma. Si ya los subió todos en una visita anterior, va directo a firmar.
   const [docs, setDocs] = useState(initialDocs);
   const [step, setStep] = useState<"docs" | "firma">(DOC_SLOTS.every((s) => initialDocs[s.kind]) ? "firma" : "docs");
@@ -47,7 +49,7 @@ export function FirmarPorLink({
     setError(null);
     try {
       const res = await submitByToken(token, firma, needsCode ? code : undefined);
-      if (res.ok) setDone(true);
+      if (res.ok) setSent(true);
       else if (res.error) setError(leadErrorMessage(res.error));
       else setExpired(true);
     } catch {
@@ -82,10 +84,16 @@ export function FirmarPorLink({
     }
   }
 
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(() => setDone(true), prefersReducedMotion() ? 150 : 1250);
+    return () => clearTimeout(t);
+  }, [sent]);
+
   if (done) {
     return (
-      <AsociacionSuccess
-        title="¡Listo, firmaste tu declaración!"
+      <AsociacionCelebration
+        title="¡Firmaste tu declaración!"
         message="Recibimos tu solicitud. Te escribimos por WhatsApp en cuanto la revisemos."
         cta={chatUrl ? { label: "Volver a WhatsApp", href: chatUrl } : undefined}
       />
@@ -146,7 +154,7 @@ export function FirmarPorLink({
         Leer y firmar
       </button>
       {open && doc && (
-        <FirmaStage doc={doc} submitting={signing} error={error} onBack={() => setOpen(false)} onConfirm={onSign} />
+        <FirmaStage doc={doc} submitting={signing} leaving={sent} error={error} onBack={() => setOpen(false)} onConfirm={onSign} />
       )}
     </div>
   );

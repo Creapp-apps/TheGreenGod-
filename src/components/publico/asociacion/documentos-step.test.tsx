@@ -52,4 +52,10 @@ describe("DocumentosStep", () => {
     const html = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} cultivo={{ address: "Calle 1, Ciudad", confirmedAt: "2026-12-15T10:00:00Z" }} onDone={() => {}} />);
     expect(html).toMatch(/<input type="checkbox"(?![^>]*disabled)[^>]*checked=""/);
   });
+
+  test("la advertencia de cultivo no se muestra hasta que se sube una credencial que no coincide", () => {
+    const html = render({ credencial_frente: { name: "c.pdf" } });
+    expect(html).not.toContain("El lugar de cultivo no coincide");
+    expect(html).not.toContain("Ver la guía paso a paso");
+  });
 });

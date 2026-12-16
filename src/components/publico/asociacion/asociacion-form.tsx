@@ -14,7 +14,7 @@ import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 import { DatePicker, ageFromDate } from "@/components/publico/date-picker";
-import { AsociacionSuccess } from "./asociacion-success";
+import { AsociacionCelebration } from "./asociacion-celebration";
 import { FirmaStage } from "./firma-stage";
 import { DocsStage } from "./docs-stage";
 import type { DocKind } from "@/lib/asociacion/documentos";
@@ -70,7 +70,7 @@ function Item({ children }: { children: React.ReactNode }) {
   return prefersReducedMotion() ? <div>{children}</div> : <motion.div variants={itemV}>{children}</motion.div>;
 }
 
-export function AsociacionForm() {
+export function AsociacionForm({ onClose }: { onClose?: () => void } = {}) {
   const brand = useBrandIdentity();
   const reduced = prefersReducedMotion();
   const [done, setDone] = useState(false);
@@ -81,6 +81,8 @@ export function AsociacionForm() {
   const [doc, setDoc] = useState<DjDocument | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
+  // Enviada: la hoja firmada se dispersa y recién después se muestra el cierre.
+  const [sent, setSent] = useState(false);
   // Paso de documentos (DNI y credencial) entre los datos y la firma.
   const [docsDone, setDocsDone] = useState(false);
   const [docRefs, setDocRefs] = useState<Partial<Record<DocKind, { file: string; name: string }>>>({});
@@ -135,7 +137,7 @@ export function AsociacionForm() {
     try {
       const { consentimiento, ...otros } = docRefs;
       const res = await submitAsociacion({ ...datos, firma, documentos: otros, consentimiento_doc: consentimiento ?? null, cultivo_ok: cultivoOk });
-      if (res.ok) setDone(true);
+      if (res.ok) setSent(true);
       else setSignError(leadErrorMessage(res.error));
     } catch {
       setSignError(leadErrorMessage("error"));
@@ -144,8 +146,14 @@ export function AsociacionForm() {
     }
   }
 
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(() => setDone(true), reduced ? 150 : 1250);
+    return () => clearTimeout(t);
+  }, [sent, reduced]);
+
   if (done) {
-    return <AsociacionSuccess />;
+    return <AsociacionCelebration onClose={onClose} />;
   }
 
   return (
@@ -343,6 +351,7 @@ export function AsociacionForm() {
           key="firma"
           doc={doc}
           submitting={signing}
+          leaving={sent}
           error={signError}
           onBack={() => setDocsDone(false)}
           onConfirm={onSign}

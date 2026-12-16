@@ -62,7 +62,7 @@ export function ReprocannGate({
           <ArrowLeft className="size-4" aria-hidden="true" />
           Volver
         </button>
-        <AsociacionForm />
+        <AsociacionForm onClose={onClose} />
       </motion.div>
     );
   }
