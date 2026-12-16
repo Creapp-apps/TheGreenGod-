@@ -2,6 +2,8 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { HeartPulse, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -44,6 +46,66 @@ function pointOf(ev: Event): { x: number; y: number } | null {
   return typeof m.clientX === "number" ? { x: m.clientX, y: m.clientY } : null;
 }
 
+type Zone = "socio" | "paciente";
+const ZONES: { tipo: Zone; label: string; hint: string; href: string; Icon: typeof Users }[] = [
+  { tipo: "socio", label: "Socio", hint: "Soltá la tarjeta para darlo de alta como socio", href: "/admin/socios", Icon: Users },
+  { tipo: "paciente", label: "Paciente", hint: "Soltá la tarjeta para darlo de alta como paciente vinculado", href: "/admin/pacientes", Icon: HeartPulse },
+];
+
+/** Buzón de cierre: la tarjeta se suelta por una ranura y la persona viaja a su sección (Socios o Pacientes). */
+function DropZone({ tipo, label, hint, Icon, dragging }: { tipo: Zone; label: string; hint: string; Icon: typeof Users; dragging: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `zone:${tipo}` });
+  return (
+    <section
+      ref={setNodeRef}
+      data-zone={tipo}
+      aria-label={`Zona ${label}`}
+      className={cn(
+        "relative flex min-h-40 flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed p-4 text-center transition-[background-color,border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(.22,1,.36,1)]",
+        isOver ? "scale-[1.02] border-emerald-500 bg-emerald-50 shadow-lg shadow-emerald-200/60" : dragging ? "border-emerald-300 bg-emerald-50/40" : "border-neutral-300 bg-neutral-50",
+      )}
+    >
+      {/* ranura del buzón: se abre cuando la tarjeta está encima */}
+      <span aria-hidden className={cn("absolute inset-x-6 top-3 h-1.5 rounded-full bg-neutral-800 transition-[inset,height,background-color] duration-300", isOver && "inset-x-3 h-2.5 bg-emerald-700")} />
+      <Icon className={cn("size-8 transition-transform duration-300", isOver ? "-translate-y-1 scale-110 text-emerald-700" : "text-neutral-500")} aria-hidden />
+      <h2 className="text-base font-semibold text-neutral-800">{label}</h2>
+      <p className="max-w-[16rem] text-xs text-neutral-500">{isOver ? "¡Soltala!" : hint}</p>
+    </section>
+  );
+}
+
+/** Animación de viaje: un chip con el nombre sale de la zona y vuela hasta la sección del menú donde la persona quedó. */
+function FlyChip({ name, tipo, onEnd }: { name: string; tipo: Zone; onEnd: () => void }) {
+  const from = typeof document !== "undefined" ? document.querySelector(`[data-zone="${tipo}"]`)?.getBoundingClientRect() : undefined;
+  const to = typeof document !== "undefined" ? document.querySelector(`[data-nav-href="${ZONES.find((z) => z.tipo === tipo)?.href}"]`)?.getBoundingClientRect() : undefined;
+  if (!from || !to || to.width === 0 || typeof document === "undefined") {
+    queueMicrotask(onEnd);
+    return null;
+  }
+  const sx = from.left + from.width / 2;
+  const sy = from.top + from.height / 2;
+  const dx = to.left + to.width / 2 - sx;
+  const dy = to.top + to.height / 2 - sy;
+  return createPortal(
+    <motion.div
+      aria-hidden
+      className="pointer-events-none fixed z-[130] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-xl shadow-emerald-900/30"
+      style={{ left: sx, top: sy }}
+      initial={{ opacity: 0, scale: 0.6, x: 0, y: 0 }}
+      animate={{ opacity: [0, 1, 1, 0], scale: [0.6, 1.15, 0.9, 0.25], x: [0, 0, dx * 0.55, dx], y: [0, -50, dy * 0.45 - 30, dy] }}
+      transition={{ duration: 1.1, ease: "easeInOut", times: [0, 0.22, 0.7, 1] }}
+      onAnimationComplete={() => {
+        // la sección del menú «recibe» a la persona con un pulso
+        document.querySelector(`[data-nav-href="${ZONES.find((z) => z.tipo === tipo)?.href}"]`)?.animate([{ transform: "scale(1)" }, { transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 550, easing: "cubic-bezier(.34,1.56,.64,1)" });
+        onEnd();
+      }}
+    >
+      {name}
+    </motion.div>,
+    document.body,
+  );
+}
+
 function Column({ step, count, children }: { step: OnboardingStep; count: number; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: step });
   return (
@@ -79,7 +141,8 @@ export function Board({
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState<string | null>(null);
   const [armarFor, setArmarFor] = useState<BoardCard | null>(null);
-  const [canonFor, setCanonFor] = useState<BoardCard | null>(null);
+  const [canonFor, setCanonFor] = useState<{ card: BoardCard; tipo: Zone } | null>(null);
+  const [fly, setFly] = useState<{ name: string; tipo: Zone } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // Tarjeta recién descartada: es la única que sale del tablero con animación (las que se arrastran no).
   const [flushId, setFlushId] = useState<string | null>(null);
@@ -142,8 +205,18 @@ export function Board({
   function onDragEnd(e: DragEndEvent) {
     setDragging(null);
     const card = (e.active.data.current as { card?: BoardCard } | undefined)?.card;
-    const to = e.over?.id as OnboardingStep | undefined;
-    if (card && to && to !== card.step) void move(card, to);
+    const over = e.over?.id as string | undefined;
+    if (!card || !over) return;
+    if (over.startsWith("zone:")) return dropOnZone(card, over.slice(5) as Zone);
+    if (over !== card.step) void move(card, over as OnboardingStep);
+  }
+
+  /** Soltar en Socio o Paciente: da de alta con el diálogo de canon. Hace falta el legajo armado. */
+  function dropOnZone(card: BoardCard, tipo: Zone) {
+    setMessage(null);
+    if (CLOSED_STEPS.includes(card.step)) return setMessage(moveErrorMessage("paso_cerrado"));
+    if (!card.member_id) return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo».`);
+    setCanonFor({ card, tipo });
   }
 
   function done() {
@@ -216,6 +289,11 @@ export function Board({
               </Column>
             );
           })}
+          <div className="flex w-72 shrink-0 flex-col gap-3 md:w-auto md:shrink">
+            {ZONES.map((z) => (
+              <DropZone key={z.tipo} tipo={z.tipo} label={z.label} hint={z.hint} Icon={z.Icon} dragging={!!dragging} />
+            ))}
+          </div>
         </div>
         {/* rebote corto al soltar: la tarjeta pasa un poco de largo y se asienta */}
         <DragOverlay dropAnimation={{ duration: 320, easing: "cubic-bezier(0.18, 0.89, 0.32, 1.28)" }}>
@@ -253,13 +331,25 @@ export function Board({
           assignees={assignees}
           onClose={() => setOpenId(null)}
           onArmarLegajo={(c) => setArmarFor(c)}
-          onCanon={(c) => setCanonFor(c)}
+          onCanon={(c) => setCanonFor({ card: c, tipo: "socio" })}
           onChanged={() => router.refresh()}
           onDiscarded={(id) => setFlushId(id)}
         />
       )}
       {armarFor && <ConvertDialog leadId={armarFor.lead_id} cardId={armarFor.id} onClose={() => setArmarFor(null)} onDone={() => { setArmarFor(null); router.refresh(); }} />}
-      {canonFor && <CanonDialog card={canonFor} altaMonto={plan.alta_monto} onClose={() => setCanonFor(null)} onDone={done} />}
+      {canonFor && (
+        <CanonDialog
+          card={canonFor.card}
+          tipo={canonFor.tipo}
+          altaMonto={plan.alta_monto}
+          onClose={() => setCanonFor(null)}
+          onDone={() => {
+            setFly({ name: canonFor.card.name, tipo: canonFor.tipo });
+            done();
+          }}
+        />
+      )}
+      {fly && <FlyChip name={fly.name} tipo={fly.tipo} onEnd={() => setFly(null)} />}
     </div>
   );
 }

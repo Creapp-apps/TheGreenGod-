@@ -28,7 +28,7 @@ export default async function SociosPage({
   const { estado, q } = await searchParams;
   const status: MemberStatus | undefined =
     estado === "activo" || estado === "inactivo" || estado === "en_alta" ? estado : undefined;
-  const members = await listMembers({ status, q });
+  const members = await listMembers({ status, q, tipo: "socio" });
   const cases = await getCaseStatusByContact(members.map((m) => m.contact_id));
   // Traslado de pacientes entre médicos: solo Presidencia y Administración.
   const transfer = canEdit ? await getTransferContext().catch(() => null) : null;

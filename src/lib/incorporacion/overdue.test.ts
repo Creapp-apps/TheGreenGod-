@@ -32,12 +32,11 @@ describe("countOverdue", () => {
     rows = [
       { step: "en_proceso", due_at: "2020-01-01T00:00:00Z" },
       { step: "en_revision_medica", due_at: "2999-01-01T00:00:00Z" },
-      { step: "reprocann_tramite", due_at: null },
       { step: "en_proceso", due_at: "2021-01-01T00:00:00Z" },
     ];
     expect(await countOverdue("T1")).toBe(2);
     expect(calls[0].filters).toContainEqual(["tenant", "T1"]);
-    expect(calls[0].filters).toContainEqual(["in", "step", ["en_proceso", "en_revision_medica", "reprocann_tramite"]]);
+    expect(calls[0].filters).toContainEqual(["in", "step", ["en_proceso", "en_revision_medica"]]);
   });
   test("si la consulta falla devuelve 0 (el menú no se rompe)", async () => {
     rows = undefined as never;

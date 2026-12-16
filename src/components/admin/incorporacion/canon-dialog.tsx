@@ -14,11 +14,14 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function CanonDialog({
   card,
   altaMonto,
+  tipo = "socio",
   onClose,
   onDone,
 }: {
   card: BoardCard;
   altaMonto: number | null;
+  /** A qué sección pasa la persona al darla de alta. */
+  tipo?: "socio" | "paciente";
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -48,7 +51,7 @@ export function CanonDialog({
   function submit(close: (after?: unknown) => void) {
     setError(null);
     start(async () => {
-      const r = await registrarCanonPagado(card.id, { account_id: account, amount, paid_on: paidOn, sinConfirmar });
+      const r = await registrarCanonPagado(card.id, { account_id: account, amount, paid_on: paidOn, sinConfirmar }, tipo);
       if (r.ok) return close(onDone);
       setError(r.error === "legajo_sin_confirmar" ? "El legajo todavía no está confirmado. Tildá «Continuar igual» si querés registrar el canon de todos modos." : (r.error ?? "No pudimos registrar el canon."));
     });
@@ -64,7 +67,7 @@ export function CanonDialog({
               <X className="size-4" />
             </button>
           </div>
-          <p className="text-sm text-neutral-600">Se registra el ingreso en Caja y {card.name} pasa a ser socia.</p>
+          <p className="text-sm text-neutral-600">Se registra el ingreso en Caja y {card.name} pasa a ser {tipo === "paciente" ? "paciente" : "socia"}.</p>
           {!confirmed && (
             <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
               <input type="checkbox" checked={sinConfirmar} onChange={(e) => setSinConfirmar(e.target.checked)} className="mt-0.5" />
@@ -97,7 +100,7 @@ export function CanonDialog({
             onClick={() => submit(close)}
             className="w-full rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
           >
-            {pending ? "Registrando…" : "Registrar canon y dar de alta"}
+            {pending ? "Registrando…" : tipo === "paciente" ? "Registrar canon y dar de alta como paciente" : "Registrar canon y dar de alta como socio"}
           </button>
         </div>
       )}

@@ -215,6 +215,8 @@ type RawRow = Omit<MemberRow, "display_name" | "phone" | "email"> & {
 export async function listMembers(filter?: {
   status?: MemberStatus;
   q?: string;
+  /** Socios o pacientes (migración 0094). Sin indicar: todos. */
+  tipo?: "socio" | "paciente";
 }): Promise<MemberRow[]> {
   // Médico: solo sus pacientes. Tesorería: lectura de todos.
   const profile = await requireAnyPermission("socios.todos", "socios.propios");
@@ -226,16 +228,26 @@ export async function listMembers(filter?: {
     ownContacts = [...(await patientContactIds(supabase, scope))];
     if (ownContacts.length === 0) return [];
   }
-  let query = supabase
-    .from("members")
-    .select(
-      "id,contact_id,first_name,last_name,dni,status,joined_at,next_due_date,fee_amount,fee_period,cultivation_active,contact:contacts(display_name,phone,email)",
-    )
-    .order("last_name", { ascending: true });
-  query = query.in("status", [...MEMBER_STATUSES_VISIBLE]);
-  if (filter?.status) query = query.eq("status", filter.status);
-  if (ownContacts) query = query.in("contact_id", ownContacts);
-  const { data } = await query;
+  const build = (conTipo: boolean) => {
+    let query = supabase
+      .from("members")
+      .select(
+        "id,contact_id,first_name,last_name,dni,status,joined_at,next_due_date,fee_amount,fee_period,cultivation_active,contact:contacts(display_name,phone,email)",
+      )
+      .order("last_name", { ascending: true });
+    query = query.in("status", [...MEMBER_STATUSES_VISIBLE]);
+    if (filter?.status) query = query.eq("status", filter.status);
+    if (ownContacts) query = query.in("contact_id", ownContacts);
+    if (conTipo && filter?.tipo) query = filter.tipo === "paciente" ? query.eq("member_type", "paciente") : query.neq("member_type", "paciente");
+    return query;
+  };
+  const first = await build(true);
+  let data = first.data;
+  // Sin la columna member_type (migración 0094 sin aplicar): todos son socios y no hay pacientes.
+  if (first.error && filter?.tipo) {
+    if (filter.tipo === "paciente") return [];
+    data = (await build(false)).data;
+  }
 
   const rows = ((data ?? []) as unknown as RawRow[]).map(
     ({ contact, ...m }): MemberRow => ({

@@ -95,7 +95,24 @@ export type CanonInput = { account_id: string; amount: string; paid_on: string; 
  * «Canon pagado»: ingreso en Caja (categoría de sistema «Alta de socio») y, recién si entró, el alta del socio.
  * Sin legajo confirmado pide el aval explícito (`sinConfirmar`). Si la persona ya es socia no registra otro ingreso.
  */
-export async function registrarCanonPagado(cardId: string, pago: CanonInput): Promise<{ ok: boolean; error?: string }> {
+export async function registrarCanonPagado(cardId: string, pago: CanonInput, tipo: "socio" | "paciente" = "socio"): Promise<{ ok: boolean; error?: string }> {
+  const res = await registrarCanon(cardId, pago);
+  // Tipo de miembro (migración 0094): socio o paciente. Sin la columna todavía, queda como socio y no falla el alta.
+  if (res.ok && tipo === "paciente") {
+    try {
+      const { tenantId } = await requirePermission("socios.editar");
+      const db = getTenantDb(tenantId);
+      const card = await loadCard(db, cardId);
+      if (card?.member_id) await db.from("members").update({ member_type: "paciente" } as never).eq("id", card.member_id);
+      revalidatePath("/admin/pacientes");
+    } catch {
+      console.error("[incorporacion] no se pudo marcar al miembro como paciente");
+    }
+  }
+  return res;
+}
+
+async function registrarCanon(cardId: string, pago: CanonInput): Promise<{ ok: boolean; error?: string }> {
   const { tenantId, id: userId } = await requirePermission("socios.editar");
   await requirePermission("finanzas");
   const db = getTenantDb(tenantId);

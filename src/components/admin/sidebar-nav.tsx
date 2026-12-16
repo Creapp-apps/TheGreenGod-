@@ -214,6 +214,7 @@ export function SidebarNav({ groups, rail = false, brandName, stamp }: { groups:
                     <Link
                       key={href}
                       href={href}
+                      data-nav-href={href}
                       onClick={() => setTarget({ href, from: pathname })}
                       style={d(0.3 + i * 0.07)}
                       aria-current={active ? "page" : undefined}
