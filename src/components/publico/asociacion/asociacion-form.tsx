@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, Check, HelpCircle } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { motion, type Variants } from "motion/react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import type { z } from "zod";
 import { previewDeclaracion, submitAsociacion, uploadConsentimiento } from "@/app/(public)/actions";
 import { asociacionWebDatosSchema as asociacionDatosSchema, missingConsentDoc } from "@/lib/publico/schemas";
@@ -385,25 +385,39 @@ export function AsociacionForm() {
             </p>
           )}
           <div className="flex justify-center">
-            <button type="submit" disabled={isSubmitting}
-              className="inline-flex min-h-11 items-center rounded-md max-md:w-full max-md:min-h-[51px] max-md:justify-center max-md:rounded-full max-md:px-8 max-md:text-base bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60">
-              {isSubmitting ? "Preparando documento…" : "Continuar a la firma"}
-            </button>
+            <motion.button type="submit" disabled={isSubmitting || Boolean(doc)}
+              whileHover={reduced || isSubmitting || doc ? undefined : { scale: 1.05 }}
+              whileTap={reduced || isSubmitting || doc ? undefined : { scale: 0.97 }}
+              transition={{ type: "spring", stiffness: 380, damping: 26 }}
+              className="inline-flex min-h-11 items-center rounded-md max-md:w-full max-md:min-h-[51px] max-md:justify-center max-md:rounded-full max-md:px-8 max-md:text-base bg-pub-lime px-6 text-base font-semibold text-pub-night transition-[filter,opacity] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:opacity-60">
+              {/* Se queda en «Preparando…» hasta que la pantalla siguiente tapa el formulario: si no, vuelve un instante a «Continuar» y parpadea. */}
+              {isSubmitting || doc ? "Preparando documento…" : "Continuar a la firma"}
+            </motion.button>
           </div>
         </Item>
       </motion.div>
+      <AnimatePresence>
       {doc && !docsDone && (
         <DocsStage
+          key="docs"
           initial={docRefs}
           cultivoOk={cultivoOk}
           onBack={() => setDoc(null)}
           onDone={() => setDocsDone(true)}
-          onUploaded={(kind, ref) => ref && setDocRefs((d) => ({ ...d, [kind]: ref }))}
-          onCultivo={() => setCultivoOk(true)}
+          onUploaded={(kind, ref) =>
+            setDocRefs((d) => {
+              const next = { ...d };
+              if (ref) next[kind] = ref;
+              else delete next[kind];
+              return next;
+            })
+          }
+          onCultivo={setCultivoOk}
         />
       )}
       {doc && docsDone && (
         <FirmaStage
+          key="firma"
           doc={doc}
           submitting={signing}
           error={signError}
@@ -411,6 +425,7 @@ export function AsociacionForm() {
           onConfirm={onSign}
         />
       )}
+      </AnimatePresence>
     </form>
   );
 }

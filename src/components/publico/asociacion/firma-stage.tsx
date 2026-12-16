@@ -89,7 +89,8 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm }: Props)
       className="fixed inset-0 z-[110] flex flex-col bg-pub-night/95 backdrop-blur-md"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.25 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
     >
       <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <button

@@ -15,6 +15,7 @@ import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 import { CULTIVO_KEY, cultivoConfirmedAt, docsFromDraft, draftKey, encodeDocRef, isCredencialKind, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
 import { saveDraftField } from "@/lib/asociacion/borrador";
+import { detectSides } from "@/lib/incorporacion/doc-sides";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_DAILY_CAP, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
 
@@ -78,6 +79,21 @@ export async function confirmCultivoByToken(token: string, code?: string): Promi
   return { ok: true };
 }
 
+/** La persona desmarca la confirmación del lugar de cultivo: se borra la constancia del borrador. */
+export async function unconfirmCultivoByToken(token: string, code?: string): Promise<{ ok: boolean }> {
+  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
+  const db = await requestTenantDb();
+  const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
+  if (!draft) return { ok: false };
+  try {
+    await saveDraftField(db, draft.conversationId, CULTIVO_KEY, "");
+  } catch (e) {
+    console.error("[asociacion] unconfirmCultivoByToken falló", e instanceof Error ? e.message : e);
+    return { ok: false };
+  }
+  return { ok: true };
+}
+
 /** Tope de documentos por ONG cada 24 h (corta un ataque distribuido que llenaría el almacenamiento). */
 const DOC_DAILY_CAP = PROOF_DAILY_CAP * 2;
 
@@ -85,7 +101,7 @@ const DOC_DAILY_CAP = PROOF_DAILY_CAP * 2;
  * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Sube un documento del trámite desde el enlace de firma.
  * El tipo sale de los bytes, el nombre lo genera el servidor y solo con un enlace vivo (y su código, si lo pide) se anota en el borrador.
  */
-export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string; tambien?: DocKind } | { ok: false; error: string }> {
   if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
@@ -111,6 +127,16 @@ export async function uploadDocByToken(token: string, kind: string, form: FormDa
     return { ok: false, error: "error_subir" };
   }
   await db.from("public_submissions").insert({ kind: "doc_firma", ip_hash: await clientIpHash(), identity_hash: null });
+  // Credencial de una sola hoja (frente y dorso juntos): el dorso queda cubierto por el mismo archivo y ya no se pide.
+  const verdict = kind === "credencial_frente" ? await detectSides(bytes, sniffed.mime, "credencial", "frente") : null;
+  if (verdict?.ambas) {
+    try {
+      await saveDraftField(db, draft.conversationId, draftKey("credencial_dorso"), encodeDocRef({ file: stored, name }));
+      return { ok: true, name, tambien: "credencial_dorso" };
+    } catch {
+      /* si no se pudo anotar, el dorso se sigue pidiendo */
+    }
+  }
   return { ok: true, name };
 }
 

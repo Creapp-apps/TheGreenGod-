@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("@/app/(public)/asociarme/firmar/[token]/actions", () => ({ uploadDocByToken: vi.fn(), confirmCultivoByToken: vi.fn() }));
+vi.mock("@/app/(public)/asociarme/firmar/[token]/actions", () => ({ uploadDocByToken: vi.fn(), confirmCultivoByToken: vi.fn(), unconfirmCultivoByToken: vi.fn() }));
 import { DocumentosStep } from "./documentos-step";
 
 const render = (initial: Record<string, { name: string }> = {}) => renderToStaticMarkup(<DocumentosStep token="t" initial={initial} onDone={() => {}} />);
@@ -39,5 +39,17 @@ describe("DocumentosStep", () => {
     const ok = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} cultivo={{ address: "Calle 1, Ciudad", confirmedAt: "2026-12-15T10:00:00Z" }} onDone={() => {}} />);
     expect(ok).toContain("1 de 6 documentos subidos");
     expect(ok).not.toContain("Primero actualizá tu REPROCANN (paso");
+  });
+
+  test("credencial con frente y dorso en el mismo archivo: el dorso no se pide y no cuenta", () => {
+    const html = renderToStaticMarkup(<DocumentosStep token="t" initial={{ credencial_frente: { name: "c.pdf" }, credencial_dorso: { name: "c.pdf" } }} initialBoth={["credencial_dorso"]} onDone={() => {}} />);
+    expect(html).not.toContain("Credencial REPROCANN · dorso");
+    expect(html).toContain("1 de 4 documentos subidos");
+    expect(html.match(/type="file"/g)).toHaveLength(4);
+  });
+
+  test("la confirmación del cultivo se puede destildar (no queda deshabilitada al confirmar)", () => {
+    const html = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} cultivo={{ address: "Calle 1, Ciudad", confirmedAt: "2026-12-15T10:00:00Z" }} onDone={() => {}} />);
+    expect(html).toMatch(/<input type="checkbox"(?![^>]*disabled)[^>]*checked=""/);
   });
 });

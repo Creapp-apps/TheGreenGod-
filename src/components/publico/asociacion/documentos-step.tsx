@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BadgeCheck, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, HeartHandshake, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
-import { confirmCultivoByToken, uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { confirmCultivoByToken, unconfirmCultivoByToken, uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import { DOC_SLOTS, isCredencialKind, type DocKind } from "@/lib/asociacion/documentos";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
 import { matchesAccept } from "@/components/ui/file-upload-card";
 import { cn } from "@/lib/utils";
 
-type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; preview?: string };
+type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; preview?: string; /** El archivo trae frente y dorso: el dorso no se pide. */ both?: boolean };
 const EMPTY: Slot = { status: "empty", progress: 0 };
 
 const ICONS: Record<DocKind, typeof IdCard> = {
@@ -28,6 +28,9 @@ const ERRORS: Record<string, string> = {
   archivo_grande: "El archivo pesa demasiado. Probá con otra foto.",
   cultivo_pendiente: "Primero actualizá el domicilio de cultivo en tu REPROCANN y confirmalo arriba.",
 };
+
+/** Cara que puede venir junto a esta en un mismo archivo. */
+const PAIRED: Partial<Record<DocKind, DocKind>> = { credencial_frente: "credencial_dorso" };
 
 const spring = { type: "spring", stiffness: 420, damping: 24 } as const;
 
@@ -88,6 +91,7 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
       layout={!reduce}
       initial={reduce ? false : { opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
+      exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, transition: { duration: 0.2 } }}
       transition={{ delay: reduce ? 0 : 0.06 * index, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       onDragOver={(e) => {
         e.preventDefault();
@@ -147,6 +151,7 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
               {locked ? "Primero actualizá tu REPROCANN (paso de arriba)." : slot.status === "error" ? slot.error : done ? (slot.name ?? "Listo") : busy ? (slot.message ?? "Subiendo…") : meta.hint}
             </motion.p>
           </AnimatePresence>
+          {done && slot.both && <p className="mt-0.5 text-xs text-pub-on-night-dim">Detectamos el frente y el dorso en este archivo: no hace falta subir el dorso.</p>}
         </div>
 
         {!busy && !locked && (
@@ -177,7 +182,7 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
 }
 
 /** Paso obligatorio antes de subir la credencial: poner la dirección de cultivo de la ONG en el REPROCANN. */
-function CultivoStep({ address, confirmed, busy, error, onConfirm }: { address: string; confirmed: boolean; busy: boolean; error: boolean; onConfirm: () => void }) {
+function CultivoStep({ address, confirmed, busy, error, onConfirm, onUnconfirm }: { address: string; confirmed: boolean; busy: boolean; error: boolean; onConfirm: () => void; onUnconfirm: () => void }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard?.writeText(address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {});
@@ -205,14 +210,13 @@ function CultivoStep({ address, confirmed, busy, error, onConfirm }: { address: 
         <li>Editá el lugar de cultivo y poné la dirección de arriba.</li>
         <li>Descargá la credencial actualizada: esa es la que tenés que subir.</li>
       </ol>
-      <label className={cn("mt-4 flex items-start gap-3 rounded-xl border p-3 text-sm", confirmed ? "border-pub-lime/60 text-pub-on-night" : "border-pub-line-dark text-pub-on-night")}>
-        <input
-          type="checkbox"
-          checked={confirmed}
-          disabled={busy || confirmed}
-          onChange={(e) => e.target.checked && onConfirm()}
-          className="mt-0.5 size-5 shrink-0 accent-[var(--color-pub-lime,#b6f23b)]"
-        />
+      <label className={cn("mt-4 flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-pub-lime", confirmed ? "border-pub-lime/60 text-pub-on-night" : "border-pub-line-dark text-pub-on-night", busy && "cursor-wait opacity-80")}>
+        <input type="checkbox" checked={confirmed} disabled={busy} onChange={(e) => (e.target.checked ? onConfirm() : onUnconfirm())} className="peer sr-only" />
+        <span aria-hidden className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border-2 transition-colors duration-200", confirmed ? "border-pub-lime bg-pub-lime text-pub-night" : "border-pub-on-night/40 bg-transparent")}>
+          <motion.span initial={false} animate={confirmed ? { scale: 1, opacity: 1 } : { scale: 0.4, opacity: 0 }} transition={{ type: "spring", stiffness: 520, damping: 26 }} className="grid place-items-center">
+            <Check className="size-3.5" strokeWidth={3.5} />
+          </motion.span>
+        </span>
         <span>Ya actualicé el domicilio de cultivo en mi REPROCANN con esa dirección.</span>
       </label>
       {error && <p role="alert" className="mt-2 text-sm text-red-300">No pudimos guardarlo. Probá de nuevo.</p>}
@@ -263,9 +267,9 @@ function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: 
  * Paso previo a la firma: la persona sube sus documentos (consentimiento, DNI y credencial REPROCANN, frente y dorso).
  * Los archivos se suben de a uno (el servidor anota cada uno en el borrador) y quedan guardados aunque cierre la página.
  */
-export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string } } | { ok: false; error: string };
+export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string }; /** El mismo archivo trae también la otra cara (frente y dorso juntos). */ tambien?: DocKind } | { ok: false; error: string };
 
-export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, kinds, upload, confirmCultivo: confirmCultivoFn, onUploaded }: {
+export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, kinds, upload, confirmCultivo: confirmCultivoFn, unconfirmCultivo: unconfirmCultivoFn, initialBoth, onUploaded }: {
   token?: string;
   code?: string;
   initial: Partial<Record<DocKind, { name: string }>>;
@@ -277,12 +281,23 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
   upload?: (kind: DocKind, form: FormData) => Promise<DocUploadResult>;
   /** Cómo se confirma el cambio de cultivo. Por defecto, en el borrador del enlace. */
   confirmCultivo?: () => Promise<{ ok: boolean }>;
+  /** Cómo se desmarca la confirmación. Por defecto, en el borrador del enlace. */
+  unconfirmCultivo?: () => Promise<{ ok: boolean }>;
+  /** Caras que ya vinieron en el mismo archivo que el frente (no se piden aparte). */
+  initialBoth?: DocKind[];
   /** Aviso al subir bien un archivo (el formulario web guarda la referencia hasta firmar). */
   onUploaded?: (kind: DocKind, doc: { file: string; name: string } | undefined) => void;
 }) {
-  const SLOTS = kinds ? DOC_SLOTS.filter((s) => kinds.includes(s.kind)) : DOC_SLOTS;
+  const ALL_SLOTS = kinds ? DOC_SLOTS.filter((s) => kinds.includes(s.kind)) : DOC_SLOTS;
   const reduce = useReducedMotion();
-  const [slots, setSlots] = useState<Record<DocKind, Slot>>(() => Object.fromEntries(SLOTS.map((s) => [s.kind, initial[s.kind] ? { status: "done", progress: 100, name: initial[s.kind]!.name } : EMPTY])) as Record<DocKind, Slot>);
+  const [slots, setSlots] = useState<Record<DocKind, Slot>>(() => Object.fromEntries(ALL_SLOTS.map((s) => [s.kind, initial[s.kind] ? { status: "done", progress: 100, name: initial[s.kind]!.name, both: initialBoth?.includes(s.kind) || undefined } : EMPTY])) as Record<DocKind, Slot>);
+  // Caras que ya vinieron en el mismo archivo que el frente: no se piden ni cuentan aparte.
+  const [covered, setCovered] = useState<DocKind[]>(initialBoth ?? []);
+  const SLOTS = ALL_SLOTS.filter((s) => !covered.includes(s.kind));
+  const coveredRef = useRef(covered);
+  useEffect(() => {
+    coveredRef.current = covered;
+  }, [covered]);
   const [notice, setNotice] = useState(false);
   // Paso previo obligatorio (si la ONG cargó su dirección de cultivo): hasta confirmarlo, las credenciales quedan bloqueadas.
   const cultivoAddress = cultivo?.address ?? null;
@@ -295,6 +310,20 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
     try {
       const r = await (confirmCultivoFn ? confirmCultivoFn() : confirmCultivoByToken(token, code));
       if (r.ok) setCultivoOk(true);
+      else setCultivoError(true);
+    } catch {
+      setCultivoError(true);
+    } finally {
+      setCultivoBusy(false);
+    }
+  };
+  // Se puede destildar: la confirmación es una declaración de la persona y tiene que poder retractarla.
+  const unconfirmCultivo = async () => {
+    setCultivoBusy(true);
+    setCultivoError(false);
+    try {
+      const r = await (unconfirmCultivoFn ? unconfirmCultivoFn() : unconfirmCultivoByToken(token, code));
+      if (r.ok) setCultivoOk(false);
       else setCultivoError(true);
     } catch {
       setCultivoError(true);
@@ -336,8 +365,20 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
           if (old) URL.revokeObjectURL(old);
           const preview = f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined;
           previews.current[kind] = preview;
-          patch(kind, { status: "done", progress: 100, name: r.name || f.name, preview, message: undefined });
+          patch(kind, { status: "done", progress: 100, name: r.name || f.name, preview, message: undefined, both: Boolean(r.tambien) });
           onUploaded?.(kind, r.doc);
+          const other = PAIRED[kind];
+          if (r.tambien) {
+            // Frente y dorso en el mismo archivo: el dorso queda cubierto y deja de pedirse.
+            patch(r.tambien, { status: "done", progress: 100, name: r.name || f.name, preview: undefined, message: undefined, error: undefined });
+            setCovered((c) => (c.includes(r.tambien!) ? c : [...c, r.tambien!]));
+            onUploaded?.(r.tambien, r.doc);
+          } else if (other && coveredRef.current.includes(other)) {
+            // Reemplazó el archivo por uno de una sola cara: el dorso vuelve a pedirse.
+            patch(other, { ...EMPTY });
+            onUploaded?.(other, undefined);
+            setCovered((c) => c.filter((k) => k !== other));
+          }
         } else patch(kind, { status: "error", error: ERRORS[r.error] ?? "No pudimos subir el documento. Probá de nuevo." });
       } catch {
         patch(kind, { status: "error", error: "No pudimos subir el documento. Probá de nuevo." });
@@ -373,14 +414,16 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
 
       {cultivoAddress && (
         <div className="mt-6">
-          <CultivoStep address={cultivoAddress} confirmed={cultivoOk} busy={cultivoBusy} error={cultivoError} onConfirm={confirmCultivo} />
+          <CultivoStep address={cultivoAddress} confirmed={cultivoOk} busy={cultivoBusy} error={cultivoError} onConfirm={confirmCultivo} onUnconfirm={unconfirmCultivo} />
         </div>
       )}
 
       <ul className="mt-4 grid gap-3">
-        {SLOTS.map((s, i) => (
-          <SlotCard key={s.kind} index={i} kind={s.kind} slot={slots[s.kind]} locked={gated && isCredencialKind(s.kind) && slots[s.kind].status !== "done"} onPick={(f) => pick(s.kind, f)} />
-        ))}
+        <AnimatePresence initial={false}>
+          {SLOTS.map((s, i) => (
+            <SlotCard key={s.kind} index={i} kind={s.kind} slot={slots[s.kind]} locked={gated && isCredencialKind(s.kind) && slots[s.kind].status !== "done"} onPick={(f) => pick(s.kind, f)} />
+          ))}
+        </AnimatePresence>
       </ul>
 
       <p className="mt-4 flex items-center gap-2 text-xs text-pub-on-night-dim">
@@ -393,9 +436,10 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
           type="button"
           onClick={onDone}
           disabled={doneCount < total || anyBusy}
-          animate={doneCount === total && !reduce ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-          transition={{ duration: 0.5 }}
-          className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-8 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+          whileHover={reduce || doneCount < total || anyBusy ? undefined : { scale: 1.05 }}
+          whileTap={reduce || doneCount < total || anyBusy ? undefined : { scale: 0.97 }}
+          transition={{ type: "spring", stiffness: 380, damping: 26 }}
+          className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-8 text-base font-semibold text-pub-night transition-[filter,opacity] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
         >
           Continuar a la firma
         </motion.button>

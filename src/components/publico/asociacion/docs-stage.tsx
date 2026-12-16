@@ -24,7 +24,7 @@ export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCu
   onBack: () => void;
   onDone: () => void;
   onUploaded: (kind: DocKind, doc: { file: string; name: string } | undefined) => void;
-  onCultivo: () => void;
+  onCultivo: (on: boolean) => void;
 }) {
   const isClient = useIsClient();
   // undefined = todavía cargando; null = la ONG no cargó su dirección de cultivo (no se exige).
@@ -46,7 +46,7 @@ export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCu
   if (!isClient) return null;
 
   return createPortal(
-    <motion.div role="dialog" aria-modal="true" aria-label="Documentos" className="fixed inset-0 z-[110] flex flex-col bg-pub-night/95 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+    <motion.div role="dialog" aria-modal="true" aria-label="Documentos" className="fixed inset-0 z-[110] flex flex-col bg-pub-night/95 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}>
       <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <button type="button" onClick={onBack} className="inline-flex items-center gap-2 rounded-full border border-pub-line-dark px-4 py-2 text-sm font-medium text-pub-on-night transition hover:border-pub-lime focus-visible:outline-2">
           <ArrowLeft className="size-4" aria-hidden="true" />
@@ -64,8 +64,13 @@ export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCu
               kinds={WEB_DOC_KINDS}
               cultivo={address ? { address, confirmedAt: cultivoOk ? "ok" : null } : null}
               upload={(kind, fd) => uploadDocumentoWeb(kind, fd)}
+              initialBoth={initial.credencial_frente && initial.credencial_dorso && initial.credencial_frente.file === initial.credencial_dorso.file ? ["credencial_dorso"] : undefined}
               confirmCultivo={async () => {
-                onCultivo();
+                onCultivo(true);
+                return { ok: true };
+              }}
+              unconfirmCultivo={async () => {
+                onCultivo(false);
                 return { ok: true };
               }}
               onUploaded={onUploaded}

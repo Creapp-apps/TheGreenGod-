@@ -22,6 +22,7 @@ import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submi
 import { after } from "next/server";
 import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
 import { DOC_KINDS, isDocKind, type DocKind, type DocRef } from "@/lib/asociacion/documentos";
+import { detectSides } from "@/lib/incorporacion/doc-sides";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
 import { bookAppointmentCore, listBookableDoctors, listSlotsInRange, saveLinkCode } from "@/lib/turnos/public-booking";
@@ -263,7 +264,7 @@ export async function getCultivoWeb(): Promise<{ address: string | null }> {
  * FormData: file. Sube un documento de la persona (DNI o credencial, frente o dorso) desde el formulario web, antes de firmar.
  * Mismas defensas que el consentimiento: tipo por bytes, nombre del servidor, topes por IP y por ONG.
  */
-export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string } } | { ok: false; error: string }> {
+export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string }; tambien?: DocKind } | { ok: false; error: string }> {
   if (!isDocKind(kind) || kind === "consentimiento") return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
@@ -287,7 +288,9 @@ export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<
     console.error("[asociacion] uploadDocumentoWeb falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error_subir" };
   }
-  return { ok: true, name, doc: { file: stored, name } };
+  // Credenciales de una sola hoja (frente y dorso juntos): si la IA ve las dos caras, el dorso ya no se pide. Ante la duda, se pide.
+  const verdict = kind === "credencial_frente" ? await detectSides(bytes, sniffed.mime, "credencial", "frente") : null;
+  return { ok: true, name, doc: { file: stored, name }, ...(verdict?.ambas ? { tambien: "credencial_dorso" as const } : {}) };
 }
 
 const isUuidStr = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
