@@ -20,7 +20,7 @@ type Stage = "bienvenida" | "catalogo" | "detalle" | "agregado" | "resumen" | "c
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold transition active:scale-[.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
 const ghost = `${btn} border border-pub-line-dark text-pub-on-night hover:border-pub-lime`;
-const QUICK = [10, 20, 30, 50];
+const QUICK = [10, 20, 30, 40];
 const DEFAULT_QTY = 20;
 const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
 

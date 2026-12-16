@@ -1,7 +1,7 @@
 // Pedido de dispensa del paciente: carrito, precios y estados. Lógica pura: el servidor recalcula TODO desde el catálogo.
 
 export const MIN_QTY = 0.5;
-export const MAX_QTY_PER_LINE = 100;
+export const MAX_QTY_PER_LINE = 40;
 export const MAX_LINES = 20;
 /** Dispensa mínima por pedido, en pesos. */
 export const MIN_ORDER_TOTAL = 200000;
