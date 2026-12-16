@@ -115,10 +115,9 @@ export const asociacionWebDatosSchema = asociacionDatosSchema.extend({
   medico_tratante: z.string().trim().max(120).default(""),
   medico_matricula: z.string().trim().max(40).default(""),
   diagnostico: z.string().trim().max(600).default(""),
-  consentimiento_doc: consentDoc,
 });
 
-/** Sin el consentimiento informado adjunto no se puede continuar. */
+/** El consentimiento informado se sube en el paso de documentos (puede enviarse después): ya no es obligatorio en los datos. */
 export function missingConsentDoc(v: { consentimiento_doc?: unknown }): boolean {
   return !v.consentimiento_doc;
 }

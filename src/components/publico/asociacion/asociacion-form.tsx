@@ -7,12 +7,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import type { z } from "zod";
-import { previewDeclaracion, submitAsociacion, uploadConsentimiento } from "@/app/(public)/actions";
-import { asociacionWebDatosSchema as asociacionDatosSchema, missingConsentDoc } from "@/lib/publico/schemas";
-import { FileUploadCard, matchesAccept } from "@/components/ui/file-upload-card";
-import { useUploadItems } from "@/components/ui/use-upload-items";
-import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
-import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
+import { previewDeclaracion, submitAsociacion } from "@/app/(public)/actions";
+import { asociacionWebDatosSchema as asociacionDatosSchema } from "@/lib/publico/schemas";
 import { PhoneField } from "@/components/publico/phone-field";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
@@ -89,10 +85,6 @@ export function AsociacionForm() {
   const [docsDone, setDocsDone] = useState(false);
   const [docRefs, setDocRefs] = useState<Partial<Record<DocKind, { file: string; name: string }>>>({});
   const [cultivoOk, setCultivoOk] = useState(false);
-  // Consentimiento informado firmado (obligatorio): de ahí salen el médico, la matrícula y el diagnóstico.
-  const up = useUploadItems();
-  const [consent, setConsent] = useState<{ file: string; name: string } | null>(null);
-  const [consentError, setConsentError] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
@@ -117,57 +109,14 @@ export function AsociacionForm() {
     }
   }, [setValue]);
 
-  async function pickConsent(f: File | undefined) {
-    setConsentError(null);
-    up.clear();
-    setConsent(null);
-    setValue("consentimiento_doc", undefined as never);
-    if (!f) return;
-    if (!matchesAccept(f, PROOF_ACCEPT)) return void up.add(f, { status: "error", errorMessage: "Subí un PDF o una imagen (JPG, PNG, WebP)." });
-    if (f.size > PROOF_PICK_MAX_BYTES) return void up.add(f, { status: "error", errorMessage: "El archivo pesa demasiado. Elegí uno de menos de 30 MB." });
-    const id = up.add(f, { progress: 10 });
-    let toSend = f;
-    if (f.size > PROOF_MAX_BYTES) {
-      up.patch(id, { progress: 20, message: "Comprimiendo para que entre en el límite…" });
-      try {
-        toSend = (await compressForUpload(f, PROOF_MAX_BYTES, undefined, (x) => up.patch(id, { progress: 20 + Math.round(x * 30) }))).file;
-      } catch (e) {
-        return up.patch(id, { status: "error", errorMessage: e instanceof UploadCompressError ? e.message : "No se pudo comprimir el archivo." });
-      }
-    }
-    up.patch(id, { progress: 60, message: "Subiendo…" });
-    const fd = new FormData();
-    fd.set("file", toSend);
-    try {
-      const r = await uploadConsentimiento(fd);
-      if (r.ok) {
-        up.patch(id, { status: "completed", progress: 100, message: undefined });
-        setConsent(r.doc);
-        // El validador exige el documento: sin esto el envío falla en silencio (no hay campo visible donde mostrar el error).
-        setValue("consentimiento_doc", r.doc);
-      } else {
-        up.patch(id, { status: "error", errorMessage: r.error === "demasiados_intentos" ? "Hiciste demasiados intentos. Esperá un rato y probá de nuevo." : r.error === "tipo_no_permitido" ? "Ese archivo no es válido. Subí un PDF o una imagen." : "No pudimos subir el documento. Probá de nuevo." });
-      }
-    } catch {
-      up.patch(id, { status: "error", errorMessage: "No pudimos subir el documento. Probá de nuevo." });
-    }
-  }
-
   // Paso 1 -> 2: arma la declaración jurada con los datos cargados y abre la hoja para firmar.
   async function onContinue(values: FormOut) {
     setServerError(null);
     setSignError(null);
-    if (up.items.some((i) => i.status === "uploading")) return setConsentError("Esperá a que termine de subir el documento.");
-    if (missingConsentDoc({ consentimiento_doc: consent }) || !consent) {
-      setConsentError("Subí tu consentimiento informado firmado para continuar: es la documentación que necesitamos para tu alta.");
-      return;
-    }
-    setConsentError(null);
-    const withDoc = { ...values, consentimiento_doc: consent };
     try {
-      const res = await previewDeclaracion(withDoc);
+      const res = await previewDeclaracion(values);
       if (res.ok) {
-        setDatos(withDoc);
+        setDatos(values);
         setDocsDone(false);
         setDoc(res.doc);
       } else {
@@ -184,7 +133,8 @@ export function AsociacionForm() {
     setSigning(true);
     setSignError(null);
     try {
-      const res = await submitAsociacion({ ...datos, firma, documentos: docRefs, cultivo_ok: cultivoOk });
+      const { consentimiento, ...otros } = docRefs;
+      const res = await submitAsociacion({ ...datos, firma, documentos: otros, consentimiento_doc: consentimiento ?? null, cultivo_ok: cultivoOk });
       if (res.ok) setDone(true);
       else setSignError(leadErrorMessage(res.error));
     } catch {
@@ -327,33 +277,6 @@ export function AsociacionForm() {
                   aria-invalid={errors.provincia ? true : undefined} {...register("provincia")} />
                 {errors.provincia && <p className={errCls}>{errors.provincia.message}</p>}
               </div>
-            </div>
-          </fieldset>
-        </Item>
-
-        <Item>
-          <fieldset className="min-w-0 rounded-md border border-pub-line-dark p-4">
-            <legend className="px-1 max-md:mx-auto text-sm font-semibold text-pub-lime">Tu tratamiento</legend>
-            <div className="min-w-0 space-y-4">
-              <p className="max-md:text-center text-sm leading-relaxed text-pub-on-night-dim">
-                Subí tu <strong className="text-pub-on-night">Consentimiento Informado</strong>: el documento firmado por tu médico tratante, que ya tenés si tenés REPROCANN.
-                Es obligatorio: de ahí tomamos tu médico, su matrícula y tu diagnóstico.
-              </p>
-              <FileUploadCard
-                compact
-                tone="dark"
-                ariaLabel="Adjuntar el consentimiento informado"
-                dropLabel="Elegí tu consentimiento informado o arrastralo acá."
-                hint="PDF, JPG, PNG o WebP. Si pesa mucho, se comprime solo."
-                accept={PROOF_ACCEPT}
-                files={up.items}
-                onFilesChange={(fs) => void pickConsent(fs[0])}
-                onFileRemove={() => {
-                  up.clear();
-                  setConsent(null);
-                }}
-              />
-              {consentError && <p role="alert" className={errCls}>{consentError}</p>}
             </div>
           </fieldset>
         </Item>

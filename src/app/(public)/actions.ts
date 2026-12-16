@@ -4,7 +4,7 @@ import { requestTenantDb } from "@/lib/tenant/request-db";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimit } from "@/lib/publico/rate-limit";
-import { asociacionWebDatosSchema, asociacionWebSchema, missingConsentDoc, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
+import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
 import { BOT_FAQ_KEY, parseBotFaq } from "@/lib/bot/faq-config";
@@ -21,7 +21,7 @@ import { resolveContactId } from "@/lib/socios/contacts";
 import { createAsociacionLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 import { after } from "next/server";
 import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
-import { DOC_KINDS, isDocKind, type DocKind, type DocRef } from "@/lib/asociacion/documentos";
+import { DOC_KINDS, docDir, isDocKind, type DocKind, type DocRef } from "@/lib/asociacion/documentos";
 import { detectSides } from "@/lib/incorporacion/doc-sides";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import type { Slot } from "@/lib/turnos/slots";
@@ -115,7 +115,7 @@ export async function previewDeclaracion(
   input: unknown,
 ): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: string }> {
   const parsed = asociacionWebDatosSchema.safeParse(input);
-  if (!parsed.success || missingConsentDoc(parsed.data)) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(await requestTenantDb()), new Date());
   if (!built.ok) {
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
@@ -144,7 +144,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = asociacionWebSchema.safeParse(input);
-  if (!parsed.success || missingConsentDoc(parsed.data)) return { ok: false, error: "datos_invalidos" };
+  if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
 
   const ident = (v.telefono || v.email || "").toLowerCase();
@@ -265,7 +265,7 @@ export async function getCultivoWeb(): Promise<{ address: string | null }> {
  * Mismas defensas que el consentimiento: tipo por bytes, nombre del servidor, topes por IP y por ONG.
  */
 export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string }; tambien?: DocKind } | { ok: false; error: string }> {
-  if (!isDocKind(kind) || kind === "consentimiento") return { ok: false, error: "tipo_invalido" };
+  if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
   if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
@@ -283,7 +283,7 @@ export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<
   const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
   const name = cleanProofName(file instanceof File ? file.name : "");
   try {
-    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `documentos/${stored}`, new Blob([bytes as BlobPart], { type: sniffed.mime }), { contentType: sniffed.mime, upsert: false });
+    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `${docDir(kind)}/${stored}`, new Blob([bytes as BlobPart], { type: sniffed.mime }), { contentType: sniffed.mime, upsert: false });
   } catch (e) {
     console.error("[asociacion] uploadDocumentoWeb falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error_subir" };

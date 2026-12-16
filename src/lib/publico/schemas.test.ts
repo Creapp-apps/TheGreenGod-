@@ -47,9 +47,9 @@ describe("médico y matrícula", () => {
     expect(res.success).toBe(true);
     expect(res.success && res.data.medico_tratante).toBe("");
   });
-  it("el consentimiento informado es obligatorio en el formulario web", () => {
+  it("el consentimiento informado ya no es obligatorio en los datos: se sube (o se envía después) en el paso de documentos", () => {
     const web = { ...base, telefono: "+5491122334455" };
-    expect(asociacionWebDatosSchema.safeParse(web).success).toBe(false);
+    expect(asociacionWebDatosSchema.safeParse(web).success).toBe(true);
     expect(missingConsentDoc({})).toBe(true);
     expect(missingConsentDoc({ consentimiento_doc: { file: "x", name: "y" } })).toBe(false);
   });

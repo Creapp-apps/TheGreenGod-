@@ -11,11 +11,11 @@ import type { DocKind } from "@/lib/asociacion/documentos";
 const noopSubscribe = () => () => {};
 const useIsClient = () => useSyncExternalStore(noopSubscribe, () => true, () => false);
 
-/** Documentos que se piden en el formulario web (el consentimiento ya se sube arriba, en los datos). */
-export const WEB_DOC_KINDS: DocKind[] = ["dni_frente", "dni_dorso", "credencial_frente", "credencial_dorso"];
+/** Documentos que se piden en el formulario web: todos se suben acá, en un solo lugar. */
+export const WEB_DOC_KINDS: DocKind[] = ["consentimiento", "dni_frente", "dni_dorso", "credencial_frente", "credencial_dorso"];
 
 /**
- * Paso entre los datos y la firma del formulario web: DNI y credencial REPROCANN (frente y dorso), con la misma pantalla del enlace de firma.
+ * Paso entre los datos y la firma del formulario web: consentimiento informado, DNI y credencial REPROCANN (frente y dorso), con la misma pantalla del enlace de firma.
  * Los archivos se suben al instante; las referencias quedan en el navegador hasta firmar y recién ahí se enlazan a la solicitud.
  */
 export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCultivo }: {
