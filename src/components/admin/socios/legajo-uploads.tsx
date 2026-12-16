@@ -31,6 +31,9 @@ const ERRORS: Record<string, string> = {
 };
 const LABELS: Record<string, string> = { tramite: "N° de trámite", modalidad: "modalidad", emision: "emisión", vencimiento: "vencimiento", plantas_cantidad: "plantas" };
 
+/** Documento que viene de la solicitud (todavía no es del socio): su `path` es el enlace para verlo. */
+const isLeadFile = (f: MemberFile) => f.id.startsWith("lead:");
+
 type Common = { memberId?: string; files: MemberFile[]; queued: QueuedDocs; onQueue: (kind: LegajoDocKind, file: File | null) => void };
 
 /** Guarda el archivo: en cola si el socio todavía no existe, o directo a su ficha si ya existe y ese documento falta. */
@@ -121,7 +124,20 @@ function MultiDocUpload({
       ) : (
         <FileUploadCard compact multiple maxFiles={2} ariaLabel={ariaLabel} dropLabel={dropLabel} hint={hint} accept={ACCEPT} disabled={busy} files={up.items} onFilesChange={pick} onFileRemove={up.remove} />
       )}
-      {hasSaved && !hasQueued ? <p className="text-xs text-neutral-500">Ya está en los documentos de este socio. Subir otro solo vuelve a leer los datos.</p> : null}
+      {hasSaved && !hasQueued ? (
+        <>
+          <ul className="space-y-1.5">
+            {c.files.filter((f) => kinds.includes(f.kind as LegajoDocKind)).map((f) => (
+              <li key={f.id} className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
+                <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                <PreviewButton onClick={() => preview.open([{ name: f.name, mime: f.mime, load: async () => { if (isLeadFile(f)) return f.path; const r = await getMemberFileUrl(c.memberId ?? "", f.id); return r.ok ? r.url ?? null : null; } }])} />
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-neutral-500">{c.files.some(isLeadFile) ? "Ya está cargado en la solicitud y pasa al legajo al guardarlo. Subir otro solo vuelve a leer los datos." : "Ya está en los documentos de este socio. Subir otro solo vuelve a leer los datos."}</p>
+        </>
+      ) : null}
       {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> {doneText} Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p> : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       {preview.node}
@@ -271,7 +287,7 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
               preview.open([
                 queued
                   ? { name: queued.name, mime: queued.type, file: queued }
-                  : { name: saved!.name, mime: saved!.mime, load: async () => { const r = await getMemberFileUrl(c.memberId ?? "", saved!.id); return r.ok ? r.url ?? null : null; } },
+                  : { name: saved!.name, mime: saved!.mime, load: async () => { if (isLeadFile(saved!)) return saved!.path; const r = await getMemberFileUrl(c.memberId ?? "", saved!.id); return r.ok ? r.url ?? null : null; } },
               ])
             }
           />
