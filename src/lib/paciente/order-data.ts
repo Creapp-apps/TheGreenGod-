@@ -27,6 +27,10 @@ export async function loadOrderPdf(tenantId: string, orderId: string, memberId?:
     getClubTz(db),
   ]);
   const m = member as { first_name: string; last_name: string; dni: string } | null;
+  // Plan contratado (migración 0096): sin las columnas, el pedido se muestra como siempre.
+  const { data: pl } = await db.from("patient_orders").select("plan_name,plan_gramos").eq("id", orderId).maybeSingle();
+  const planRow = pl as { plan_name: string | null; plan_gramos: number | null } | null;
+  const plan = planRow?.plan_name ? { nombre: planRow.plan_name, gramos: Number(planRow.plan_gramos ?? 0) } : null;
   if (!m) return null;
   const logo = await fetchLogoBytes(brand.logoMarkUrl, tenantId).catch(() => null);
   const lines = ((items ?? []) as OrderItemRow[]).map((l) => ({ name: l.strain_name, quantity: Number(l.quantity), unitPrice: Number(l.unit_price), subtotal: Math.round(Number(l.unit_price) * Number(l.quantity) * 100) / 100 }));
@@ -37,6 +41,7 @@ export async function loadOrderPdf(tenantId: string, orderId: string, memberId?:
     patient: { name: `${m.first_name} ${m.last_name}`.trim(), dni: m.dni },
     lines,
     total: Number(order.total),
+    plan,
     org: parseOrg((settings as { value?: unknown } | null)?.value),
     brand,
     logo,

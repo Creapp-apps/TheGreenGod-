@@ -93,12 +93,13 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                         {o.items.map((i) => (
                           <tr key={i.name} className="border-b border-neutral-200 last:border-0">
                             <td className="py-2 font-medium">{i.name}</td>
-                            <td className="py-2 text-neutral-600">{formatGrams(i.quantity)} × {formatMoney(i.unitPrice)}</td>
-                            <td className="py-2 text-right font-semibold">{formatMoney(i.quantity * i.unitPrice)}</td>
+                            <td className="py-2 text-neutral-600">{o.plan ? formatGrams(i.quantity) : `${formatGrams(i.quantity)} × ${formatMoney(i.unitPrice)}`}</td>
+                            <td className="py-2 text-right font-semibold">{o.plan ? "" : formatMoney(i.quantity * i.unitPrice)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                    {o.plan && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900"><b>Plan {o.plan.nombre}</b> · {formatGrams(o.plan.gramos)} al mes · cuota {formatMoney(o.total)}</p>}
                     <p className={`rounded-md px-3 py-2 text-sm ${o.delivery === "envio" ? "bg-sky-50 text-sky-900" : "bg-neutral-100 text-neutral-700"}`}>
                       {o.delivery === "envio" ? <><b>Envío a domicilio</b> (pago por adelantado){o.deliveryAddress ? `: ${o.deliveryAddress}` : ""}</> : <><b>Retiro en la sede.</b> Coordinar el retiro con el paciente.</>}
                     </p>

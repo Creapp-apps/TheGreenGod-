@@ -14,6 +14,8 @@ export type OrderPdfInput = {
   patient: { name: string; dni: string };
   lines: { name: string; quantity: number; unitPrice: number; subtotal: number }[];
   total: number;
+  /** Pedido por plan: no se muestra precio por gramo; el total es la cuota del plan. */
+  plan?: { nombre: string; gramos: number } | null;
   org: OrgSettings;
   brand: Branding;
   logo: Uint8Array | null;
@@ -89,15 +91,19 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   page.drawRectangle({ x: MX, y: y - 6, width: W - MX * 2, height: 22, color: MIST, borderColor: LINE, borderWidth: 0.6 });
   page.drawText("GENÉTICA", { x: MX + 8, y: y + 1, size: 7, font: bold, color: GREEN });
   page.drawText("CANTIDAD", { x: cols.q, y: y + 1, size: 7, font: bold, color: GREEN });
-  page.drawText("PRECIO POR G", { x: cols.u, y: y + 1, size: 7, font: bold, color: GREEN });
-  page.drawText("SUBTOTAL", { x: cols.s - bold.widthOfTextAtSize("SUBTOTAL", 7) - 8, y: y + 1, size: 7, font: bold, color: GREEN });
+  if (!i.plan) {
+    page.drawText("PRECIO POR G", { x: cols.u, y: y + 1, size: 7, font: bold, color: GREEN });
+    page.drawText("SUBTOTAL", { x: cols.s - bold.widthOfTextAtSize("SUBTOTAL", 7) - 8, y: y + 1, size: 7, font: bold, color: GREEN });
+  }
   y -= 26;
   for (const l of i.lines.slice(0, 18)) {
     page.drawText(fit(t(l.name), bold, 11, cols.q - MX - 20), { x: MX + 8, y, size: 11, font: bold, color: INK });
     page.drawText(t(formatGrams(l.quantity)), { x: cols.q, y, size: 11, font, color: INK });
-    page.drawText(t(formatMoney(l.unitPrice)), { x: cols.u, y, size: 11, font, color: INK });
-    const sub = t(formatMoney(l.subtotal));
-    page.drawText(sub, { x: cols.s - font.widthOfTextAtSize(sub, 11) - 8, y, size: 11, font: bold, color: INK });
+    if (!i.plan) {
+      page.drawText(t(formatMoney(l.unitPrice)), { x: cols.u, y, size: 11, font, color: INK });
+      const sub = t(formatMoney(l.subtotal));
+      page.drawText(sub, { x: cols.s - font.widthOfTextAtSize(sub, 11) - 8, y, size: 11, font: bold, color: INK });
+    }
     page.drawLine({ start: { x: MX, y: y - 8 }, end: { x: W - MX, y: y - 8 }, thickness: 0.4, color: LINE });
     y -= 26;
   }
@@ -105,7 +111,7 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   const total = t(formatMoney(i.total));
   page.drawRectangle({ x: W - MX - 230, y: y - 18, width: 230, height: 42, color: MIST, borderColor: LINE, borderWidth: 0.6 });
   page.drawRectangle({ x: W - MX - 230, y: y - 18, width: 4, height: 42, color: LIME });
-  page.drawText("TOTAL A PAGAR", { x: W - MX - 214, y: y + 8, size: 7, font: bold, color: GREEN });
+  page.drawText(i.plan ? t(`CUOTA DEL PLAN ${i.plan.nombre}`.toUpperCase()) : "TOTAL A PAGAR", { x: W - MX - 214, y: y + 8, size: 7, font: bold, color: GREEN });
   page.drawText(total, { x: W - MX - 12 - serif.widthOfTextAtSize(total, 20), y: y - 10, size: 20, font: serif, color: GREEN });
   y -= 56;
 
