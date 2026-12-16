@@ -217,9 +217,6 @@ const TAB_LABEL: Record<InboxTab, string> = {
 // Resorte crítico-amortiguado: se asienta en ~250 ms sin rebote.
 const PILL_SPRING: Transition = { type: "spring", stiffness: 520, damping: 40, mass: 0.8 };
 const PRESS = { scale: 0.95 };
-const TAB_BASE =
-  "relative rounded-md px-2 py-1.5 text-xs transition-colors duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600";
-
 /** Demora de cascada como variable CSS (--i × paso, ver .tgg-cascade / .tgg-bubble-in). */
 const staggerStyle = (i: number) => ({ "--i": i }) as CSSProperties;
 
@@ -362,6 +359,8 @@ export function Inbox({
     return n;
   }, [items, hiddenIds, tab, semaforos]);
   const starredCount = items.filter((i) => i.kind === "conversation" && i.starred_at).length;
+  const unreadCount = items.filter((i) => i.kind === "conversation" && !hiddenIds.has(i.id) && i.unread > 0).length;
+  const tabCount = (t: InboxTab) => items.filter((i) => !hiddenIds.has(i.id) && matchesTab(i, t)).length;
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
   const capped = webTotal > loadedWeb;
 
@@ -413,9 +412,27 @@ export function Inbox({
         </header>
 
         <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200 max-md:rounded-none max-md:border-0">
+          {/* Escritorio: categorías en una columna lateral, como la barra de WhatsApp. En celular quedan los chips de arriba. */}
+          <nav aria-label="Categorías de la bandeja" className="hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-2 md:flex">
+            <RailGroup label="Chats">
+              {TABS.map((t) => (
+                <RailItem key={t} active={mobileActive === t} onClick={() => pickMobileFilter(t)} icon={RAIL_ICON[t]} label={t === "web" ? "Formularios web" : TAB_LABEL[t]} count={tabCount(t)} alert={t === "web" && webPending > 0 ? webPending : 0} />
+              ))}
+            </RailGroup>
+            <RailGroup label="Filtros">
+              <RailItem active={mobileActive === "unread"} onClick={() => pickMobileFilter("unread")} icon={<MessageCircle className="size-4" />} label="Sin leer" count={unreadCount} alert={unreadCount} />
+              <RailItem active={mobileActive === "pending"} onClick={() => pickMobileFilter("pending")} icon={<UserPlus className="size-4" />} label="Pendientes" count={pending} alert={pending} />
+              <RailItem active={mobileActive === "starred"} onClick={() => pickMobileFilter("starred")} icon={<Star className="size-4" />} label="Destacados" count={starredCount} />
+            </RailGroup>
+            <RailGroup label="Estado">
+              {SEMAFORO_COLORS.map((c) => (
+                <RailItem key={c} active={sem === c} onClick={() => pickMobileFilter(c)} icon={<span className={cn("size-2.5 rounded-full", SEMAFORO_DOT[c])} aria-hidden="true" />} label={SEMAFORO_LABEL[c]} count={semCounts[c]} />
+              ))}
+            </RailGroup>
+          </nav>
           <aside
             className={cn(
-              "flex w-full flex-col border-r border-neutral-200 md:w-80 lg:w-96",
+              "flex w-full flex-col border-r border-neutral-200 md:w-80",
               selectedConv && "hidden md:flex",
             )}
           >
@@ -457,102 +474,7 @@ export function Inbox({
               </div>
             </LayoutGroup>
 
-            <LayoutGroup id="inbox-tabs">
-              <div
-                role="group"
-                aria-label="Canal"
-                className="flex flex-wrap gap-1 border-b border-neutral-200 p-2 max-md:hidden"
-              >
-                {TABS.map((f) => {
-                  const active = mobileActive === f;
-                  return (
-                    <motion.button
-                      key={f}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => pickMobileFilter(f)}
-                      whileTap={PRESS}
-                      className={cn(
-                        TAB_BASE,
-                        active ? "text-white" : "text-neutral-600 hover:bg-neutral-100",
-                      )}
-                    >
-                      {active ? (
-                        <motion.span
-                          layoutId="inbox-tab-pill"
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-md bg-neutral-900 shadow-sm"
-                          transition={PILL_SPRING}
-                        />
-                      ) : null}
-                      <span className="relative">
-                        {TAB_LABEL[f]}
-                        {f === "web" && webPending > 0 ? ` (${webPending})` : ""}
-                      </span>
-                    </motion.button>
-                  );
-                })}
-                <ToggleChip
-                  pressed={mobileActive === "pending"}
-                  onToggle={() => pickMobileFilter("pending")}
-                  pillClass="bg-amber-600"
-                  className={cn(
-                    "ml-auto",
-                    mobileActive === "pending"
-                      ? "text-white"
-                      : pending > 0
-                        ? "bg-amber-100 text-amber-900 hover:bg-amber-200/70"
-                        : "text-neutral-600 hover:bg-neutral-100",
-                  )}
-                >
-                  Pendientes{pending > 0 ? ` (${pending})` : ""}
-                </ToggleChip>
-                <ToggleChip
-                  pressed={mobileActive === "starred"}
-                  onToggle={() => pickMobileFilter("starred")}
-                  pillClass="bg-yellow-600"
-                  className={cn(
-                    mobileActive === "starred"
-                      ? "text-white"
-                      : starredCount > 0
-                        ? "bg-yellow-100 text-yellow-900 hover:bg-yellow-200/70"
-                        : "text-neutral-600 hover:bg-neutral-100",
-                  )}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    <Star className="size-3" aria-hidden="true" />
-                    Destacados{starredCount > 0 ? ` (${starredCount})` : ""}
-                  </span>
-                </ToggleChip>
-                <ToggleChip
-                  pressed={mobileActive === "unread"}
-                  onToggle={() => pickMobileFilter("unread")}
-                  pillClass="bg-neutral-900"
-                  className={mobileActive === "unread" ? "text-white" : "text-neutral-600 hover:bg-neutral-100"}
-                >
-                  Sin leer
-                </ToggleChip>
-              </div>
-            </LayoutGroup>
 
-            <div role="group" aria-label="Estado de los chats" className="flex flex-wrap items-center gap-1.5 border-b border-neutral-200 px-2 py-1.5 max-md:hidden">
-              {SEMAFORO_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={sem === c}
-                  title={SEMAFORO_LABEL[c]}
-                  onClick={() => pickMobileFilter(c)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-colors",
-                    sem === c ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-700 hover:bg-neutral-100",
-                  )}
-                >
-                  <span className={cn("size-2.5 rounded-full", SEMAFORO_DOT[c])} aria-hidden="true" />
-                  {SEMAFORO_LABEL[c]} <span className="tabular-nums opacity-70">{semCounts[c]}</span>
-                </button>
-              ))}
-            </div>
 
             <div className="flex flex-wrap gap-2 border-b border-neutral-200 p-2 max-md:order-1 max-md:border-0 max-md:px-4 max-md:pt-2 max-md:pb-2">
               <input
@@ -707,43 +629,42 @@ export function Inbox({
   );
 }
 
-/** Toggle (Pendientes / Sin leer): el fondo activo aparece con fundido + escala, sin salto. */
-function ToggleChip({
-  pressed,
-  onToggle,
-  pillClass,
-  className,
-  children,
-}: {
-  pressed: boolean;
-  onToggle: () => void;
-  pillClass: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
+const RAIL_ICON: Record<InboxTab, React.ReactNode> = {
+  todos: <InboxIcon className="size-4" />,
+  instagram: <AtSign className="size-4" />,
+  whatsapp: <MessageSquare className="size-4" />,
+  web: <Globe className="size-4" />,
+};
+
+function RailGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <motion.button
+    <div className="mb-2">
+      <p className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{label}</p>
+      <div className="flex flex-col gap-0.5">{children}</div>
+    </div>
+  );
+}
+
+/** Ítem de la columna de categorías: ícono, nombre y número. El número va en verde si hay algo que atender. */
+function RailItem({ active, onClick, icon, label, count, alert = 0 }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; count: number; alert?: number }) {
+  return (
+    <button
       type="button"
-      aria-pressed={pressed}
-      onClick={onToggle}
-      whileTap={PRESS}
-      className={cn(TAB_BASE, className)}
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
+        active ? "bg-emerald-100 font-semibold text-emerald-900" : "text-neutral-700 hover:bg-neutral-200/60",
+      )}
     >
-      <AnimatePresence initial={false}>
-        {pressed ? (
-          <motion.span
-            key="pill"
-            aria-hidden="true"
-            className={cn("absolute inset-0 rounded-md shadow-sm", pillClass)}
-            initial={{ opacity: 0, scale: 0.85 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.85 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          />
-        ) : null}
-      </AnimatePresence>
-      <span className="relative">{children}</span>
-    </motion.button>
+      <span className="grid size-5 shrink-0 place-items-center text-neutral-500">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {alert > 0 ? (
+        <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white tabular-nums">{alert}</span>
+      ) : count > 0 ? (
+        <span className="text-xs tabular-nums text-neutral-400">{count}</span>
+      ) : null}
+    </button>
   );
 }
 

@@ -174,7 +174,6 @@ export function Board({
     (c) => (!onlyOverdue || c.overdue) && (who === "" || (who === "none" ? c.assigned_to === null : c.assigned_to === who)),
   );
   const inStep = (s: OnboardingStep) => visible.filter((c) => c.step === s);
-  const closed = visible.filter((c) => CLOSED_STEPS.includes(c.step));
 
   /** Mueve la tarjeta a `to` (se ve al instante; si el servidor lo rechaza, vuelve atrás). */
   async function move(card: BoardCard, to: OnboardingStep) {
@@ -309,11 +308,12 @@ export function Board({
               </Column>
             );
           })}
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          {ZONES.map((z) => (
-            <DropZone key={z.tipo} tipo={z.tipo} label={z.label} hint={z.hint} Icon={z.Icon} dragging={!!dragging} />
-          ))}
+          {/* Buzones apilados en el espacio libre de la derecha: se tira la tarjeta en el que corresponde. */}
+          <div className="flex min-w-[60%] flex-col gap-3 md:min-w-0 md:self-start md:max-w-xs">
+            {ZONES.map((z) => (
+              <DropZone key={z.tipo} tipo={z.tipo} label={z.label} hint={z.hint} Icon={z.Icon} dragging={!!dragging} />
+            ))}
+          </div>
         </div>
         {/* rebote corto al soltar: la tarjeta pasa un poco de largo y se asienta */}
         <DragOverlay dropAnimation={{ duration: 320, easing: "cubic-bezier(0.18, 0.89, 0.32, 1.28)" }}>
@@ -327,21 +327,6 @@ export function Board({
           ) : null}
         </DragOverlay>
       </DndContext>
-
-      <details className="rounded-2xl border border-neutral-200 bg-white">
-        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-neutral-700">
-          Cerradas ({closed.length})
-        </summary>
-        <ul className="divide-y divide-neutral-100 px-4 pb-2 text-sm">
-          {closed.length === 0 && <li className="py-3 text-neutral-400">Todavía no hay incorporaciones cerradas.</li>}
-          {closed.map((c) => (
-            <li key={c.id} className="flex items-center justify-between py-2">
-              <span>{c.name}</span>
-              <span className="text-xs text-neutral-500">{STEP_LABEL[c.step]}</span>
-            </li>
-          ))}
-        </ul>
-      </details>
 
       {open && !armarFor && !canonFor && (
         <DetailDrawer

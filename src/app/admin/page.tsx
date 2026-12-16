@@ -148,7 +148,7 @@ export default async function PanoramaPage() {
       ) : null}
 
       {waitingTerms > 0 ? (
-        <Link href="/admin/expedientes" className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 transition hover:border-amber-300 hover:bg-amber-100/60">
+        <Link href="/admin/socios" className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 transition hover:border-amber-300 hover:bg-amber-100/60">
           <AlertTriangle className="size-5 shrink-0 text-amber-600" />
           <span className="min-w-0 flex-1 text-sm font-semibold text-amber-900">
             {waitingTerms === 1 ? "1 trámite espera que la persona acepte los términos en REPROCANN" : `${waitingTerms} trámites esperan que la persona acepte los términos en REPROCANN`}
@@ -209,7 +209,7 @@ export default async function PanoramaPage() {
         <Tile href="/admin/leads" label="Formularios nuevos" value={counts.leadsNuevos} hint="Solicitudes web sin atender" Icon={Globe} alert />
         <Tile href="/admin/leads" label="Mensajes sin leer" value={counts.sinLeer} hint="Instagram, Messenger, WhatsApp" Icon={MessageCircle} alert />
         <Tile href="/admin/turnos" label="Pagos a verificar" value={counts.turnos} hint={`${data.turnosHoy} hoy · próximos 7 días`} Icon={CalendarDays} alert />
-        <Tile href="/admin/expedientes" label="Expedientes nuevos" value={counts.expedientes} hint={`${data.socios} socios en total`} Icon={FileCheck} alert />
+        <Tile href="/admin/socios" label="Expedientes nuevos" value={counts.expedientes} hint={`${data.socios} socios en total`} Icon={FileCheck} alert />
       </div>
 
       <div className="tgg-stagger grid gap-4 lg:grid-cols-2">
@@ -281,7 +281,7 @@ export default async function PanoramaPage() {
           )}
         </Panel>
 
-        <Panel title="REPROCANN por vencer (30 días)" href="/admin/expedientes">
+        <Panel title="REPROCANN por vencer (30 días)" href="/admin/socios">
           {data.expiring.length === 0 ? (
             <Empty text="Ningún REPROCANN vence en los próximos 30 días." />
           ) : (

@@ -39,10 +39,6 @@ export default async function SociosPage({
           <h1 className="text-2xl font-semibold tracking-tight">Socios</h1>
           <p className="text-sm text-neutral-500">
             {members.length === 1 ? "1 socio registrado" : `${members.length} socios registrados`}
-            {" · "}
-            <Link href="/admin/expedientes" className="underline hover:text-neutral-900">
-              Trámites REPROCANN en curso
-            </Link>
           </p>
         </div>
         {canEdit && (

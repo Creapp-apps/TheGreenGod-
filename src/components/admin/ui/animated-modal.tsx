@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+
+const noopSubscribe = () => () => {};
 
 /** Movimiento único de todos los paneles del sistema (entrada y salida). */
 export const SLIDE_OVER_TRANSITION = { type: "tween", duration: 0.34, ease: [0.22, 1, 0.36, 1] } as const;
@@ -97,7 +100,12 @@ export function AnimatedModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [busy]);
 
-  return (
+  // En el body: si el diálogo se abre dentro de una fila o tarjeta con transform/animación, su «fixed» quedaría encerrado ahí
+  // (recortado, parpadeando) en vez de cubrir la pantalla.
+  const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  if (!isClient) return null;
+
+  return createPortal(
     <MotionConfig reducedMotion="user">
       <AnimatePresence onExitComplete={handleExit}>
         {open && (
@@ -106,6 +114,7 @@ export function AnimatedModal({
           </SlideOverPanel>
         )}
       </AnimatePresence>
-    </MotionConfig>
+    </MotionConfig>,
+    document.body,
   );
 }
