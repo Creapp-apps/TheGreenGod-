@@ -1,5 +1,6 @@
 "use client";
 
+import { tooManyMessage } from "@/lib/publico/wait";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion, type Variants } from "motion/react";
@@ -48,7 +49,7 @@ export function PostBooking({
       if (r.ok) {
         setSaved(true);
         setView("fin");
-      } else setError(r.error === "demasiados_intentos" ? "Hiciste demasiados intentos. Probá de nuevo en un rato." : r.error === "codigo_invalido" ? "Revisá tu código de vinculación: debe tener 13 letras y números." : "No pudimos guardar el código. Probá de nuevo.");
+      } else setError(r.error === "demasiados_intentos" ? tooManyMessage("Hiciste muchos intentos seguidos.", r.retryAfter) : r.error === "codigo_invalido" ? "Revisá tu código de vinculación: debe tener 13 letras y números." : "No pudimos guardar el código. Probá de nuevo.");
     } catch {
       setError("No pudimos guardar el código. Probá de nuevo.");
     } finally {

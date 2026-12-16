@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cultivoByToken, docsByToken, submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
+import { tooManyMessage } from "@/lib/publico/wait";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 import { AsociacionCelebration } from "./asociacion-celebration";
 import { FirmaStage } from "./firma-stage";
@@ -50,7 +51,7 @@ export function FirmarPorLink({
     try {
       const res = await submitByToken(token, firma, needsCode ? code : undefined);
       if (res.ok) setSent(true);
-      else if (res.error) setError(leadErrorMessage(res.error));
+      else if (res.error) setError(leadErrorMessage(res.error, res.retryAfter));
       else setExpired(true);
     } catch {
       setError(leadErrorMessage("error"));
@@ -66,8 +67,8 @@ export function FirmarPorLink({
     try {
       const r = await unlockByToken(token, code);
       if (r.ok) {
-        const subidos = await docsByToken(token, code).catch(() => null);
-        const cv = await cultivoByToken(token, code).catch(() => null);
+        // docs y cultivo vienen en la misma respuesta: un límite de ráfagas no puede dejar el paso a medias.
+        const { docs: subidos, cultivo: cv } = r;
         if (cv) setCultivo(cv);
         if (subidos) {
           setDocs(subidos);
@@ -75,7 +76,8 @@ export function FirmarPorLink({
         }
         setDoc(r.doc);
         setOpen(true);
-      } else if (r.error === "bloqueado") setExpired(true);
+      } else if (r.error === "demasiados_intentos") setCodeError(tooManyMessage("Hiciste muchos intentos seguidos.", r.retryAfter));
+      else if (r.error === "bloqueado") setExpired(true);
       else setCodeError("El código no es correcto. Revisalo e intentá de nuevo.");
     } catch {
       setCodeError("No pudimos validar el código. Probá de nuevo en un momento.");

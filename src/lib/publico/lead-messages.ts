@@ -1,5 +1,7 @@
 export const LEAD_SUCCESS = "¡Listo! Te vamos a contactar a la brevedad.";
 
+import { tooManyMessage } from "./wait";
+
 const LEAD_ERRORS: Record<string, string> = {
   datos_invalidos: "Revisá los datos ingresados e intentá de nuevo.",
   demasiados_intentos: "Hiciste muchos intentos seguidos. Probá de nuevo más tarde.",
@@ -9,6 +11,7 @@ const LEAD_ERRORS: Record<string, string> = {
 };
 
 /** Traduce el código de error de submitLead a un mensaje es-AR. */
-export function leadErrorMessage(code?: string): string {
+export function leadErrorMessage(code?: string, retryAfter?: number): string {
+  if (code === "demasiados_intentos") return tooManyMessage("Hiciste muchos intentos seguidos.", retryAfter);
   return code && Object.hasOwn(LEAD_ERRORS, code) ? LEAD_ERRORS[code] : LEAD_ERRORS.error;
 }

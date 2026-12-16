@@ -3,7 +3,8 @@ import { FirmarPorLink } from "@/components/publico/asociacion/firmar-por-link";
 import { getPublicChatNumber } from "@/lib/integrations/service";
 import { whatsappChatUrl } from "@/lib/publico/whatsapp-link";
 import { getTenant } from "@/lib/tenant/current";
-import { cultivoByToken, docsByToken, previewByToken, tokenStatus } from "./actions";
+import { RateLimitedNotice } from "@/components/publico/rate-limited-notice";
+import { firmarPageData } from "./actions";
 
 export const metadata: Metadata = {
   title: "Documentos y declaración jurada",
@@ -12,12 +13,21 @@ export const metadata: Metadata = {
 
 export default async function FirmarPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const status = await tokenStatus(token);
-  // Con código de ingreso, la declaración no se arma hasta que se valida el código (unlockByToken).
-  const r = status.ok && !status.needsCode ? await previewByToken(token) : status.ok ? ({ ok: true, doc: null } as const) : ({ ok: false } as const);
+  const data = await firmarPageData(token);
+  if (data.state === "limited") {
+    return (
+      <div className="flex-1 bg-pub-night">
+        <section className="mx-auto max-w-2xl px-4 pb-16 pt-28 text-center sm:px-6 md:pt-32">
+          <RateLimitedNotice seconds={data.retryAfter} />
+        </section>
+      </div>
+    );
+  }
+  const r = data.state === "ok" ? ({ ok: true, doc: data.doc } as const) : ({ ok: false } as const);
+  const status = { needsCode: data.state === "ok" && data.needsCode };
+  const initialDocs = data.state === "ok" ? data.docs : {};
+  const cultivo = data.state === "ok" ? data.cultivo : null;
   // Número de chat de la ONG del pedido (nunca una variable de entorno compartida).
-  const initialDocs = r.ok && !status.needsCode ? ((await docsByToken(token).catch(() => null)) ?? {}) : {};
-  const cultivo = r.ok && !status.needsCode ? await cultivoByToken(token).catch(() => null) : null;
   const chatNumber = r.ok ? await getPublicChatNumber((await getTenant()).id).catch(() => null) : null;
 
   return (

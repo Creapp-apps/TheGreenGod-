@@ -5,15 +5,15 @@ import { getOngTenant } from "@/lib/tenant/current";
 import { getTenantDb } from "@/lib/tenant/db";
 import { tenantHeaderSecret } from "@/lib/tenant/signed-header";
 import { clientIpHash } from "@/lib/publico/client-ip";
-import { rateLimit } from "@/lib/publico/rate-limit";
+import { rateLimitWait } from "@/lib/publico/rate-limit";
 import { CODE_RESEND_MS, CODE_TTL_MS, checkCode, generateCode, hashCode, isValidCode, isValidDni, normalizeCode, normalizeDni } from "@/lib/paciente/code";
 import { codeChannels, deliverPatientCode, type CodeChannel } from "@/lib/paciente/deliver";
 import { endPatientSession, startPatientSession } from "@/lib/paciente/session";
 
 // Ingreso del paciente. Las respuestas son iguales exista o no el DNI: no se revela quién es socio.
 
-export type CodeRequestResult = { ok: true; canales: CodeChannel[] } | { ok: false; error: "dni_invalido" | "limite" | "error" };
-export type LoginResult = { ok: true } | { ok: false; error: "invalido" | "bloqueado" | "limite" | "error" };
+export type CodeRequestResult = { ok: true; canales: CodeChannel[] } | { ok: false; error: "dni_invalido" | "limite" | "error"; /** Segundos hasta poder reintentar (error "limite"). */ retryAfter?: number };
+export type LoginResult = { ok: true } | { ok: false; error: "invalido" | "bloqueado" | "limite" | "error"; /** Segundos hasta poder reintentar (error "limite"). */ retryAfter?: number };
 
 const dniKey = (tenantId: string, dni: string) => createHash("sha256").update(`${tenantId}|dni|${dni}|${tenantHeaderSecret()}`).digest("hex");
 
@@ -22,7 +22,8 @@ export async function solicitarCodigo(rawDni: string): Promise<CodeRequestResult
   if (!isValidDni(dni)) return { ok: false, error: "dni_invalido" };
   try {
     const tenant = await getOngTenant();
-    if (await rateLimit("paciente_codigo", await clientIpHash(), dniKey(tenant.id, dni))) return { ok: false, error: "limite" };
+    const codeWait = await rateLimitWait("paciente_codigo", await clientIpHash(), dniKey(tenant.id, dni));
+    if (codeWait > 0) return { ok: false, error: "limite", retryAfter: codeWait };
     const db = getTenantDb(tenant.id);
     const { data } = await db.from("members").select("id,status,contact:contacts(phone,email)").eq("dni", dni).eq("status", "activo").maybeSingle();
     const m = data as unknown as { id: string; contact: { phone: string | null; email: string | null } | null } | null;
@@ -48,7 +49,8 @@ export async function ingresar(rawDni: string, rawCode: string): Promise<LoginRe
   if (!isValidDni(dni) || !isValidCode(code)) return { ok: false, error: "invalido" };
   try {
     const tenant = await getOngTenant();
-    if (await rateLimit("paciente_ingreso", await clientIpHash(), null)) return { ok: false, error: "limite" };
+    const loginWait = await rateLimitWait("paciente_ingreso", await clientIpHash());
+    if (loginWait > 0) return { ok: false, error: "limite", retryAfter: loginWait };
     const db = getTenantDb(tenant.id);
     const { data } = await db.from("members").select("id").eq("dni", dni).eq("status", "activo").maybeSingle();
     const m = data as { id: string } | null;
@@ -82,7 +84,8 @@ export async function ingresarSoloDni(rawDni: string): Promise<LoginResult> {
   if (!isValidDni(dni)) return { ok: false, error: "invalido" };
   try {
     const tenant = await getOngTenant();
-    if (await rateLimit("paciente_ingreso", await clientIpHash(), null)) return { ok: false, error: "limite" };
+    const loginWait = await rateLimitWait("paciente_ingreso", await clientIpHash());
+    if (loginWait > 0) return { ok: false, error: "limite", retryAfter: loginWait };
     const { data } = await getTenantDb(tenant.id).from("members").select("id").eq("dni", dni).eq("status", "activo").maybeSingle();
     const m = data as { id: string } | null;
     if (!m) return { ok: false, error: "invalido" };

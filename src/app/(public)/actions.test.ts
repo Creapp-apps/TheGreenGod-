@@ -166,9 +166,10 @@ describe("submitLead", () => {
   });
 
   test("rate limited: demasiados_intentos, sin contact/lead/consent", async () => {
-    state.tables.public_submissions = { count: 99 };
+    state.tables.public_submissions = { data: Array.from({ length: 99 }, () => ({ created_at: new Date().toISOString() })) };
     const r = await submitLead(lead());
-    expect(r).toEqual({ ok: false, error: "demasiados_intentos" });
+    expect(r).toMatchObject({ ok: false, error: "demasiados_intentos" });
+    expect((r as { retryAfter?: number }).retryAfter).toBeGreaterThan(0);
     expect(writes()).toHaveLength(0);
   });
 
@@ -239,8 +240,8 @@ describe("submitAsociacion", () => {
   });
 
   test("rate limited: demasiados_intentos", async () => {
-    state.tables.public_submissions = { count: 99 };
-    expect(await submitAsociacion(asoc())).toEqual({ ok: false, error: "demasiados_intentos" });
+    state.tables.public_submissions = { data: Array.from({ length: 99 }, () => ({ created_at: new Date().toISOString() })) };
+    expect(await submitAsociacion(asoc())).toMatchObject({ ok: false, error: "demasiados_intentos" });
     expect(writes()).toHaveLength(0);
   });
 
@@ -419,8 +420,8 @@ describe("fix round 1", () => {
   });
 
   test("booking rate limited -> demasiados_intentos", async () => {
-    state.tables.public_submissions = { count: 99 };
-    expect(await publicBookAppointment(booking())).toEqual({ ok: false, error: "demasiados_intentos" });
+    state.tables.public_submissions = { data: Array.from({ length: 99 }, () => ({ created_at: new Date().toISOString() })) };
+    expect(await publicBookAppointment(booking())).toMatchObject({ ok: false, error: "demasiados_intentos" });
     expect(writes("appointments")).toHaveLength(0);
     expect(writes("contacts")).toHaveLength(0);
   });

@@ -170,7 +170,7 @@ export function BookingFlow({
         else setDone(true);
         return;
       }
-      setServerError(bookingErrorMessage(res.error));
+      setServerError(bookingErrorMessage(res.error, res.retryAfter));
       if (res.error === "slot_ocupado") {
         clearSelection();
         await loadSlots(doctorId);

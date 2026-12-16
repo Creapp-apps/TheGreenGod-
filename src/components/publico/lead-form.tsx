@@ -45,7 +45,7 @@ export function LeadForm() {
     try {
       const res = await submitLead(values);
       if (res.ok) setDone(true);
-      else setServerError(leadErrorMessage(res.error));
+      else setServerError(leadErrorMessage(res.error, res.retryAfter));
     } catch {
       setServerError(leadErrorMessage("error"));
     }

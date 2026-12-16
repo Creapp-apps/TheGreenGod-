@@ -4,7 +4,8 @@ import { BOOKING_SUCCESS, bookingErrorMessage } from "./booking-messages";
 describe("bookingErrorMessage", () => {
   it("mapea cada código conocido", () => {
     expect(bookingErrorMessage("datos_invalidos")).toMatch(/Revisá/);
-    expect(bookingErrorMessage("demasiados_intentos")).toMatch(/más tarde/);
+    expect(bookingErrorMessage("demasiados_intentos")).toMatch(/unos minutos/);
+    expect(bookingErrorMessage("demasiados_intentos", 150)).toMatch(/3 minutos/);
     expect(bookingErrorMessage("limite_turnos")).toMatch(/pendientes/);
     expect(bookingErrorMessage("slot_ocupado")).toMatch(/se acaba de ocupar/);
     expect(bookingErrorMessage("error")).toMatch(/salió mal/);

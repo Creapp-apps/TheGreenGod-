@@ -1,5 +1,6 @@
 "use client";
 
+import { tooManyMessage } from "@/lib/publico/wait";
 import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { ArrowLeft, ArrowRight, Check, Copy, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -198,7 +199,7 @@ export function PaymentStep({
           status: "error",
           errorMessage:
             r.error === "demasiados_intentos"
-              ? "Hiciste demasiados intentos. Esperá un rato y probá de nuevo."
+              ? tooManyMessage("Subiste muchos comprobantes seguidos.", r.retryAfter)
               : r.error === "no_es_comprobante"
                 ? "Ese archivo no parece un comprobante de transferencia. Adjuntá la constancia que te da tu banco o billetera."
                 : r.error === "destino_distinto"

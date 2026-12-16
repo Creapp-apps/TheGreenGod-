@@ -138,7 +138,7 @@ export function AsociacionForm({ onClose }: { onClose?: () => void } = {}) {
       const { consentimiento, ...otros } = docRefs;
       const res = await submitAsociacion({ ...datos, firma, documentos: otros, consentimiento_doc: consentimiento ?? null, cultivo_ok: cultivoOk });
       if (res.ok) setSent(true);
-      else setSignError(leadErrorMessage(res.error));
+      else setSignError(leadErrorMessage(res.error, res.retryAfter));
     } catch {
       setSignError(leadErrorMessage("error"));
     } finally {

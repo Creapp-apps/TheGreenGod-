@@ -1,5 +1,6 @@
 "use client";
 
+import { mmss } from "@/lib/publico/wait";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BadgeCheck, BookOpen, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, HeartHandshake, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
@@ -10,7 +11,7 @@ import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turno
 import { matchesAccept } from "@/components/ui/file-upload-card";
 import { cn } from "@/lib/utils";
 
-type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; preview?: string; /** El archivo trae frente y dorso: el dorso no se pide. */ both?: boolean; /** Advertencia (no bloquea): el cultivo de la credencial no coincide con el de la ONG. */ aviso?: string };
+type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; /** Cuándo (ms) se puede reintentar tras un límite de intentos: se muestra una cuenta regresiva. */ retryAt?: number; preview?: string; /** El archivo trae frente y dorso: el dorso no se pide. */ both?: boolean; /** Advertencia (no bloquea): el cultivo de la credencial no coincide con el de la ONG. */ aviso?: string };
 const EMPTY: Slot = { status: "empty", progress: 0 };
 
 const ICONS: Record<DocKind, typeof IdCard> = {
@@ -22,7 +23,8 @@ const ICONS: Record<DocKind, typeof IdCard> = {
 };
 
 const ERRORS: Record<string, string> = {
-  demasiados_intentos: "Hiciste demasiados intentos. Esperá un rato y probá de nuevo.",
+  demasiados_intentos: "Subiste muchos archivos seguidos. Esperá unos minutos y probá de nuevo.",
+  limite_diario: "Hoy llegamos al máximo de documentos que podemos recibir. Escribinos y te ayudamos a completar tu alta.",
   tipo_no_permitido: "Ese archivo no es válido. Subí una foto (JPG, PNG, WebP) o un PDF.",
   enlace_invalido: "El enlace venció. Pedile a nuestro asistente uno nuevo.",
   archivo_grande: "El archivo pesa demasiado. Probá con otra foto.",
@@ -73,6 +75,22 @@ function Ring({ done, total }: { done: number; total: number }) {
   );
 }
 
+/** Segundos que faltan para `retryAt` (se actualiza cada segundo). null si no hay espera. */
+function useCountdown(retryAt: number | undefined): number | null {
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!retryAt) return;
+    const tick = () => setLeft(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)));
+    const first = setTimeout(tick, 0);
+    const id = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [retryAt]);
+  return retryAt ? left : null;
+}
+
 function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number; kind: DocKind; slot: Slot; onPick: (f: File | undefined) => void; locked?: boolean }) {
   const reduce = useReducedMotion();
   const meta = DOC_SLOTS.find((s) => s.kind === kind)!;
@@ -81,11 +99,13 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
   const [over, setOver] = useState(false);
   const busy = slot.status === "busy" || slot.status === "queued" || locked;
   const done = slot.status === "done";
+  const wait = useCountdown(slot.retryAt);
+  const waiting = slot.status === "error" && wait !== null && wait > 0;
 
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    if (!busy) onPick(e.dataTransfer.files?.[0]);
+    if (!busy && !waiting) onPick(e.dataTransfer.files?.[0]);
   };
 
   return (
@@ -150,7 +170,7 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
               className={cn("text-sm leading-snug", done || busy ? "truncate" : "", slot.status === "error" ? "text-red-300" : done ? "text-pub-lime" : "text-pub-on-night-dim")}
               role={slot.status === "error" ? "alert" : undefined}
             >
-              {locked ? "Primero actualizá tu REPROCANN (paso de arriba)." : slot.status === "error" ? slot.error : done ? (slot.name ?? "Listo") : busy ? (slot.message ?? "Subiendo…") : meta.hint}
+              {locked ? "Primero actualizá tu REPROCANN (paso de arriba)." : slot.status === "error" ? (slot.retryAt && wait !== null ? (wait > 0 ? `Subiste muchos archivos seguidos. Podés reintentar en ${mmss(wait)}.` : "Ya podés reintentar.") : slot.error) : done ? (slot.name ?? "Listo") : busy ? (slot.message ?? "Subiendo…") : meta.hint}
             </motion.p>
           </AnimatePresence>
           {done && slot.both && <p className="mt-0.5 text-xs text-pub-on-night-dim">Detectamos el frente y el dorso en este archivo: no hace falta subir el dorso.</p>}
@@ -160,13 +180,15 @@ function SlotCard({ index, kind, slot, onPick, locked = false }: { index: number
           <button
             type="button"
             onClick={() => input.current?.click()}
+            disabled={waiting}
             className={cn(
+              waiting && "cursor-not-allowed opacity-60",
               "inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime",
               done ? "border border-pub-line-dark text-pub-on-night-dim hover:text-pub-on-night" : "bg-pub-lime text-pub-night hover:brightness-95",
             )}
           >
             {done ? <RotateCcw className="size-4" aria-hidden /> : slot.status === "error" ? <TriangleAlert className="size-4" aria-hidden /> : <Camera className="size-4" aria-hidden />}
-            <span>{done ? "Cambiar" : slot.status === "error" ? "Reintentar" : "Subir"}</span>
+            <span>{done ? "Cambiar" : waiting ? mmss(wait) : slot.status === "error" ? "Reintentar" : "Subir"}</span>
           </button>
         )}
       </div>
@@ -323,7 +345,7 @@ function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: 
  * Paso previo a la firma: la persona sube sus documentos (consentimiento, DNI y credencial REPROCANN, frente y dorso).
  * Los archivos se suben de a uno (el servidor anota cada uno en el borrador) y quedan guardados aunque cierre la página.
  */
-export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string }; /** El mismo archivo trae también la otra cara (frente y dorso juntos). */ tambien?: DocKind; /** Advertencia sin bloqueo: el cultivo de la credencial no es el de la ONG. */ aviso?: { leido: string } } | { ok: false; error: string };
+export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string }; /** El mismo archivo trae también la otra cara (frente y dorso juntos). */ tambien?: DocKind; /** Advertencia sin bloqueo: el cultivo de la credencial no es el de la ONG. */ aviso?: { leido: string } } | { ok: false; error: string; /** Segundos hasta poder reintentar. */ retryAfter?: number };
 
 export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, kinds, upload, confirmCultivo: confirmCultivoFn, unconfirmCultivo: unconfirmCultivoFn, initialBoth, onUploaded }: {
   token?: string;
@@ -401,7 +423,7 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
 
   const run = useCallback(
     async (kind: DocKind, f: File) => {
-      patch(kind, { status: "busy", progress: 10, message: "Preparando…", error: undefined });
+      patch(kind, { status: "busy", progress: 10, message: "Preparando…", error: undefined, retryAt: undefined });
       let toSend = f;
       if (f.size > PROOF_MAX_BYTES) {
         patch(kind, { message: "Achicando la foto…", progress: 15 });
@@ -439,7 +461,7 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
             onUploaded?.(other, undefined);
             setCovered((c) => c.filter((k) => k !== other));
           }
-        } else patch(kind, { status: "error", error: ERRORS[r.error] ?? "No pudimos subir el documento. Probá de nuevo." });
+        } else patch(kind, { status: "error", error: ERRORS[r.error] ?? "No pudimos subir el documento. Probá de nuevo.", retryAt: r.retryAfter ? Date.now() + r.retryAfter * 1000 : undefined });
       } catch {
         patch(kind, { status: "error", error: "No pudimos subir el documento. Probá de nuevo." });
       } finally {

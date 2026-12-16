@@ -3,7 +3,7 @@
 import { requestTenantDb } from "@/lib/tenant/request-db";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
-import { rateLimit } from "@/lib/publico/rate-limit";
+import { rateLimitWait } from "@/lib/publico/rate-limit";
 import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
@@ -76,7 +76,7 @@ export async function getPublicAvailability(
   return listSlotsInRange(db, doctorId, range, await getClubTz(db));
 }
 
-export async function submitLead(input: unknown): Promise<{ ok: boolean; error?: string }> {
+export async function submitLead(input: unknown): Promise<{ ok: boolean; error?: string; retryAfter?: number }> {
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = leadFormSchema.safeParse(input);
@@ -84,9 +84,8 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
   const v = parsed.data;
 
   const ident = (v.telefono || v.email || "").toLowerCase();
-  if (await rateLimit("lead", await clientIpHash(), ident ? hashId(ident) : null)) {
-    return { ok: false, error: "demasiados_intentos" };
-  }
+  const leadWait = await rateLimitWait("lead", await clientIpHash(), ident ? hashId(ident) : null);
+  if (leadWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: leadWait };
 
   const db = await requestTenantDb();
   const c = await resolveContactId(db, {
@@ -141,7 +140,7 @@ async function reviewConsent(tenantId: string, file: string, contentType: string
   }
 }
 
-export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; error?: string }> {
+export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; error?: string; retryAfter?: number }> {
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = asociacionWebSchema.safeParse(input);
@@ -149,9 +148,8 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   const v = parsed.data;
 
   const ident = (v.telefono || v.email || "").toLowerCase();
-  if (await rateLimit("asociacion", await clientIpHash(), ident ? hashId(ident) : null)) {
-    return { ok: false, error: "demasiados_intentos" };
-  }
+  const asocWait = await rateLimitWait("asociacion", await clientIpHash(), ident ? hashId(ident) : null);
+  if (asocWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: asocWait };
 
   const db = await requestTenantDb();
   let consentCheck: ConsentCheck | undefined;
@@ -191,7 +189,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
  * Es un endpoint público, así que no confía en nada de lo que manda el navegador: el tipo sale de los bytes, el peso del archivo
  * real, el nombre lo genera el servidor y hay topes por IP y por ONG.
  */
-export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; proof: PaymentProof } | { ok: false; error: string }> {
+export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; proof: PaymentProof } | { ok: false; error: string; retryAfter?: number }> {
   const file = form.get("file");
   const doctorId = String(form.get("doctorId") ?? "");
   if (!isUuidStr(doctorId)) return { ok: false, error: "archivo_invalido" };
@@ -201,7 +199,8 @@ export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; pr
   const kind = sniffProof(bytes);
   if (!kind) return { ok: false, error: "tipo_no_permitido" };
   if (kind.mime === "application/pdf" && pdfHasActiveContent(bytes)) return { ok: false, error: "tipo_no_permitido" };
-  if (await rateLimit("proof", await clientIpHash(), null)) return { ok: false, error: "demasiados_intentos" };
+  const proofWait = await rateLimitWait("proof", await clientIpHash());
+  if (proofWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: proofWait };
   const db = await requestTenantDb();
   const tenantId = db.tenantId;
   if (!tenantId) return { ok: false, error: "error" };
@@ -225,35 +224,6 @@ export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; pr
   return { ok: true, proof: { file: name, name: cleanProofName(file instanceof File ? file.name : ""), check: { ...check, sig: hashId(proofSigText(tenantId, name, check.status)) } } };
 }
 
-/**
- * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Guarda el consentimiento informado que sube la persona
- * en el formulario de asociación. Endpoint público: el tipo sale de los bytes, el nombre lo genera el servidor, hay topes por IP y por ONG.
- */
-export async function uploadConsentimiento(form: FormData): Promise<{ ok: true; doc: { file: string; name: string } } | { ok: false; error: string }> {
-  const file = form.get("file");
-  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
-  if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const kind = sniffProof(bytes);
-  if (!kind) return { ok: false, error: "tipo_no_permitido" };
-  if (kind.mime === "application/pdf" && pdfHasActiveContent(bytes)) return { ok: false, error: "tipo_no_permitido" };
-  if (await rateLimit("consent_doc", await clientIpHash(), null)) return { ok: false, error: "demasiados_intentos" };
-  const db = await requestTenantDb();
-  const tenantId = db.tenantId;
-  if (!tenantId) return { ok: false, error: "error" };
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "consent_doc").gte("created_at", since);
-  if ((count ?? 0) > PROOF_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
-  const name = `${crypto.randomUUID()}.${kind.ext}`;
-  try {
-    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `consentimientos/${name}`, new Blob([bytes as BlobPart], { type: kind.mime }), { contentType: kind.mime, upsert: false });
-  } catch (e) {
-    console.error("[asociacion] uploadConsentimiento falló", e instanceof Error ? e.message : e);
-    return { ok: false, error: "error_subir" };
-  }
-  return { ok: true, doc: { file: name, name: cleanProofName(file instanceof File ? file.name : "") } };
-}
-
 /** Dirección de cultivo de la ONG (para el paso de documentos del formulario web). null = no la cargó: no se exige. */
 export async function getCultivoWeb(): Promise<{ address: string | null }> {
   const db = await requestTenantDb();
@@ -265,7 +235,7 @@ export async function getCultivoWeb(): Promise<{ address: string | null }> {
  * FormData: file. Sube un documento de la persona (DNI o credencial, frente o dorso) desde el formulario web, antes de firmar.
  * Mismas defensas que el consentimiento: tipo por bytes, nombre del servidor, topes por IP y por ONG.
  */
-export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string }; tambien?: DocKind; aviso?: { leido: string } } | { ok: false; error: string }> {
+export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<{ ok: true; name: string; doc: { file: string; name: string }; tambien?: DocKind; aviso?: { leido: string } } | { ok: false; error: string; retryAfter?: number }> {
   if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
@@ -277,10 +247,12 @@ export async function uploadDocumentoWeb(kind: string, form: FormData): Promise<
   const tenantId = db.tenantId;
   if (!tenantId) return { ok: false, error: "error" };
   // Tope por IP (holgado: son cuatro archivos por solicitud) y por ONG entera.
-  if (await rateLimit("doc_web", await clientIpHash(), null)) return { ok: false, error: "demasiados_intentos" };
+  // Tope por IP con espera corta y conocida: se devuelve cuánto falta para que el navegador muestre la cuenta regresiva.
+  const wait = await rateLimitWait("doc_web", await clientIpHash());
+  if (wait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: wait };
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_web").gte("created_at", since);
-  if ((count ?? 0) > PROOF_DAILY_CAP * 2) return { ok: false, error: "demasiados_intentos" };
+  if ((count ?? 0) > PROOF_DAILY_CAP * 2) return { ok: false, error: "limite_diario" };
   // Revisión con IA antes de guardar: un archivo que claramente es otro documento se rechaza (sin guardarlo); si la credencial trae un
   // cultivo distinto al de la ONG, solo se avisa. Las credenciales de una sola hoja (frente y dorso juntos) dejan de pedir el dorso.
   const [gate, verdict] = await Promise.all([
@@ -308,7 +280,7 @@ async function doctorPaymentInfo(db: Awaited<ReturnType<typeof requestTenantDb>>
   return asPaymentInfo((r?.data as { payment_info?: unknown } | null)?.payment_info);
 }
 
-export async function publicBookAppointment(input: unknown): Promise<{ ok: boolean; error?: string; ticket?: BookingTicket }> {
+export async function publicBookAppointment(input: unknown): Promise<{ ok: boolean; error?: string; ticket?: BookingTicket; retryAfter?: number }> {
   const raw = (input ?? {}) as { website?: string | null };
   if (checkHoneypot(raw.website)) return { ok: true };
   const parsed = publicBookingSchema.safeParse(input);
@@ -321,9 +293,8 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
   const startMs = Date.parse(v.startsAt);
   if (Number.isNaN(startMs) || startMs <= Date.now()) return { ok: false, error: "slot_invalido" };
 
-  if (await rateLimit("booking", await clientIpHash(), hashId(v.telefono.trim()))) {
-    return { ok: false, error: "demasiados_intentos" };
-  }
+  const bookWait = await rateLimitWait("booking", await clientIpHash(), hashId(v.telefono.trim()));
+  if (bookWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: bookWait };
 
   const bookDb = await requestTenantDb();
   // El comprobante solo se adjunta si de verdad lo subió este servidor a ESTA ONG (el nombre es un UUID, pero se comprueba).
@@ -366,14 +337,15 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
  * Sin cuenta: se exige el ticket firmado que devolvió la reserva, solo vale para ese turno y por 48 h.
  * Como siempre, no pisa un código ya cargado.
  */
-export async function submitLinkCodeLater(input: { ticket?: unknown; code?: unknown }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function submitLinkCodeLater(input: { ticket?: unknown; code?: unknown }): Promise<{ ok: true } | { ok: false; error: string; retryAfter?: number }> {
   const code = normalizeLinkCode(typeof input?.code === "string" ? input.code : "");
   if (!isValidLinkCode(code)) return { ok: false, error: "codigo_invalido" };
   const t = (input?.ticket ?? {}) as { id?: unknown; sig?: unknown };
   const db = await requestTenantDb();
   const tid = db.tenantId;
   if (!tid || !verifyTicket(tid, t)) return { ok: false, error: "no_autorizado" };
-  if (await rateLimit("linkcode", await clientIpHash(), hashId(String(t.id)))) return { ok: false, error: "demasiados_intentos" };
+  const linkWait = await rateLimitWait("linkcode", await clientIpHash(), hashId(String(t.id)));
+  if (linkWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: linkWait };
   const { data } = await db.from("appointments").select("contact_id,doctor_id,created_at").eq("id", String(t.id)).maybeSingle();
   const row = data as { contact_id: string; doctor_id: string; created_at: string } | null;
   if (!row || Date.now() - Date.parse(row.created_at) > 48 * 3_600_000) return { ok: false, error: "no_autorizado" };

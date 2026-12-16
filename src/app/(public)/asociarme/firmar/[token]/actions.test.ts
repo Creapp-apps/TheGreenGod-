@@ -112,7 +112,7 @@ vi.mock("@/lib/tenant/storage", () => ({
     },
   }),
 }));
-vi.mock("@/lib/publico/rate-limit", () => ({ rateLimit: async () => st.limited }));
+vi.mock("@/lib/publico/rate-limit", () => ({ rateLimitWait: async () => (st.limited ? 30 : 0) }));
 
 import { createHash } from "node:crypto";
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
@@ -305,7 +305,7 @@ describe("submitByToken", () => {
 
   test("rate limited: {ok:false}, sin lead", async () => {
     st.limited = true;
-    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos" });
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos", retryAfter: 30 });
     expect(leads()).toHaveLength(0);
   });
 });

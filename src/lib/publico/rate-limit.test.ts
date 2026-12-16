@@ -6,7 +6,7 @@ vi.mock("@/lib/tenant/db", async (orig) => (await import("@/lib/tenant/testing/r
 
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
-import { rateLimit } from "./rate-limit";
+import { RATE, rateLimitWait } from "./rate-limit";
 
 // Tabla public_submissions compartida por las dos ONG; el cliente de cada una solo ve y escribe lo suyo,
 // como hace getTenantDb (filtro tenant_id en select, tenant_id en cada fila insertada).
@@ -21,12 +21,16 @@ function tenantDb(tenantId: string) {
       return {
         select: () => {
           const f: Record<string, unknown> = {};
+          let since = "";
           const b: Record<string, unknown> = {};
           b.eq = (k: string, v: unknown) => ((f[k] = v), b);
-          b.gte = () => b;
+          b.gte = (_k: string, v: string) => ((since = v), b);
+          b.order = () => b;
           b.then = (res: (v: unknown) => unknown) =>
             Promise.resolve({
-              count: store.filter((r) => r.tenant_id === tenantId && Object.entries(f).every(([k, v]) => (r as Record<string, unknown>)[k] === v)).length,
+              data: store
+                .filter((r) => r.tenant_id === tenantId && r.created_at >= since && Object.entries(f).every(([k, v]) => (r as Record<string, unknown>)[k] === v))
+                .sort((a, c) => a.created_at.localeCompare(c.created_at)),
               error: null,
             }).then(res);
           return b;
@@ -44,28 +48,31 @@ beforeEach(() => {
   store.length = 0;
 });
 
-describe("rateLimit por ONG", () => {
-  test("10 envíos en B no bloquean a A", async () => {
+const seed = (tenant: string, kind: string, ip: string, agoMs: number[]) =>
+  agoMs.forEach((ago) => store.push({ tenant_id: tenant, kind, ip_hash: ip, identity_hash: null, created_at: new Date(Date.now() - ago).toISOString() }));
+
+describe("rateLimitWait por ONG", () => {
+  test("los envíos en B no bloquean a A", async () => {
     resetReqCtx(tenantDb(TENANT_B) as never, TENANT_B);
-    for (let i = 0; i < 10; i++) expect(await rateLimit("lead", "ip-1", null)).toBe(false);
-    expect(await rateLimit("lead", "ip-1", null)).toBe(true); // B ya está al límite
+    for (let i = 0; i < RATE.lead.ip.limit; i++) expect(await rateLimitWait("lead", "ip-1")).toBe(0);
+    expect(await rateLimitWait("lead", "ip-1")).toBeGreaterThan(0); // B ya está al límite
     resetReqCtx(tenantDb(TENANT_A) as never, TENANT_A);
-    expect(await rateLimit("lead", "ip-1", null)).toBe(false); // A, misma IP: sin bloqueo
+    expect(await rateLimitWait("lead", "ip-1")).toBe(0); // A, misma IP: sin bloqueo
     expect(store.filter((r) => r.tenant_id === TENANT_A)).toHaveLength(1);
   });
 
-  test("el límite por identidad (3) tampoco cruza ONG", async () => {
+  test("el límite por identidad tampoco cruza ONG", async () => {
     resetReqCtx(tenantDb(TENANT_B) as never, TENANT_B);
-    for (let i = 0; i < 3; i++) await rateLimit("booking", null, "persona-x");
-    expect(await rateLimit("booking", null, "persona-x")).toBe(true);
+    for (let i = 0; i < RATE.booking.identity.limit; i++) await rateLimitWait("booking", null, "persona-x");
+    expect(await rateLimitWait("booking", null, "persona-x")).toBeGreaterThan(0);
     resetReqCtx(tenantDb(TENANT_A) as never, TENANT_A);
-    expect(await rateLimit("booking", null, "persona-x")).toBe(false);
+    expect(await rateLimitWait("booking", null, "persona-x")).toBe(0);
   });
 
   test("consultas e insert reales de getTenantDb: todo lleva la ONG del Host", async () => {
     const { db, requests } = instrumentedTenantDb(TENANT_A);
     resetReqCtx(db);
-    expect(await rateLimit("lead", "ip-1", "id-1")).toBe(false);
+    expect(await rateLimitWait("lead", "ip-1", "id-1")).toBe(0);
     expect(reqCtx.dbIds.every((id) => id === TENANT_A)).toBe(true);
     expect(requests.filter((r) => r.method === "HEAD" || r.method === "GET").length).toBe(2);
     expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
@@ -76,7 +83,39 @@ describe("rateLimit por ONG", () => {
     const { db, requests } = instrumentedTenantDb(TENANT_A);
     resetReqCtx(db);
     reqCtx.noTenant = true;
-    await expect(rateLimit("lead", "ip-1", "id-1")).rejects.toMatchObject({ name: "TenantResolutionError" });
+    await expect(rateLimitWait("lead", "ip-1", "id-1")).rejects.toMatchObject({ name: "TenantResolutionError" });
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("rateLimitWait: cuánto hay que esperar", () => {
+  test("permite hasta el tope y registra cada intento", async () => {
+    resetReqCtx(tenantDb(TENANT_A) as never, TENANT_A);
+    for (let i = 0; i < RATE.doc_web.ip.limit; i++) expect(await rateLimitWait("doc_web", "ip")).toBe(0);
+    expect(store).toHaveLength(RATE.doc_web.ip.limit);
+  });
+
+  test("al pasarse devuelve los segundos hasta que el intento más viejo salga de la ventana", async () => {
+    resetReqCtx(tenantDb(TENANT_A) as never, TENANT_A);
+    const { limit, windowMs } = RATE.doc_web.ip;
+    // El más viejo tiene 4 min dentro de una ventana de 5: falta ~1 min.
+    seed(TENANT_A, "doc_web", "ip", [4 * 60_000, ...Array(limit - 1).fill(10_000)]);
+    const wait = await rateLimitWait("doc_web", "ip");
+    expect(windowMs).toBe(5 * 60_000);
+    expect(wait).toBeGreaterThan(55);
+    expect(wait).toBeLessThanOrEqual(61);
+    expect(store).toHaveLength(limit); // el intento bloqueado no se registra: esperar no alarga la espera
+  });
+
+  test("la espera máxima de cualquier acción pública es de minutos, no de horas", () => {
+    for (const cfg of Object.values(RATE) as { ip?: { windowMs: number }; identity?: { windowMs: number } }[]) {
+      for (const w of [cfg.ip, cfg.identity]) if (w) expect(w.windowMs).toBeLessThanOrEqual(10 * 60_000);
+    }
+  });
+
+  test("otra IP no se ve afectada", async () => {
+    resetReqCtx(tenantDb(TENANT_A) as never, TENANT_A);
+    for (let i = 0; i < RATE.doc_web.ip.limit; i++) await rateLimitWait("doc_web", "ip");
+    expect(await rateLimitWait("doc_web", "otra")).toBe(0);
   });
 });

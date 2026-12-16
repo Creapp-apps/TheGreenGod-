@@ -5,7 +5,7 @@ import { reviewLeadDocuments } from "@/lib/incorporacion/doc-review";
 import { requestTenantDb } from "@/lib/tenant/request-db";
 import type { TenantDb } from "@/lib/tenant/db";
 import { clientIpHash } from "@/lib/publico/client-ip";
-import { rateLimit } from "@/lib/publico/rate-limit";
+import { rateLimitWait } from "@/lib/publico/rate-limit";
 import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schemas";
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
@@ -32,6 +32,11 @@ function toDatos(data: Record<string, string>): AsociacionDatosInput | null {
   return datos;
 }
 
+/** Tope de ráfagas del enlace de firma. > 0 = segundos de espera. */
+async function gate(): Promise<number> {
+  return rateLimitWait("asociacion_firma", await clientIpHash());
+}
+
 async function draftToDatos(db: Db, token: string, code?: string) {
   const draft = await loadDraftByToken(db, token, new Date(), code);
   if (!draft) return null;
@@ -40,16 +45,20 @@ async function draftToDatos(db: Db, token: string, code?: string) {
 }
 
 /** ¿El link sirve y pide código de ingreso? No muestra la declaración ni datos de la persona. */
-export async function tokenStatus(token: string): Promise<{ ok: boolean; needsCode: boolean }> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false, needsCode: false };
+export async function tokenStatus(token: string): Promise<{ ok: boolean; needsCode: boolean; retryAfter?: number }> {
+  const wait = await gate();
+  if (wait > 0) return { ok: false, needsCode: false, retryAfter: wait };
   const a = await tokenAccess(await requestTenantDb(), token);
   return { ok: a.valid, needsCode: a.needsCode };
 }
 
 /** Qué documentos ya subió la persona en este enlace (solo el nombre que ella les puso). null = enlace inválido. */
 export async function docsByToken(token: string, code?: string): Promise<Partial<Record<DocKind, { name: string }>> | null> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return null;
-  const draft = await loadDraftByToken(await requestTenantDb(), token, new Date(), code);
+  if ((await gate()) > 0) return null;
+  return docsOf(await requestTenantDb(), token, code);
+}
+async function docsOf(db: Db, token: string, code?: string): Promise<Partial<Record<DocKind, { name: string }>> | null> {
+  const draft = await loadDraftByToken(db, token, new Date(), code);
   if (!draft) return null;
   const out: Partial<Record<DocKind, { name: string }>> = {};
   for (const [k, ref] of Object.entries(docsFromDraft(draft.data))) out[k as DocKind] = { name: ref.name };
@@ -58,16 +67,19 @@ export async function docsByToken(token: string, code?: string): Promise<Partial
 
 /** Dirección de cultivo de la ONG y si la persona ya confirmó haberla puesto en su REPROCANN. null = enlace inválido; address null = la ONG no la cargó (no se exige). */
 export async function cultivoByToken(token: string, code?: string): Promise<{ address: string | null; confirmedAt: string | null } | null> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return null;
-  const db = await requestTenantDb();
+  if ((await gate()) > 0) return null;
+  return cultivoOf(await requestTenantDb(), token, code);
+}
+async function cultivoOf(db: Db, token: string, code?: string): Promise<{ address: string | null; confirmedAt: string | null } | null> {
   const draft = await loadDraftByToken(db, token, new Date(), code);
   if (!draft) return null;
   return { address: (await loadOrg(db)).cultivo_address, confirmedAt: cultivoConfirmedAt(draft.data) };
 }
 
 /** La persona declara que actualizó el lugar de cultivo en su REPROCANN: se guarda la fecha como constancia. */
-export async function confirmCultivoByToken(token: string, code?: string): Promise<{ ok: boolean }> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
+export async function confirmCultivoByToken(token: string, code?: string): Promise<{ ok: boolean; retryAfter?: number }> {
+  const wait = await gate();
+  if (wait > 0) return { ok: false, retryAfter: wait };
   const db = await requestTenantDb();
   const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
   if (!draft) return { ok: false };
@@ -81,8 +93,9 @@ export async function confirmCultivoByToken(token: string, code?: string): Promi
 }
 
 /** La persona desmarca la confirmación del lugar de cultivo: se borra la constancia del borrador. */
-export async function unconfirmCultivoByToken(token: string, code?: string): Promise<{ ok: boolean }> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
+export async function unconfirmCultivoByToken(token: string, code?: string): Promise<{ ok: boolean; retryAfter?: number }> {
+  const wait = await gate();
+  if (wait > 0) return { ok: false, retryAfter: wait };
   const db = await requestTenantDb();
   const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
   if (!draft) return { ok: false };
@@ -102,7 +115,7 @@ const DOC_DAILY_CAP = PROOF_DAILY_CAP * 2;
  * FormData: file (PDF/JPG/PNG/WebP, hasta 4 MB: lo comprime el navegador). Sube un documento del trámite desde el enlace de firma.
  * El tipo sale de los bytes, el nombre lo genera el servidor y solo con un enlace vivo (y su código, si lo pide) se anota en el borrador.
  */
-export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string; tambien?: DocKind; aviso?: { leido: string } } | { ok: false; error: string }> {
+export async function uploadDocByToken(token: string, kind: string, form: FormData, code?: string): Promise<{ ok: true; name: string; tambien?: DocKind; aviso?: { leido: string } } | { ok: false; error: string; retryAfter?: number }> {
   if (!isDocKind(kind)) return { ok: false, error: "tipo_invalido" };
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
@@ -113,11 +126,14 @@ export async function uploadDocByToken(token: string, kind: string, form: FormDa
   const db = await requestTenantDb();
   const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
   if (!draft || !db.tenantId) return { ok: false, error: "enlace_invalido" };
+  // Tope por IP con espera corta y conocida (la pantalla muestra la cuenta regresiva).
+  const wait = await rateLimitWait("doc_firma", await clientIpHash());
+  if (wait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: wait };
   // La credencial solo se acepta si ya confirmó el cambio de domicilio de cultivo (cuando la ONG tiene uno cargado).
   if (isCredencialKind(kind) && !cultivoConfirmedAt(draft.data) && (await loadOrg(db)).cultivo_address) return { ok: false, error: "cultivo_pendiente" };
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count } = await db.from("public_submissions").select("id", { count: "exact", head: true }).eq("kind", "doc_firma").gte("created_at", since);
-  if ((count ?? 0) > DOC_DAILY_CAP) return { ok: false, error: "demasiados_intentos" };
+  if ((count ?? 0) > DOC_DAILY_CAP) return { ok: false, error: "limite_diario" };
   // Revisión con IA antes de guardar: un archivo que claramente es otro documento se rechaza (sin guardarlo); si la credencial trae un
   // cultivo distinto al de la ONG, solo se avisa. Las credenciales de una sola hoja (frente y dorso juntos) dejan de pedir el dorso.
   const [gate, verdict] = await Promise.all([
@@ -149,18 +165,49 @@ export async function uploadDocByToken(token: string, kind: string, form: FormDa
 }
 
 /** Valida el código de ingreso (5 errores anulan el link) y devuelve la declaración para firmar. */
-export async function unlockByToken(token: string, code: string): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: "codigo_incorrecto" | "bloqueado" }> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false, error: "bloqueado" };
+export async function unlockByToken(
+  token: string,
+  code: string,
+): Promise<
+  | { ok: true; doc: DjDocument; docs: Partial<Record<DocKind, { name: string }>> | null; cultivo: { address: string | null; confirmedAt: string | null } | null }
+  | { ok: false; error: "codigo_incorrecto" | "bloqueado" | "demasiados_intentos"; retryAfter?: number }
+> {
+  const wait = await gate();
+  // Un límite de ráfagas NO es un enlace vencido: se avisa aparte para que la persona no crea que lo perdió.
+  if (wait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: wait };
   const db = await requestTenantDb();
-  const v = await verifyAccessCode(db, token, typeof code === "string" ? code.trim() : "");
+  const clean = typeof code === "string" ? code.trim() : "";
+  const v = await verifyAccessCode(db, token, clean);
   if (v !== "ok") return { ok: false, error: v === "incorrecto" ? "codigo_incorrecto" : "bloqueado" };
-  const p = await previewByToken(token, code.trim());
-  return p.ok ? p : { ok: false, error: "bloqueado" };
+  // Todo lo que la pantalla necesita viaja en esta única respuesta: así nada puede quedar a medias por un límite en el medio.
+  const p = await previewOf(db, token, clean);
+  if (!p.ok) return { ok: false, error: "bloqueado" };
+  return { ok: true, doc: p.doc, docs: await docsOf(db, token, clean).catch(() => null), cultivo: await cultivoOf(db, token, clean).catch(() => null) };
+}
+
+/** Todo lo que necesita la pantalla del enlace en una sola consulta (una sola vez contra el límite de ráfagas). */
+export async function firmarPageData(token: string): Promise<
+  | { state: "limited"; retryAfter: number }
+  | { state: "invalid" }
+  | { state: "ok"; needsCode: boolean; doc: DjDocument | null; docs: Partial<Record<DocKind, { name: string }>>; cultivo: { address: string | null; confirmedAt: string | null } | null }
+> {
+  const wait = await gate();
+  if (wait > 0) return { state: "limited", retryAfter: wait };
+  const db = await requestTenantDb();
+  const a = await tokenAccess(db, token);
+  if (!a.valid) return { state: "invalid" };
+  // Con código de ingreso, la declaración no se arma hasta validarlo (unlockByToken).
+  if (a.needsCode) return { state: "ok", needsCode: true, doc: null, docs: {}, cultivo: null };
+  const p = await previewOf(db, token);
+  if (!p.ok) return { state: "invalid" };
+  return { state: "ok", needsCode: false, doc: p.doc, docs: (await docsOf(db, token).catch(() => null)) ?? {}, cultivo: await cultivoOf(db, token).catch(() => null) };
 }
 
 export async function previewByToken(token: string, code?: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) return { ok: false };
-  const db = await requestTenantDb();
+  if ((await gate()) > 0) return { ok: false };
+  return previewOf(await requestTenantDb(), token, code);
+}
+async function previewOf(db: Db, token: string, code?: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
   const r = await draftToDatos(db, token, code);
   if (!r || r === "invalid") return { ok: false };
   const built = buildDeclaracionJurada(toPatient(r.datos), await loadOrg(db), new Date());
@@ -171,10 +218,9 @@ export async function previewByToken(token: string, code?: string): Promise<{ ok
   return { ok: true, doc: built.doc };
 }
 
-export async function submitByToken(token: string, firma: string, code?: string): Promise<{ ok: boolean; error?: string }> {
-  if (await rateLimit("asociacion_firma", await clientIpHash(), null)) {
-    return { ok: false, error: "demasiados_intentos" };
-  }
+export async function submitByToken(token: string, firma: string, code?: string): Promise<{ ok: boolean; error?: string; retryAfter?: number }> {
+  const wait = await gate();
+  if (wait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: wait };
   // Primero la firma: un formato inválido responde igual con token válido o no.
   const f = asociacionSchema.shape.firma.safeParse(firma);
   if (!f.success) return { ok: false, error: "datos_invalidos" };

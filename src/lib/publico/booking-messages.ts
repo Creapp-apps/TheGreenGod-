@@ -1,6 +1,8 @@
 export const BOOKING_SUCCESS =
   "Reservaste tu consulta. Te vamos a contactar para confirmar y coordinar el pago.";
 
+import { tooManyMessage } from "./wait";
+
 const BOOKING_ERRORS: Record<string, string> = {
   datos_invalidos: "Revisá los datos ingresados e intentá de nuevo.",
   codigo_invalido: "Revisá tu código de vinculación.",
@@ -15,6 +17,7 @@ const BOOKING_ERRORS: Record<string, string> = {
 };
 
 /** Traduce el código de error de publicBookAppointment a un mensaje es-AR. */
-export function bookingErrorMessage(code?: string): string {
+export function bookingErrorMessage(code?: string, retryAfter?: number): string {
+  if (code === "demasiados_intentos") return tooManyMessage("Hiciste muchos intentos seguidos.", retryAfter);
   return code && Object.hasOwn(BOOKING_ERRORS, code) ? BOOKING_ERRORS[code] : BOOKING_ERRORS.error;
 }
