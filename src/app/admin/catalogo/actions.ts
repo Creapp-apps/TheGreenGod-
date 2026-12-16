@@ -6,6 +6,7 @@ import { MAX_STRAIN_PHOTOS, photoSlot, slugify, strainSchema, type Strain, type 
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { QuotaError } from "@/lib/usage/quotas";
+import { parsePlans, PLANS_SETTINGS_KEY } from "@/lib/paciente/plans";
 
 const BUCKET = "strain-images";
 // Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).
@@ -27,13 +28,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 const MAX_IMAGE_BYTES = 1_500_000;
 const COLS =
-  "id,slug,name,type,description,lineage,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,terpenes,effects,uses,flavors,image_url,images,profile,published,unavailable,sort_order,price_per_gram";
+  "id,slug,name,type,description,lineage,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,terpenes,effects,uses,flavors,image_url,images,profile,published,unavailable,sort_order,price_per_gram,desde_plan";
 
 type Result = { ok: boolean; error?: string; fieldErrors?: Record<string, string> };
 
 function refresh() {
   revalidatePath("/admin/catalogo");
   revalidatePath("/catalogo");
+}
+
+/** Nombres de los planes (de menor a mayor) para elegir «desde qué plan» se puede pedir una genética. */
+export async function planNames(): Promise<string[]> {
+  const { tenantId } = await requirePermission("catalogo");
+  const { data } = await getTenantDb(tenantId).from("business_settings").select("value").eq("key", PLANS_SETTINGS_KEY).maybeSingle();
+  return parsePlans((data as { value?: unknown } | null)?.value).map((p) => p.nombre);
 }
 
 export async function listStrains(): Promise<Strain[]> {
