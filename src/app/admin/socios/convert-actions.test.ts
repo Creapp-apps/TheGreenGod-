@@ -233,7 +233,7 @@ describe("convertLeadToMember → incorporación", () => {
 
   test("ya convertido antes: cierra la tarjeta sin tocar el lead ni crear otro socio", async () => {
     results["leads.select"] = { data: { id: "L1", contact_id: "C1", status: "socio", converted_member_id: "M9" } };
-    results["member_onboarding.select"] = { data: { id: "O1", step: "reprocann_tramite" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "en_revision_medica" } };
     results["business_settings.select"] = { data: plan };
     expect(await convertLeadToMember("L1", base)).toEqual({ ok: true, memberId: "M9", alreadyConverted: true });
     expect(ops("members", "insert")).toHaveLength(0);

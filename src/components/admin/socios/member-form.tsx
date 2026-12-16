@@ -22,6 +22,12 @@ import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upl
 import { MODALIDAD_OPTIONS, SEXO_OPTIONS, REPROCANN_YEARS, addYears, LEGAJO_DOCS, type LegajoKey, type LegajoDocKind } from "@/lib/socios/legajo";
 import type { MemberFile } from "@/lib/socios/member-extras";
 import { uploadMemberFile } from "@/lib/socios/upload-member-file";
+import { analizarDni } from "@/app/admin/socios/dni-actions";
+import { analizarCredencial } from "@/app/admin/socios/credential-actions";
+import { cropPortrait } from "@/lib/files/crop-portrait";
+import type { DniData } from "@/lib/socios/dni-check";
+import type { CredentialData } from "@/lib/socios/credential-check";
+import type { Conflict, DocObservation, Observed } from "@/lib/socios/cross-check";
 
 export type MemberFormMode = "alta" | "edicion" | "conversion";
 
@@ -170,6 +176,78 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
       return { error: err instanceof UploadCompressError ? err.message : CONSENT_ERRORS.fallo };
     }
   }
+  function applyDni(d: DniData, o: DocObservation) {
+    setObserved((x) => ({ ...x, dni: o }));
+    // El nombre sale tal cual lo dice el DNI (nombres y apellido por separado): nunca se arma partiendo un texto libre.
+    const n = o.datos.nombres?.trim();
+    const a = o.datos.apellido?.trim();
+    if (n && a) {
+      setValue("first_name", titleCase(n), { shouldDirty: true });
+      setValue("last_name", titleCase(a), { shouldDirty: true });
+    }
+    // Solo se completa lo que está vacío: lo que ya está cargado se cruza y, si difiere, avisa.
+    if (d.dni && !getValues("dni")) setValue("dni", d.dni, { shouldDirty: true });
+    if (d.nacimiento && !getValues("birth_date")) setValue("birth_date", d.nacimiento, { shouldDirty: true });
+    if (d.sexo && !getValues("legajo.sexo")) setValue("legajo.sexo", d.sexo, { shouldDirty: true });
+    if (d.nacionalidad && !getValues("legajo.nacionalidad")) setValue("legajo.nacionalidad", d.nacionalidad, { shouldDirty: true });
+  }
+  function applyCred(d: CredentialData, observado: Observed, alertas?: Conflict[]) {
+    for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
+    setObserved((o) => ({ ...o, credencial: { datos: observado, alertas } }));
+  }
+  // «Armar legajo» desde una solicitud: los documentos que ya se cargaron se leen con IA al abrir, igual que si se subieran ahora.
+  const [leyendo, setLeyendo] = useState(false);
+  const leadRan = useRef(false);
+  useEffect(() => {
+    const lead = files.filter((f) => f.id.startsWith("lead:"));
+    if (mode !== "conversion" || leadRan.current || lead.length === 0) return;
+    leadRan.current = true;
+    let alive = true;
+    setLeyendo(true);
+    const grab = async (f: MemberFile) => {
+      const r = await fetch(`${f.path}?bytes=1`);
+      if (!r.ok) throw new Error("fetch");
+      const blob = await r.blob();
+      return (await compressForUpload(new File([blob], f.name, { type: f.mime || blob.type }), 4.5 * 1024 * 1024)).file;
+    };
+    const of = (...k: string[]) => lead.filter((f) => k.includes(f.kind ?? ""));
+    (async () => {
+      const exp = () => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" });
+      const dni = of("dni_frente", "dni_dorso");
+      const cred = of("credencial", "credencial_dorso");
+      const cons = of("consent_reprocann")[0];
+      // De a uno: cada lectura completa campos vacíos y la siguiente los cruza con lo ya cargado.
+      if (dni.length) {
+        try {
+          const picked = await Promise.all(dni.map(grab));
+          const fd = new FormData();
+          picked.forEach((x) => fd.append("file", x));
+          const res = await analizarDni(fd);
+          if (alive && res.ok) {
+            applyDni(res.datos, { datos: res.observado, alertas: res.alertas });
+            if (res.foto && picked[res.foto.archivo]) {
+              try { onQueue("foto_legajo", await cropPortrait(picked[res.foto.archivo], res.foto.caja, res.foto.rotacion)); } catch { /* sin foto automática */ }
+            }
+          }
+        } catch { /* se completa a mano */ }
+      }
+      if (cred.length && alive) {
+        try {
+          const fd = new FormData();
+          (await Promise.all(cred.map(grab))).forEach((x) => fd.append("file", x));
+          const e = exp();
+          fd.set("nombre", e.nombre); fd.set("apellido", e.apellido); fd.set("dni", e.dni);
+          const res = await analizarCredencial(fd);
+          if (alive && res.ok) applyCred(res.datos, res.observado, res.alertas);
+        } catch { /* se completa a mano */ }
+      }
+      if (cons && alive) {
+        try { await analyzeConsent(await grab(cons)); } catch { /* se completa a mano */ }
+      }
+    })().finally(() => alive && setLeyendo(false));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
@@ -249,6 +327,11 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
         onGoto={(k) => goto(Math.max(0, steps.findIndex((x) => x.key === k)))}
       />
 
+      {leyendo && (
+        <p role="status" className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <Loader2 className="size-4 animate-spin" aria-hidden /> Leyendo con IA los documentos ya cargados para completar los datos…
+        </p>
+      )}
       {key === "personales" && (
         <div className="space-y-6">
           <div className="space-y-2">
@@ -258,21 +341,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               files={files}
               queued={queued}
               onQueue={onQueue}
-              onResult={(d, o) => {
-                setObserved((x) => ({ ...x, dni: o }));
-                // El nombre sale tal cual lo dice el DNI (nombres y apellido por separado): nunca se arma partiendo un texto libre.
-                const n = o.datos.nombres?.trim();
-                const a = o.datos.apellido?.trim();
-                if (n && a) {
-                  setValue("first_name", titleCase(n), { shouldDirty: true });
-                  setValue("last_name", titleCase(a), { shouldDirty: true });
-                }
-                // Solo se completa lo que está vacío: lo que ya está cargado se cruza y, si difiere, avisa.
-                if (d.dni && !getValues("dni")) setValue("dni", d.dni, { shouldDirty: true });
-                if (d.nacimiento && !getValues("birth_date")) setValue("birth_date", d.nacimiento, { shouldDirty: true });
-                if (d.sexo && !getValues("legajo.sexo")) setValue("legajo.sexo", d.sexo, { shouldDirty: true });
-                if (d.nacionalidad && !getValues("legajo.nacionalidad")) setValue("legajo.nacionalidad", d.nacionalidad, { shouldDirty: true });
-              }}
+              onResult={applyDni}
             />
           </div>
           <Group>
@@ -317,10 +386,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
               queued={queued}
               onQueue={onQueue}
               expected={() => ({ nombre: getValues("first_name") ?? "", apellido: getValues("last_name") ?? "", dni: getValues("dni") ?? "" })}
-              onDatos={(d, observado, alertas) => {
-                for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });
-                setObserved((o) => ({ ...o, credencial: { datos: observado, alertas } }));
-              }}
+              onDatos={applyCred}
             />
           </div>
           <Group title="Autorización" cols="sm:grid-cols-3">
