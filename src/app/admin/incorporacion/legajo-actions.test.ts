@@ -113,6 +113,13 @@ describe("registrarCanonPagado", () => {
     expect(mov).toMatchObject({ kind: "ingreso", amount: 40000, account_id: ACC, member_id: "M1" });
     expect(convert.finalizeConversion).toHaveBeenCalledWith("L1", "M1");
   });
+  test("sin registrar el pago: da de alta sin ingreso en Caja (el canon se cobra después)", async () => {
+    results["member_onboarding.select"] = card({ legajo_confirmed_at: "2026-12-14T10:00:00Z" });
+    results["members.select"] = { data: { id: "M1", status: "en_legajo", first_name: "Ana", last_name: "Paz" } };
+    expect(await registrarCanonPagado(CARD, { account_id: "", amount: "", paid_on: "", registrar: false })).toEqual({ ok: true });
+    expect(ops("finance_movements", "insert")).toHaveLength(0);
+    expect(convert.finalizeConversion).toHaveBeenCalledWith("L1", "M1");
+  });
   test("con aval explícito procede sin confirmación", async () => {
     results["member_onboarding.select"] = card();
     results["members.select"] = { data: { id: "M1", status: "en_legajo", first_name: "Ana", last_name: "Paz" } };

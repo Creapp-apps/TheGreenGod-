@@ -74,13 +74,13 @@ describe("moveCard", () => {
   });
 
   test("se puede volver atrás y saltar una columna", async () => {
-    results["member_onboarding.select"] = { data: { id: "O1", step: "reprocann_tramite" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "en_revision_medica" } };
     results["member_onboarding.update"] = { data: [{ id: "O1" }] };
     expect(await moveCard("O1", "en_proceso")).toEqual({ ok: true });
   });
 
   test("hacia «activa» devuelve needs=convertir y no escribe", async () => {
-    results["member_onboarding.select"] = { data: { id: "O1", step: "reprocann_tramite" } };
+    results["member_onboarding.select"] = { data: { id: "O1", step: "en_revision_medica" } };
     expect(await moveCard("O1", "activa")).toEqual({ ok: true, needs: "convertir" });
     expect(ops("member_onboarding", "update")).toHaveLength(0);
   });
@@ -150,8 +150,8 @@ describe("sendToOnboarding (Enviar a incorporaciones)", () => {
   });
 
   test("getLeadOnboardingStep devuelve la columna o null (cerradas cuentan como no enviada)", async () => {
-    results["member_onboarding.select"] = { data: { step: "reprocann_tramite" } };
-    expect(await getLeadOnboardingStep(UUID)).toBe("reprocann_tramite");
+    results["member_onboarding.select"] = { data: { step: "en_revision_medica" } };
+    expect(await getLeadOnboardingStep(UUID)).toBe("en_revision_medica");
     results["member_onboarding.select"] = { data: { step: "activa" } };
     expect(await getLeadOnboardingStep(UUID)).toBeNull();
     results["member_onboarding.select"] = { data: null };
@@ -234,12 +234,12 @@ describe("countOverdueCards", () => {
       data: [
         { step: "en_proceso", due_at: "2020-01-01T00:00:00Z" },
         { step: "en_revision_medica", due_at: "2999-01-01T00:00:00Z" },
-        { step: "reprocann_tramite", due_at: null },
+        { step: "en_revision_medica", due_at: null },
         { step: "en_proceso", due_at: "2021-01-01T00:00:00Z" },
       ],
     };
     expect(await countOverdueCards()).toBe(2);
     expect(perms.asked).toEqual(["socios.editar"]);
-    expect(ops("member_onboarding", "select")[0].filters).toContainEqual(["in", "step", ["en_proceso", "en_revision_medica", "reprocann_tramite"]]);
+    expect(ops("member_onboarding", "select")[0].filters).toContainEqual(["in", "step", ["en_proceso", "en_revision_medica"]]);
   });
 });
