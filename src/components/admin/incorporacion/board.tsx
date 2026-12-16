@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { BOARD_STEPS, CLOSED_STEPS, canMove, nextStep, type OnboardingStep } from "@/lib/incorporacion/steps";
 import { moveErrorMessage } from "@/lib/incorporacion/messages";
 import { moveCard, type BoardCard } from "@/app/admin/incorporacion/actions";
+import { registrarCanonPagado } from "@/app/admin/incorporacion/legajo-actions";
 import { ConvertDialog } from "@/components/admin/socios/convert-dialog";
 import { CanonDialog } from "@/components/admin/incorporacion/canon-dialog";
 import { Card, STEP_LABEL } from "@/components/admin/incorporacion/card";
@@ -211,12 +212,16 @@ export function Board({
     if (over !== card.step) void move(card, over as OnboardingStep);
   }
 
-  /** Soltar en Socio o Paciente: da de alta con el diálogo de canon. Hace falta el legajo armado. */
-  function dropOnZone(card: BoardCard, tipo: Zone) {
+  /** Soltar en Socio o Paciente: pasa directo a esa sección, sin preguntas (el canon se registra aparte, cuando se cobre). */
+  async function dropOnZone(card: BoardCard, tipo: Zone) {
     setMessage(null);
     if (CLOSED_STEPS.includes(card.step)) return setMessage(moveErrorMessage("paso_cerrado"));
     if (!card.member_id) return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo».`);
-    setCanonFor({ card, tipo });
+    const res = await registrarCanonPagado(card.id, { account_id: "", amount: "", paid_on: "", registrar: false }, tipo);
+    if (!res.ok) return setMessage(res.error === "cupo_socios" ? "No hay cupo de socios disponible en tu plan." : (res.error ?? "No pudimos darlo de alta."));
+    setFlushId(card.id);
+    setFly({ name: card.name, tipo });
+    router.refresh();
   }
 
   function done() {
