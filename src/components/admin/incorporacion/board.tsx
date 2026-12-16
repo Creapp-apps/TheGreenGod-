@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { HeartPulse, Users } from "lucide-react";
+import { HeartPulse, UserMinus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -47,36 +47,43 @@ function pointOf(ev: Event): { x: number; y: number } | null {
   return typeof m.clientX === "number" ? { x: m.clientX, y: m.clientY } : null;
 }
 
-type Zone = "socio" | "paciente";
-const ZONES: { tipo: Zone; label: string; hint: string; href: string; Icon: typeof Users }[] = [
+type Zone = "socio" | "paciente" | "baja";
+const ZONES: { tipo: Zone; label: string; hint: string; href: string | null; Icon: typeof Users }[] = [
   { tipo: "socio", label: "Socio", hint: "Soltá la tarjeta para darlo de alta como socio", href: "/admin/socios", Icon: Users },
   { tipo: "paciente", label: "Paciente", hint: "Soltá la tarjeta para darlo de alta como paciente vinculado", href: "/admin/pacientes", Icon: HeartPulse },
+  { tipo: "baja", label: "De baja", hint: "Soltá la tarjeta si su trámite no avanzó", href: null, Icon: UserMinus },
 ];
 
-/** Buzón de cierre: la tarjeta se suelta por una ranura y la persona viaja a su sección (Socios o Pacientes). */
+/** Buzón de cierre, del tamaño de una tarjeta: la tarjeta se suelta por la ranura y la persona viaja a su sección (Socios, Pacientes) o queda de baja. */
 function DropZone({ tipo, label, hint, Icon, dragging }: { tipo: Zone; label: string; hint: string; Icon: typeof Users; dragging: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `zone:${tipo}` });
+  const baja = tipo === "baja";
   return (
     <section
       ref={setNodeRef}
       data-zone={tipo}
       aria-label={`Zona ${label}`}
+      title={hint}
       className={cn(
-        "relative flex min-h-40 flex-1 flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed p-4 text-center transition-[background-color,border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(.22,1,.36,1)]",
-        isOver ? "scale-[1.02] border-emerald-500 bg-emerald-50 shadow-lg shadow-emerald-200/60" : dragging ? "border-emerald-300 bg-emerald-50/40" : "border-neutral-300 bg-neutral-50",
+        "relative flex min-h-24 min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-2xl border-2 border-dashed px-2 pt-4 pb-2 text-center transition-[background-color,border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(.22,1,.36,1)]",
+        isOver
+          ? cn("scale-[1.03] shadow-lg", baja ? "border-red-400 bg-red-50 shadow-red-200/60" : "border-emerald-500 bg-emerald-50 shadow-emerald-200/60")
+          : dragging
+            ? baja ? "border-red-200 bg-red-50/40" : "border-emerald-300 bg-emerald-50/40"
+            : "border-neutral-300 bg-neutral-50",
       )}
     >
       {/* ranura del buzón: se abre cuando la tarjeta está encima */}
-      <span aria-hidden className={cn("absolute inset-x-6 top-3 h-1.5 rounded-full bg-neutral-800 transition-[inset,height,background-color] duration-300", isOver && "inset-x-3 h-2.5 bg-emerald-700")} />
-      <Icon className={cn("size-8 transition-transform duration-300", isOver ? "-translate-y-1 scale-110 text-emerald-700" : "text-neutral-500")} aria-hidden />
-      <h2 className="text-base font-semibold text-neutral-800">{label}</h2>
-      <p className="max-w-[16rem] text-xs text-neutral-500">{isOver ? "¡Soltala!" : hint}</p>
+      <span aria-hidden className={cn("absolute inset-x-5 top-2 h-1 rounded-full bg-neutral-800 transition-[inset,height,background-color] duration-300", isOver && (baja ? "inset-x-2 h-1.5 bg-red-600" : "inset-x-2 h-1.5 bg-emerald-700"))} />
+      <Icon className={cn("size-5 transition-transform duration-300", isOver ? cn("-translate-y-0.5 scale-110", baja ? "text-red-600" : "text-emerald-700") : "text-neutral-500")} aria-hidden />
+      <h2 className="text-sm font-semibold text-neutral-800">{label}</h2>
+      <p className="hidden text-[11px] leading-tight text-neutral-500 sm:block">{isOver ? "¡Soltala!" : "Arrastrá la tarjeta acá"}</p>
     </section>
   );
 }
 
 /** Animación de viaje: un chip con el nombre sale de la zona y vuela hasta la sección del menú donde la persona quedó. */
-function FlyChip({ name, tipo, onEnd }: { name: string; tipo: Zone; onEnd: () => void }) {
+function FlyChip({ name, tipo, onEnd }: { name: string; tipo: "socio" | "paciente"; onEnd: () => void }) {
   const from = typeof document !== "undefined" ? document.querySelector(`[data-zone="${tipo}"]`)?.getBoundingClientRect() : undefined;
   const to = typeof document !== "undefined" ? document.querySelector(`[data-nav-href="${ZONES.find((z) => z.tipo === tipo)?.href}"]`)?.getBoundingClientRect() : undefined;
   if (!from || !to || to.width === 0 || typeof document === "undefined") {
@@ -142,8 +149,8 @@ export function Board({
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState<string | null>(null);
   const [armarFor, setArmarFor] = useState<BoardCard | null>(null);
-  const [canonFor, setCanonFor] = useState<{ card: BoardCard; tipo: Zone } | null>(null);
-  const [fly, setFly] = useState<{ name: string; tipo: Zone } | null>(null);
+  const [canonFor, setCanonFor] = useState<{ card: BoardCard; tipo: "socio" | "paciente" } | null>(null);
+  const [fly, setFly] = useState<{ name: string; tipo: "socio" | "paciente" } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // Tarjeta recién descartada: es la única que sale del tablero con animación (las que se arrastran no).
   const [flushId, setFlushId] = useState<string | null>(null);
@@ -216,6 +223,14 @@ export function Board({
   async function dropOnZone(card: BoardCard, tipo: Zone) {
     setMessage(null);
     if (CLOSED_STEPS.includes(card.step)) return setMessage(moveErrorMessage("paso_cerrado"));
+    if (tipo === "baja") {
+      // De baja: el trámite no avanzó. La tarjeta sale del tablero con la animación de siempre y queda en «Cerradas».
+      const res = await moveCard(card.id, "descartada", "De baja (arrastrada al buzón)");
+      if (!res.ok) return setMessage(moveErrorMessage(res.error));
+      setFlushId(card.id);
+      router.refresh();
+      return;
+    }
     if (!card.member_id) return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo».`);
     const res = await registrarCanonPagado(card.id, { account_id: "", amount: "", paid_on: "", registrar: false }, tipo);
     if (!res.ok) return setMessage(res.error === "cupo_socios" ? "No hay cupo de socios disponible en tu plan." : (res.error ?? "No pudimos darlo de alta."));
@@ -294,11 +309,11 @@ export function Board({
               </Column>
             );
           })}
-          <div className="flex w-72 shrink-0 flex-col gap-3 md:w-auto md:shrink">
-            {ZONES.map((z) => (
-              <DropZone key={z.tipo} tipo={z.tipo} label={z.label} hint={z.hint} Icon={z.Icon} dragging={!!dragging} />
-            ))}
-          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {ZONES.map((z) => (
+            <DropZone key={z.tipo} tipo={z.tipo} label={z.label} hint={z.hint} Icon={z.Icon} dragging={!!dragging} />
+          ))}
         </div>
         {/* rebote corto al soltar: la tarjeta pasa un poco de largo y se asienta */}
         <DragOverlay dropAnimation={{ duration: 320, easing: "cubic-bezier(0.18, 0.89, 0.32, 1.28)" }}>

@@ -1406,7 +1406,7 @@ function Thread({
       ) : null}
 
       {perfilOpen ? (
-        <PerfilContactoDialog conversationId={conversation.id} name={nameOf(conversation)} onClose={() => setPerfilOpen(false)} />
+        <PerfilContactoDialog conversationId={conversation.id} name={nameOf(conversation)} avatar={<Avatar name={nameOf(conversation)} channel={conversation.channel} size="xl" />} onClose={() => setPerfilOpen(false)} />
       ) : null}
       <AnimatePresence>
         {profileOpen ? (

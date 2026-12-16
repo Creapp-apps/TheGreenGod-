@@ -1,10 +1,14 @@
 "use client";
 
 import { SendLeadToOnboardingButton } from "@/components/admin/incorporacion/send-button";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, FileText, Loader2, Pencil, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Check, Circle, Download, FileText, Loader2, Pencil, Trash2, X } from "lucide-react";
+import { AnimatedModal } from "@/components/admin/ui/animated-modal";
+import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { cn } from "@/lib/utils";
 import {
   addLeadNote,
   assignLead,
@@ -29,11 +33,16 @@ const field =
 const dt = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" });
 const fmt = (iso: string) => dt.format(new Date(iso));
 
-const CONSENT_LABEL: Record<string, string> = {
-  privacy: "Privacidad",
-  marketing: "Marketing",
-  terms: "Términos",
-};
+type Tab = "resumen" | "datos" | "docs" | "notas";
+const TABS: { key: Tab; label: string }[] = [
+  { key: "resumen", label: "Resumen" },
+  { key: "datos", label: "Datos" },
+  { key: "docs", label: "Documentos" },
+  { key: "notas", label: "Notas" },
+];
+const STEPS = ["Recibida", "En seguimiento", "Socio"] as const;
+/** Paso de la línea de tiempo según el estado del lead (los estados del bot cuentan como «Recibida»). */
+const stepOf = (status: string, converted: boolean) => (converted || status === "socio" ? 2 : status === "en_seguimiento" ? 1 : 0);
 
 type Users = { id: string; full_name: string | null }[];
 type DrawerData = { detail: LeadDetail | null; users: Users };
@@ -91,8 +100,9 @@ export function LeadDrawer({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const restoreRef = useRef<Element | null>(null);
+  const [tab, setTab] = useState<Tab>("resumen");
+  const [now] = useState(() => Date.now());
+  const reduce = useReducedMotion();
 
   const load = useCallback(async () => {
     drawerCache.delete(leadId); // tras una mutación el caché queda viejo
@@ -128,24 +138,6 @@ export function LeadDrawer({
     };
   }, [leadId]);
 
-  // Foco: al abrir va al panel; al cerrar vuelve al elemento previo.
-  useEffect(() => {
-    restoreRef.current = document.activeElement;
-    panelRef.current?.focus();
-    return () => {
-      (restoreRef.current as HTMLElement | null)?.focus?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (convertOpen || deleteOpen) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !document.querySelector('[role="listbox"]')) onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, convertOpen, deleteOpen]);
-
   function run(action: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
     setMsg(null);
     start(async () => {
@@ -166,321 +158,354 @@ export function LeadDrawer({
     ? convertCta({ id: "", lead_id: detail.id, converted_member_id: detail.converted_member_id })
     : { kind: "none" as const };
 
+  const primary = "inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60";
+  const check = detail?.consentimiento_doc?.check;
+  const signed = !!(detail?.dj_firma && detail.dj_firmada_at);
+  const name = detail ? displayName(detail.contact) : "Lead";
+  const days = detail ? Math.max(0, Math.floor((now - Date.parse(detail.created_at)) / 86_400_000)) : 0;
+
+  // Lo único que hay que hacer ahora, según en qué punto está la solicitud.
+  let next: { title: string; hint?: string; action?: ReactNode } | null = null;
+  if (detail) {
+    if (converted && cta.kind === "view") {
+      next = { title: "Ya es socio", hint: "La solicitud está cerrada.", action: <Link href={`/admin/socios/${cta.memberId}`} className={primary}>Ver socio</Link> };
+    } else if (detail.status === "fuera") {
+      next = { title: "Solicitud fuera del circuito", hint: "Cambiá el estado en «Notas» si la persona retoma el trámite." };
+    } else if (!signed) {
+      next = { title: "Falta la declaración jurada", hint: "Escribile a la persona para que complete y firme su solicitud.", action: <WhatsappButton phone={detail.contact?.phone} label="Escribirle por WhatsApp" /> };
+    } else if (check && check.status !== "coincide") {
+      next = { title: "Revisá el consentimiento a mano", hint: consentCheckLabel(check), action: <button type="button" onClick={() => setTab("docs")} className={primary}>Ver documentos</button> };
+    } else if (cta.kind === "convert") {
+      next = {
+        title: "Solicitud firmada: lista para avanzar",
+        hint: "Convertila en socio o mandala a Incorporaciones para armar el legajo.",
+        action: (
+          <>
+            <button type="button" onClick={() => setConvertOpen(true)} className={primary}>Convertir a socio</button>
+            <SendLeadToOnboardingButton key={detail.id} leadId={detail.id} />
+          </>
+        ),
+      };
+    }
+  }
+
+  const checks = detail
+    ? [
+        { key: "dj", label: "Declaración jurada", value: signed ? "Firmada" : "Pendiente", ok: signed, to: "docs" as Tab },
+        {
+          key: "consent",
+          label: "Consentimiento",
+          value: !detail.consentimiento_doc ? "Sin subir" : check?.status === "coincide" ? "Verificado" : "Revisar",
+          ok: !!detail.consentimiento_doc && check?.status === "coincide",
+          to: "docs" as Tab,
+        },
+        { key: "dni", label: "DNI y domicilio", value: detail.dni && detail.domicilio ? "Cargados" : "Faltan", ok: !!(detail.dni && detail.domicilio), to: "datos" as Tab },
+        { key: "medico", label: "Médico y diagnóstico", value: detail.medico_tratante && detail.diagnostico ? "Cargados" : "Faltan", ok: !!(detail.medico_tratante && detail.diagnostico), to: "datos" as Tab },
+      ]
+    : [];
+
+  const dl = "grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm";
+
   return (
     <>
-      <div
-        className="tgg-backdrop-in fixed inset-0 z-40 bg-black/40"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Detalle del lead"
-        tabIndex={-1}
-        className="tgg-panel-in fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl outline-none"
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 p-4">
-          <h2 className="text-lg font-semibold">
-            {detail ? displayName(detail.contact) : "Lead"}
-          </h2>
-          <div className="flex items-center gap-1">
-            {detail && !editing && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setEditing(true)}
-                  className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-neutral-100"
-                >
-                  <Pencil className="size-3.5" aria-hidden="true" />
-                  Editar
-                </button>
-                {isAdmin && !converted && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteOpen(true)}
-                    className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-red-700 hover:bg-red-50"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                    Eliminar
-                  </button>
-                )}
-              </>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="rounded-md p-1 hover:bg-neutral-100"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        </div>
-
-        <p
-          aria-live="polite"
-          role="status"
-          className={`px-4 text-sm ${msg ? "pt-3" : ""} ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}
-        >
-          {msg?.text}
-        </p>
-
-        {loading ? (
-          <div className="flex justify-center py-8">
-            <Loader2 className="size-5 animate-spin text-neutral-400" />
-          </div>
-        ) : loadError ? (
-          <p role="alert" className="p-4 text-sm text-red-700">
-            No se pudo cargar el lead. Probá de nuevo.
-          </p>
-        ) : !detail ? (
-          <p className="p-4 text-sm text-neutral-600">No se encontró el lead.</p>
-        ) : editing ? (
-          <LeadEditForm
-            detail={detail}
-            onCancel={() => setEditing(false)}
-            onSaved={async () => {
-              setEditing(false);
-              setToast("¡Lead actualizado!");
-              await load();
-              router.refresh();
-            }}
-          />
-        ) : (
-          <div className="space-y-5 p-4 text-sm">
-            <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5">
-              <dt className="text-neutral-600">Teléfono</dt>
-              <dd>{detail.contact?.phone || "—"}</dd>
-              <dt className="text-neutral-600">Email</dt>
-              <dd className="break-all">{detail.contact?.email || "—"}</dd>
-              <dt className="text-neutral-600">Canal</dt>
-              <dd>{channelLabel(detail.channel_source)}</dd>
-              <dt className="text-neutral-600">Clasificación</dt>
-              <dd>{detail.classification || "—"}</dd>
-              <dt className="text-neutral-600">Creado</dt>
-              <dd>{fmt(detail.created_at)}</dd>
-            </dl>
-
-            {(detail.codigo_vinculacion ||
-              detail.dni ||
-              detail.edad != null ||
-              detail.domicilio ||
-              detail.medico_tratante ||
-              detail.diagnostico ||
-              detail.consentimiento_doc ||
-              detail.dj_firma) && (
-              <section>
-                <h3 className="mb-1 font-medium">Datos REPROCANN</h3>
-                <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5">
-                  <dt className="text-neutral-600">Código vinculación</dt>
-                  <dd className="break-all">{detail.codigo_vinculacion || "—"}</dd>
-                  <dt className="text-neutral-600">DNI</dt>
-                  <dd>{detail.dni || "—"}</dd>
-                  <dt className="text-neutral-600">Edad</dt>
-                  <dd>{detail.edad ?? "—"}</dd>
-                  <dt className="text-neutral-600">Domicilio</dt>
-                  <dd>
-                    {[detail.domicilio, detail.localidad, detail.provincia].filter(Boolean).join(", ") || "—"}
-                  </dd>
-                  <dt className="text-neutral-600">Médico tratante</dt>
-                  <dd>
-                    {detail.medico_tratante || "—"}
-                    {detail.medico_matricula ? ` · Mat. ${detail.medico_matricula}` : ""}
-                  </dd>
-                  <dt className="text-neutral-600">Diagnóstico</dt>
-                  <dd className="whitespace-pre-wrap">{detail.diagnostico || "—"}</dd>
-                  {detail.consentimiento_doc && (
-                    <>
-                      <dt className="text-neutral-600">Consentimiento informado</dt>
-                      <dd>
-                        <a
-                          href={`/admin/leads/${detail.id}/consentimiento`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
-                        >
-                          <FileText className="size-3.5" aria-hidden="true" />
-                          Ver documento{detail.consentimiento_doc.name ? ` (${detail.consentimiento_doc.name})` : ""}
-                        </a>
-                        {detail.consentimiento_doc.check && (
-                          <span className={`mt-1.5 block text-xs ${detail.consentimiento_doc.check.status === "coincide" ? "text-emerald-700" : "text-amber-700"}`}>
-                            {consentCheckLabel(detail.consentimiento_doc.check)}
-                          </span>
-                        )}
-                      </dd>
-                    </>
+      <AnimatedModal onClose={onClose} label={`Solicitud de ${name}`} maxWidth="max-w-2xl" busy={convertOpen || deleteOpen || pending}>
+        {(close) => (
+          <div className="flex min-h-full flex-col">
+            {/* Encabezado fijo: quién es y en qué paso está. */}
+            <header className="sticky top-0 z-20 space-y-3 border-b border-neutral-100 bg-white/95 px-6 pt-5 pb-3 backdrop-blur">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="truncate text-xl font-semibold">{name}</h2>
+                  {detail && (
+                    <p className="mt-0.5 text-sm text-neutral-600">
+                      {detail.contact?.phone || "Sin teléfono"} · {channelLabel(detail.channel_source)} · hace {days} d · {statusLabel(detail.status)}
+                    </p>
                   )}
-                  <dt className="text-neutral-600">Declaración jurada</dt>
-                  <dd>
-                    {detail.dj_firma && detail.dj_firmada_at ? (
-                      <span className="block space-y-1">
-                        <span className="block text-emerald-700">Firmada el {fmt(detail.dj_firmada_at)}</span>
-                        <span className="flex flex-wrap gap-2 pt-1">
-                          <a
-                            href={`/admin/leads/${detail.id}/declaracion`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800"
-                          >
-                            <FileText className="size-3.5" aria-hidden="true" />
-                            Visualizar declaración jurada
-                          </a>
-                          <a
-                            href={`/admin/leads/${detail.id}/declaracion?descargar=1`}
-                            download
-                            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
-                          >
-                            <Download className="size-3.5" aria-hidden="true" />
-                            Descargar PDF
-                          </a>
-                        </span>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={detail.dj_firma}
-                          alt="Firma del paciente"
-                          className="h-16 rounded border border-neutral-200 bg-white p-1"
-                        />
-                        {detail.dj_version && (
-                          <span className="block text-xs text-neutral-500">Versión del texto: {detail.dj_version}</span>
-                        )}
-                      </span>
-                    ) : (
-                      "Sin firmar"
-                    )}
-                  </dd>
-                </dl>
-              </section>
-            )}
-
-            {detail.notes && (
-              <section>
-                <h3 className="mb-1 font-medium">Notas del formulario</h3>
-                <p className="whitespace-pre-wrap rounded-md bg-neutral-50 p-2 text-neutral-800">
-                  {detail.notes}
-                </p>
-              </section>
-            )}
-
-            <section>
-              <h3 className="mb-1 font-medium">Consentimientos</h3>
-              {detail.consents.length === 0 ? (
-                <p className="text-neutral-600">Sin consentimientos registrados.</p>
-              ) : (
-                <ul className="space-y-0.5">
-                  {detail.consents.map((c, i) => (
-                    <li key={i}>
-                      {CONSENT_LABEL[c.kind] ?? c.kind}
-                      <span className="text-neutral-600"> · {fmt(c.accepted_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="space-y-3">
-              <div>
-                <label htmlFor="lead-status" className="mb-1 block font-medium">Estado</label>
-                <Select
-                  id="lead-status"
-                  value={detail.status}
-                  disabled={pending || converted}
-                  onChange={(v) => run(() => setLeadStatus(detail.id, v), "Estado actualizado.")}
-                  options={LEAD_STATUSES.filter(
-                    (st) => st === detail.status || canSetLeadStatus(detail.status, st, { converted }),
-                  ).map((st) => ({ value: st, label: statusLabel(st) }))}
-                />
-              </div>
-              <div>
-                <label htmlFor="lead-assignee" className="mb-1 block font-medium">Asignado a</label>
-                <Select
-                  id="lead-assignee"
-                  value={detail.assignee?.id ?? ""}
-                  disabled={pending}
-                  onChange={(v) => run(() => assignLead(detail.id, v || null), "Asignación actualizada.")}
-                  options={[
-                    { value: "", label: "Sin asignar" },
-                    ...users.map((u) => ({ value: u.id, label: profileName(u) })),
-                  ]}
-                />
-              </div>
-              {cta.kind === "view" ? (
-                <div className="flex items-center gap-3">
-                  <button type="button" disabled className="rounded-md border border-neutral-300 px-3 py-1.5 opacity-50">
-                    Convertir a socio
-                  </button>
-                  <Link href={`/admin/socios/${cta.memberId}`} className="underline">
-                    Ver socio
-                  </Link>
                 </div>
-              ) : cta.kind === "convert" ? (
-                <button
-                  type="button"
-                  onClick={() => setConvertOpen(true)}
-                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-white hover:bg-neutral-800"
-                >
-                  Convertir a socio
+                <button type="button" onClick={() => close()} aria-label="Cerrar" className="rounded-md p-1.5 hover:bg-neutral-100">
+                  <X className="size-4" />
                 </button>
-              ) : null}
-              {cta.kind === "convert" && <SendLeadToOnboardingButton key={detail.id} leadId={detail.id} />}
-            </section>
-
-            <section>
-              <h3 className="mb-1 font-medium">Historial</h3>
-              <form
-                className="mb-3 flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const text = note.trim();
-                  if (!text) return;
-                  run(async () => {
-                    const r = await addLeadNote(detail.id, text);
-                    if (r.ok) setNote("");
-                    return r;
-                  }, "Nota agregada.");
-                }}
-              >
-                <label htmlFor="lead-note" className="sr-only">Agregar nota</label>
-                <input
-                  id="lead-note"
-                  className={field}
-                  placeholder="Agregar nota"
-                  value={note}
-                  maxLength={2000}
-                  disabled={pending}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  disabled={pending || !note.trim()}
-                  className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-100 disabled:opacity-50"
-                >
-                  Guardar
-                </button>
-              </form>
-              {detail.events.length === 0 ? (
-                <p className="text-neutral-600">Todavía no hay actividad.</p>
-              ) : (
-                <ol className="space-y-2 border-l border-neutral-200 pl-3">
-                  {detail.events.map((ev, i) => {
-                    const { title, body } = describeEvent(ev, userNames);
+              </div>
+              {detail && !editing && detail.status !== "fuera" && (
+                <ol className="flex items-center gap-1.5 text-[11px]" aria-label="Pasos de la solicitud">
+                  {STEPS.map((label, i) => {
+                    const cur = stepOf(detail.status, converted);
                     return (
-                      <li key={i}>
-                        <p className="font-medium">{title}</p>
-                        {body && <p className="whitespace-pre-wrap text-neutral-800">{body}</p>}
-                        <p className="text-xs text-neutral-600">
-                          {profileName(ev.actor)} · {fmt(ev.created_at)}
-                        </p>
+                      <li key={label} className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className={cn("h-1.5 rounded-full", i < cur ? "bg-emerald-600" : i === cur ? "bg-neutral-900" : "bg-neutral-200")} />
+                        <span className={cn("truncate whitespace-nowrap", i === cur ? "font-medium text-neutral-900" : "text-neutral-400")}>{label}</span>
                       </li>
                     );
                   })}
                 </ol>
               )}
-            </section>
+            </header>
+
+            {loading ? (
+              <div className="flex justify-center py-10">
+                <Loader2 className="size-5 animate-spin text-neutral-400" />
+              </div>
+            ) : loadError ? (
+              <p role="alert" className="p-6 text-sm text-red-700">No se pudo cargar la solicitud. Probá de nuevo.</p>
+            ) : !detail ? (
+              <p className="p-6 text-sm text-neutral-600">No se encontró la solicitud.</p>
+            ) : editing ? (
+              <LeadEditForm
+                detail={detail}
+                onCancel={() => setEditing(false)}
+                onSaved={async () => {
+                  setEditing(false);
+                  setToast("¡Lead actualizado!");
+                  await load();
+                  router.refresh();
+                }}
+              />
+            ) : (
+              <>
+                <div className="flex-1 space-y-5 px-6 py-5 text-sm">
+                  <p aria-live="polite" role="status" className={cn(msg ? "" : "sr-only", msg?.ok ? "text-emerald-700" : "text-red-700")}>{msg?.text}</p>
+
+                  {next && (
+                    <section aria-label="Qué hay que hacer ahora" className="space-y-3 rounded-2xl border border-neutral-900/10 bg-neutral-50 p-4">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Qué hay que hacer ahora</p>
+                        <p className="mt-1 text-base font-semibold">{next.title}</p>
+                        {next.hint && <p className="mt-0.5 text-sm text-neutral-600">{next.hint}</p>}
+                      </div>
+                      {next.action && <div className="flex flex-wrap items-center gap-2">{next.action}</div>}
+                    </section>
+                  )}
+
+                  <div role="tablist" aria-label="Secciones de la solicitud" className="flex gap-1 border-b border-neutral-200">
+                    {TABS.map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === t.key}
+                        onClick={() => setTab(t.key)}
+                        className={cn("relative px-3 py-2 text-sm font-medium transition-colors", tab === t.key ? "text-neutral-900" : "text-neutral-500 hover:text-neutral-800")}
+                      >
+                        {t.label}
+                        {tab === t.key && <motion.span layoutId="lead-tab" transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 36 }} className="absolute inset-x-1 -bottom-px h-0.5 rounded-full bg-neutral-900" />}
+                      </button>
+                    ))}
+                  </div>
+
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={tab}
+                      role="tabpanel"
+                      initial={{ opacity: 0, y: reduce ? 0 : 8 }}
+                      animate={{ opacity: 1, y: 0, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } }}
+                      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                      className="space-y-5"
+                    >
+                      {tab === "resumen" && (
+                        <ul className="grid gap-2 sm:grid-cols-2">
+                          {checks.map((c) => (
+                            <li key={c.key}>
+                              <button
+                                type="button"
+                                onClick={() => setTab(c.to)}
+                                className={cn("flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm hover:border-neutral-400", c.ok ? "border-emerald-200 bg-emerald-50" : "border-neutral-200 bg-white")}
+                              >
+                                {c.ok ? <Check className="size-4 shrink-0 text-emerald-700" aria-hidden /> : <Circle className="size-4 shrink-0 text-amber-600" aria-hidden />}
+                                <span className="min-w-0 flex-1 truncate font-medium">{c.label}</span>
+                                <span className={cn("text-xs", c.ok ? "text-emerald-800" : "text-neutral-500")}>{c.value}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {tab === "datos" && (
+                        <>
+                          <section className="space-y-2">
+                            <h3 className="font-medium">Contacto</h3>
+                            <dl className={dl}>
+                              <dt className="text-neutral-600">Teléfono</dt>
+                              <dd>{detail.contact?.phone || "—"}</dd>
+                              <dt className="text-neutral-600">Email</dt>
+                              <dd className="break-all">{detail.contact?.email || "—"}</dd>
+                              <dt className="text-neutral-600">Canal</dt>
+                              <dd>{channelLabel(detail.channel_source)}</dd>
+                              <dt className="text-neutral-600">Recibida</dt>
+                              <dd>{fmt(detail.created_at)}</dd>
+                            </dl>
+                          </section>
+                          <section className="space-y-2">
+                            <h3 className="font-medium">Datos REPROCANN</h3>
+                            <dl className={dl}>
+                              <dt className="text-neutral-600">Código vinculación</dt>
+                              <dd className="break-all">{detail.codigo_vinculacion || "—"}</dd>
+                              <dt className="text-neutral-600">DNI</dt>
+                              <dd>{detail.dni || "—"}</dd>
+                              <dt className="text-neutral-600">Edad</dt>
+                              <dd>{detail.edad ?? "—"}</dd>
+                              <dt className="text-neutral-600">Domicilio</dt>
+                              <dd>{[detail.domicilio, detail.localidad, detail.provincia].filter(Boolean).join(", ") || "—"}</dd>
+                              <dt className="text-neutral-600">Médico tratante</dt>
+                              <dd>
+                                {detail.medico_tratante || "—"}
+                                {detail.medico_matricula ? ` · Mat. ${detail.medico_matricula}` : ""}
+                              </dd>
+                              <dt className="text-neutral-600">Diagnóstico</dt>
+                              <dd className="whitespace-pre-wrap">{detail.diagnostico || "—"}</dd>
+                            </dl>
+                          </section>
+                        </>
+                      )}
+
+                      {tab === "docs" && (
+                        <>
+                          <section className="space-y-2 rounded-xl border border-neutral-200 p-4">
+                            <h3 className="font-medium">Consentimiento informado</h3>
+                            {detail.consentimiento_doc ? (
+                              <>
+                                <a
+                                  href={`/admin/leads/${detail.id}/consentimiento`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
+                                >
+                                  <FileText className="size-3.5" aria-hidden="true" />
+                                  Ver documento{detail.consentimiento_doc.name ? ` (${detail.consentimiento_doc.name})` : ""}
+                                </a>
+                                {check && (
+                                  <p className={`text-xs ${check.status === "coincide" ? "text-emerald-700" : "text-amber-700"}`}>{consentCheckLabel(check)}</p>
+                                )}
+                              </>
+                            ) : (
+                              <p className="text-neutral-600">Todavía no lo subió.</p>
+                            )}
+                          </section>
+                          <section className="space-y-2 rounded-xl border border-neutral-200 p-4">
+                            <h3 className="font-medium">Declaración jurada</h3>
+                            {signed && detail.dj_firma ? (
+                              <div className="space-y-2">
+                                <p className="text-emerald-700">✓ Firmada el {fmt(detail.dj_firmada_at!)}</p>
+                                <div className="flex flex-wrap gap-2">
+                                  <a
+                                    href={`/admin/leads/${detail.id}/declaracion`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800"
+                                  >
+                                    <FileText className="size-3.5" aria-hidden="true" />
+                                    Visualizar declaración jurada
+                                  </a>
+                                  <a
+                                    href={`/admin/leads/${detail.id}/declaracion?descargar=1`}
+                                    download
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
+                                  >
+                                    <Download className="size-3.5" aria-hidden="true" />
+                                    Descargar PDF
+                                  </a>
+                                </div>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={detail.dj_firma} alt="Firma del paciente" className="h-16 rounded border border-neutral-200 bg-white p-1" />
+                                {detail.dj_version && <p className="text-xs text-neutral-500">Versión del texto: {detail.dj_version}</p>}
+                              </div>
+                            ) : (
+                              <p className="text-neutral-600">Sin firmar.</p>
+                            )}
+                          </section>
+                        </>
+                      )}
+
+                      {tab === "notas" && (
+                        <>
+                          {detail.notes && (
+                            <section>
+                              <h3 className="mb-1 font-medium">Notas del formulario</h3>
+                              <p className="whitespace-pre-wrap rounded-md bg-neutral-50 p-2 text-neutral-800">{detail.notes}</p>
+                            </section>
+                          )}
+                          <section className="grid gap-4 sm:grid-cols-2">
+                            <div>
+                              <label htmlFor="lead-status" className="mb-1 block font-medium">Estado</label>
+                              <Select
+                                id="lead-status"
+                                value={detail.status}
+                                disabled={pending || converted}
+                                onChange={(v) => run(() => setLeadStatus(detail.id, v), "Estado actualizado.")}
+                                options={LEAD_STATUSES.filter((st) => st === detail.status || canSetLeadStatus(detail.status, st, { converted })).map((st) => ({ value: st, label: statusLabel(st) }))}
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor="lead-assignee" className="mb-1 block font-medium">Asignado a</label>
+                              <Select
+                                id="lead-assignee"
+                                value={detail.assignee?.id ?? ""}
+                                disabled={pending}
+                                onChange={(v) => run(() => assignLead(detail.id, v || null), "Asignación actualizada.")}
+                                options={[{ value: "", label: "Sin asignar" }, ...users.map((u) => ({ value: u.id, label: profileName(u) }))]}
+                              />
+                            </div>
+                          </section>
+                          <section>
+                            <h3 className="mb-1 font-medium">Historial</h3>
+                            <form
+                              className="mb-3 flex gap-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const text = note.trim();
+                                if (!text) return;
+                                run(async () => {
+                                  const r = await addLeadNote(detail.id, text);
+                                  if (r.ok) setNote("");
+                                  return r;
+                                }, "Nota agregada.");
+                              }}
+                            >
+                              <label htmlFor="lead-note" className="sr-only">Agregar nota</label>
+                              <input id="lead-note" className={field} placeholder="Agregar nota" value={note} maxLength={2000} disabled={pending} onChange={(e) => setNote(e.target.value)} />
+                              <button type="submit" disabled={pending || !note.trim()} className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-100 disabled:opacity-50">
+                                Guardar
+                              </button>
+                            </form>
+                            {detail.events.length === 0 ? (
+                              <p className="text-neutral-600">Todavía no hay actividad.</p>
+                            ) : (
+                              <ol className="space-y-2 border-l border-neutral-200 pl-3">
+                                {detail.events.map((ev, i) => {
+                                  const { title, body } = describeEvent(ev, userNames);
+                                  return (
+                                    <li key={i}>
+                                      <p className="font-medium">{title}</p>
+                                      {body && <p className="whitespace-pre-wrap text-neutral-800">{body}</p>}
+                                      <p className="text-xs text-neutral-600">{profileName(ev.actor)} · {fmt(ev.created_at)}</p>
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            )}
+                          </section>
+                        </>
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+
+                {/* Pie fijo: contacto y salida, siempre a mano. */}
+                <footer className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-neutral-100 bg-white/95 px-6 py-3 backdrop-blur">
+                  <WhatsappButton phone={detail.contact?.phone} label="Escribirle por WhatsApp" />
+                  <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50">
+                    <Pencil className="size-3.5" aria-hidden="true" /> Editar
+                  </button>
+                  {isAdmin && !converted && (
+                    <button type="button" onClick={() => setDeleteOpen(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-medium text-red-700 hover:bg-red-50">
+                      <Trash2 className="size-4" aria-hidden="true" /> Eliminar
+                    </button>
+                  )}
+                </footer>
+              </>
+            )}
           </div>
         )}
-      </div>
+      </AnimatedModal>
       {deleteOpen && detail && (
         <DeleteLeadDialog
           leadId={detail.id}
