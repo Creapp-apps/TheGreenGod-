@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
+import { getClubTz } from "@/lib/time/zone";
 import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { createSigningToken, readDraft, revokeSigningLink, saveDraftField } from "@/lib/asociacion/borrador";
@@ -61,6 +62,8 @@ export type BoardCard = {
   legajo: { done: number; total: number; sentAt: string | null; confirmedAt: string | null; items: { key: string; label: string; ok: boolean }[] } | null;
   /** «Datos de la solicitud» ya cargados con el tablero: la ficha abre al instante, sin ir a la base. */
   request: CardRequestData | null;
+  /** Turno de consulta pedido por la persona (pendiente de verificar o ya confirmado). Null si no sacó turno. */
+  turno: { id: string; status: "pendiente_pago" | "confirmado"; startsAt: string } | null;
 };
 
 const SIN_NOMBRE = new Set(["", "contacto", "sin nombre"]);
@@ -90,7 +93,7 @@ export async function getBoardPlan(): Promise<IncorporacionPlan> {
 }
 
 const COLUMNS =
-  "id,step,lead_id,member_id,legajo_sent_at,legajo_confirmed_at,due_at,step_changed_at,assigned_to,notes,lead:leads!member_onboarding_lead_fk(contacts(display_name,phone))";
+  "id,step,lead_id,member_id,legajo_sent_at,legajo_confirmed_at,due_at,step_changed_at,assigned_to,notes,lead:leads!member_onboarding_lead_fk(contact_id,contacts(display_name,phone))";
 const CLOSED_LIMIT = 50;
 
 export async function listBoard(): Promise<BoardCard[]> {
@@ -103,10 +106,10 @@ export async function listBoard(): Promise<BoardCard[]> {
   ]);
   if (open.error) console.error("[incorporacion] listBoard (abiertas) falló", open.error);
   if (closed.error) console.error("[incorporacion] listBoard (cerradas) falló", closed.error);
-  type Row = Omit<BoardCard, "name" | "phone" | "overdue" | "legajo" | "request"> & {
+  type Row = Omit<BoardCard, "name" | "phone" | "overdue" | "legajo" | "request" | "turno"> & {
     legajo_sent_at: string | null;
     legajo_confirmed_at: string | null;
-    lead: { contacts: { display_name: string | null; phone: string | null } | null } | null;
+    lead: { contact_id: string | null; contacts: { display_name: string | null; phone: string | null } | null } | null;
   };
   const rows = [
     ...((open.data ?? []) as unknown as Row[]).filter((r) => BOARD_STEPS.includes(r.step)),
@@ -167,6 +170,16 @@ export async function listBoard(): Promise<BoardCard[]> {
     }
   }
 
+  // Turno de consulta de cada persona (el último pendiente o confirmado): la ficha lo muestra para verificar el comprobante y confirmar.
+  const turnoByContact = new Map<string, NonNullable<BoardCard["turno"]>>();
+  const contactIds = [...new Set(rows.filter((r) => BOARD_STEPS.includes(r.step)).map((r) => r.lead?.contact_id).filter((x): x is string => !!x))];
+  if (contactIds.length) {
+    const { data: appts } = await db.from("appointments").select("id,contact_id,status,starts_at").in("contact_id", contactIds).in("status", ["pendiente_pago", "confirmado"]).order("starts_at", { ascending: false });
+    for (const a of (appts ?? []) as { id: string; contact_id: string; status: "pendiente_pago" | "confirmado"; starts_at: string }[]) {
+      if (!turnoByContact.has(a.contact_id)) turnoByContact.set(a.contact_id, { id: a.id, status: a.status, startsAt: a.starts_at });
+    }
+  }
+
   return rows.map((r) => {
     const conv = convByLead.get(r.lead_id) ?? null;
     const draft = conv ? (drafts.get(conv.id) ?? null) : null;
@@ -201,6 +214,7 @@ export async function listBoard(): Promise<BoardCard[]> {
     faltan: tramite ? tramite.filas.filter((f) => f.value === null && !NO_PEDIR.has(f.label)).map((f) => f.label) : [],
     legajo: r.member_id && legajoByMember.has(r.member_id) ? { ...legajoByMember.get(r.member_id)!, sentAt: r.legajo_sent_at, confirmedAt: r.legajo_confirmed_at } : null,
     request: requestByLead.get(r.lead_id) ?? null,
+    turno: (r.lead?.contact_id && turnoByContact.get(r.lead.contact_id)) || null,
     };
   });
 }
@@ -476,6 +490,27 @@ async function twinOfCard(db: TenantDb, cardId: string) {
   const wa = list.find((x) => x.channel === "whatsapp") ?? base;
   const twin = await twinForConversation(db, { ...base, channel: wa.channel, external_id: wa.external_id });
   return twin ? { cardId, leadId: lead, twin, convIds: list.map((x) => x.id) } : null;
+}
+
+/**
+ * Lo que hace falta para verificar el turno de una tarjeta desde su ficha (comprobante, datos y ficha clínica) y confirmarlo o rechazarlo.
+ * Lee el turno con el mismo alcance que la agenda: quien no ve ese turno, no lo recibe.
+ */
+export async function getCardTurno(cardId: string): Promise<{ appointment: import("@/app/admin/turnos/actions").AppointmentRow; patient: string; whenLabel: string; code?: string } | null> {
+  const { tenantId } = await requirePermission("socios.editar");
+  const db = getTenantDb(tenantId);
+  const { data: card } = await db.from("member_onboarding").select("lead:leads!member_onboarding_lead_fk(contact_id,contacts(display_name))").eq("id", cardId).maybeSingle();
+  const lead = (card as unknown as { lead: { contact_id: string | null; contacts: { display_name: string | null } | null } | null } | null)?.lead;
+  if (!lead?.contact_id) return null;
+  const { data: appt } = await db.from("appointments").select("id").eq("contact_id", lead.contact_id).in("status", ["pendiente_pago", "confirmado"]).order("starts_at", { ascending: false }).limit(1).maybeSingle();
+  const id = (appt as { id: string } | null)?.id;
+  if (!id) return null;
+  const { getAppointment, getLinkCodes } = await import("@/app/admin/turnos/actions");
+  const appointment = await getAppointment(id);
+  if (!appointment) return null;
+  const [tz, codes] = await Promise.all([getClubTz(db), getLinkCodes([lead.contact_id])]);
+  const whenLabel = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(appointment.starts_at));
+  return { appointment, patient: lead.contacts?.display_name?.trim() || "Paciente", whenLabel, code: codes[lead.contact_id] };
 }
 
 /** ¿Esta tarjeta tiene una solicitud gemela (la misma persona que ya hizo el trámite online)? Para avisar y ofrecer unificarlas. */

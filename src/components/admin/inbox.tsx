@@ -223,16 +223,8 @@ const TAB_BASE =
 /** Demora de cascada como variable CSS (--i × paso, ver .tgg-cascade / .tgg-bubble-in). */
 const staggerStyle = (i: number) => ({ "--i": i }) as CSSProperties;
 
-const CLASSIFICATIONS: [string, string][] = [
-  ["calificado", "Calificado"],
-  ["falta_requisito", "Falta requisito"],
-  ["fuera", "Fuera"],
-  ["consulta", "Consulta"],
-];
-
 function convMatchesFilters(c: ConversationItem, f: LeadFilters, userId: string, inMessages?: ReadonlySet<string>): boolean {
   if (f.status && c.lead_status !== f.status) return false;
-  if (f.classification && c.classification !== f.classification) return false;
   if (f.assigned === "none" && c.assigned_to) return false;
   if (f.assigned === "me" && c.assigned_to !== userId) return false;
   if (f.assigned && f.assigned !== "none" && f.assigned !== "me" && c.assigned_to !== f.assigned)
@@ -612,18 +604,6 @@ export function Inbox({
                   { value: "none", label: "Sin asignar" },
                   { value: "me", label: "Míos" },
                   ...staff.map((st) => ({ value: st.id, label: st.full_name || "Agente" })),
-                ]}
-              />
-              <Select
-                size="sm"
-                className="min-w-28 flex-1"
-                aria-label="Clasificación"
-                placeholder="Clasificación"
-                value={filters.classification ?? ""}
-                onChange={(v) => pushFilter({ classification: v || undefined })}
-                options={[
-                  { value: "", label: "Clasificación" },
-                  ...CLASSIFICATIONS.map(([v, label]) => ({ value: v, label })),
                 ]}
               />
               </div>

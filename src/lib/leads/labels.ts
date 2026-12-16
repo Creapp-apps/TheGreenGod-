@@ -8,8 +8,6 @@ const CHANNELS: Record<string, string> = {
 
 const STATUSES: Record<string, string> = {
   nuevo: "Nuevo",
-  calificando: "Calificando",
-  calificado: "Calificado",
   handoff: "Derivado a humano",
   en_seguimiento: "En seguimiento",
   fuera: "Fuera",

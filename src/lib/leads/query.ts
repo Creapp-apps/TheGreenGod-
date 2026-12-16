@@ -1,4 +1,4 @@
-const KEYS = ["channel", "status", "classification", "assigned", "q"] as const;
+const KEYS = ["channel", "status", "assigned", "q"] as const;
 
 /** Aplica `patch` a los params actuales; vacío/undefined borra la clave. Cualquier cambio de filtro resetea page. */
 export function buildLeadsQuery(

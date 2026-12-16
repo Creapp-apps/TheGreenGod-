@@ -23,14 +23,13 @@ const conv = (over: Partial<ConvRow> = {}): ConvRow => ({
   handled_by: "bot",
   assigned_to: null,
   lead_id: "l9",
-  lead: { status: "handoff", classification: null, converted_member_id: null, channel_source: "instagram" },
+  lead: { status: "handoff", converted_member_id: null, channel_source: "instagram" },
   ...over,
 });
 
 const lead = (over: Partial<LeadRowLike> = {}): LeadRowLike => ({
   id: "lw1",
   status: "nuevo",
-  classification: null,
   channel_source: "asociacion",
   created_at: "2026-01-03T10:00:00.000Z",
   converted_member_id: null,

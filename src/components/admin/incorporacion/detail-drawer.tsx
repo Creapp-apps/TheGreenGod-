@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { playFlush, unlockAudio } from "@/lib/ui/flush-sound";
 import { Check, ChevronDown, Circle, ClipboardList, Copy, FileSignature, Loader2, MessageCircle, MessageSquare, Trash2, X } from "lucide-react";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
-import { assignCard, generateDeclaracionJurada, getCardTwin, mergeCardIntoTwin, moveCard, updateNotes, type BoardCard, type CardTwin, type DjLinkResult } from "@/app/admin/incorporacion/actions";
+import { VerifyDialog, type VerifyItem } from "@/components/admin/turnos/verify-request-card";
+import { assignCard, generateDeclaracionJurada, getCardTurno, getCardTwin, mergeCardIntoTwin, moveCard, updateNotes, type BoardCard, type CardTwin, type DjLinkResult } from "@/app/admin/incorporacion/actions";
 import { moveErrorMessage } from "@/lib/incorporacion/messages";
 import { isPlanConfigured, renderMensaje, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 import { BOARD_STEPS, type OnboardingStep } from "@/lib/incorporacion/steps";
@@ -97,6 +99,16 @@ export function DetailDrawer({
       if (!r.ok) return setStatus("No pudimos unificar. Probá de nuevo.");
       setTwin(null);
       onChanged();
+    });
+  }
+  // Turno que pidió la persona: se abre el mismo panel de verificación de la agenda (comprobante, datos y ficha) sin salir de la tarjeta.
+  const [turnoItem, setTurnoItem] = useState<VerifyItem | null>(null);
+  function openTurno() {
+    setStatus(null);
+    start(async () => {
+      const t = await getCardTurno(card.id).catch(() => null);
+      if (!t) return setStatus("No pudimos abrir el turno. Probá de nuevo.");
+      setTurnoItem({ appointment: t.appointment, patient: t.patient, whenLabel: t.whenLabel, code: t.code, href: `/admin/turnos` });
     });
   }
   const [pending, start] = useTransition();
@@ -195,7 +207,18 @@ export function DetailDrawer({
   let next: { title: string; hint?: string; action?: ReactNode } | null = null;
   const primary = "inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-60";
   if (open) {
-    if (card.member_id) {
+    if (card.turno?.status === "pendiente_pago" && !card.member_id) {
+      next = {
+        title: "Verificá el pago de la reserva",
+        hint: "La persona reservó su consulta. Mirá el comprobante, chequeá tu billetera y confirmá el turno.",
+        action: (
+          <button type="button" disabled={pending} onClick={openTurno} className={primary}>
+            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
+            Revisar y confirmar turno
+          </button>
+        ),
+      };
+    } else if (card.member_id) {
       next = confirmed
         ? { title: "Legajo confirmado: falta cobrar el canon", hint: "Al registrar el pago pasa a ser socio.", action: <button type="button" onClick={() => onCanon(card)} className={primary}>Registrar canon pagado</button> }
         : sent
@@ -222,6 +245,9 @@ export function DetailDrawer({
   }
 
   const checks: { key: string; label: string; value: string; ok: boolean; to?: Tab }[] = [
+    ...(card.turno
+      ? [{ key: "turno", label: "Turno de consulta", value: card.turno.status === "confirmado" ? "Confirmado" : "Por verificar", ok: card.turno.status === "confirmado" }]
+      : []),
     { key: "dj", label: "Declaración jurada", value: card.dj_firmada ? "Firmada" : "Pendiente", ok: card.dj_firmada },
     ...(card.datos_total > 0 ? [{ key: "datos", label: "Datos del trámite", value: `${card.datos_completos}/${card.datos_total}`, ok: card.datos_completos >= card.datos_total, to: "datos" as Tab }] : []),
     ...(docs ? [{ key: "docs", label: "Documentos", value: `${docsOk}/${docs.length}`, ok: docsOk === docs.length, to: "docs" as Tab }] : []),
@@ -462,6 +488,8 @@ export function DetailDrawer({
 
             {status && <p role="status" className="text-sm text-neutral-600">{status}</p>}
 
+            {/* En el body: el panel lateral usa transform y encerraría este diálogo «fixed» dentro de sí mismo. */}
+            {turnoItem && createPortal(<VerifyDialog item={turnoItem} onClose={() => { setTurnoItem(null); onChanged(); }} />, document.body)}
             {datosOpen && card.conversation_id && <DatosTramiteDialog conversationId={card.conversation_id} name={card.name} onClose={() => setDatosOpen(false)} />}
           </div>
 

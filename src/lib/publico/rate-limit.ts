@@ -14,6 +14,8 @@ const MIN = 60 * 1000;
 export const RATE = {
   /** Subida de documentos del trámite: varios archivos por persona más reintentos. */
   doc_web: { ip: { limit: 20, windowMs: 5 * MIN } },
+  /** ¿Ya es socia? (chequeo al sacar turno). */
+  socio_check: { ip: { limit: 10, windowMs: 10 * MIN } },
   /** Lo mismo desde el enlace de firma. */
   doc_firma: { ip: { limit: 20, windowMs: 5 * MIN } },
   /** Comprobante de pago (cada intento pasa por la IA). */

@@ -12,7 +12,6 @@ import { RowCheck, TransferBar, TransferProvider } from "@/components/admin/soci
 
 const STATUS_BADGE: Record<MemberStatus, { label: string; className: string }> = {
   activo: { label: "Activo", className: "bg-green-100 text-green-700" },
-  en_alta: { label: "En alta", className: "bg-amber-100 text-amber-800" },
   inactivo: { label: "Inactivo", className: "bg-neutral-100 text-neutral-600" },
   en_legajo: { label: "En legajo", className: "bg-sky-100 text-sky-800" },
 };

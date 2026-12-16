@@ -22,8 +22,8 @@ type Contact = { id: string; display_name: string | null; phone: string | null; 
 export const incorporacionTablero = defineTool({
   name: "incorporacion_tablero",
   description:
-    "Tablero de Incorporación de socios: cuántas solicitudes hay en cada paso (en_proceso, en_revision_medica, reprocann_tramite, activa, descartada) y las tarjetas más recientes con nombre, DNI, teléfono, paso y vencimiento.",
-  input: z.object({ paso: z.enum(["en_proceso", "en_revision_medica", "reprocann_tramite", "activa", "descartada"]).optional(), limite: z.number().int().min(1).max(50).optional() }),
+    "Tablero de Incorporación de socios: cuántas solicitudes hay en cada paso (en_proceso, en_revision_medica, activa, descartada) y las tarjetas más recientes con nombre, DNI, teléfono, paso y vencimiento.",
+  input: z.object({ paso: z.enum(["en_proceso", "en_revision_medica", "activa", "descartada"]).optional(), limite: z.number().int().min(1).max(50).optional() }),
   permissions: ["socios.editar"],
   kind: "lectura",
   health: false,

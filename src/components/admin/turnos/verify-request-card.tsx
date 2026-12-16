@@ -71,7 +71,7 @@ function ProofPreview({ appointment }: { appointment: AppointmentRow }) {
   );
 }
 
-function VerifyDialog({ item, onClose }: { item: VerifyItem; onClose: () => void }) {
+export function VerifyDialog({ item, onClose }: { item: VerifyItem; onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);

@@ -29,7 +29,7 @@ async function propose(ctx: ToolCtx, action: ActionId, args: unknown, summary: s
   };
 }
 
-const PASOS: Record<string, string> = { en_proceso: "En proceso", en_revision_medica: "Revisión médica", reprocann_tramite: "Trámite REPROCANN", descartada: "Descartada" };
+const PASOS: Record<string, string> = { en_proceso: "En proceso", en_revision_medica: "Revisión médica", descartada: "De baja" };
 
 /** Nombres que llegan de afuera (WhatsApp, Instagram): sin caracteres de control ni de dirección, y cortos. */
 export const cleanName = (s: string | null | undefined, fallback: string): string => {
@@ -49,8 +49,8 @@ async function cardName(ctx: ToolCtx, id: string): Promise<{ name: string; step:
 
 export const incorporacionMover = defineTool({
   name: "incorporacion_mover",
-  description: "Propone pasar una solicitud de incorporación a otro paso (en_proceso, en_revision_medica, reprocann_tramite o descartada). No ejecuta: la persona lo aprueba en el panel. Convertir en socio no se puede por acá.",
-  input: z.object({ id: z.string().uuid(), a: z.enum(["en_proceso", "en_revision_medica", "reprocann_tramite", "descartada"]), nota: z.string().max(500).optional() }),
+  description: "Propone pasar una solicitud de incorporación a otro paso (en_proceso, en_revision_medica o descartada). No ejecuta: la persona lo aprueba en el panel. Convertir en socio no se puede por acá.",
+  input: z.object({ id: z.string().uuid(), a: z.enum(["en_proceso", "en_revision_medica", "descartada"]), nota: z.string().max(500).optional() }),
   permissions: ["socios.editar"],
   kind: "escritura",
   health: false,

@@ -6,7 +6,8 @@ import { ArrowRight, CircleCheck } from "lucide-react";
 import { getGuide } from "@/lib/publico/guias";
 import { prefersReducedMotion } from "@/lib/publico/motion";
 import { BookingFlow, type BookingDoctor } from "@/components/publico/booking-flow";
-import type { DoctorPayment } from "@/app/(public)/actions";
+import { checkActiveMember, type DoctorPayment } from "@/app/(public)/actions";
+import { ActiveMemberNotice } from "./active-member-notice";
 import { PaymentStep, ProfessionalStep } from "./payment-step";
 import { IntakeStep } from "./intake-step";
 import { CodeStep } from "./code-step";
@@ -65,6 +66,8 @@ export function LinkCodeGate({
   const [intakePhase, setIntakePhase] = useState<"aviso" | "expandiendo" | "form">("aviso");
   // Profesional elegido: avanzar siempre es una decisión del paciente, aun con uno solo.
   const [payDoctor, setPayDoctor] = useState<string | null>(null);
+  // Si ya es socia/o activo, se le avisa acá y no sigue con el alta (el servidor lo vuelve a comprobar al reservar).
+  const [activeMember, setActiveMember] = useState<string | null>(null);
 
   // Se lee tras montar para no desincronizar la hidratación; si falla, arranca en la pregunta.
   useEffect(() => {
@@ -167,10 +170,14 @@ export function LinkCodeGate({
           if (payments.length > 0) setStage(1);
         }}
         onComplete={(v) => {
-          setIntake(v);
-          setStage(3);
-          // Siguiente paso: elegir día y horario de la videollamada. Sin guardar en sessionStorage (el código es opcional).
-          setState({ phase: "reservar", code: "" });
+          void (async () => {
+            const r = await checkActiveMember({ dni: v.dni, email: v.email, telefono: v.whatsapp }).catch(() => ({ socio: false as const }));
+            if (r.socio) return setActiveMember(r.nombre);
+            setIntake(v);
+            setStage(3);
+            // Siguiente paso: elegir día y horario de la videollamada. Sin guardar en sessionStorage (el código es opcional).
+            setState({ phase: "reservar", code: "" });
+          })();
         }}
         btnCls={btn}
         sidebar={!!onFocusMode}
@@ -210,6 +217,8 @@ export function LinkCodeGate({
 
   const shift = reduce ? 0 : 16;
   return (
+    <>
+      {activeMember !== null && <ActiveMemberNotice nombre={activeMember} onClose={() => setActiveMember(null)} />}
     <AnimatePresence mode="wait">
       <motion.div
         key={booked ? "reservado" : state.phase === "pregunta" ? (!welcomed ? "bienvenida" : payments.length > 0 && stage < 2 ? `pago-${stage}` : stage < 3 ? (intakePhase === "form" ? "formulario" : "formulario-aviso") : "pregunta") : state.phase}
@@ -221,6 +230,7 @@ export function LinkCodeGate({
         {view}
       </motion.div>
     </AnimatePresence>
+    </>
   );
 }
 

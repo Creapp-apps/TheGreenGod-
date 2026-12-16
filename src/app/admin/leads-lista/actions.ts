@@ -15,7 +15,6 @@ const NOT_FOUND = { ok: false, error: "no_encontrado" } as const;
 export type LeadRow = {
   id: string;
   status: string;
-  classification: string | null;
   channel_source: string | null;
   created_at: string;
   contact: {
@@ -30,7 +29,6 @@ export type LeadRow = {
 export type LeadDetail = {
   id: string;
   status: string;
-  classification: string | null;
   channel_source: string | null;
   created_at: string;
   contact_id: string | null;
@@ -67,7 +65,7 @@ export type LeadDetail = {
 
 // Sin `notes`: puede contener PII ("DNI: …"); solo se ve en el drawer.
 const LEAD_COLS =
-  "id,status,classification,channel_source,created_at,converted_member_id";
+  "id,status,channel_source,created_at,converted_member_id";
 const ASSIGNEE = "assignee:profiles!leads_assigned_to_fkey(id,full_name)";
 const CONTACT_COLS = "display_name,phone,email";
 
@@ -94,8 +92,6 @@ export async function getLeads(filters: LeadFilters): Promise<{
   if (filters.channel === "none") query = query.is("channel_source", null);
   else if (filters.channel) query = query.eq("channel_source", filters.channel);
   if (filters.status) query = query.eq("status", filters.status);
-  if (filters.classification)
-    query = query.eq("classification", filters.classification);
 
   if (filters.assigned === "none") {
     query = query.is("assigned_to", null);
@@ -127,7 +123,6 @@ export async function getLeads(filters: LeadFilters): Promise<{
   const rows = ((data ?? []) as unknown as RawRow[]).map((r) => ({
     id: r.id,
     status: r.status,
-    classification: r.classification ?? null,
     channel_source: r.channel_source ?? null,
     created_at: r.created_at,
     contact: r.contacts ?? null,

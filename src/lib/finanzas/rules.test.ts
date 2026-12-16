@@ -47,12 +47,12 @@ describe("parseQuantity", () => {
   it("formatQty", () => expect(formatQty(2.5, "kg")).toBe("2,5 kg"));
 });
 
-describe("socios en_alta en Cuotas", () => {
-  it("entran a la lista de cuotas junto con los activos (para cobrarles la primera expensa)", () => {
-    expect([...CUOTAS_MEMBER_STATUSES]).toEqual(["activo", "en_alta"]);
+describe("socios en Cuotas", () => {
+  it("entran a la lista de cuotas solo los activos", () => {
+    expect([...CUOTAS_MEMBER_STATUSES]).toEqual(["activo"]);
   });
 
-  it("un socio en_alta con cuota y sin vencimiento no figura en mora", () => {
+  it("un socio con cuota y sin vencimiento no figura en mora", () => {
     expect(feeStatus({ paid: false, feeAmount: 60000, nextDueDate: null, today: "2026-12-07" })).toBe("vence_pronto");
   });
 });

@@ -4,7 +4,6 @@ import { BOARD_STEPS, CLOSED_STEPS, canMove, isOverdue, nextStep } from "./steps
 describe("canMove", () => {
   it("entre las dos columnas se mueve libremente", () => {
     expect(canMove("en_proceso", "en_revision_medica")).toEqual({ ok: true });
-    expect(canMove("en_proceso", "reprocann_tramite")).toEqual({ ok: false, reason: "salto_invalido" });
     expect(canMove("en_revision_medica", "en_proceso")).toEqual({ ok: true });
   });
 

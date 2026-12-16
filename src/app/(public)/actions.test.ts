@@ -42,7 +42,7 @@ function makeClient() {
         call.payload = payload;
         return b;
       };
-      for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit"]) {
+      for (const m of ["eq", "or", "not", "in", "gte", "lte", "lt", "order", "limit", "ilike"]) {
         b[m] = (...args: unknown[]) => {
           call.filters.push([m, ...args]);
           return b;

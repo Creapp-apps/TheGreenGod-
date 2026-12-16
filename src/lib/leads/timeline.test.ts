@@ -3,8 +3,8 @@ import { describeEvent } from "./timeline";
 
 describe("describeEvent", () => {
   it("status con from/to", () => {
-    expect(describeEvent({ kind: "status", data: { from: "nuevo", to: "calificado" } }).title)
-      .toBe("Estado: Nuevo a Calificado");
+    expect(describeEvent({ kind: "status", data: { from: "nuevo", to: "en_seguimiento" } }).title)
+      .toBe("Estado: Nuevo a En seguimiento");
   });
   it("status sin from", () => {
     expect(describeEvent({ kind: "status", data: { to: "fuera" } }).title).toBe("Estado: Fuera");

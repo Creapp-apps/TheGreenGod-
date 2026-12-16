@@ -14,7 +14,7 @@ import {
 import type { LeadFilters } from "@/lib/leads/filters";
 
 const CONV_SELECT =
-  "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,starred_at,lead_id,lead:leads(status,classification,converted_member_id,channel_source)";
+  "id,channel,external_id,contact_name,contact_handle,last_message_at,last_message_preview,last_inbound_at,unread,bot_active,handled_by,assigned_to,starred_at,lead_id,lead:leads(status,converted_member_id,channel_source)";
 const WEB_SOURCES = ["web", "asociacion"];
 const LEAD_CAP = 200;
 
@@ -46,13 +46,12 @@ export async function getInbox(filters: LeadFilters): Promise<InboxResult> {
   let leadQuery = supabase
     .from("leads")
     .select(
-      `id,status,classification,channel_source,notes,created_at,converted_member_id,${contactEmbed},assignee:profiles!leads_assigned_to_fkey(id,full_name)`,
+      `id,status,channel_source,notes,created_at,converted_member_id,${contactEmbed},assignee:profiles!leads_assigned_to_fkey(id,full_name)`,
       { count: "exact" },
     )
     .in("channel_source", WEB_SOURCES);
 
   if (filters.status) leadQuery = leadQuery.eq("status", filters.status);
-  if (filters.classification) leadQuery = leadQuery.eq("classification", filters.classification);
   if (filters.assigned === "none") {
     leadQuery = leadQuery.is("assigned_to", null);
   } else if (filters.assigned === "me") {

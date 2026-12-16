@@ -561,7 +561,7 @@ describe("Fix round 2 — select: solo caracteres de la gramática permitida", (
 
   // Los selects multilínea y de plantilla reales del panel (con las constantes ya interpoladas): inbox-data.ts,
   // leads-lista/actions.ts, socios/actions.ts y expedientes/actions.ts. Tienen que pasar la gramática tal cual.
-  const LEAD_COLS = "id,status,classification,channel_source,created_at,converted_member_id";
+  const LEAD_COLS = "id,status,channel_source,created_at,converted_member_id";
   const ASSIGNEE = "assignee:profiles!leads_assigned_to_fkey(id,full_name)";
   const CONTACT_COLS = "display_name,phone,email";
   const REAL_SELECTS: [string, string, string][] = [

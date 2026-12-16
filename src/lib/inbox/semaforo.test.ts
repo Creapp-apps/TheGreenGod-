@@ -12,7 +12,7 @@ function item(o: Over = {}) {
     id: "c1", channel: "whatsapp", external_id: "549", contact_name: "Ana", contact_handle: null,
     last_message_at: minAgo(5), last_message_preview: "hola", last_inbound_at: minAgo(5), unread: 0,
     bot_active: true, handled_by: "bot", assigned_to: null, lead_id: null,
-    lead: lead_status || converted ? { status: lead_status ?? null, classification: null, converted_member_id: converted ?? null, channel_source: null } : null,
+    lead: lead_status || converted ? { status: lead_status ?? null, converted_member_id: converted ?? null, channel_source: null } : null,
     ...row,
   });
   c.onboarding_step = step ?? null;

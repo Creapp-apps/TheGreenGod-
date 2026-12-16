@@ -32,8 +32,8 @@ type Member = {
 export const sociosBuscar = defineTool({
   name: "socios_buscar",
   description:
-    "Busca socios por nombre o DNI (sin importar tildes ni mayúsculas) y por estado (activo, inactivo, en_alta). Devuelve nombre, DNI, teléfono, email, estado, cuota y próximo vencimiento. El médico solo ve a sus pacientes. Máximo 50 resultados: afiná la búsqueda.",
-  input: z.object({ q: z.string().max(80).optional(), estado: z.enum(["activo", "inactivo", "en_alta"]).optional(), limite: z.number().int().min(1).max(50).optional() }),
+    "Busca socios por nombre o DNI (sin importar tildes ni mayúsculas) y por estado (activo, inactivo). Devuelve nombre, DNI, teléfono, email, estado, cuota y próximo vencimiento. El médico solo ve a sus pacientes. Máximo 50 resultados: afiná la búsqueda.",
+  input: z.object({ q: z.string().max(80).optional(), estado: z.enum(["activo", "inactivo"]).optional(), limite: z.number().int().min(1).max(50).optional() }),
   permissions: ["socios.todos", "socios.propios"],
   kind: "lectura",
   health: false,

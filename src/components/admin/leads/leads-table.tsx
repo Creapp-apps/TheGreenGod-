@@ -9,19 +9,10 @@ const PAGE_SIZE = 25;
 
 const STATUS_STYLE: Record<string, string> = {
   nuevo: "bg-sky-100 text-sky-900",
-  calificando: "bg-amber-100 text-amber-900",
-  calificado: "bg-emerald-100 text-emerald-900",
   handoff: "bg-orange-100 text-orange-900",
   en_seguimiento: "bg-violet-100 text-violet-900",
   fuera: "bg-neutral-200 text-neutral-700",
   socio: "bg-emerald-200 text-emerald-950",
-};
-
-const CLASSIFICATION_LABEL: Record<string, string> = {
-  calificado: "Calificado",
-  falta_requisito: "Falta requisito",
-  fuera: "Fuera",
-  consulta: "Consulta",
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -38,7 +29,6 @@ function ChannelBadge({ source }: { source: string | null }) {
   );
 }
 
-const classif = (c: string | null) => (c ? (CLASSIFICATION_LABEL[c] ?? c) : "—");
 
 export function LeadsTable({
   rows,
@@ -87,7 +77,6 @@ export function LeadsTable({
             <th scope="col" className="py-2 pr-3 font-medium">Nombre</th>
             <th scope="col" className="py-2 pr-3 font-medium">Canal</th>
             <th scope="col" className="py-2 pr-3 font-medium">Estado</th>
-            <th scope="col" className="py-2 pr-3 font-medium">Clasificación</th>
             <th scope="col" className="py-2 pr-3 font-medium">Asignado</th>
             <th scope="col" className="py-2 font-medium">Creado</th>
           </tr>
@@ -106,7 +95,6 @@ export function LeadsTable({
               </td>
               <td className="py-2 pr-3"><ChannelBadge source={r.channel_source} /></td>
               <td className="py-2 pr-3"><StatusBadge status={r.status} /></td>
-              <td className="py-2 pr-3">{classif(r.classification)}</td>
               <td className="py-2 pr-3">{profileName(r.assignee)}</td>
               <td className="py-2 text-neutral-600">{relativeTime(r.created_at)}</td>
             </tr>
@@ -130,7 +118,6 @@ export function LeadsTable({
               <span className="mt-2 flex flex-wrap items-center gap-2">
                 <ChannelBadge source={r.channel_source} />
                 <StatusBadge status={r.status} />
-                <span className="text-xs text-neutral-600">{classif(r.classification)}</span>
               </span>
               <span className="mt-1 block text-xs text-neutral-600">{profileName(r.assignee)}</span>
             </button>

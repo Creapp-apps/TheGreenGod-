@@ -303,7 +303,7 @@ describe("Médico: solo sus pacientes", () => {
     const q = calls.find((c) => c.table === "members");
     expect(q?.filters.some((f) => f[0] === "in" && f[1] === "contact_id")).toBe(false);
     // «en_legajo» todavía no es socia: el listado la excluye
-    expect(q?.filters).toContainEqual(["in", "status", ["activo", "inactivo", "en_alta"]]);
+    expect(q?.filters).toContainEqual(["in", "status", ["activo", "inactivo"]]);
   });
 });
 

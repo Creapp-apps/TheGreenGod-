@@ -10,13 +10,7 @@ import { activeFilterKeys, buildLeadsQuery } from "@/lib/leads/query";
 type User = { id: string; full_name: string | null };
 
 const CHANNELS = [...channelOptions(), "none"];
-const STATUSES = ["nuevo", "calificando", "calificado", "handoff", "en_seguimiento", "fuera", "socio"];
-const CLASSIFICATIONS: [string, string][] = [
-  ["calificado", "Calificado"],
-  ["falta_requisito", "Falta requisito"],
-  ["fuera", "Fuera"],
-  ["consulta", "Consulta"],
-];
+const STATUSES = ["nuevo", "handoff", "en_seguimiento", "fuera", "socio"];
 
 export function LeadsFilters({ users }: { users: User[] }) {
   const router = useRouter();
@@ -61,8 +55,6 @@ export function LeadsFilters({ users }: { users: User[] }) {
         return v === "none" ? "Sin canal" : channelLabel(v);
       case "status":
         return statusLabel(v);
-      case "classification":
-        return CLASSIFICATIONS.find(([k]) => k === v)?.[1] ?? v;
       case "assigned":
         if (v === "none") return "Sin asignar";
         if (v === "me") return "Míos";
@@ -111,17 +103,6 @@ export function LeadsFilters({ users }: { users: User[] }) {
             value={current.status ?? ""}
             onChange={(v) => push({ status: v })}
             options={[{ value: "", label: "Todos" }, ...STATUSES.map((st) => ({ value: st, label: statusLabel(st) }))]}
-          />
-        </div>
-        <div className="flex flex-col gap-1 text-xs text-neutral-600">
-          Clasificación
-          <Select
-            aria-label="Clasificación"
-            size="sm"
-            className="min-w-36"
-            value={current.classification ?? ""}
-            onChange={(v) => push({ classification: v })}
-            options={[{ value: "", label: "Todas" }, ...CLASSIFICATIONS.map(([k, l]) => ({ value: k, label: l }))]}
           />
         </div>
         <div className="flex flex-col gap-1 text-xs text-neutral-600">

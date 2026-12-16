@@ -3,7 +3,6 @@
 
 type LeadJoin = {
   status: string | null;
-  classification: string | null;
   converted_member_id: string | null;
   channel_source: string | null;
 };
@@ -29,7 +28,6 @@ export type ConvRow = {
 export type LeadRowLike = {
   id: string;
   status: string;
-  classification: string | null;
   channel_source: string | null;
   notes?: string | null;
   created_at: string;
@@ -65,7 +63,6 @@ export type ConversationItem = {
   handle: string | null;
   preview: string | null;
   at: string;
-  classification: string | null;
   needs_attention: boolean;
   /** Columna del tablero de Incorporación en la que está (null = no está). Lo completa getInbox. */
   onboarding_step: string | null;
@@ -92,7 +89,6 @@ export type LeadItem = {
   preview: string | null;
   at: string;
   status: string;
-  classification: string | null;
   assigned_to: string | null;
   converted_member_id: string | null;
 };
@@ -138,7 +134,6 @@ export function conversationToItem(raw: ConvRow): ConversationItem {
     handle: raw.contact_handle,
     preview: raw.last_message_preview,
     at: raw.last_message_at ?? raw.last_inbound_at ?? "",
-    classification: l?.classification ?? null,
     needs_attention: l?.status === "handoff" && !raw.assigned_to,
     onboarding_step: null,
   };
@@ -156,7 +151,6 @@ export function leadToItem(raw: LeadRowLike): LeadItem {
     preview: null,
     at: raw.created_at,
     status: raw.status,
-    classification: raw.classification,
     assigned_to: raw.assignee?.id ?? null,
     converted_member_id: raw.converted_member_id,
   };

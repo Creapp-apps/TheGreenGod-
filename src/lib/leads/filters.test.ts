@@ -6,7 +6,6 @@ describe("parseLeadFilters", () => {
     expect(parseLeadFilters({})).toEqual({
       channel: undefined,
       status: undefined,
-      classification: undefined,
       assigned: undefined,
       q: undefined,
       page: 1,
@@ -23,11 +22,10 @@ describe("parseLeadFilters", () => {
     const f = parseLeadFilters({
       channel: "web",
       status: "nuevo",
-      classification: "calificado",
       assigned: "me",
       q: "  juan ",
     });
-    expect(f).toMatchObject({ channel: "web", status: "nuevo", classification: "calificado", assigned: "me", q: "juan" });
+    expect(f).toMatchObject({ channel: "web", status: "nuevo", assigned: "me", q: "juan" });
     expect(parseLeadFilters({ q: "   ", channel: "" }).q).toBeUndefined();
     expect(parseLeadFilters({ channel: "" }).channel).toBeUndefined();
   });

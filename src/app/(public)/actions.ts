@@ -4,6 +4,7 @@ import { requestTenantDb } from "@/lib/tenant/request-db";
 import { checkHoneypot, hashId } from "@/lib/publico/anti-abuso";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimitWait } from "@/lib/publico/rate-limit";
+import { findActiveMember } from "@/lib/turnos/active-member";
 import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { getClubTz } from "@/lib/time/zone";
@@ -226,6 +227,18 @@ export async function uploadPaymentProof(form: FormData): Promise<{ ok: true; pr
   return { ok: true, proof: { file: name, name: cleanProofName(file instanceof File ? file.name : ""), check: { ...check, sig: hashId(proofSigText(tenantId, name, check.status)) } } };
 }
 
+/**
+ * ¿La persona que está sacando turno ya es socia activa? Se avisa con su nombre de pila. Solo devuelve el nombre de pila (nunca
+ * otros datos) y tiene tope por IP, para que no sirva para averiguar quién es socio probando números o DNI.
+ */
+export async function checkActiveMember(input: { dni?: unknown; email?: unknown; telefono?: unknown }): Promise<{ socio: false } | { socio: true; nombre: string }> {
+  const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : null);
+  const wait = await rateLimitWait("socio_check", await clientIpHash());
+  if (wait > 0) return { socio: false };
+  const hit = await findActiveMember(await requestTenantDb(), { dni: str(input?.dni), email: str(input?.email), telefono: str(input?.telefono) });
+  return hit ? { socio: true, nombre: hit.nombre } : { socio: false };
+}
+
 /** Dirección de cultivo de la ONG (para el paso de documentos del formulario web). null = no la cargó: no se exige. */
 export async function getCultivoWeb(): Promise<{ address: string | null }> {
   const db = await requestTenantDb();
@@ -299,6 +312,8 @@ export async function publicBookAppointment(input: unknown): Promise<{ ok: boole
   if (bookWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: bookWait };
 
   const bookDb = await requestTenantDb();
+  // Si ya es socia/o activo no corresponde un turno de alta: se corta acá aunque el navegador no lo haya comprobado.
+  if (await findActiveMember(bookDb, { dni: v.dni, email: v.email, telefono: v.telefono })) return { ok: false, error: "ya_es_socio" };
   // El comprobante solo se adjunta si de verdad lo subió este servidor a ESTA ONG (el nombre es un UUID, pero se comprueba).
   let proof = parsePaymentProof(v.paymentProof);
   const tid = bookDb.tenantId;

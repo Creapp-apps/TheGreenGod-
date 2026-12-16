@@ -84,11 +84,10 @@ describe("getLeads", () => {
   });
 
   test("filtros eq", async () => {
-    await getLeads({ page: 1, channel: "web", status: "nuevo", classification: "calificado" });
+    await getLeads({ page: 1, channel: "web", status: "nuevo" });
     const eqs = find("leads.eq").map((c: Call) => c[1]);
     expect(eqs).toContainEqual(["channel_source", "web"]);
     expect(eqs).toContainEqual(["status", "nuevo"]);
-    expect(eqs).toContainEqual(["classification", "calificado"]);
   });
 
   test("assigned none / me / uuid", async () => {
@@ -123,7 +122,7 @@ describe("getLeads", () => {
   test("mapea a LeadRow con fallbacks null", async () => {
     h.results.leads = {
       data: [
-        { id: L1, status: "nuevo", classification: null, channel_source: null, created_at: "t", contacts: null, assignee: null, converted_member_id: null },
+        { id: L1, status: "nuevo", channel_source: null, created_at: "t", contacts: null, assignee: null, converted_member_id: null },
       ],
       error: null,
       count: 51,
@@ -131,7 +130,7 @@ describe("getLeads", () => {
     const res = await getLeads({ page: 1 });
     expect(res.total).toBe(51);
     expect(res.rows[0]).toEqual({
-      id: L1, status: "nuevo", classification: null, channel_source: null,
+      id: L1, status: "nuevo", channel_source: null,
       created_at: "t", contact: null, assignee: null, converted_member_id: null,
     });
   });
@@ -268,7 +267,7 @@ describe("mutaciones", () => {
       data: { status: "nuevo", converted_member_id: null, ...extra },
       error: null,
     });
-    test.each(["socio", "calificando", "handoff", "inventado"])(
+    test.each(["socio", "handoff", "inventado"])(
       "rechaza %s sin update ni evento",
       async (st) => {
         h.results.leads = lead();

@@ -4,6 +4,7 @@ import { notifyPush } from "@/lib/push/send";
 import type { TenantDb } from "@/lib/tenant/db";
 import { resolveTz } from "@/lib/time/zone";
 import { resolveContactId } from "@/lib/socios/contacts";
+import { ensureReviewCard } from "@/lib/incorporacion/review-card";
 import { refreshContactFromForm } from "@/lib/asociacion/contact-refresh";
 import { canBookSlot, generateSlots, type Slot } from "@/lib/turnos/slots";
 import { activeAvailability, type Availability, type TimeOff, type ApptSpan } from "@/lib/turnos/types";
@@ -355,5 +356,14 @@ export async function bookAppointmentCore(
     .single();
   if (le) console.error("bookAppointmentCore: lead insert failed", le);
   const leadId = le ? undefined : (lead as { id?: string } | null)?.id;
+  // La reserva web entra al tablero de Incorporación en «En revisión médica»: desde ahí se ve el comprobante y se confirma el turno.
+  // Mejor esfuerzo: el turno ya existe y es lo crítico.
+  if (v.origin === "web") {
+    try {
+      await ensureReviewCard(db, c.contactId);
+    } catch (e) {
+      console.error("bookAppointmentCore: no se pudo abrir la tarjeta de incorporación", e instanceof Error ? e.message : e);
+    }
+  }
   return { ok: true, leadId, contactId: c.contactId, appointmentId };
 }

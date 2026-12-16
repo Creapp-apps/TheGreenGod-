@@ -7,6 +7,7 @@ const BOOKING_ERRORS: Record<string, string> = {
   datos_invalidos: "Revisá los datos ingresados e intentá de nuevo.",
   codigo_invalido: "Revisá tu código de vinculación.",
   demasiados_intentos: "Hiciste muchos intentos seguidos. Probá de nuevo más tarde.",
+  ya_es_socio: "Ya te encontrás con una membresía activa en la ONG. Comunicate con nuestro equipo para cualquier consulta que tengas.",
   limite_turnos:
     "Ya tenés reservas pendientes con estos datos. Esperá a que te contactemos para reservar otra.",
   ficha_requerida: "Falta completar tu historia clínica. Volvé al paso anterior y completala para reservar.",

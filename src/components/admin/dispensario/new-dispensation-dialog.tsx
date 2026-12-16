@@ -184,7 +184,7 @@ export function NewDispensationDialog({
                     </div>
                     {member.status !== "activo" && (
                       <p className="text-xs text-red-700">
-                        {member.status === "en_alta" ? "Socio en alta: todavía no completó su incorporación, no se le puede dispensar." : "Socio inactivo: no se le puede dispensar."}
+                        Socio inactivo: no se le puede dispensar.
                       </p>
                     )}
                     <p className="text-xs text-neutral-600">
@@ -205,7 +205,7 @@ export function NewDispensationDialog({
                           <li key={h.id}>
                             <button type="button" onClick={() => { setMember(h); setHits([]); }} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-100">
                               <span>{h.name}</span>
-                              <span className="text-xs text-neutral-500">DNI {h.dni}{h.status === "en_alta" ? " · en alta" : h.status !== "activo" ? " · inactivo" : ""}</span>
+                              <span className="text-xs text-neutral-500">DNI {h.dni}{h.status !== "activo" ? " · inactivo" : ""}</span>
                             </button>
                           </li>
                         ))}

@@ -48,7 +48,6 @@ const convRow = {
 const leadRow = {
   id: "lw1",
   status: "nuevo",
-  classification: null,
   channel_source: "asociacion",
   created_at: "2026-01-03T10:00:00.000Z",
   converted_member_id: null,

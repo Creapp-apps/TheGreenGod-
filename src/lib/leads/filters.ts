@@ -1,7 +1,6 @@
 export type LeadFilters = {
   channel?: string;
   status?: string;
-  classification?: string;
   assigned?: string; // 'none' | 'me' | uuid
   q?: string;
   page: number;
@@ -16,7 +15,6 @@ export function parseLeadFilters(
   return {
     channel: clean(sp.channel),
     status: clean(sp.status),
-    classification: clean(sp.classification),
     assigned: clean(sp.assigned),
     q: clean(sp.q),
     page: Number.isFinite(n) && n >= 1 ? n : 1,
