@@ -130,7 +130,7 @@ async function registrarCanon(cardId: string, pago: CanonInput): Promise<{ ok: b
   const member = m as { id: string; status: string; first_name?: string; last_name?: string } | null;
   if (!member) return { ok: false, error: "sin_legajo" };
   if (member.status === "activo") return { ok: true };
-  if (!card.legajo_confirmed_at && !pago.sinConfirmar) return { ok: false, error: "legajo_sin_confirmar" };
+  // Sin verificaciones: darlo de alta es decisión de la ONG (el legajo confirmado y el canon pueden quedar para después).
 
   const registrar = pago.registrar !== false;
   const amount = registrar ? parseAmount(pago.amount) : null;

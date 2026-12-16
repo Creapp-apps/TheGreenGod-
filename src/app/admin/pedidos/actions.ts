@@ -23,6 +23,9 @@ export type AdminOrder = {
   proofName: string | null;
   proofFlag: ProofFlag | null;
   rejectReason: string | null;
+  /** «envio» = a domicilio (pago por adelantado); «retiro» = lo busca en la sede. */
+  delivery: "retiro" | "envio";
+  deliveryAddress: string | null;
   items: { name: string; quantity: number; unitPrice: number }[];
 };
 
@@ -30,13 +33,12 @@ export type AdminOrder = {
 export async function listPedidos(): Promise<AdminOrder[]> {
   const { tenantId } = await requirePermission("pedidos");
   const db = getTenantDb(tenantId);
-  const { data } = await db
-    .from("patient_orders")
-    .select("id,order_number,status,total,proof_file,proof_name,proof_check,submitted_at,reject_reason,member:members(first_name,last_name,dni)")
-    .neq("status", "borrador")
-    .order("submitted_at", { ascending: false })
-    .limit(200);
-  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; proof_file: string | null; proof_name: string | null; proof_check: ProofFlag | null; submitted_at: string | null; reject_reason: string | null; member: { first_name: string; last_name: string; dni: string } | null }[];
+  const query = (cols: string) => db.from("patient_orders").select(cols).neq("status", "borrador").order("submitted_at", { ascending: false }).limit(200);
+  const base = "id,order_number,status,total,proof_file,proof_name,proof_check,submitted_at,reject_reason,member:members(first_name,last_name,dni)";
+  // Sin las columnas de entrega (migración 0095 sin aplicar) se lee igual: todos figuran como retiro.
+  let { data } = await query(`${base},delivery,delivery_address`);
+  if (!data) ({ data } = await query(base));
+  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; proof_file: string | null; proof_name: string | null; proof_check: ProofFlag | null; submitted_at: string | null; reject_reason: string | null; delivery?: string; delivery_address?: string | null; member: { first_name: string; last_name: string; dni: string } | null }[];
   if (orders.length === 0) return [];
   const { data: items } = await db.from("patient_order_items").select("order_id,strain_name,unit_price,quantity").in("order_id", orders.map((o) => o.id));
   const by = new Map<string, AdminOrder["items"]>();
@@ -55,6 +57,8 @@ export async function listPedidos(): Promise<AdminOrder[]> {
     proofName: o.proof_name,
     proofFlag: o.proof_check ?? null,
     rejectReason: o.reject_reason,
+    delivery: o.delivery === "envio" ? "envio" : "retiro",
+    deliveryAddress: o.delivery_address ?? null,
     items: by.get(o.id) ?? [],
   }));
 }

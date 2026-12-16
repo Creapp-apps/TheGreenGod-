@@ -99,6 +99,9 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                         ))}
                       </tbody>
                     </table>
+                    <p className={`rounded-md px-3 py-2 text-sm ${o.delivery === "envio" ? "bg-sky-50 text-sky-900" : "bg-neutral-100 text-neutral-700"}`}>
+                      {o.delivery === "envio" ? <><b>Envío a domicilio</b> (pago por adelantado){o.deliveryAddress ? `: ${o.deliveryAddress}` : ""}</> : <><b>Retiro en la sede.</b> Coordinar el retiro con el paciente.</>}
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       <a href={`/admin/pedidos/${o.id}/orden`} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm hover:bg-neutral-100"><FileText className="size-4" aria-hidden />Orden (PDF)</a>
                       {o.hasProof && <button type="button" disabled={pending} onClick={() => proof(o.id)} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm hover:bg-neutral-100"><ExternalLink className="size-4" aria-hidden />Ver comprobante{o.proofName ? ` (${o.proofName})` : ""}</button>}

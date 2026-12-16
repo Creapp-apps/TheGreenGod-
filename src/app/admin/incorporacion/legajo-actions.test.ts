@@ -93,12 +93,11 @@ describe("envío y confirmación", () => {
 });
 
 describe("registrarCanonPagado", () => {
-  test("sin legajo confirmado y sin aval: no registra nada", async () => {
+  test("sin legajo confirmado también procede (decisión de la ONG, sin verificaciones)", async () => {
     results["member_onboarding.select"] = card();
     results["members.select"] = { data: { id: "M1", status: "en_legajo" } };
-    expect(await registrarCanonPagado(CARD, pago)).toEqual({ ok: false, error: "legajo_sin_confirmar" });
-    expect(ops("finance_movements", "insert")).toHaveLength(0);
-    expect(convert.finalizeConversion).not.toHaveBeenCalled();
+    expect(await registrarCanonPagado(CARD, { account_id: "", amount: "", paid_on: "", registrar: false })).toEqual({ ok: true });
+    expect(convert.finalizeConversion).toHaveBeenCalledWith("L1", "M1");
   });
   test("sin socio (nunca se armó el legajo)", async () => {
     results["member_onboarding.select"] = card({ member_id: null });
