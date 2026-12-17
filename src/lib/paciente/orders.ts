@@ -1,3 +1,4 @@
+import { planIncluye, type Plan } from "./plans";
 // Pedido de dispensa del paciente: carrito, precios y estados. Lógica pura: el servidor recalcula TODO desde el catálogo.
 
 export const MIN_QTY = 0.5;
@@ -65,7 +66,7 @@ export function priceCart(items: readonly CartItem[], catalog: readonly CatalogE
   return { ok: true, lines, total: totalCents / 100 };
 }
 
-export type PlanCatalogEntry = { id: string; name: string; /** Rank mínimo del plan para pedirla (null = todos). */ desdePlan: number | null };
+export type PlanCatalogEntry = { id: string; name: string };
 
 /**
  * Pedido por plan: la cuota la fija el plan (no hay precio por gramo) y los gramos tienen que completar el plan exactamente.
@@ -73,7 +74,7 @@ export type PlanCatalogEntry = { id: string; name: string; /** Rank mínimo del 
  */
 export function priceCartForPlan(
   items: readonly CartItem[],
-  plan: Pick<{ gramos: number; cuota: number | null; rank: number }, "gramos" | "cuota" | "rank">,
+  plan: Pick<Plan, "gramos" | "cuota" | "geneticas">,
   catalog: readonly PlanCatalogEntry[],
 ): { ok: true; lines: PricedLine[]; total: number } | { ok: false; error: CartError } {
   if (plan.cuota == null || !(plan.cuota > 0)) return { ok: false, error: "plan_no_disponible" };
@@ -89,7 +90,7 @@ export function priceCartForPlan(
   let halfGrams = 0;
   for (const [strainId, quantity] of merged) {
     const c = byId.get(strainId);
-    if (!c || (c.desdePlan != null && c.desdePlan > plan.rank)) return { ok: false, error: "genetica_no_disponible" };
+    if (!c || !planIncluye(plan, strainId)) return { ok: false, error: "genetica_no_disponible" };
     if (quantity > MAX_QTY_PER_LINE) return { ok: false, error: "cantidad_invalida" };
     halfGrams += Math.round(quantity * 2);
     lines.push({ strainId, name: c.name, unitPrice: 0, quantity, subtotal: 0 });

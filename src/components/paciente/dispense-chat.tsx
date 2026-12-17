@@ -256,11 +256,11 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
             <PlanProgress plan={plan} used={used} />
             <div className="grid grid-cols-2 gap-3">
               {catalog?.map((s) => (
-                <button key={s.id} type="button" disabled={!!s.bloqueadaPor || left <= 0} onClick={() => openStrain(s)} className="overflow-hidden disabled:opacity-50 rounded-2xl border border-pub-line-dark bg-pub-night text-left transition hover:border-pub-lime active:scale-[.97]">
+                <button key={s.id} type="button" disabled={s.bloqueada || left <= 0} onClick={() => openStrain(s)} className="overflow-hidden disabled:opacity-50 rounded-2xl border border-pub-line-dark bg-pub-night text-left transition hover:border-pub-lime active:scale-[.97]">
                   {s.images[0] ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s.images[0]} alt="" className="aspect-square w-full object-cover" /> : <div className="aspect-square w-full bg-pub-night-2" />}
                   <div className="p-3">
                     <p className="font-semibold leading-tight">{s.name}</p>
-                    <p className="text-sm text-pub-on-night-dim">{s.bloqueadaPor ? `Disponible desde el plan ${s.bloqueadaPor}` : typeLabel(s.type)}</p>
+                    <p className="text-sm text-pub-on-night-dim">{s.bloqueada ? (s.bloqueadaPor ? `Disponible desde el plan ${s.bloqueadaPor}` : "No incluida en tu plan") : typeLabel(s.type)}</p>
                   </div>
                 </button>
               ))}

@@ -66,11 +66,12 @@ describe("código de ingreso", () => {
 
 
 describe("priceCartForPlan", () => {
-  const plata: Plan = { ...parsePlans([{ slug: "plata", cuota: 90000 }])[1] };
+  const plata: Plan = { ...parsePlans([{ slug: "plata", cuota: 90000, geneticas: ["a", "b"] }])[0] };
+  // «c» existe en el catálogo pero este plan no la incluye.
   const cat = [
-    { id: "a", name: "A", desdePlan: null },
-    { id: "b", name: "B", desdePlan: 2 },
-    { id: "c", name: "C", desdePlan: 3 },
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+    { id: "c", name: "C" },
   ];
   it("gramos exactos del plan: ok y el total es la cuota (sin precio por gramo)", () => {
     const r = priceCartForPlan([{ strainId: "a", quantity: 12 }, { strainId: "b", quantity: 8 }], plata, cat);

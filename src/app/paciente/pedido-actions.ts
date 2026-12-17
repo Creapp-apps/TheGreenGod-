@@ -5,7 +5,8 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
 import { priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
-import { applyDiscount, consecutiveMonths, offeredPlans, parsePermanencia, parsePlans, permanenceDiscount, PERMANENCIA_KEY, PLANS_SETTINGS_KEY, type Plan } from "@/lib/paciente/plans";
+import { applyDiscount, consecutiveMonths, offeredPlans, parsePermanencia, permanenceDiscount, planIncluye, PERMANENCIA_KEY, type Plan } from "@/lib/paciente/plans";
+import { loadPlans } from "@/lib/paciente/plans-store";
 import { checkProof } from "@/lib/turnos/proof-check";
 import { buildProofFlag } from "@/lib/paciente/proof-flag";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
@@ -16,15 +17,10 @@ import { composeAddress, parseLegajo } from "@/lib/socios/legajo";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type PatientStrain = { id: string; name: string; type: string; description: string | null; effects: string[]; flavors: string[]; thc: string | null; cbd: string | null; images: string[]; /** Nombre del plan desde el que se puede pedir, si el plan elegido no alcanza. */ bloqueadaPor: string | null };
+export type PatientStrain = { id: string; name: string; type: string; description: string | null; effects: string[]; flavors: string[]; thc: string | null; cbd: string | null; images: string[]; /** El plan elegido no la incluye. */ bloqueada: boolean; /** Nombre del primer plan (con cuota) que sí la incluye; null si ninguno. */ bloqueadaPor: string | null };
 
 const COLS = "id,name,type,description,effects,flavors,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,image_url,images";
 const pct = (a: number | null, b: number | null) => (a == null ? null : b != null && b !== a ? `${a}%–${b}%` : `${a}%`);
-
-async function loadPlans(db: ReturnType<typeof getTenantDb>): Promise<Plan[]> {
-  const { data } = await db.from("business_settings").select("value").eq("key", PLANS_SETTINGS_KEY).maybeSingle();
-  return parsePlans((data as { value?: unknown } | null)?.value);
-}
 
 export type PatientPlan = Plan & { /** Cuota de este mes, con el descuento por permanencia ya aplicado. */ cuotaFinal: number; descuentoPct: number; mesesSeguidos: number };
 
@@ -51,22 +47,21 @@ export async function planesPaciente(): Promise<PatientPlan[]> {
   return offeredPlans(await loadPlans(db)).map((p) => ({ ...p, cuotaFinal: applyDiscount(p.cuota ?? 0, pct), descuentoPct: pct, mesesSeguidos: meses }));
 }
 
-/** Genéticas publicadas y disponibles. Las que piden un plan superior al elegido vienen marcadas (`bloqueadaPor`). */
+/** Genéticas publicadas y disponibles. Las que el plan elegido no incluye vienen marcadas (`bloqueada`). */
 export async function catalogoPaciente(planSlug?: string): Promise<PatientStrain[]> {
   const me = await requirePatient();
   const db = getTenantDb(me.tenantId);
   const plans = await loadPlans(db);
   const plan = plans.find((p) => p.slug === planSlug);
   const query = (cols: string) => db.from("strains").select(cols).eq("published", true).eq("unavailable", false).order("sort_order").order("name");
-  // Sin la columna desde_plan (migración 0096 sin aplicar) todas las genéticas quedan disponibles.
-  let { data } = await query(`${COLS},desde_plan`);
-  if (!data) ({ data } = await query(COLS));
-  type Row = { id: string; name: string; type: string; description: string | null; effects: string[]; flavors: string[]; thc_pct: number | null; thc_pct_max: number | null; cbd_pct: number | null; cbd_pct_max: number | null; image_url: string | null; images: string[]; desde_plan?: number | null };
+  const { data } = await query(COLS);
+  type Row = { id: string; name: string; type: string; description: string | null; effects: string[]; flavors: string[]; thc_pct: number | null; thc_pct_max: number | null; cbd_pct: number | null; cbd_pct_max: number | null; image_url: string | null; images: string[] };
   return ((data ?? []) as unknown as Row[]).map((s) => ({
     id: s.id, name: s.name, type: s.type, description: s.description, effects: s.effects ?? [], flavors: s.flavors ?? [],
     thc: pct(s.thc_pct, s.thc_pct_max), cbd: pct(s.cbd_pct, s.cbd_pct_max),
     images: (s.images?.length ? s.images : s.image_url ? [s.image_url] : []).slice(0, 3),
-    bloqueadaPor: plan && s.desde_plan != null && s.desde_plan > plan.rank ? (plans.find((p) => p.rank === s.desde_plan)?.nombre ?? null) : null,
+    bloqueada: !!plan && !planIncluye(plan, s.id),
+    bloqueadaPor: plan && !planIncluye(plan, s.id) ? (offeredPlans(plans).find((p) => planIncluye(p, s.id))?.nombre ?? null) : null,
   }));
 }
 
@@ -107,9 +102,8 @@ export async function crearPedido(items: CartItem[], entrega: Delivery = "retiro
     if (!plan) return { ok: false, error: "plan_no_disponible" };
     const ids = [...new Set((Array.isArray(items) ? items : []).map((i) => i?.strainId).filter((x): x is string => typeof x === "string" && UUID.test(x)))];
     const q = (cols: string) => db.from("strains").select(cols).in("id", ids).eq("published", true).eq("unavailable", false);
-    let strains = ids.length ? (await q("id,name,desde_plan")).data : [];
-    if (!strains) strains = (await q("id,name")).data;
-    const catalog = ((strains ?? []) as unknown as { id: string; name: string; desde_plan?: number | null }[]).map((s) => ({ id: s.id, name: s.name, desdePlan: s.desde_plan ?? null }));
+    const strains = ids.length ? (await q("id,name")).data : [];
+    const catalog = ((strains ?? []) as unknown as { id: string; name: string }[]).map((s) => ({ id: s.id, name: s.name }));
     const { pct } = await permanencia(db, me.memberId);
     const priced = priceCartForPlan(items, { ...plan, cuota: applyDiscount(plan.cuota ?? 0, pct) }, catalog);
     if (!priced.ok) return { ok: false, error: priced.error };
