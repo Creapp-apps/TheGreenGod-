@@ -37,16 +37,19 @@ function entrada(i: number) {
 function PlanCard({ plan, me, big }: { plan: PatientPlan; me: PatientView; big?: boolean }) {
   const name = `${me.firstName} ${me.lastName}`.trim();
   const n = me.legajo ?? "—";
+  // El tamaño sale de la altura disponible (--h): la tarjeta se achica para que todo entre sin scrollear. `touch-auto`: se puede
+  // arrastrar hacia el costado también sobre la tarjeta (por defecto solo deja el gesto vertical).
   return plan.arte ? (
-    <CollectibleCard name={name} number={n} tier={plan.nombre} arte={plan.arte} sellos={0} intro={!!big} className={big ? "w-[min(78vw,300px)]" : "w-[min(62vw,230px)]"} />
+    <CollectibleCard name={name} number={n} tier={plan.nombre} arte={plan.arte} sellos={0} intro={!!big} className="w-[calc(var(--h)*2/3)] touch-auto" />
   ) : (
-    <MembershipCard name={name} number={n} tier={plan.nombre} tone={plan.tono} className={big ? "w-[min(86vw,360px)]" : "w-[min(72vw,280px)]"} />
+    <MembershipCard name={name} number={n} tier={plan.nombre} tone={plan.tono} className="w-[calc(var(--h)*0.95)] touch-auto" />
   );
 }
 
 /**
  * `primera`: bienvenida del primer ingreso, sin membresía. `cambio`: el socio ya tiene una y la quiere cambiar desde Ajustes (sin bienvenida;
  * la actual va marcada, y `onCancel` lo deja volver sin cambiar nada).
+ * Ocupa exactamente la pantalla (100dvh): el encabezado, las tarjetas y el botón se reparten el alto, sin scroll de página.
  */
 export function MembershipOnboarding({ me, onDone, modo = "primera", onCancel }: { me: PatientView; onDone: () => void; modo?: "primera" | "cambio"; onCancel?: () => void }) {
   const cambio = modo === "cambio";
@@ -92,35 +95,33 @@ export function MembershipOnboarding({ me, onDone, modo = "primera", onCancel }:
   const words = (cambio ? "Cambiá tu membresía" : `Bienvenida por primera vez a tu portal de ${brand.name}`).split(" ");
 
   return (
-    <div className="m-auto flex w-full max-w-5xl flex-col items-center gap-6 py-6 text-center">
-      <motion.div initial={reduced ? false : { opacity: 0, scale: 0.6, rotate: -8 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ ...BOUNCE, delay: 0.1 }}>
-        <BrandHead size={chosen ? 72 : 110} />
-      </motion.div>
-
-      <h1 className="max-w-2xl font-pub-serif text-3xl font-semibold leading-tight tracking-tight sm:text-4xl" aria-label={words.join(" ")}>
-        {words.map((w, i) => (
-          <motion.span
-            key={i}
-            aria-hidden="true"
-            className="inline-block pr-[0.28em]"
-            initial={reduced ? false : { opacity: 0, y: 40, scale: 0.7, filter: "blur(10px)" }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            transition={{ type: "spring", stiffness: 170, damping: 12, delay: 0.5 + i * 0.12 }}
-          >
-            {w}
-          </motion.span>
-        ))}
-      </h1>
-
-      <AnimatePresence>
+    <div className="mx-auto flex h-[calc(100dvh-3rem)] w-full max-w-xl flex-col items-center gap-2 text-center sm:h-[calc(100dvh-5rem)]">
+      <AnimatePresence initial={false}>
         {!chosen && (
-          <motion.div key="intro" className="max-w-xl space-y-4" exit={{ opacity: 0, height: 0, marginTop: -24 }} transition={{ duration: 0.35 }}>
+          <motion.div key="encabezado" className="flex shrink-0 flex-col items-center gap-2" exit={{ opacity: 0, height: 0, marginBottom: -8 }} transition={{ duration: 0.35 }}>
+            <motion.div initial={reduced ? false : { opacity: 0, scale: 0.6, rotate: -8 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ ...BOUNCE, delay: 0.1 }}>
+              <BrandHead size={64} />
+            </motion.div>
+            <h1 className="max-w-md font-pub-serif text-2xl font-semibold leading-tight tracking-tight sm:text-3xl" aria-label={words.join(" ")}>
+              {words.map((w, i) => (
+                <motion.span
+                  key={i}
+                  aria-hidden="true"
+                  className="inline-block pr-[0.26em]"
+                  initial={reduced ? false : { opacity: 0, y: 40, scale: 0.7, filter: "blur(10px)" }}
+                  animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+                  transition={{ type: "spring", stiffness: 170, damping: 12, delay: 0.5 + i * 0.12 }}
+                >
+                  {w}
+                </motion.span>
+              ))}
+            </h1>
             {!cambio && (
-              <motion.p initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE, delay: reduced ? 0 : 1.9 }} className="text-pub-on-night-dim">
+              <motion.p initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE, delay: reduced ? 0 : 1.9 }} className="max-w-md text-sm leading-snug text-pub-on-night-dim">
                 En este portal, vas a poder consultar todos tus datos, tus pedidos, y poder realizar las solicitudes de dispensas correspondientes a tu cupo mensual.
               </motion.p>
             )}
-            <motion.p initial={reduced ? false : { opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...BOUNCE, delay: reduced || cambio ? 0.8 : 2.9 }} className="font-pub-serif text-xl font-semibold text-pub-lime">
+            <motion.p initial={reduced ? false : { opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...BOUNCE, delay: reduced || cambio ? 0.8 : 2.9 }} className="font-pub-serif text-lg font-semibold text-pub-lime">
               {cambio ? "Elegí la membresía que querés tener" : "Por favor, elegí una membresía"}
             </motion.p>
           </motion.div>
@@ -129,67 +130,70 @@ export function MembershipOnboarding({ me, onDone, modo = "primera", onCancel }:
 
       {failed && <p role="alert" className="rounded-2xl bg-red-400/10 px-4 py-3 text-red-300">No pudimos cargar las membresías. Volvé a ingresar.</p>}
 
-      {showCards && plans && (
-        <div className={chosen ? "flex w-full flex-col items-center gap-5" : "-mx-4 flex w-[calc(100%+2rem)] snap-x snap-mandatory items-start gap-5 overflow-x-auto px-6 pb-4 pt-2 sm:mx-0 sm:w-full sm:flex-wrap sm:justify-center sm:overflow-visible"}>
-          <AnimatePresence mode="popLayout">
-            {visible.map((p) => {
-              const i = plans.indexOf(p);
-              const isSel = chosen?.slug === p.slug;
-              return (
-                <motion.div
-                  key={p.slug}
-                  layout={!reduced}
-                  className="flex shrink-0 snap-center flex-col items-center gap-3"
-                  initial={reduced ? { opacity: 0 } : entrada(i)}
-                  animate={reduced ? { opacity: 1 } : { x: 0, y: 0, rotate: 0, opacity: 1, scale: isSel ? 1.04 : 1 }}
-                  exit={reduced ? { opacity: 0 } : { ...salida(i), transition: { duration: 0.7, ease: [0.5, 0, 0.9, 0.4] } }}
-                  transition={{ ...BOUNCE, delay: chosen ? 0 : i * 0.14, opacity: { duration: 0.3, delay: chosen ? 0 : i * 0.14 } }}
-                >
-                  <motion.button
-                    type="button"
-                    disabled={isSel}
-                    onClick={() => { setSel(p.slug); setError(null); }}
-                    aria-label={`Elegir la membresía ${p.nombre}: ${p.gramos} gramos por mes, ${formatMoney(p.cuota ?? 0)}`}
-                    className="rounded-[7%/4.7%] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pub-lime"
-                    whileHover={reduced || isSel ? undefined : { y: -10, scale: 1.04 }}
-                    whileTap={reduced || isSel ? undefined : { scale: 0.96 }}
-                    // Ya elegida: flota suave en el centro.
-                    {...(isSel && !reduced ? { animate: { y: [0, -12, 0] }, transition: { duration: 3.2, repeat: Infinity, ease: "easeInOut" as const } } : { transition: { type: "spring" as const, stiffness: 300, damping: 14 } })}
+      {/* Las tarjetas ocupan el alto que sobra (`--h` = alto de la tarjeta, menos lo que ocupa su rótulo). Si no entran todas a lo ancho, se desliza de costado. */}
+      <div className="min-h-0 w-full flex-1 [container-type:size]" style={{ "--h": "min(calc(100cqh - 84px), 99cqw, 420px)" } as React.CSSProperties}>
+        {showCards && plans && (
+          <div className={`flex h-full w-full items-start gap-4 ${chosen ? "justify-center overflow-visible" : "snap-x snap-mandatory overflow-x-auto overflow-y-hidden px-[calc((100cqw-var(--h)*2/3)/2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}`}>
+            <AnimatePresence mode="popLayout">
+              {visible.map((p) => {
+                const i = plans.indexOf(p);
+                const isSel = chosen?.slug === p.slug;
+                return (
+                  <motion.div
+                    key={p.slug}
+                    layout={!reduced}
+                    className="flex shrink-0 snap-center flex-col items-center gap-2"
+                    initial={reduced ? { opacity: 0 } : entrada(i)}
+                    animate={reduced ? { opacity: 1 } : { x: 0, y: 0, rotate: 0, opacity: 1, scale: isSel ? 1.03 : 1 }}
+                    exit={reduced ? { opacity: 0 } : { ...salida(i), transition: { duration: 0.7, ease: [0.5, 0, 0.9, 0.4] } }}
+                    transition={{ ...BOUNCE, delay: chosen ? 0 : i * 0.14, opacity: { duration: 0.3, delay: chosen ? 0 : i * 0.14 } }}
                   >
-                    <PlanCard plan={p} me={me} big={isSel} />
-                  </motion.button>
-                  <p className="text-center">
-                    <span className="block font-pub-serif text-lg font-semibold">{p.nombre}</span>
-                    {cambio && p.slug === me.membershipSlug && <span className="mx-auto my-0.5 inline-block rounded-full bg-pub-lime/20 px-2.5 py-0.5 text-xs font-semibold text-pub-lime">Tu membresía actual</span>}
-                    <span className="block text-sm text-pub-on-night-dim">{p.gramos} g por mes</span>
-                    <b className="block font-pub-serif text-xl text-pub-lime">{formatMoney(p.cuota ?? 0)}<span className="text-xs font-normal text-pub-on-night-dim"> / mes</span></b>
-                  </p>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
-      )}
+                    <motion.button
+                      type="button"
+                      disabled={isSel}
+                      onClick={() => { setSel(p.slug); setError(null); }}
+                      aria-label={`Elegir la membresía ${p.nombre}: ${p.gramos} gramos por mes, ${formatMoney(p.cuota ?? 0)}`}
+                      className="rounded-[7%/4.7%] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pub-lime"
+                      whileHover={reduced || isSel ? undefined : { y: -8, scale: 1.03 }}
+                      whileTap={reduced || isSel ? undefined : { scale: 0.97 }}
+                      // Ya elegida: flota suave en el centro.
+                      {...(isSel && !reduced ? { animate: { y: [0, -8, 0] }, transition: { duration: 3.2, repeat: Infinity, ease: "easeInOut" as const } } : { transition: { type: "spring" as const, stiffness: 300, damping: 14 } })}
+                    >
+                      <PlanCard plan={p} me={me} big={isSel} />
+                    </motion.button>
+                    <p className="text-center leading-tight">
+                      <span className="block font-pub-serif text-base font-semibold">{p.nombre}</span>
+                      {cambio && p.slug === me.membershipSlug && <span className="mx-auto my-0.5 inline-block rounded-full bg-pub-lime/20 px-2 py-0.5 text-[11px] font-semibold text-pub-lime">Tu membresía actual</span>}
+                      <span className="block text-xs text-pub-on-night-dim">{p.gramos} g por mes</span>
+                      <b className="block font-pub-serif text-lg text-pub-lime">{formatMoney(p.cuota ?? 0)}<span className="text-xs font-normal text-pub-on-night-dim"> / mes</span></b>
+                    </p>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
 
       {cambio && !chosen && onCancel && (
-        <button type="button" onClick={onCancel} className="min-h-11 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Volver sin cambiar</button>
+        <button type="button" onClick={onCancel} className="min-h-10 shrink-0 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Volver sin cambiar</button>
       )}
 
       <AnimatePresence>
         {chosen && (
-          <motion.div key="detalle" className="w-full max-w-md space-y-4" initial={reduced ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5, ease: EASE, delay: reduced ? 0 : 0.5 }}>
-            <ul className="space-y-2 rounded-2xl border border-pub-line-dark p-4 text-left text-sm">
+          <motion.div key="detalle" className="flex max-h-[44%] w-full shrink-0 flex-col gap-2" initial={reduced ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5, ease: EASE, delay: reduced ? 0 : 0.5 }}>
+            <ul className="min-h-0 space-y-1.5 overflow-y-auto rounded-2xl border border-pub-line-dark p-3 text-left text-sm">
               {chosen.beneficios.map((b, i) => (
-                <motion.li key={`${i}-${b}`} className="flex items-start gap-2" initial={reduced ? false : { opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.7 + i * 0.08, duration: 0.4, ease: EASE }}>
+                <motion.li key={`${i}-${b}`} className="flex items-start gap-2 leading-snug" initial={reduced ? false : { opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.7 + i * 0.08, duration: 0.4, ease: EASE }}>
                   <Check className="mt-0.5 size-4 shrink-0 text-pub-lime" aria-hidden />{b}
                 </motion.li>
               ))}
             </ul>
-            {error && <p role="alert" className="rounded-xl bg-red-400/10 px-4 py-3 text-red-300">{error}</p>}
-            <button type="button" disabled={busy} onClick={confirm} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-pub-lime px-6 text-lg font-semibold text-pub-night transition hover:brightness-95 active:scale-[.97] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
+            {error && <p role="alert" className="rounded-xl bg-red-400/10 px-3 py-2 text-sm text-red-300">{error}</p>}
+            <button type="button" disabled={busy} onClick={confirm} className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-pub-lime px-6 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.97] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
               {busy && <Loader2 className="size-5 animate-spin" aria-hidden />}{cambio && chosen.slug === me.membershipSlug ? "Seguir con esta membresía" : "Confirmar Membresía"}
             </button>
-            <button type="button" disabled={busy} onClick={() => setSel(null)} className="min-h-11 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Ver las otras membresías</button>
+            <button type="button" disabled={busy} onClick={() => setSel(null)} className="min-h-9 shrink-0 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Ver las otras membresías</button>
           </motion.div>
         )}
       </AnimatePresence>
