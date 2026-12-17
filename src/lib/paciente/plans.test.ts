@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sellosGanados } from "./artes";
 import { applyDiscount, consecutiveMonths, DEFAULT_PLANS, nuevoPlan, offeredPlans, parsePermanencia, parsePlans, permanenceDiscount, planIncluye, validarPlanes } from "./plans";
 
 describe("parsePlans", () => {
@@ -28,6 +29,40 @@ describe("parsePlans", () => {
   });
   it("una entrada sin nombre válido y sin default se omite", () => {
     expect(parsePlans([{ slug: "plan-x" }])).toEqual([]);
+  });
+});
+
+describe("arte del plan", () => {
+  it("los planes por defecto traen su ilustración: bronce jardín, plata laboratorio, oro cosecha, thegreengod leyenda", () => {
+    expect(parsePlans(null).map((p) => p.arte)).toEqual(["jardin", "laboratorio", "cosecha", "leyenda"]);
+  });
+  it("un plan guardado sin arte usa el de su slug por defecto; uno propio queda sin arte (tarjeta clásica)", () => {
+    const p = parsePlans([{ slug: "oro", nombre: "Oro" }, { slug: "plan-abc123", nombre: "Mío", gramos: 10, cuota: null }]);
+    expect(p.map((x) => x.arte)).toEqual(["cosecha", null]);
+  });
+  it("conserva el arte guardado y descarta uno inválido", () => {
+    expect(parsePlans([{ slug: "plata", arte: "leyenda" }])[0].arte).toBe("leyenda");
+    expect(parsePlans([{ slug: "plata", arte: "otra" }])[0].arte).toBe("laboratorio");
+    expect(parsePlans([{ slug: "plata", arte: null }])[0].arte).toBeNull();
+  });
+  it("nuevoPlan nace con arte jardín", () => {
+    expect(nuevoPlan([]).arte).toBe("jardin");
+  });
+  it("validarPlanes acepta arte válido o null y rechaza otro", () => {
+    const base = { slug: "p1", nombre: "Uno", gramos: 10, cuota: null, tono: "oro", beneficios: [], geneticas: [] };
+    const ok = validarPlanes([{ ...base, arte: "cosecha" }, { ...base, slug: "p2", nombre: "Dos", arte: null }], new Set());
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.plans.map((x) => x.arte)).toEqual(["cosecha", null]);
+    const bad = validarPlanes([{ ...base, arte: "otra" }], new Set());
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.fieldErrors["p1.arte"]).toBeTruthy();
+  });
+});
+
+describe("sellosGanados", () => {
+  it("uno por mes seguido, sin pasarse del total ni bajar de cero", () => {
+    expect([0, 2, 5, 9, -3, NaN].map((m) => sellosGanados(m))).toEqual([0, 2, 5, 5, 0, 0]);
+    expect(sellosGanados(3, 2)).toBe(2);
   });
 });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isArte, type Arte } from "./artes";
 
 // Planes / membresías de la dispensa: cuota mensual fija que cubre unos gramos. Se configuran por ONG (business_settings, clave «planes»).
 
@@ -17,15 +18,17 @@ export type Plan = {
   beneficios: string[];
   /** Ids de las genéticas que incluye el plan. Una genética nueva no entra en ningún plan hasta que se la agrega. */
   geneticas: string[];
+  /** Ilustración de la tarjeta (galería de `artes.ts`). Null = tarjeta clásica por color. */
+  arte: Arte | null;
 };
 
 export const MAX_PLANS = 12;
 
 export const DEFAULT_PLANS: Plan[] = [
-  { slug: "bronce", nombre: "Bronce", gramos: 10, cuota: null, tono: "bronce", geneticas: [], beneficios: ["Genéticas base de la asociación", "Cobertura mensual de 10 g"] },
-  { slug: "plata", nombre: "Plata", gramos: 20, cuota: null, tono: "plata", geneticas: [], beneficios: ["Más variedad de genéticas", "Envío bonificado", "Acceso bonificado a eventos"] },
-  { slug: "oro", nombre: "Oro", gramos: 30, cuota: null, tono: "oro", geneticas: [], beneficios: ["Acceso casi completo al catálogo", "Prioridad en la preparación", "Envío incluido", "Turno de consulta prioritario", "Acceso bonificado a eventos"] },
-  { slug: "thegreengod", nombre: "TheGreenGod", gramos: 40, cuota: null, tono: "grafito", geneticas: [], beneficios: ["Todas las genéticas, incluidas las ediciones limitadas", "Máxima prioridad de preparación y entrega", "Envío incluido y prioritario", "Turno de consulta prioritario", "Acceso bonificado a todos nuestros eventos"] },
+  { slug: "bronce", nombre: "Bronce", gramos: 10, cuota: null, tono: "bronce", geneticas: [], arte: "jardin", beneficios: ["Genéticas base de la asociación", "Cobertura mensual de 10 g"] },
+  { slug: "plata", nombre: "Plata", gramos: 20, cuota: null, tono: "plata", geneticas: [], arte: "laboratorio", beneficios: ["Más variedad de genéticas", "Envío bonificado", "Acceso bonificado a eventos"] },
+  { slug: "oro", nombre: "Oro", gramos: 30, cuota: null, tono: "oro", geneticas: [], arte: "cosecha", beneficios: ["Acceso casi completo al catálogo", "Prioridad en la preparación", "Envío incluido", "Turno de consulta prioritario", "Acceso bonificado a eventos"] },
+  { slug: "thegreengod", nombre: "TheGreenGod", gramos: 40, cuota: null, tono: "grafito", geneticas: [], arte: "leyenda", beneficios: ["Todas las genéticas, incluidas las ediciones limitadas", "Máxima prioridad de preparación y entrega", "Envío incluido y prioritario", "Turno de consulta prioritario", "Acceso bonificado a todos nuestros eventos"] },
 ];
 
 /** Nivel que tenía cada plan fijo antes de que los planes fueran configurables: solo sirve para leer lo guardado entonces. */
@@ -71,6 +74,7 @@ export function parsePlans(value: unknown, strains: readonly StrainRef[] = []): 
       tono: tono.success ? tono.data : (d?.tono ?? "grafito"),
       beneficios: beneficios.success ? beneficios.data : [...(d?.beneficios ?? [])],
       geneticas: Array.isArray(r.geneticas) ? r.geneticas.filter((x): x is string => typeof x === "string") : legacy(r.slug),
+      arte: isArte(r.arte) ? r.arte : r.arte === null ? null : (d?.arte ?? null),
     });
   }
   return out;
@@ -87,7 +91,7 @@ export function nuevoPlan(existing: readonly Plan[]): Plan {
   do {
     slug = "plan-" + Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
   } while (taken.has(slug));
-  return { slug, nombre: "Plan nuevo", gramos: 10, cuota: null, tono: "grafito", beneficios: [], geneticas: [] };
+  return { slug, nombre: "Plan nuevo", gramos: 10, cuota: null, tono: "grafito", beneficios: [], geneticas: [], arte: "jardin" };
 }
 
 /**
@@ -120,10 +124,12 @@ export function validarPlanes(input: unknown, strainIds: ReadonlySet<string>): {
     const beneficios = beneficiosSchema.safeParse(r.beneficios ?? []);
     if (!beneficios.success) fieldErrors[`${slug}.beneficios`] = "Hasta 12 beneficios de hasta 120 caracteres.";
     const tono = tonoSchema.safeParse(r.tono);
+    const arte = r.arte === undefined || r.arte === null ? null : isArte(r.arte) ? r.arte : undefined;
+    if (arte === undefined) fieldErrors[`${slug}.arte`] = "Elegí una de las ilustraciones.";
     const geneticas = [...new Set((Array.isArray(r.geneticas) ? r.geneticas : []).filter((x): x is string => typeof x === "string" && strainIds.has(x)))];
     if (cuota.success && cuota.data != null && geneticas.length === 0) fieldErrors[`${slug}.geneticas`] = "Elegí al menos una genética para ofrecer el plan.";
     if (nombre.success && gramos.success && cuota.success && beneficios.success) {
-      plans.push({ slug, nombre: nombre.data, gramos: gramos.data, cuota: cuota.data, tono: tono.success ? tono.data : "grafito", beneficios: beneficios.data, geneticas });
+      plans.push({ slug, nombre: nombre.data, gramos: gramos.data, cuota: cuota.data, tono: tono.success ? tono.data : "grafito", beneficios: beneficios.data, geneticas, arte: arte ?? null });
     }
   }
   return Object.keys(fieldErrors).length > 0 ? { ok: false, fieldErrors } : { ok: true, plans };

@@ -1,11 +1,16 @@
 import { PlanesForm } from "@/components/admin/ajustes/planes-form";
+import { BrandIdentityProvider } from "@/components/brand/brand-identity";
+import { brandIdentity } from "@/lib/brand/identity";
+import { getBranding } from "@/lib/brand/branding";
 import { PermanenciaForm } from "@/components/admin/ajustes/permanencia-form";
 import { getGeneticasParaPlanes, getPermanencia, getPlanes } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlanesPage() {
-  const [planes, permanencia, geneticas] = await Promise.all([getPlanes(), getPermanencia(), getGeneticasParaPlanes()]);
+  const [planes, permanencia, geneticas, branding] = await Promise.all([getPlanes(), getPermanencia(), getGeneticasParaPlanes(), getBranding()]);
+  // El preview de las tarjetas muestra la marca real de la ONG (logo y nombre), no un nombre genérico.
+  const identity = brandIdentity(branding);
   return (
     <div className="max-w-5xl space-y-4">
       <div>
@@ -15,7 +20,9 @@ export default async function PlanesPage() {
           El paciente nunca ve un precio por gramo.
         </p>
       </div>
-      <PlanesForm defaultValues={planes} geneticas={geneticas} />
+      <BrandIdentityProvider value={identity}>
+        <PlanesForm defaultValues={planes} geneticas={geneticas} />
+      </BrandIdentityProvider>
       <PermanenciaForm defaultValues={permanencia} />
     </div>
   );

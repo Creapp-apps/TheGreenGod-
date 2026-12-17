@@ -6,6 +6,7 @@ import { SuccessFlash } from "@/components/admin/ui/success-flash";
 import { guardarPlanes, type GeneticaOpcion } from "@/app/admin/ajustes/planes/actions";
 import { PlanCardView } from "@/components/paciente/plan-card-view";
 import { MAX_PLANS, nuevoPlan, TONES, type Plan, type PlanTone } from "@/lib/paciente/plans";
+import { ARTES, ARTE_INFO, type Arte } from "@/lib/paciente/artes";
 
 const input = "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] hover:border-neutral-400 focus:border-neutral-900 focus:ring-2 focus:ring-neutral-900/10";
 const label = "text-xs font-medium text-neutral-600";
@@ -16,9 +17,9 @@ const toNum = (s: string): number | null => {
   return s.trim() === "" || !Number.isFinite(n) ? null : n;
 };
 
-type Draft = { slug: string; nombre: string; gramos: string; cuota: string; tono: PlanTone; beneficios: string; geneticas: string[] };
+type Draft = { slug: string; nombre: string; gramos: string; cuota: string; tono: PlanTone; beneficios: string; geneticas: string[]; arte: Arte | null };
 
-const toDraft = (p: Plan): Draft => ({ slug: p.slug, nombre: p.nombre, gramos: String(p.gramos), cuota: p.cuota?.toString() ?? "", tono: p.tono, beneficios: p.beneficios.join("\n"), geneticas: p.geneticas });
+const toDraft = (p: Plan): Draft => ({ slug: p.slug, nombre: p.nombre, gramos: String(p.gramos), cuota: p.cuota?.toString() ?? "", tono: p.tono, beneficios: p.beneficios.join("\n"), geneticas: p.geneticas, arte: p.arte });
 
 /** Selector de genéticas del plan: buscador, marcar/quitar todas y contador. */
 function GeneticasPicker({ options, value, onChange, error }: { options: GeneticaOpcion[]; value: string[]; onChange: (ids: string[]) => void; error?: string }) {
@@ -100,7 +101,7 @@ export function PlanesForm({ defaultValues, geneticas }: { defaultValues: Plan[]
       {rows.length > 0 && !anyCuota && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Ningún plan tiene cuota: nadie va a poder pedir.</p>}
       {rows.map((r, i) => {
         const cuota = toNum(r.cuota);
-        const preview = { nombre: r.nombre.trim() || "Sin nombre", tono: r.tono, gramos: toNum(r.gramos) ?? 0, cuota, cuotaFinal: cuota && cuota > 0 ? cuota : null, descuentoPct: 0, beneficios: r.beneficios.split("\n").map((b) => b.trim()).filter(Boolean) };
+        const preview = { arte: r.arte, mesesSeguidos: 2, nombre: r.nombre.trim() || "Sin nombre", tono: r.tono, gramos: toNum(r.gramos) ?? 0, cuota, cuotaFinal: cuota && cuota > 0 ? cuota : null, descuentoPct: 0, beneficios: r.beneficios.split("\n").map((b) => b.trim()).filter(Boolean) };
         return (
           <fieldset key={r.slug} className="rounded-2xl border border-neutral-200 bg-white p-4">
             <legend className="px-2 text-sm font-semibold">Plan {i + 1}</legend>
@@ -111,6 +112,21 @@ export function PlanesForm({ defaultValues, geneticas }: { defaultValues: Plan[]
                   <label className="space-y-1 text-sm"><span className={label}>Color de la tarjeta</span><select className={input} value={r.tono} onChange={(e) => set(r.slug, { tono: e.target.value as PlanTone })}>{TONES.map((t) => <option key={t} value={t}>{TONE_LABEL[t]}</option>)}</select></label>
                   <label className="space-y-1 text-sm"><span className={label}>Dispensa mensual (gramos)</span><input className={input} inputMode="decimal" value={r.gramos} onChange={(e) => set(r.slug, { gramos: e.target.value })} />{errors[`${r.slug}.gramos`] && <span className="text-xs text-red-700">{errors[`${r.slug}.gramos`]}</span>}</label>
                   <label className="space-y-1 text-sm"><span className={label}>Precio mensual ($, vacío = no se ofrece)</span><input className={input} inputMode="decimal" value={r.cuota} onChange={(e) => set(r.slug, { cuota: e.target.value })} />{errors[`${r.slug}.cuota`] && <span className="text-xs text-red-700">{errors[`${r.slug}.cuota`]}</span>}</label>
+                </div>
+                <div className="space-y-2">
+                  <span className={label}>Ilustración de la tarjeta</span>
+                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Ilustración de la tarjeta">
+                    {ARTES.map((a) => (
+                      <button key={a} type="button" role="radio" aria-checked={r.arte === a} onClick={() => set(r.slug, { arte: a })} title={ARTE_INFO[a].descripcion}
+                        className={`w-16 overflow-hidden rounded-lg border-2 text-center text-[11px] ${r.arte === a ? "border-neutral-900" : "border-transparent hover:border-neutral-300"}`}>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- miniatura fija de la galería */}
+                        <img src={ARTE_INFO[a].src} alt="" className="aspect-[2/3] w-full object-cover" />
+                        <span className="block px-1 py-0.5">{ARTE_INFO[a].nombre}</span>
+                      </button>
+                    ))}
+                    <button type="button" role="radio" aria-checked={r.arte === null} onClick={() => set(r.slug, { arte: null })} className={`grid w-16 place-items-center rounded-lg border-2 px-1 text-center text-[11px] ${r.arte === null ? "border-neutral-900" : "border-neutral-200 hover:border-neutral-300"}`}>Clásica (solo color)</button>
+                  </div>
+                  {errors[`${r.slug}.arte`] && <span className="text-xs text-red-700">{errors[`${r.slug}.arte`]}</span>}
                 </div>
                 <GeneticasPicker options={geneticas} value={r.geneticas} onChange={(ids) => set(r.slug, { geneticas: ids })} error={errors[`${r.slug}.geneticas`]} />
                 <label className="block space-y-1 text-sm"><span className={label}>Beneficios (uno por línea)</span><textarea className={input} rows={3} value={r.beneficios} onChange={(e) => set(r.slug, { beneficios: e.target.value })} />{errors[`${r.slug}.beneficios`] && <span className="text-xs text-red-700">{errors[`${r.slug}.beneficios`]}</span>}</label>
@@ -151,5 +167,5 @@ export function PlanesForm({ defaultValues, geneticas }: { defaultValues: Plan[]
 
 /** Borrador del editor → plan para guardar (el servidor valida de nuevo todo). */
 function toPlan(r: Draft): Plan {
-  return { slug: r.slug, nombre: r.nombre.trim(), gramos: toNum(r.gramos) ?? 0, cuota: toNum(r.cuota), tono: r.tono, beneficios: r.beneficios.split("\n").map((b) => b.trim()).filter(Boolean), geneticas: r.geneticas };
+  return { slug: r.slug, nombre: r.nombre.trim(), gramos: toNum(r.gramos) ?? 0, cuota: toNum(r.cuota), tono: r.tono, beneficios: r.beneficios.split("\n").map((b) => b.trim()).filter(Boolean), geneticas: r.geneticas, arte: r.arte };
 }
