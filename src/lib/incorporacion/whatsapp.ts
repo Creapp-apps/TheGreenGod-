@@ -1,4 +1,5 @@
 import { digitsOnly } from "@/lib/phone/ar-phone";
+import { waChatUrl } from "@/lib/phone/wa-link";
 
 const MIN_DIGITS = 10;
 
@@ -6,5 +7,5 @@ const MIN_DIGITS = 10;
 export function whatsappUrl(phone: string | null | undefined, text: string): string | null {
   const digits = digitsOnly(phone ?? "");
   if (digits.length < MIN_DIGITS) return null;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  return waChatUrl(digits, text);
 }
