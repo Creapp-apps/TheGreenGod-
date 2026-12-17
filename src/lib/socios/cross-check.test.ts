@@ -33,6 +33,13 @@ describe("cruce de datos", () => {
     const c = crossCheck({ ...form, legajo: { emision: "2020-01-01", vencimiento: "2022-01-01" } }, {}, T);
     expect(c.map((x) => x.message)).toEqual(expect.arrayContaining(["La credencial figura vencida.", "El vencimiento no cae a 3 años de la emisión, que es lo habitual."]));
   });
+  it("fecha que difiere un solo día: avisa que es probable error de tipeo", () => {
+    const uno = crossCheck({ ...form, birth_date: "1982-07-29" }, { dni: { datos: { nacimiento: "1982-07-28" } } }, T);
+    expect(uno).toHaveLength(1);
+    expect(uno[0].message).toContain("un solo día");
+    const dos = crossCheck({ ...form, birth_date: "1982-07-30" }, { dni: { datos: { nacimiento: "1982-07-28" } } }, T);
+    expect(dos[0].message).not.toContain("un solo día");
+  });
   it("menor de edad: duda", () => {
     expect(crossCheck({ ...form, birth_date: "2015-01-01" }, {}, T)[0]).toMatchObject({ field: "birth_date", severity: "duda" });
   });

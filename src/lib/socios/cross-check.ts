@@ -117,6 +117,14 @@ function domicilioNote(form: FormSnapshot, obs: Observations): Conflict | null {
   };
 }
 
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/** Todas son fechas AAAA-MM-DD y las distintas entre sí se llevan exactamente un día (el típico 28 por 29). */
+function unSoloDia(values: string[]): boolean {
+  if (!values.every((v) => ISO.test(v))) return false;
+  const dias = [...new Set(values)].map((v) => Date.parse(`${v}T00:00:00Z`) / 864e5).sort((a, b) => a - b);
+  return dias.length === 2 && dias[1] - dias[0] === 1;
+}
+
 /** Todo lo que no cierra entre el legajo y los documentos leídos, y dentro del propio legajo. */
 export function crossCheck(form: FormSnapshot, obs: Observations, today = new Date().toISOString().slice(0, 10)): Conflict[] {
   const out: Conflict[] = [];
@@ -146,7 +154,7 @@ export function crossCheck(form: FormSnapshot, obs: Observations, today = new Da
       field: r.field,
       label: r.label,
       severity: sev,
-      message: worst === "parcial" ? `${r.label}: coincide en parte, puede faltar o sobrar una palabra.` : `${r.label}: no coincide entre las fuentes.`,
+      message: worst === "parcial" ? `${r.label}: coincide en parte, puede faltar o sobrar una palabra.` : unSoloDia(entries.map((e) => e.value)) ? `${r.label}: difiere por un solo día, probable error de tipeo. Revisá el documento.` : `${r.label}: no coincide entre las fuentes.`,
       values: entries.map((e) => ({ ...e, raw: e.raw ?? e.value, value: show(r.field, e.value) })),
       step: r.step,
     });
