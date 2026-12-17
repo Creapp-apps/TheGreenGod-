@@ -32,7 +32,7 @@ import { Select } from "@/components/admin/ui/select";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { markLeadsSeen } from "@/app/admin/leads-lista/actions";
-import { closeConversation, puedeRetomarTramite, retomarTramite, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
+import { devolverAlBot, previewDevolverAlBot, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { PerfilContactoDialog } from "@/components/admin/perfil-contacto-dialog";
@@ -885,9 +885,8 @@ function Thread({
   const [closing, startClose] = useTransition();
   const [closedNotice, setClosedNotice] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  // «Retomar trámite»: solo si una persona tiene el chat y quedó una asociación a medias en el borrador.
-  const [canResume, setCanResume] = useState(false);
-  const [resuming, startResume] = useTransition();
+  // «Devolver al bot»: vista previa de cómo seguiría el bot si se elige «Continuar desde donde quedó».
+  const [preview, setPreview] = useState<string | null>(null);
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   // «Datos del trámite»: lo que la persona ya cargó en el bot (en cualquier chat que tenga un borrador sin firmar).
   const [hasDatos, setHasDatos] = useState(false);
@@ -1094,46 +1093,38 @@ function Thread({
   }
 
   const taken = !(conversation.bot_active && conversation.handled_by === "bot");
+  // La vista previa se pide al abrir la confirmación (no escribe nada).
   useEffect(() => {
     let alive = true;
-    setCanResume(false);
-    if (taken) puedeRetomarTramite(conversation.id).then((ok) => alive && setCanResume(ok)).catch(() => {});
+    setPreview(null);
+    if (taken && confirmClose) previewDevolverAlBot(conversation.id).then((r) => alive && r.ok && setPreview(r.descripcion)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [conversation.id, taken]);
+  }, [conversation.id, taken, confirmClose]);
 
-  function resumeTramite() {
-    setError(null);
-    startResume(async () => {
-      const res = await retomarTramite(conversation.id);
-      if (!res.ok) {
-        setError(res.error ?? "No se pudo retomar el trámite.");
-        return;
-      }
-      setCanResume(false);
-      setAssignedTo("");
-      setResumeNotice(
-        res.sent
-          ? "Trámite retomado: el bot le escribió la pregunta que quedó pendiente."
-          : "Trámite retomado: el bot sigue desde ese paso apenas la persona escriba (la ventana de mensajes ya venció).",
-      );
-      router.refresh();
-    });
-  }
-
-  function closeChat() {
+  function devolver(modo: "continuar" | "reiniciar") {
     setError(null);
     startClose(async () => {
-      const res = await closeConversation(conversation.id);
+      const res = await devolverAlBot(conversation.id, modo);
       setConfirmClose(false);
       if (!res.ok) {
-        setError(res.error ?? "No se pudo cerrar el chat.");
+        setError(res.error ?? "No se pudo devolver el chat al bot.");
         return;
       }
       setAssignedTo("");
       setSawBotOn(false);
-      setClosedNotice(true);
+      if (modo === "reiniciar") {
+        setResumeNotice(null);
+        setClosedNotice(true);
+      } else {
+        setClosedNotice(false);
+        setResumeNotice(
+          res.sent
+            ? "Devolviste el chat al bot: le escribió la pregunta que había quedado pendiente."
+            : "Devolviste el chat al bot: sigue desde donde quedó apenas la persona escriba.",
+        );
+      }
       router.refresh();
     });
   }
@@ -1268,33 +1259,29 @@ function Thread({
             Ver datos del trámite
           </button>
         ) : null}
-        {canResume && !confirmClose ? (
-          <button
-            type="button"
-            onClick={resumeTramite}
-            disabled={resuming}
-            title="El bot sigue con el trámite desde el primer dato que falta, sin pedir de nuevo lo ya cargado."
-            className="flex items-center gap-1 rounded-md bg-emerald-700 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
-          >
-            {resuming && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
-            Retomar trámite
-          </button>
-        ) : null}
         {botOn ? null : confirmClose ? (
           <span
             role="group"
-            aria-label="Confirmar cierre del chat"
-            className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 py-0.5 pr-0.5 pl-2 text-xs text-emerald-900"
+            aria-label="Devolver el chat al bot"
+            className="flex flex-wrap items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 py-0.5 pr-0.5 pl-2 text-xs text-emerald-900"
           >
-            ¿Devolver al bot?
+            <span className="max-w-64">{preview ?? "Devolver al bot"}</span>
             <button
               type="button"
-              onClick={closeChat}
+              onClick={() => devolver("continuar")}
               disabled={closing}
               className="flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
             >
               {closing && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
-              Sí, cerrar
+              Continuar desde donde quedó
+            </button>
+            <button
+              type="button"
+              onClick={() => devolver("reiniciar")}
+              disabled={closing}
+              className="rounded px-2 py-0.5 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              Reiniciar desde la bienvenida
             </button>
             <button
               type="button"
@@ -1310,10 +1297,10 @@ function Thread({
           <button
             type="button"
             onClick={() => setConfirmClose(true)}
-            title="Termina la atención humana: el bot vuelve a responder y el próximo mensaje recibe la bienvenida."
+            title="Devuelve el chat al bot: sigue desde donde había quedado antes de la atención personalizada."
             className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
           >
-            Cerrar chat
+            Devolver al bot
           </button>
         )}
         {isAdmin ? (
@@ -1335,7 +1322,7 @@ function Thread({
           role="status"
           className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900"
         >
-          Cerraste el chat: el bot vuelve a atender y el próximo mensaje recibe la bienvenida.
+          Reiniciaste el chat: el bot vuelve a atender y el próximo mensaje recibe la bienvenida.
         </div>
       ) : null}
 
@@ -1363,14 +1350,12 @@ function Thread({
             onAssign={assign}
             hasDatos={hasDatos}
             onOpenDatos={() => setDatosOpen(true)}
-            canResume={canResume}
-            resuming={resuming}
-            onResume={resumeTramite}
+            preview={preview}
             confirmClose={confirmClose}
             closing={closing}
             onAskClose={() => setConfirmClose(true)}
             onCancelClose={() => setConfirmClose(false)}
-            onCloseChat={closeChat}
+            onDevolver={devolver}
             cta={cta}
             isAdmin={isAdmin}
             onDelete={() => setDeleteOpen(true)}

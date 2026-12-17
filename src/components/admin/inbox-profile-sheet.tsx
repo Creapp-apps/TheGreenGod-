@@ -31,14 +31,13 @@ export type ProfileSheetProps = {
   onAssign: (id: string) => void;
   hasDatos: boolean;
   onOpenDatos: () => void;
-  canResume: boolean;
-  resuming: boolean;
-  onResume: () => void;
+  /** Vista previa de cómo seguiría el bot al continuar (null mientras carga). */
+  preview: string | null;
   confirmClose: boolean;
   closing: boolean;
   onAskClose: () => void;
   onCancelClose: () => void;
-  onCloseChat: () => void;
+  onDevolver: (modo: "continuar" | "reiniciar") => void;
   cta: Cta;
   isAdmin: boolean;
   onDelete: () => void;
@@ -206,27 +205,29 @@ export function ProfileSheet(p: ProfileSheetProps) {
           ) : null}
           {!p.botOn ? (
             p.confirmClose ? (
-              <div className="flex items-center justify-between gap-3 bg-emerald-50 px-4 py-3 text-[15px]">
-                <span>¿Devolver el chat al bot?</span>
-                <span className="flex gap-2">
+              <div className="flex flex-col gap-3 bg-emerald-50 px-4 py-3 text-[15px]">
+                <span>{p.preview ?? "Devolver el chat al bot"}</span>
+                <span className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => p.onDevolver("continuar")} disabled={p.closing} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white">
+                    {p.closing ? <Loader2 className="size-4 animate-spin" /> : null}Continuar desde donde quedó
+                  </button>
+                  <button type="button" onClick={() => p.onDevolver("reiniciar")} disabled={p.closing} className="rounded-full px-3 py-1.5 text-sm active:bg-black/5">
+                    Reiniciar desde la bienvenida
+                  </button>
                   <button type="button" onClick={p.onCancelClose} disabled={p.closing} className="rounded-full px-3 py-1.5 text-sm active:bg-black/5">
                     Cancelar
-                  </button>
-                  <button type="button" onClick={p.onCloseChat} disabled={p.closing} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white">
-                    {p.closing ? <Loader2 className="size-4 animate-spin" /> : null}Sí, cerrar
                   </button>
                 </span>
               </div>
             ) : (
-              <ActionRow icon={RotateCcw} label="Cerrar chat y devolver al bot" onClick={p.onAskClose} />
+              <ActionRow icon={RotateCcw} label="Devolver al bot" onClick={p.onAskClose} />
             )
           ) : null}
         </Card>
 
-        {p.hasDatos || p.canResume || p.cta.kind !== "none" ? (
+        {p.hasDatos || p.cta.kind !== "none" ? (
           <Card title="Trámite">
             {p.hasDatos ? <ActionRow icon={ClipboardList} label="Ver datos del trámite" onClick={p.onOpenDatos} /> : null}
-            {p.canResume && !p.confirmClose ? <ActionRow icon={RotateCcw} label="Retomar trámite" tone="primary" onClick={p.onResume} busy={p.resuming} disabled={p.resuming} /> : null}
             {p.cta.kind === "convert" ? (
               <div className="px-4 py-3 [&>*]:ml-0">
                 <SendToOnboardingButton leadId={p.cta.leadId} conversationId={p.cta.conversationId} />
