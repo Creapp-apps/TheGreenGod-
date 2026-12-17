@@ -28,6 +28,11 @@ describe("CollectibleCard", () => {
     const w = /src="https:\/\/cdn\.test\/marca\.png"[^>]*width:(\d+)cqw/.exec(html);
     expect(Number(w?.[1])).toBeGreaterThanOrEqual(40);
   });
+  it("con logo cargado no se repite el nombre de la ONG como texto (el logo ya lo trae) ni se dibuja fondo blanco", () => {
+    const html = withBrand(<CollectibleCard name="A" number="1" tier="Plata" arte="laboratorio" />, { ...ong, markUrl: "https://cdn.test/marca.png" });
+    expect(html).not.toContain(">Mi Colectivo<");
+    expect(html).not.toContain("#fff) drop-shadow");
+  });
   it("sin isotipo cargado, el nombre de la ONG hace de logo grande", () => {
     const html = withBrand(<CollectibleCard name="A" number="1" tier="Plata" arte="laboratorio" />);
     expect(html).toContain('data-marca="hero"');

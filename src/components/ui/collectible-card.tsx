@@ -27,8 +27,8 @@ export interface CollectibleCardProps {
 
 const MAX_TILT = 9; // grados
 const SPRING = { stiffness: 170, damping: 20, mass: 0.6 };
-/** Borde blanco troquelado alrededor de un PNG con transparencia (varias sombras sin desenfoque en torno al contorno). */
-const STICKER_EDGE = "drop-shadow(0.9cqw 0 0 #fff) drop-shadow(-0.9cqw 0 0 #fff) drop-shadow(0 0.9cqw 0 #fff) drop-shadow(0 -0.9cqw 0 #fff) drop-shadow(0 1.2cqw 2cqw rgba(0,0,0,0.45))";
+/** Realce suave del logo sobre cualquier arte: un resplandor claro muy leve (se lee sobre fondos oscuros) y una sombra (sobre fondos claros). Sin borde ni fondo. */
+const LOGO_LIFT = "drop-shadow(0 0 1.6cqw rgba(255,255,255,0.28)) drop-shadow(0 1cqw 2.2cqw rgba(0,0,0,0.5))";
 const HOLO = "linear-gradient(115deg, #ff7ad9 0%, #7af0ff 22%, #b6ff7a 44%, #ffe27a 66%, #ff7ad9 88%)";
 
 const subscribeReduced = (cb: () => void) => {
@@ -118,19 +118,16 @@ export function CollectibleCard({ name, number = "0000", tier, arte, sellos = 0,
 
         <div className="absolute inset-0 flex flex-col justify-between text-white" style={{ padding: "5.5cqw 6cqw" }}>
           <div className="flex items-start justify-between">
-            {/* La marca de la ONG es el sticker más grande de la tarjeta: troquelado con borde blanco, como los del arte. */}
-            <div data-marca="hero" className="flex flex-col items-start" style={{ transform: "rotate(-5deg)", transformOrigin: "top left", marginTop: "1cqw" }}>
+            {/* La marca de la ONG es lo más grande de la tarjeta y ocupa la esquina que el collage deja libre. Su logo ya incluye el nombre. */}
+            <div data-marca="hero" className="flex flex-col items-start" style={{ marginTop: "-2cqw", marginLeft: "-2.5cqw" }}>
               {logo ? (
                 // eslint-disable-next-line @next/next/no-img-element -- isotipo/logotipo de la ONG (URL pública firmada)
-                <img src={logo} alt="" style={{ width: "46cqw", height: "auto", maxHeight: "40cqw", objectFit: "contain", filter: STICKER_EDGE }} />
+                <img src={logo} alt={identity.name} style={{ width: "54cqw", height: "auto", maxHeight: "46cqw", objectFit: "contain", objectPosition: "left top", filter: LOGO_LIFT }} />
               ) : (
-                <span className="font-black uppercase leading-[0.9]" style={{ fontSize: "13cqw", letterSpacing: "-0.02em", color: "#fff", WebkitTextStroke: "0.5cqw #111", paintOrder: "stroke fill", filter: STICKER_EDGE, maxWidth: "52cqw" }}>
+                <span className="font-black uppercase leading-[0.9]" style={{ fontSize: "13cqw", letterSpacing: "-0.02em", color: "#fff", WebkitTextStroke: "0.4cqw rgba(0,0,0,0.6)", paintOrder: "stroke fill", filter: LOGO_LIFT, maxWidth: "52cqw" }}>
                   {identity.name}
                 </span>
               )}
-              {logo ? (
-                <span className="font-extrabold" style={{ fontSize: "5.2cqw", marginTop: "1.6cqw", letterSpacing: "0.02em", ...shadowText }}>{identity.name}</span>
-              ) : null}
             </div>
             <span className="font-bold uppercase" style={{ fontSize: "3.1cqw", letterSpacing: "0.2em", marginTop: "0.8cqw", ...shadowText }}>{tier}</span>
           </div>
