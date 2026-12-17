@@ -166,3 +166,11 @@ export function countMissingPlanes(plans: readonly Plan[]): number {
   if (plans.length === 0) return 1;
   return plans.filter((p) => !(p.cuota != null && p.cuota > 0)).length;
 }
+
+/**
+ * Membresía vigente del socio: el plan que eligió, si la ONG todavía lo ofrece. Null = tiene que elegir (nunca eligió, o la ONG
+ * lo borró o le sacó la cuota).
+ */
+export function membresiaVigente(slug: string | null | undefined, plans: readonly Plan[]): Plan | null {
+  return offeredPlans(plans).find((p) => p.slug === slug) ?? null;
+}

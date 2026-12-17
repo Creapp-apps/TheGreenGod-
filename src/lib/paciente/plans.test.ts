@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sellosGanados } from "./artes";
-import { consecutiveMonths, countMissingPlanes, DEFAULT_PLANS, nuevoPlan, offeredPlans, parsePlans, planIncluye, validarPlanes } from "./plans";
+import { consecutiveMonths, countMissingPlanes, DEFAULT_PLANS, membresiaVigente, nuevoPlan, offeredPlans, parsePlans, planIncluye, validarPlanes } from "./plans";
 
 describe("parsePlans", () => {
   it("sin datos guardados devuelve los cuatro planes por defecto, sin cuota ni genéticas", () => {
@@ -165,5 +165,18 @@ describe("countMissingPlanes", () => {
     expect(countMissingPlanes(DEFAULT_PLANS)).toBe(4);
     expect(countMissingPlanes([{ ...DEFAULT_PLANS[0], cuota: 50000 }, DEFAULT_PLANS[1]])).toBe(1);
     expect(countMissingPlanes(DEFAULT_PLANS.map((p) => ({ ...p, cuota: 1000 })))).toBe(0);
+  });
+});
+
+describe("membresiaVigente", () => {
+  const ofrecidos = DEFAULT_PLANS.map((p) => ({ ...p, cuota: 1000 }));
+  it("devuelve el plan elegido si la ONG lo sigue ofreciendo", () => {
+    expect(membresiaVigente("plata", ofrecidos)?.nombre).toBe("Plata");
+  });
+  it("sin elección, o con un plan borrado o sin cuota: null (tiene que elegir)", () => {
+    expect(membresiaVigente(null, ofrecidos)).toBeNull();
+    expect(membresiaVigente(undefined, ofrecidos)).toBeNull();
+    expect(membresiaVigente("inexistente", ofrecidos)).toBeNull();
+    expect(membresiaVigente("plata", ofrecidos.map((p) => (p.slug === "plata" ? { ...p, cuota: null } : p)))).toBeNull();
   });
 });

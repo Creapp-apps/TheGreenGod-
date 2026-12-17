@@ -1,0 +1,183 @@
+"use client";
+
+// Primera vez en el portal, sin membresía: bienvenida con animación, las tarjetas de cada plan que entran con rebote, y al elegir una las
+// demás se van de la pantalla en desorden y queda la elegida flotando en el centro, con sus beneficios y «Confirmar Membresía».
+
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Check, Loader2 } from "lucide-react";
+import { useBrandIdentity } from "@/components/brand/brand-identity";
+import { CollectibleCard } from "@/components/ui/collectible-card";
+import { MembershipCard } from "@/components/ui/membership-card";
+import { elegirMembresia, planesPaciente, type PatientPlan } from "@/app/paciente/pedido-actions";
+import { formatMoney } from "@/lib/paciente/orders";
+import { BrandHead } from "./brand-head";
+import type { PatientView } from "./patient-app";
+
+const EASE = [0.22, 1, 0.36, 1] as const;
+const BOUNCE = { type: "spring", stiffness: 140, damping: 9, mass: 1 } as const;
+
+const ERRORES: Record<string, string> = {
+  plan_no_disponible: "Esa membresía ya no está disponible. Elegí otra.",
+  ya_elegida: "Ya tenés una membresía elegida.",
+  sesion: "Tu sesión venció. Volvé a ingresar.",
+  error: "No pudimos guardar tu elección. Probá de nuevo.",
+};
+
+/** Hacia dónde sale cada tarjeta cuando se elige otra: lejos, girando, cada una para un lado distinto (siempre el mismo por índice). */
+function salida(i: number) {
+  const ang = ((i * 137) % 360) * (Math.PI / 180);
+  return { x: Math.cos(ang) * 900, y: Math.sin(ang) * 700 - 200, rotate: (i % 2 ? 1 : -1) * (50 + i * 23), scale: 0.5, opacity: 0 };
+}
+
+/** De dónde llega cada tarjeta al entrar: desde arriba, desordenadas, y rebotan hasta acomodarse. */
+function entrada(i: number) {
+  return { y: -700 - i * 90, x: (i % 2 ? 1 : -1) * (60 + i * 25), rotate: (i % 2 ? 1 : -1) * (18 + i * 6), opacity: 0 };
+}
+
+function PlanCard({ plan, me, big }: { plan: PatientPlan; me: PatientView; big?: boolean }) {
+  const name = `${me.firstName} ${me.lastName}`.trim();
+  const n = me.legajo ?? "—";
+  return plan.arte ? (
+    <CollectibleCard name={name} number={n} tier={plan.nombre} arte={plan.arte} sellos={0} intro={!!big} className={big ? "w-[min(78vw,300px)]" : "w-[min(62vw,230px)]"} />
+  ) : (
+    <MembershipCard name={name} number={n} tier={plan.nombre} tone={plan.tono} className={big ? "w-[min(86vw,360px)]" : "w-[min(72vw,280px)]"} />
+  );
+}
+
+export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: () => void }) {
+  const reduced = useReducedMotion() ?? false;
+  const brand = useBrandIdentity();
+  const [plans, setPlans] = useState<PatientPlan[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [showCards, setShowCards] = useState(false);
+  const [sel, setSel] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    planesPaciente().then((p) => alive && setPlans(p)).catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, []);
+  // Las tarjetas entran después de que se lee la bienvenida.
+  useEffect(() => {
+    const t = setTimeout(() => setShowCards(true), reduced ? 300 : 3600);
+    return () => clearTimeout(t);
+  }, [reduced]);
+
+  const chosen = plans?.find((p) => p.slug === sel) ?? null;
+  const visible = plans ? (chosen ? [chosen] : plans) : [];
+
+  async function confirm() {
+    if (!chosen) return;
+    setBusy(true);
+    setError(null);
+    const r = await elegirMembresia(chosen.slug);
+    if (r.ok) onDone();
+    else {
+      setError(ERRORES[r.error] ?? ERRORES.error);
+      setBusy(false);
+    }
+  }
+
+  const words = `Bienvenida por primera vez a tu portal de ${brand.name}`.split(" ");
+
+  return (
+    <div className="m-auto flex w-full max-w-5xl flex-col items-center gap-6 py-6 text-center">
+      <motion.div initial={reduced ? false : { opacity: 0, scale: 0.6, rotate: -8 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} transition={{ ...BOUNCE, delay: 0.1 }}>
+        <BrandHead size={chosen ? 72 : 110} />
+      </motion.div>
+
+      <h1 className="max-w-2xl font-pub-serif text-3xl font-semibold leading-tight tracking-tight sm:text-4xl" aria-label={words.join(" ")}>
+        {words.map((w, i) => (
+          <motion.span
+            key={i}
+            aria-hidden="true"
+            className="inline-block pr-[0.28em]"
+            initial={reduced ? false : { opacity: 0, y: 40, scale: 0.7, filter: "blur(10px)" }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+            transition={{ type: "spring", stiffness: 170, damping: 12, delay: 0.5 + i * 0.12 }}
+          >
+            {w}
+          </motion.span>
+        ))}
+      </h1>
+
+      <AnimatePresence>
+        {!chosen && (
+          <motion.div key="intro" className="max-w-xl space-y-4" exit={{ opacity: 0, height: 0, marginTop: -24 }} transition={{ duration: 0.35 }}>
+            <motion.p initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE, delay: reduced ? 0 : 1.9 }} className="text-pub-on-night-dim">
+              En este portal, vas a poder consultar todos tus datos, tus pedidos, y poder realizar las solicitudes de dispensas correspondientes a tu cupo mensual.
+            </motion.p>
+            <motion.p initial={reduced ? false : { opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...BOUNCE, delay: reduced ? 0 : 2.9 }} className="font-pub-serif text-xl font-semibold text-pub-lime">
+              Por favor, elegí una membresía
+            </motion.p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {failed && <p role="alert" className="rounded-2xl bg-red-400/10 px-4 py-3 text-red-300">No pudimos cargar las membresías. Volvé a ingresar.</p>}
+
+      {showCards && plans && (
+        <div className={chosen ? "flex w-full flex-col items-center gap-5" : "-mx-4 flex w-[calc(100%+2rem)] snap-x snap-mandatory items-start gap-5 overflow-x-auto px-6 pb-4 pt-2 sm:mx-0 sm:w-full sm:flex-wrap sm:justify-center sm:overflow-visible"}>
+          <AnimatePresence mode="popLayout">
+            {visible.map((p) => {
+              const i = plans.indexOf(p);
+              const isSel = chosen?.slug === p.slug;
+              return (
+                <motion.div
+                  key={p.slug}
+                  layout={!reduced}
+                  className="flex shrink-0 snap-center flex-col items-center gap-3"
+                  initial={reduced ? { opacity: 0 } : entrada(i)}
+                  animate={reduced ? { opacity: 1 } : { x: 0, y: 0, rotate: 0, opacity: 1, scale: isSel ? 1.04 : 1 }}
+                  exit={reduced ? { opacity: 0 } : { ...salida(i), transition: { duration: 0.7, ease: [0.5, 0, 0.9, 0.4] } }}
+                  transition={{ ...BOUNCE, delay: chosen ? 0 : i * 0.14, opacity: { duration: 0.3, delay: chosen ? 0 : i * 0.14 } }}
+                >
+                  <motion.button
+                    type="button"
+                    disabled={isSel}
+                    onClick={() => { setSel(p.slug); setError(null); }}
+                    aria-label={`Elegir la membresía ${p.nombre}: ${p.gramos} gramos por mes, ${formatMoney(p.cuota ?? 0)}`}
+                    className="rounded-[7%/4.7%] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pub-lime"
+                    whileHover={reduced || isSel ? undefined : { y: -10, scale: 1.04 }}
+                    whileTap={reduced || isSel ? undefined : { scale: 0.96 }}
+                    // Ya elegida: flota suave en el centro.
+                    {...(isSel && !reduced ? { animate: { y: [0, -12, 0] }, transition: { duration: 3.2, repeat: Infinity, ease: "easeInOut" as const } } : { transition: { type: "spring" as const, stiffness: 300, damping: 14 } })}
+                  >
+                    <PlanCard plan={p} me={me} big={isSel} />
+                  </motion.button>
+                  <p className="text-center">
+                    <span className="block font-pub-serif text-lg font-semibold">{p.nombre}</span>
+                    <span className="block text-sm text-pub-on-night-dim">{p.gramos} g por mes</span>
+                    <b className="block font-pub-serif text-xl text-pub-lime">{formatMoney(p.cuota ?? 0)}<span className="text-xs font-normal text-pub-on-night-dim"> / mes</span></b>
+                  </p>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+      )}
+
+      <AnimatePresence>
+        {chosen && (
+          <motion.div key="detalle" className="w-full max-w-md space-y-4" initial={reduced ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.5, ease: EASE, delay: reduced ? 0 : 0.5 }}>
+            <ul className="space-y-2 rounded-2xl border border-pub-line-dark p-4 text-left text-sm">
+              {chosen.beneficios.map((b, i) => (
+                <motion.li key={`${i}-${b}`} className="flex items-start gap-2" initial={reduced ? false : { opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.7 + i * 0.08, duration: 0.4, ease: EASE }}>
+                  <Check className="mt-0.5 size-4 shrink-0 text-pub-lime" aria-hidden />{b}
+                </motion.li>
+              ))}
+            </ul>
+            {error && <p role="alert" className="rounded-xl bg-red-400/10 px-4 py-3 text-red-300">{error}</p>}
+            <button type="button" disabled={busy} onClick={confirm} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-pub-lime px-6 text-lg font-semibold text-pub-night transition hover:brightness-95 active:scale-[.97] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
+              {busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar Membresía
+            </button>
+            <button type="button" disabled={busy} onClick={() => setSel(null)} className="min-h-11 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Ver las otras membresías</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

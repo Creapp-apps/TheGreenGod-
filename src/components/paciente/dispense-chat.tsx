@@ -26,7 +26,7 @@ const DEFAULT_QTY = 20;
 const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
 
 const HINT: Record<Stage, string> = {
-  bienvenida: "Tocá «Elegir mi plan» para empezar",
+  bienvenida: "Tocá el botón para empezar",
   plan: "Elegí el plan que mejor te acompañe",
   catalogo: "Elegí una genética de la lista",
   detalle: "Elegí cuántos gramos querés",
@@ -119,12 +119,19 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 
   async function openPlans() {
     setError(null);
-    say({ who: "me", text: "Elegir mi plan" });
+    say({ who: "me", text: me.membershipSlug ? "Empezar mi pedido" : "Elegir mi plan" });
     setBusy(true);
     try {
       const p = plans ?? (await planesPaciente());
       setPlans(p);
       say({ who: "bot", text: p.length ? "Estos son los planes de la asociación. Cada uno cubre una cantidad mensual y se abona por adelantado. Elegí el que mejor acompañe tu tratamiento." : "Por ahora no hay planes disponibles. Probá más tarde." });
+      // Con la membresía ya elegida en el portal no se vuelve a pedir: se sigue directo con ese plan.
+      const mine = p.find((x) => x.slug === me.membershipSlug);
+      if (mine) {
+        setBusy(false);
+        await pickPlan(mine);
+        return;
+      }
       if (p.length) setStage("plan");
     } catch {
       setError(ERR.sesion);
@@ -246,7 +253,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
         <motion.div key={stage} className="space-y-4" initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
 
         {stage === "bienvenida" && (
-          <button type="button" disabled={busy} onClick={openPlans} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Elegir mi plan</button>
+          <button type="button" disabled={busy} onClick={openPlans} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}{me.membershipSlug ? "Empezar mi pedido" : "Elegir mi plan"}</button>
         )}
 
         {stage === "plan" && plans && <PlanPicker plans={plans} me={me} onPick={pickPlan} />}

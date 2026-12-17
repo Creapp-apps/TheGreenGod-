@@ -12,10 +12,11 @@ import { BrandHead } from "./brand-head";
 import { DispenseChat } from "./dispense-chat";
 import { Typewriter } from "./typewriter";
 import { PortalBackdrop } from "./portal-backdrop";
+import { MembershipOnboarding } from "./membership-onboarding";
 
 type View = "inicio" | "dispensa" | "datos" | "pedidos";
 
-export type PatientView = { firstName: string; lastName: string; dni: string; legajo: string | null; phone: string | null; email: string | null; reprocannVence: string | null };
+export type PatientView = { firstName: string; lastName: string; dni: string; legajo: string | null; phone: string | null; email: string | null; reprocannVence: string | null; /** Plan que eligió (vigente). */ membershipSlug: string | null; /** Primera vez: todavía tiene que elegir su membresía. */ needsMembership: boolean };
 
 const LIME = "var(--color-pub-lime)";
 const mix = (c: string, p: number) => `color-mix(in oklab, ${c} ${p}%, transparent)`;
@@ -193,6 +194,8 @@ export function PatientApp({ me }: { me: PatientView }) {
   const router = useRouter();
   const reduced = useReducedMotion() ?? false;
   const [view, setView] = useState<View>("inicio");
+  // Primera vez sin membresía: se elige antes de entrar al inicio. Al confirmar se refresca la página con la membresía ya guardada.
+  const [elegida, setElegida] = useState(false);
   // Dirección de la transición: entrar a una sección empuja hacia la izquierda; volver al inicio, hacia la derecha.
   const [dir, setDir] = useState(1);
   const go = (v: View) => {
@@ -206,7 +209,8 @@ export function PatientApp({ me }: { me: PatientView }) {
   };
 
   let body: React.ReactNode;
-  if (view === "dispensa") body = <DispenseChat me={me} onExit={() => go("inicio")} />;
+  if (me.needsMembership && !elegida) body = <MembershipOnboarding me={me} onDone={() => { setElegida(true); router.refresh(); }} />;
+  else if (view === "dispensa") body = <DispenseChat me={me} onExit={() => go("inicio")} />;
   else if (view === "pedidos") body = <Orders onBack={() => go("inicio")} />;
   else if (view === "datos") body = <Datos onBack={() => go("inicio")} />;
   else {
@@ -233,7 +237,7 @@ export function PatientApp({ me }: { me: PatientView }) {
       <div className="relative z-10 flex flex-1 flex-col">
         <AnimatePresence mode="wait" custom={dir}>
           <motion.div
-            key={view}
+            key={me.needsMembership && !elegida ? "membresia" : view}
             custom={dir}
             className="flex flex-1 flex-col"
             variants={{

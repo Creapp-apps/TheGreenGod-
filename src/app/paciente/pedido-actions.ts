@@ -5,8 +5,9 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
 import { priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
-import { consecutiveMonths, offeredPlans, planIncluye, type Plan } from "@/lib/paciente/plans";
+import { consecutiveMonths, membresiaVigente, offeredPlans, planIncluye, type Plan } from "@/lib/paciente/plans";
 import { loadPlans } from "@/lib/paciente/plans-store";
+import { leerMembresia } from "@/lib/paciente/membresia";
 import { checkProof } from "@/lib/turnos/proof-check";
 import { buildProofFlag } from "@/lib/paciente/proof-flag";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
@@ -40,6 +41,31 @@ export async function planesPaciente(): Promise<PatientPlan[]> {
   const db = getTenantDb(me.tenantId);
   const meses = await mesesSeguidos(db, me.memberId);
   return offeredPlans(await loadPlans(db)).map((p) => ({ ...p, mesesSeguidos: meses }));
+}
+
+export type ElegirMembresiaResult = { ok: true } | { ok: false; error: "plan_no_disponible" | "ya_elegida" | "error" | "sesion" };
+
+/** Primera elección de membresía del socio. Solo si todavía no tiene una vigente: cambiarla después no es cosa del portal. */
+export async function elegirMembresia(planSlug: string): Promise<ElegirMembresiaResult> {
+  let me;
+  try {
+    me = await requirePatient();
+  } catch {
+    return { ok: false, error: "sesion" };
+  }
+  try {
+    const db = getTenantDb(me.tenantId);
+    const plans = await loadPlans(db);
+    const plan = offeredPlans(plans).find((p) => p.slug === planSlug);
+    if (!plan) return { ok: false, error: "plan_no_disponible" };
+    const actual = await leerMembresia(db, me.memberId);
+    if (!actual.habilitada) return { ok: false, error: "error" };
+    if (membresiaVigente(actual.slug, plans)) return { ok: false, error: "ya_elegida" };
+    const { error } = await db.from("members").update({ membership_plan_slug: plan.slug }).eq("id", me.memberId);
+    return error ? { ok: false, error: "error" } : { ok: true };
+  } catch {
+    return { ok: false, error: "error" };
+  }
 }
 
 /** Genéticas publicadas y disponibles. Las que el plan elegido no incluye vienen marcadas (`bloqueada`). */
