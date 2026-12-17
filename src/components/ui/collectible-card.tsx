@@ -6,9 +6,7 @@
 import * as React from "react";
 import { animate, motion, useInView, useMotionTemplate, useMotionValue, useSpring, useTransform } from "motion/react";
 import { cn } from "@/lib/utils";
-import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { ARTE_INFO, SELLOS_TOTAL, type Arte } from "@/lib/paciente/artes";
-import { logoBounds, type LogoBounds } from "@/lib/brand/logo-bounds";
 
 export interface CollectibleCardProps {
   /** Nombre del socio. */
@@ -28,8 +26,6 @@ export interface CollectibleCardProps {
 
 const MAX_TILT = 9; // grados
 const SPRING = { stiffness: 170, damping: 20, mass: 0.6 };
-/** Realce suave del logo sobre cualquier arte: un resplandor claro muy leve (se lee sobre fondos oscuros) y una sombra (sobre fondos claros). Sin borde ni fondo. */
-const LOGO_LIFT = "drop-shadow(0 0 1.6cqw rgba(255,255,255,0.28)) drop-shadow(0 1cqw 2.2cqw rgba(0,0,0,0.5))";
 const HOLO = "linear-gradient(115deg, #ff7ad9 0%, #7af0ff 22%, #b6ff7a 44%, #ffe27a 66%, #ff7ad9 88%)";
 
 const subscribeReduced = (cb: () => void) => {
@@ -38,46 +34,10 @@ const subscribeReduced = (cb: () => void) => {
   return () => mq.removeEventListener("change", cb);
 };
 
-/** Mide el área visible del logo (su archivo trae margen transparente) para poder alinearlo al borde de la tarjeta. Si no se puede medir, se usa un ajuste aproximado. */
-function useLogoBox(url: string | null): { box: LogoBounds; w: number; h: number } | null {
-  const [state, setState] = React.useState<{ url: string; box: LogoBounds; w: number; h: number } | null>(null);
-  React.useEffect(() => {
-    if (!url) return;
-    let alive = true;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      try {
-        const k = Math.min(1, 192 / Math.max(img.naturalWidth, img.naturalHeight));
-        const w = Math.max(1, Math.round(img.naturalWidth * k));
-        const h = Math.max(1, Math.round(img.naturalHeight * k));
-        const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        const ctx = c.getContext("2d");
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, w, h);
-        const box = logoBounds(ctx.getImageData(0, 0, w, h).data, w, h);
-        if (alive && box) setState({ url, box, w: img.naturalWidth, h: img.naturalHeight });
-      } catch {
-        // Sin permiso para leer los píxeles (CORS): queda el ajuste aproximado.
-      }
-    };
-    img.src = url;
-    return () => {
-      alive = false;
-    };
-  }, [url]);
-  return state && state.url === url ? state : null;
-}
-
 export function CollectibleCard({ name, number = "0000", tier, arte, sellos = 0, intro = true, className }: CollectibleCardProps) {
   const ref = React.useRef<HTMLDivElement>(null);
-  const identity = useBrandIdentity();
   const reduce = React.useSyncExternalStore(subscribeReduced, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
   const inView = useInView(ref, { once: true, amount: 0.6 });
-  const logo = identity.markUrl ?? identity.wordmarkUrl;
-  const trimmed = useLogoBox(logo);
   const ganados = Math.max(0, Math.min(SELLOS_TOTAL, Math.floor(Number.isFinite(sellos) ? sellos : 0)));
 
   // Dónde está la luz (0 a 1): maneja la inclinación, el brillo y la lámina holográfica a la vez.
@@ -152,29 +112,7 @@ export function CollectibleCard({ name, number = "0000", tier, arte, sellos = 0,
         <div aria-hidden className="pointer-events-none absolute inset-0" style={{ borderRadius: "inherit", boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,0.4), inset 0 1px 0 rgba(255,255,255,0.6)" }} />
 
         <div className="absolute inset-0 flex flex-col justify-between text-white" style={{ padding: "5.5cqw 6cqw" }}>
-          <div className="flex items-start justify-between">
-            {/* La marca de la ONG es lo más grande de la tarjeta y ocupa la esquina que el collage deja libre. Su logo ya incluye el nombre. */}
-            <div data-marca="hero" className="flex flex-col items-start" style={trimmed ? undefined : { marginTop: "-8cqw", marginLeft: "-10cqw" }}>
-              {logo && trimmed ? (
-                // Logo recortado a su parte visible y alineado al margen de la tarjeta, como el resto del texto.
-                <div className="relative overflow-hidden" style={{ width: "44cqw", aspectRatio: `${(trimmed.box.r - trimmed.box.l) * trimmed.w} / ${(trimmed.box.b - trimmed.box.t) * trimmed.h}`, filter: LOGO_LIFT }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- isotipo/logotipo de la ONG (URL pública firmada) */}
-                  <img
-                    src={logo}
-                    alt={identity.name}
-                    className="absolute max-w-none"
-                    style={{ width: `${100 / (trimmed.box.r - trimmed.box.l)}%`, left: `${(-trimmed.box.l / (trimmed.box.r - trimmed.box.l)) * 100}%`, top: `${(-trimmed.box.t / (trimmed.box.b - trimmed.box.t)) * 100}%` }}
-                  />
-                </div>
-              ) : logo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- isotipo/logotipo de la ONG (URL pública firmada)
-                <img src={logo} alt={identity.name} style={{ width: "54cqw", height: "auto", maxHeight: "46cqw", objectFit: "contain", objectPosition: "left top", filter: LOGO_LIFT }} />
-              ) : (
-                <span className="font-black uppercase leading-[0.9]" style={{ fontSize: "13cqw", letterSpacing: "-0.02em", color: "#fff", WebkitTextStroke: "0.4cqw rgba(0,0,0,0.6)", paintOrder: "stroke fill", filter: LOGO_LIFT, maxWidth: "52cqw" }}>
-                  {identity.name}
-                </span>
-              )}
-            </div>
+          <div className="flex items-start justify-end">
             <span className="font-bold uppercase" style={{ fontSize: "3.1cqw", letterSpacing: "0.2em", marginTop: "0.8cqw", ...shadowText }}>{tier}</span>
           </div>
           <div style={{ ...shadowText, maxWidth: "52%" }}>
