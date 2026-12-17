@@ -22,6 +22,17 @@ describe("CollectibleCard", () => {
     const html = withBrand(<CollectibleCard name="A" number="1" tier="Plata" arte="laboratorio" />, { ...ong, markUrl: "https://cdn.test/marca.png" });
     expect(html).toContain("https://cdn.test/marca.png");
   });
+  it("la marca es protagonista: un sticker grande (≥ 40 % del ancho), no un detalle de esquina", () => {
+    const html = withBrand(<CollectibleCard name="A" number="1" tier="Plata" arte="laboratorio" />, { ...ong, markUrl: "https://cdn.test/marca.png" });
+    expect(html).toContain('data-marca="hero"');
+    const w = /src="https:\/\/cdn\.test\/marca\.png"[^>]*width:(\d+)cqw/.exec(html);
+    expect(Number(w?.[1])).toBeGreaterThanOrEqual(40);
+  });
+  it("sin isotipo cargado, el nombre de la ONG hace de logo grande", () => {
+    const html = withBrand(<CollectibleCard name="A" number="1" tier="Plata" arte="laboratorio" />);
+    expect(html).toContain('data-marca="hero"');
+    expect(html).toContain("Mi Colectivo");
+  });
   it("los sellos de permanencia: cinco espacios, tantos ganados como meses seguidos", () => {
     const html = withBrand(<CollectibleCard name="A" number="1" tier="Plata" arte="jardin" sellos={3} />);
     expect((html.match(/data-sello="on"/g) ?? []).length).toBe(3);

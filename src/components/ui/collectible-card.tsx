@@ -27,6 +27,8 @@ export interface CollectibleCardProps {
 
 const MAX_TILT = 9; // grados
 const SPRING = { stiffness: 170, damping: 20, mass: 0.6 };
+/** Borde blanco troquelado alrededor de un PNG con transparencia (varias sombras sin desenfoque en torno al contorno). */
+const STICKER_EDGE = "drop-shadow(0.9cqw 0 0 #fff) drop-shadow(-0.9cqw 0 0 #fff) drop-shadow(0 0.9cqw 0 #fff) drop-shadow(0 -0.9cqw 0 #fff) drop-shadow(0 1.2cqw 2cqw rgba(0,0,0,0.45))";
 const HOLO = "linear-gradient(115deg, #ff7ad9 0%, #7af0ff 22%, #b6ff7a 44%, #ffe27a 66%, #ff7ad9 88%)";
 
 const subscribeReduced = (cb: () => void) => {
@@ -40,6 +42,7 @@ export function CollectibleCard({ name, number = "0000", tier, arte, sellos = 0,
   const identity = useBrandIdentity();
   const reduce = React.useSyncExternalStore(subscribeReduced, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
   const inView = useInView(ref, { once: true, amount: 0.6 });
+  const logo = identity.markUrl ?? identity.wordmarkUrl;
   const ganados = Math.max(0, Math.min(SELLOS_TOTAL, Math.floor(Number.isFinite(sellos) ? sellos : 0)));
 
   // Dónde está la luz (0 a 1): maneja la inclinación, el brillo y la lámina holográfica a la vez.
@@ -108,33 +111,28 @@ export function CollectibleCard({ name, number = "0000", tier, arte, sellos = 0,
         <img src={ARTE_INFO[arte].src} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} />
         <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(to bottom, rgba(0,0,0,0.5), transparent 22%, transparent 60%, rgba(0,0,0,0.68))" }} />
 
-        {/* La marca de la ONG, grande y recortada por el borde, como textura detrás del texto. */}
-        <div aria-hidden className="pointer-events-none absolute overflow-hidden" style={{ left: "-22cqw", top: "26cqw", width: "86cqw", opacity: 0.2, mixBlendMode: "soft-light", transform: "rotate(-14deg)" }}>
-          {identity.markUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- isotipo de la ONG (URL pública firmada)
-            <img src={identity.markUrl} alt="" className="w-full" />
-          ) : (
-            <span className="block font-black uppercase leading-none text-white" style={{ fontSize: "30cqw", letterSpacing: "-0.04em", WebkitTextStroke: "0.8cqw rgba(255,255,255,0.9)", color: "transparent" }}>
-              {identity.name}
-            </span>
-          )}
-        </div>
-
         {/* Lámina holográfica y brillo: siguen la inclinación. */}
         <motion.div aria-hidden className="absolute inset-0" style={{ mixBlendMode: "color-dodge", backgroundImage: HOLO, backgroundSize: "300% 300%", backgroundPosition: reduce ? "50% 50%" : foilPos, opacity: 0.22 }} />
         {!reduce && <motion.div aria-hidden className="absolute inset-0 mix-blend-overlay" style={{ backgroundImage: glare }} />}
         <div aria-hidden className="pointer-events-none absolute inset-0" style={{ borderRadius: "inherit", boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,0.4), inset 0 1px 0 rgba(255,255,255,0.6)" }} />
 
         <div className="absolute inset-0 flex flex-col justify-between text-white" style={{ padding: "5.5cqw 6cqw" }}>
-          <div className="flex items-start justify-between" style={shadowText}>
-            <div className="flex items-center font-extrabold" style={{ fontSize: "5.4cqw", gap: "2cqw", letterSpacing: "0.02em" }}>
-              {identity.markUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- isotipo de la ONG (URL pública firmada)
-                <img src={identity.markUrl} alt="" style={{ height: "1.6em", width: "auto" }} />
+          <div className="flex items-start justify-between">
+            {/* La marca de la ONG es el sticker más grande de la tarjeta: troquelado con borde blanco, como los del arte. */}
+            <div data-marca="hero" className="flex flex-col items-start" style={{ transform: "rotate(-5deg)", transformOrigin: "top left", marginTop: "1cqw" }}>
+              {logo ? (
+                // eslint-disable-next-line @next/next/no-img-element -- isotipo/logotipo de la ONG (URL pública firmada)
+                <img src={logo} alt="" style={{ width: "46cqw", height: "auto", maxHeight: "40cqw", objectFit: "contain", filter: STICKER_EDGE }} />
+              ) : (
+                <span className="font-black uppercase leading-[0.9]" style={{ fontSize: "13cqw", letterSpacing: "-0.02em", color: "#fff", WebkitTextStroke: "0.5cqw #111", paintOrder: "stroke fill", filter: STICKER_EDGE, maxWidth: "52cqw" }}>
+                  {identity.name}
+                </span>
+              )}
+              {logo ? (
+                <span className="font-extrabold" style={{ fontSize: "5.2cqw", marginTop: "1.6cqw", letterSpacing: "0.02em", ...shadowText }}>{identity.name}</span>
               ) : null}
-              <span>{identity.name}</span>
             </div>
-            <span className="font-bold uppercase" style={{ fontSize: "3.1cqw", letterSpacing: "0.2em", marginTop: "0.8cqw" }}>{tier}</span>
+            <span className="font-bold uppercase" style={{ fontSize: "3.1cqw", letterSpacing: "0.2em", marginTop: "0.8cqw", ...shadowText }}>{tier}</span>
           </div>
           <div style={{ ...shadowText, maxWidth: "52%" }}>
             <div className="tabular-nums font-bold" style={{ fontSize: "9cqw", letterSpacing: "-0.01em", lineHeight: 1 }}>{number}</div>
