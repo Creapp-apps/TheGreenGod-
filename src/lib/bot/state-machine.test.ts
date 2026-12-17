@@ -57,6 +57,14 @@ describe("advance", () => {
     }
   });
 
+  test("toHandoff recuerda de dónde venía (pausedFrom), sin la corrección en curso", () => {
+    const o = toHandoff({ ...s("consentimiento", { consent: true }), answers: { flujo: "asociacion", corrigiendo: "identidad", faltan: "a_dni" } });
+    expect(o.session.state).toBe("handoff");
+    expect(o.session.pausedFrom).toEqual({ state: "consentimiento", retries: 0, consent: true, answers: { flujo: "asociacion", faltan: "a_dni" } });
+  });
+  test("toHandoff no guarda pausedFrom si ya venía de handoff, ofrecer_humano u otra_consulta", () => {
+    for (const st of ["handoff", "ofrecer_humano", "otra_consulta"] as const) expect(toHandoff(s(st)).session.pausedFrom).toBeUndefined();
+  });
   test("toHandoff limpia answers.corrigiendo", () => {
     const o = toHandoff({ ...s("a_dni"), answers: { flujo: "asociacion", corrigiendo: "identidad" } });
     expect(o.session.state).toBe("handoff");

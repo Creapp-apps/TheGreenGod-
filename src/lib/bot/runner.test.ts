@@ -2306,6 +2306,17 @@ describe("huecos de conversación: venta, estado ya dicho", () => {
 
 });
 
+describe("pausedFrom: el bot recuerda de dónde venía al derivar", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  test("derivar desde a_dni persiste pausedFrom.state = a_dni", async () => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+    seedConv({ bot_state: session({ state: "a_dni", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot(TID, "c1", "quiero hablar con una persona", null, { now: () => NOW });
+    expect(botState().state).toBe("handoff");
+    expect(botState().pausedFrom).toMatchObject({ state: "a_dni", consent: true });
+  });
+});
+
 describe("huecos de conversación: duplicados y adjuntos", () => {
   const NOW = new Date("2026-12-10T15:00:00.000Z");
   const deps = () => ({ now: () => NOW });

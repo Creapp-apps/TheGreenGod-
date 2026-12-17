@@ -35,6 +35,8 @@ export type BotSession = {
   pending?: { optionId: string; label: string; state: BotStateId; at: string };
   /** ISO del instante desde el cual el intérprete puede leer el historial (no sensible; lo marca el runner). */
   ctxSince?: string;
+  /** Solo en `handoff`: el paso en que estaba el bot al derivar, para «Devolver al bot» y continuar desde ahí. Solo ids y claves no sensibles. */
+  pausedFrom?: { state: BotStateId; retries: number; consent: boolean; answers: Record<string, string> };
 };
 
 export type Effect =
@@ -84,11 +86,24 @@ export function welcomeOutcome(channel: string): BotOutcome {
   return { session: freshSession(), out: [nodeMessage("menu", channel)], effects: [] };
 }
 
+/** Pasos de los que no tiene sentido volver a «continuar»: ya eran una derivación u oferta de persona. */
+const SIN_RETOMAR = new Set<BotStateId>(["handoff", "ofrecer_humano", "otra_consulta"]);
+/** Claves de `answers` que viajan en `pausedFrom` (no sensibles; sin `corrigiendo`, que es de un grupo de corrección en curso). */
+const PAUSED_KEYS = ["flujo", "faltan", "tema", "ult"] as const;
+
 export function toHandoff(session: BotSession, reply: string = COPY.handoff): BotOutcome {
   const answers = { ...session.answers };
   delete answers.corrigiendo; // no dejar un grupo de corrección viejo en una sesión derivada
+  const pausedFrom = SIN_RETOMAR.has(session.state)
+    ? undefined
+    : {
+        state: session.state,
+        retries: 0,
+        consent: session.consent,
+        answers: Object.fromEntries(PAUSED_KEYS.filter((k) => typeof session.answers[k] === "string").map((k) => [k, session.answers[k]])),
+      };
   return {
-    session: { ...session, state: "handoff", answers },
+    session: { ...session, state: "handoff", answers, ...(pausedFrom ? { pausedFrom } : {}) },
     out: [{ body: reply }],
     effects: [],
     handoff: true,

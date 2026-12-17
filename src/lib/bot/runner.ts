@@ -179,6 +179,8 @@ function toStored(s: BotSession, touchedAt: string): BotSession {
   // La candidata pendiente solo sobrevive si no venció; ctxSince es una marca de tiempo no sensible.
   if (s.pending && !isStalePending(s, new Date(touchedAt))) stored.pending = s.pending;
   if (typeof s.ctxSince === "string") stored.ctxSince = s.ctxSince;
+  // De dónde venía el bot al derivar: solo mientras la sesión sigue en handoff y con un paso válido.
+  if (s.state === "handoff" && s.pausedFrom && isBotStateId(s.pausedFrom.state)) stored.pausedFrom = s.pausedFrom;
   return stored;
 }
 
