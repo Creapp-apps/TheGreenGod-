@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { LogOut, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { ProfileAvatar } from "@/components/admin/profile-avatar";
 import { SidebarNav, type NavGroup } from "@/components/admin/sidebar-nav";
@@ -14,8 +15,16 @@ const d = (n: number) => ({ "--d": `${n}s` }) as React.CSSProperties;
 // En móvil no se colapsa: sigue siendo la barra superior de siempre.
 export function AdminSidebar({ brandName, markUrl, email, groups, signOut, stamp }: { brandName: string; markUrl: string | null; email: string | null; groups: NavGroup[]; signOut: () => Promise<void>; stamp?: number }) {
   const [mode, setMode] = usePersistentString("tgg-sidebar", "open");
-  const rail = mode === "rail";
-  const toggle = () => setMode(rail ? "open" : "rail");
+  // En la Bandeja el menú se contrae solo para dar lugar a los chats. Se puede abrir a mano; al salir vuelve a lo que cada uno tenía guardado.
+  const inInbox = usePathname().startsWith("/admin/leads");
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [wasInbox, setWasInbox] = useState(inInbox);
+  if (wasInbox !== inInbox) {
+    setWasInbox(inInbox);
+    setInboxOpen(false);
+  }
+  const rail = inInbox ? !inboxOpen : mode === "rail";
+  const toggle = () => (inInbox ? setInboxOpen((v) => !v) : setMode(rail ? "open" : "rail"));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -23,12 +32,13 @@ export function AdminSidebar({ brandName, markUrl, email, groups, signOut, stamp
         const t = e.target as HTMLElement | null;
         if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) return;
         e.preventDefault();
-        setMode(rail ? "open" : "rail");
+        toggle();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rail, setMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rail, inInbox, setMode]);
 
   return (
     <aside

@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { HeartPulse, UserMinus, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, HeartPulse, Loader2, UserMinus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -47,6 +47,8 @@ function pointOf(ev: Event): { x: number; y: number } | null {
   return typeof m.clientX === "number" ? { x: m.clientX, y: m.clientY } : null;
 }
 
+const noopSubscribe = () => () => {};
+
 type Zone = "socio" | "paciente" | "baja";
 const ZONES: { tipo: Zone; label: string; hint: string; href: string | null; Icon: typeof Users }[] = [
   { tipo: "socio", label: "Socio", hint: "Soltá la tarjeta para darlo de alta como socio", href: "/admin/socios", Icon: Users },
@@ -79,6 +81,45 @@ function DropZone({ tipo, label, hint, Icon, dragging }: { tipo: Zone; label: st
       <h2 className="text-sm font-semibold text-neutral-800">{label}</h2>
       <p className="hidden text-[11px] leading-tight text-neutral-500 sm:block">{isOver ? "¡Soltala!" : "Arrastrá la tarjeta acá"}</p>
     </section>
+  );
+}
+
+/** Aviso central al soltar una tarjeta en un buzón: en curso (con rueda), listo (tilde) o error. Se desliza desde abajo y no tapa los clics. */
+function ZoneToast({ toast }: { toast: { kind: "working" | "done" | "error"; tipo: Zone; text: string } | null }) {
+  const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  if (!isClient) return null;
+  const tone = toast?.kind === "error" ? "bg-red-600" : toast?.tipo === "baja" ? "bg-neutral-800" : "bg-emerald-700";
+  return createPortal(
+    <AnimatePresence>
+      {toast && (
+        <motion.div
+          key={toast.kind}
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-0 z-[125] flex items-center justify-center p-4"
+        >
+          <motion.div
+            className={cn("flex max-w-sm items-center gap-3 rounded-2xl px-5 py-4 text-white shadow-2xl", tone)}
+            initial={{ opacity: 0, y: 48, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -24, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 420, damping: 30 }}
+          >
+            {toast.kind === "working" ? (
+              <Loader2 className="size-6 shrink-0 animate-spin" aria-hidden />
+            ) : toast.kind === "done" ? (
+              <motion.span initial={{ scale: 0 }} animate={{ scale: [0, 1.3, 1] }} transition={{ duration: 0.45 }}>
+                <CheckCircle2 className="size-6 shrink-0" aria-hidden />
+              </motion.span>
+            ) : (
+              <AlertTriangle className="size-6 shrink-0" aria-hidden />
+            )}
+            <span className="text-sm font-semibold">{toast.text}</span>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body,
   );
 }
 
@@ -154,6 +195,9 @@ export function Board({
   const [openId, setOpenId] = useState<string | null>(null);
   // Tarjeta recién descartada: es la única que sale del tablero con animación (las que se arrastran no).
   const [flushId, setFlushId] = useState<string | null>(null);
+  // Aviso central de lo que pasa al soltar en un buzón (el servidor tarda unos segundos: la persona tiene que ver que está en curso).
+  const [zoneToast, setZoneToast] = useState<{ kind: "working" | "done" | "error"; tipo: Zone; text: string } | null>(null);
+  const [zoneDrop, setZoneDrop] = useState(false);
   const [who, setWho] = useState("");
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [dragging, setDragging] = useState<{ card: BoardCard; grab: Grab } | null>(null);
@@ -205,6 +249,7 @@ export function Board({
     const rect = e.active.rect.current.initial;
     const p = pointOf(e.activatorEvent);
     if (!card) return;
+    setZoneDrop(false);
     // punto de agarre dentro de la tarjeta: la copia que flota pivota desde ahí, como colgada de un gancho
     setDragging({ card, grab: p && rect ? { x: p.x - rect.left, y: p.y - rect.top } : { x: 0, y: 0 } });
   }
@@ -214,27 +259,43 @@ export function Board({
     const card = (e.active.data.current as { card?: BoardCard } | undefined)?.card;
     const over = e.over?.id as string | undefined;
     if (!card || !over) return;
-    if (over.startsWith("zone:")) return dropOnZone(card, over.slice(5) as Zone);
+    if (over.startsWith("zone:")) {
+      setZoneDrop(true); // la tarjeta se queda en el buzón: no vuelve a su columna mientras el servidor responde
+      return dropOnZone(card, over.slice(5) as Zone);
+    }
     if (over !== card.step) void move(card, over as OnboardingStep);
   }
 
-  /** Soltar en Socio o Paciente: pasa directo a esa sección, sin preguntas (el canon se registra aparte, cuando se cobre). */
+  /** Soltar en un buzón: la tarjeta sale de la columna al instante y un aviso central muestra el avance; si el servidor lo rechaza, vuelve. */
   async function dropOnZone(card: BoardCard, tipo: Zone) {
     setMessage(null);
     if (CLOSED_STEPS.includes(card.step)) return setMessage(moveErrorMessage("paso_cerrado"));
-    if (tipo === "baja") {
-      // De baja: el trámite no avanzó. La tarjeta sale del tablero con la animación de siempre y queda en «Cerradas».
-      const res = await moveCard(card.id, "descartada", "De baja (arrastrada al buzón)");
-      if (!res.ok) return setMessage(moveErrorMessage(res.error));
-      setFlushId(card.id);
-      router.refresh();
-      return;
+    if (tipo !== "baja" && !card.member_id) {
+      setZoneDrop(false);
+      return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo».`);
     }
-    if (!card.member_id) return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo».`);
-    const res = await registrarCanonPagado(card.id, { account_id: "", amount: "", paid_on: "", registrar: false }, tipo);
-    if (!res.ok) return setMessage(res.error === "cupo_socios" ? "No hay cupo de socios disponible en tu plan." : (res.error ?? "No pudimos darlo de alta."));
-    setFlushId(card.id);
-    setFly({ name: card.name, tipo });
+    const first = card.name.split(" ")[0];
+    const working = tipo === "baja" ? `Pasando a ${first} a «De baja»…` : `Dando de alta a ${first} como ${tipo}…`;
+    setZoneToast({ kind: "working", tipo, text: working });
+    setCards((cs) => cs.map((c) => (c.id === card.id ? { ...c, step: tipo === "baja" ? "descartada" : "activa" } : c)));
+    const restore = (text: string) => {
+      setCards((cs) => cs.map((c) => (c.id === card.id ? card : c)));
+      setZoneDrop(false);
+      setZoneToast({ kind: "error", tipo, text });
+      setTimeout(() => setZoneToast(null), 3200);
+    };
+    if (tipo === "baja") {
+      // De baja: el trámite no avanzó; queda cerrada.
+      const res = await moveCard(card.id, "descartada", "De baja (arrastrada al buzón)");
+      if (!res.ok) return restore(moveErrorMessage(res.error));
+      setZoneToast({ kind: "done", tipo, text: `${first} quedó «De baja»` });
+    } else {
+      const res = await registrarCanonPagado(card.id, { account_id: "", amount: "", paid_on: "", registrar: false }, tipo);
+      if (!res.ok) return restore(res.error === "cupo_socios" ? "No hay cupo de socios disponible en tu plan." : (res.error ?? "No pudimos darlo de alta."));
+      setZoneToast({ kind: "done", tipo, text: `${first} ya es ${tipo}` });
+      setFly({ name: card.name, tipo });
+    }
+    setTimeout(() => setZoneToast(null), 1700);
     router.refresh();
   }
 
@@ -316,7 +377,7 @@ export function Board({
           </div>
         </div>
         {/* rebote corto al soltar: la tarjeta pasa un poco de largo y se asienta */}
-        <DragOverlay dropAnimation={{ duration: 320, easing: "cubic-bezier(0.18, 0.89, 0.32, 1.28)" }}>
+        <DragOverlay dropAnimation={zoneDrop ? null : { duration: 320, easing: "cubic-bezier(0.18, 0.89, 0.32, 1.28)" }}>
           {dragging ? (
             <DragGhost
               card={dragging.card}
@@ -354,6 +415,7 @@ export function Board({
           }}
         />
       )}
+      <ZoneToast toast={zoneToast} />
       {fly && <FlyChip name={fly.name} tipo={fly.tipo} onEnd={() => setFly(null)} />}
     </div>
   );

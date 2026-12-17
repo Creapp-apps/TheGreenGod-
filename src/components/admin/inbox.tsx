@@ -359,6 +359,10 @@ export function Inbox({
     return n;
   }, [items, hiddenIds, tab, semaforos]);
   const starredCount = items.filter((i) => i.kind === "conversation" && i.starred_at).length;
+  // Mensajes sin leer por canal (suma de los que esperan en cada chat) para el resumen de arriba.
+  const unreadIn = (t: InboxTab) => items.reduce((n, i) => (i.kind === "conversation" && !hiddenIds.has(i.id) && matchesTab(i, t) ? n + Math.max(0, i.unread) : n), 0);
+  const newWpp = unreadIn("whatsapp");
+  const newIg = unreadIn("instagram");
   const unreadCount = items.filter((i) => i.kind === "conversation" && !hiddenIds.has(i.id) && i.unread > 0).length;
   const tabCount = (t: InboxTab) => items.filter((i) => !hiddenIds.has(i.id) && matchesTab(i, t)).length;
   const loadedWeb = items.filter((i) => i.kind === "lead").length;
@@ -397,18 +401,21 @@ export function Inbox({
     // reducedMotion="user": con movimiento reducido, motion omite transform/layout (queda solo opacidad).
     <MotionConfig reducedMotion="user">
       <div data-chat-open={selectedConv ? "" : undefined} className="flex h-[calc(100dvh-5rem)] flex-col max-md:-m-4 max-md:h-dvh max-md:bg-white">
-        <header className="mb-4 max-md:hidden">
-          <h1 className="text-2xl font-semibold">Bandeja</h1>
-          <p className="text-sm text-neutral-500">
-            {items.length} en bandeja
-            {webPending > 0 ? ` · ${webPending} solicitud${webPending === 1 ? "" : "es"} web` : ""} ·{" "}
-            {userEmail}
-          </p>
-          {newWeb > 0 ? (
-            <button type="button" onClick={() => void markSeen()} className="mt-1 text-sm font-medium text-neutral-700 underline underline-offset-2 hover:text-neutral-950">
-              Marcar {newWeb === 1 ? "la solicitud web nueva" : `las ${newWeb} solicitudes web nuevas`} como {newWeb === 1 ? "vista" : "vistas"}
-            </button>
-          ) : null}
+        <header className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 max-md:hidden">
+          <div>
+            <h1 className="text-2xl font-semibold">Bandeja</h1>
+            <p className="text-sm text-neutral-500">
+              {items.length} en bandeja
+              {webPending > 0 ? ` · ${webPending} solicitud${webPending === 1 ? "" : "es"} web` : ""} ·{" "}
+              {userEmail}
+            </p>
+          </div>
+          {/* Triage: de dónde vienen los mensajes nuevos. Tocar uno filtra la bandeja por ese canal. */}
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Mensajes nuevos por canal">
+            <TriageChip icon={<MessageSquare className="size-4" />} label="WhatsApp nuevos" value={newWpp} tone="emerald" active={mobileActive === "whatsapp"} onClick={() => pickMobileFilter("whatsapp")} />
+            <TriageChip icon={<AtSign className="size-4" />} label="Instagram nuevos" value={newIg} tone="fuchsia" active={mobileActive === "instagram"} onClick={() => pickMobileFilter("instagram")} />
+            <TriageChip icon={<Globe className="size-4" />} label="Formularios web nuevos" value={newWeb} tone="sky" active={mobileActive === "web"} onClick={() => pickMobileFilter("web")} />
+          </div>
         </header>
 
         <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-neutral-200 max-md:rounded-none max-md:border-0">
@@ -635,6 +642,32 @@ const RAIL_ICON: Record<InboxTab, React.ReactNode> = {
   whatsapp: <MessageSquare className="size-4" />,
   web: <Globe className="size-4" />,
 };
+
+const TRIAGE_TONE = {
+  emerald: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  fuchsia: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200",
+  sky: "bg-sky-50 text-sky-800 ring-sky-200",
+} as const;
+
+/** Resumen de un canal: ícono, número grande y nombre. Se apaga (gris) cuando no hay nada nuevo. */
+function TriageChip({ icon, label, value, tone, active, onClick }: { icon: React.ReactNode; label: string; value: number; tone: keyof typeof TRIAGE_TONE; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-left ring-1 transition hover:-translate-y-0.5 hover:shadow-sm",
+        value > 0 ? TRIAGE_TONE[tone] : "bg-white text-neutral-500 ring-neutral-200",
+        active && "ring-2 ring-neutral-900",
+      )}
+    >
+      <span className="grid size-7 place-items-center rounded-full bg-white/70">{icon}</span>
+      <span className="text-2xl font-bold leading-none tabular-nums">{value}</span>
+      <span className="text-xs font-medium leading-tight">{label}</span>
+    </button>
+  );
+}
 
 function RailGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (

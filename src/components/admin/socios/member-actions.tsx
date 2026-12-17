@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { deleteMember } from "@/app/admin/socios/actions";
 import { HoldToConfirmButton } from "@/components/admin/ui/hold-to-confirm-button";
-import { AnimatedModal } from "@/components/admin/ui/animated-modal";
+import { CenterModal } from "@/components/admin/ui/center-modal";
 
 export function MemberActions({
   memberId,
@@ -32,15 +32,14 @@ export function MemberActions({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  function confirm(close: (after?: unknown) => void) {
+  function confirm() {
     setError(null);
     start(async () => {
       const res = await deleteMember(memberId);
       if (res.ok) {
-        close(() => {
-          if (redirectTo) router.push(redirectTo);
-          else router.refresh();
-        });
+        setOpen(false);
+        if (redirectTo) router.push(redirectTo);
+        else router.refresh();
       } else {
         setError(
           res.error === "con_historial"
@@ -77,38 +76,33 @@ export function MemberActions({
           </button>
         )}
       </div>
-      {open && (
-        <AnimatedModal onClose={() => setOpen(false)} label={`Eliminar a ${name}`} role="alertdialog" busy={pending}>
-          {(close) => (
-          <div className="space-y-4 p-5">
-            <h2 className="text-base font-semibold">Eliminar a {name}</h2>
-            <p className="text-sm text-neutral-600">
-              Esta acción es permanente. Para confirmar, mantené apretado el botón “Eliminar socio” durante 3 segundos. Si el socio tiene historial, no se podrá borrar.
+      <CenterModal open={open} label={`Eliminar a ${name}`} busy={pending} onClose={() => setOpen(false)}>
+        <div className="space-y-4 text-center">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-red-50 text-red-700">
+            <Trash2 className="size-6" aria-hidden="true" />
+          </span>
+          <h2 className="text-lg font-semibold text-neutral-900">Eliminar a {name}</h2>
+          <p className="text-sm text-neutral-600">
+            Esta acción es permanente. Para confirmar, mantené apretado el botón “Eliminar socio” durante 3 segundos. Si el socio tiene historial, no se podrá borrar.
+          </p>
+          {error && (
+            <p role="alert" className="text-sm text-red-600">
+              {error}
             </p>
-            {error && (
-              <p role="alert" className="text-sm text-red-600">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={pending}
-                onClick={close}
-                className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100"
-              >
-                Cancelar
-              </button>
-              <HoldToConfirmButton
-                label="Eliminar socio"
-                pending={pending}
-                onConfirm={() => confirm(close)}
-              />
-            </div>
-          </div>
           )}
-        </AnimatedModal>
-      )}
+          <div className="flex justify-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setOpen(false)}
+              className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100"
+            >
+              Cancelar
+            </button>
+            <HoldToConfirmButton label="Eliminar socio" pending={pending} onConfirm={confirm} />
+          </div>
+        </div>
+      </CenterModal>
     </>
   );
 }
