@@ -1,5 +1,6 @@
 "use client";
 
+import { BlockingToast } from "@/components/admin/blocking-toast";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, RotateCw, Sparkles, X } from "lucide-react";
@@ -107,6 +108,7 @@ function MultiDocUpload({
 
   return (
     <div className="space-y-2">
+      <BlockingToast open={busy} title={busyMessage} hint="Esperá un momento: no cierres ni avances hasta que termine." />
       {hasQueued ? (
         <ul className="space-y-1.5">
           {kinds.map((k) => {
@@ -278,6 +280,7 @@ export function DocDrop({ kind, label, analyze, ...c }: Common & { kind: LegajoD
   const shown = saved ? { name: saved.name } : queued ? { name: queued.name } : null;
   return (
     <div className="space-y-2">
+      <BlockingToast open={busy && !!analyze} title="Leyendo el documento con IA…" hint="Esperá un momento: no cierres ni avances hasta que termine." />
       {shown && !busy ? (
         <div className="flex items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2 text-sm">
           <CheckCircle2 className="size-4 text-emerald-600" aria-hidden />
