@@ -24,4 +24,15 @@ describe("MembershipOnboarding", () => {
     expect(html).toContain("cupo mensual");
     expect(html).toContain("Por favor, elegí una membresía");
   });
+  it("en modo cambio (desde Ajustes) no repite la bienvenida y pide elegir la membresía que se quiere", () => {
+    const h = renderToString(
+      <BrandIdentityProvider value={ong}>
+        <MembershipOnboarding me={{ ...me, membershipSlug: "plata", needsMembership: false }} modo="cambio" onDone={() => {}} onCancel={() => {}} />
+      </BrandIdentityProvider>,
+    );
+    expect(h).not.toContain("Bienvenida por primera vez");
+    expect(h).not.toContain("vas a poder consultar");
+    expect(h).toContain("Elegí la membresía que querés tener");
+    expect(h).toContain("Volver sin cambiar");
+  });
 });

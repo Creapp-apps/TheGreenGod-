@@ -19,7 +19,6 @@ const BOUNCE = { type: "spring", stiffness: 140, damping: 9, mass: 1 } as const;
 
 const ERRORES: Record<string, string> = {
   plan_no_disponible: "Esa membresía ya no está disponible. Elegí otra.",
-  ya_elegida: "Ya tenés una membresía elegida.",
   sesion: "Tu sesión venció. Volvé a ingresar.",
   error: "No pudimos guardar tu elección. Probá de nuevo.",
 };
@@ -45,7 +44,12 @@ function PlanCard({ plan, me, big }: { plan: PatientPlan; me: PatientView; big?:
   );
 }
 
-export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: () => void }) {
+/**
+ * `primera`: bienvenida del primer ingreso, sin membresía. `cambio`: el socio ya tiene una y la quiere cambiar desde Ajustes (sin bienvenida;
+ * la actual va marcada, y `onCancel` lo deja volver sin cambiar nada).
+ */
+export function MembershipOnboarding({ me, onDone, modo = "primera", onCancel }: { me: PatientView; onDone: () => void; modo?: "primera" | "cambio"; onCancel?: () => void }) {
+  const cambio = modo === "cambio";
   const reduced = useReducedMotion() ?? false;
   const brand = useBrandIdentity();
   const [plans, setPlans] = useState<PatientPlan[] | null>(null);
@@ -62,15 +66,19 @@ export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: 
   }, []);
   // Las tarjetas entran después de que se lee la bienvenida.
   useEffect(() => {
-    const t = setTimeout(() => setShowCards(true), reduced ? 300 : 3600);
+    const t = setTimeout(() => setShowCards(true), reduced || cambio ? 300 : 3600);
     return () => clearTimeout(t);
-  }, [reduced]);
+  }, [reduced, cambio]);
 
   const chosen = plans?.find((p) => p.slug === sel) ?? null;
   const visible = plans ? (chosen ? [chosen] : plans) : [];
 
   async function confirm() {
     if (!chosen) return;
+    if (cambio && chosen.slug === me.membershipSlug) {
+      onCancel?.();
+      return;
+    }
     setBusy(true);
     setError(null);
     const r = await elegirMembresia(chosen.slug);
@@ -81,7 +89,7 @@ export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: 
     }
   }
 
-  const words = `Bienvenida por primera vez a tu portal de ${brand.name}`.split(" ");
+  const words = (cambio ? "Cambiá tu membresía" : `Bienvenida por primera vez a tu portal de ${brand.name}`).split(" ");
 
   return (
     <div className="m-auto flex w-full max-w-5xl flex-col items-center gap-6 py-6 text-center">
@@ -107,11 +115,13 @@ export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: 
       <AnimatePresence>
         {!chosen && (
           <motion.div key="intro" className="max-w-xl space-y-4" exit={{ opacity: 0, height: 0, marginTop: -24 }} transition={{ duration: 0.35 }}>
-            <motion.p initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE, delay: reduced ? 0 : 1.9 }} className="text-pub-on-night-dim">
-              En este portal, vas a poder consultar todos tus datos, tus pedidos, y poder realizar las solicitudes de dispensas correspondientes a tu cupo mensual.
-            </motion.p>
-            <motion.p initial={reduced ? false : { opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...BOUNCE, delay: reduced ? 0 : 2.9 }} className="font-pub-serif text-xl font-semibold text-pub-lime">
-              Por favor, elegí una membresía
+            {!cambio && (
+              <motion.p initial={reduced ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE, delay: reduced ? 0 : 1.9 }} className="text-pub-on-night-dim">
+                En este portal, vas a poder consultar todos tus datos, tus pedidos, y poder realizar las solicitudes de dispensas correspondientes a tu cupo mensual.
+              </motion.p>
+            )}
+            <motion.p initial={reduced ? false : { opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...BOUNCE, delay: reduced || cambio ? 0.8 : 2.9 }} className="font-pub-serif text-xl font-semibold text-pub-lime">
+              {cambio ? "Elegí la membresía que querés tener" : "Por favor, elegí una membresía"}
             </motion.p>
           </motion.div>
         )}
@@ -150,6 +160,7 @@ export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: 
                   </motion.button>
                   <p className="text-center">
                     <span className="block font-pub-serif text-lg font-semibold">{p.nombre}</span>
+                    {cambio && p.slug === me.membershipSlug && <span className="mx-auto my-0.5 inline-block rounded-full bg-pub-lime/20 px-2.5 py-0.5 text-xs font-semibold text-pub-lime">Tu membresía actual</span>}
                     <span className="block text-sm text-pub-on-night-dim">{p.gramos} g por mes</span>
                     <b className="block font-pub-serif text-xl text-pub-lime">{formatMoney(p.cuota ?? 0)}<span className="text-xs font-normal text-pub-on-night-dim"> / mes</span></b>
                   </p>
@@ -158,6 +169,10 @@ export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: 
             })}
           </AnimatePresence>
         </div>
+      )}
+
+      {cambio && !chosen && onCancel && (
+        <button type="button" onClick={onCancel} className="min-h-11 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Volver sin cambiar</button>
       )}
 
       <AnimatePresence>
@@ -172,7 +187,7 @@ export function MembershipOnboarding({ me, onDone }: { me: PatientView; onDone: 
             </ul>
             {error && <p role="alert" className="rounded-xl bg-red-400/10 px-4 py-3 text-red-300">{error}</p>}
             <button type="button" disabled={busy} onClick={confirm} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-pub-lime px-6 text-lg font-semibold text-pub-night transition hover:brightness-95 active:scale-[.97] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
-              {busy && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar Membresía
+              {busy && <Loader2 className="size-5 animate-spin" aria-hidden />}{cambio && chosen.slug === me.membershipSlug ? "Seguir con esta membresía" : "Confirmar Membresía"}
             </button>
             <button type="button" disabled={busy} onClick={() => setSel(null)} className="min-h-11 text-sm text-pub-on-night-dim underline-offset-4 transition hover:text-pub-on-night hover:underline">Ver las otras membresías</button>
           </motion.div>

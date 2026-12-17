@@ -5,7 +5,7 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
 import { priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
-import { consecutiveMonths, membresiaVigente, offeredPlans, planIncluye, type Plan } from "@/lib/paciente/plans";
+import { consecutiveMonths, offeredPlans, planIncluye, type Plan } from "@/lib/paciente/plans";
 import { loadPlans } from "@/lib/paciente/plans-store";
 import { leerMembresia } from "@/lib/paciente/membresia";
 import { checkProof } from "@/lib/turnos/proof-check";
@@ -43,9 +43,9 @@ export async function planesPaciente(): Promise<PatientPlan[]> {
   return offeredPlans(await loadPlans(db)).map((p) => ({ ...p, mesesSeguidos: meses }));
 }
 
-export type ElegirMembresiaResult = { ok: true } | { ok: false; error: "plan_no_disponible" | "ya_elegida" | "error" | "sesion" };
+export type ElegirMembresiaResult = { ok: true } | { ok: false; error: "plan_no_disponible" | "error" | "sesion" };
 
-/** Primera elección de membresía del socio. Solo si todavía no tiene una vigente: cambiarla después no es cosa del portal. */
+/** Elige (o cambia) la membresía del socio. Los pedidos ya hechos conservan el plan con el que se crearon. */
 export async function elegirMembresia(planSlug: string): Promise<ElegirMembresiaResult> {
   let me;
   try {
@@ -60,7 +60,6 @@ export async function elegirMembresia(planSlug: string): Promise<ElegirMembresia
     if (!plan) return { ok: false, error: "plan_no_disponible" };
     const actual = await leerMembresia(db, me.memberId);
     if (!actual.habilitada) return { ok: false, error: "error" };
-    if (membresiaVigente(actual.slug, plans)) return { ok: false, error: "ya_elegida" };
     const { error } = await db.from("members").update({ membership_plan_slug: plan.slug }).eq("id", me.memberId);
     return error ? { ok: false, error: "error" } : { ok: true };
   } catch {

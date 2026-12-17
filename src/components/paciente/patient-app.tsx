@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowUpRight, Download, ExternalLink, FileText, IdCard, LogOut, ReceiptText, ShoppingBag } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Download, ExternalLink, FileText, IdCard, LogOut, ReceiptText, Settings, ShoppingBag } from "lucide-react";
 import { salir } from "@/app/paciente/actions";
-import { misPedidos, type MyOrder } from "@/app/paciente/pedido-actions";
+import { misPedidos, planesPaciente, type MyOrder, type PatientPlan } from "@/app/paciente/pedido-actions";
 import { misDatos, type MyData } from "@/app/paciente/datos-actions";
 import { formatGrams, formatMoney, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
 import { BrandHead } from "./brand-head";
@@ -14,7 +14,7 @@ import { Typewriter } from "./typewriter";
 import { PortalBackdrop } from "./portal-backdrop";
 import { MembershipOnboarding } from "./membership-onboarding";
 
-type View = "inicio" | "dispensa" | "datos" | "pedidos";
+type View = "inicio" | "dispensa" | "datos" | "pedidos" | "ajustes";
 
 export type PatientView = { firstName: string; lastName: string; dni: string; legajo: string | null; phone: string | null; email: string | null; reprocannVence: string | null; /** Plan que eligió (vigente). */ membershipSlug: string | null; /** Primera vez: todavía tiene que elegir su membresía. */ needsMembership: boolean };
 
@@ -189,7 +189,44 @@ function Orders({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** Inicio del paciente: cuatro botones simétricos (Dispensarme, Mis pedidos, Mis datos, Salir). */
+/** «Ajustes» del paciente: por ahora, su membresía (ver la actual y cambiarla). */
+function Ajustes({ me, onBack }: { me: PatientView; onBack: () => void }) {
+  const router = useRouter();
+  const [plans, setPlans] = useState<PatientPlan[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [cambiando, setCambiando] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    planesPaciente().then((p) => alive && setPlans(p)).catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, []);
+  if (cambiando) return <MembershipOnboarding me={me} modo="cambio" onCancel={() => setCambiando(false)} onDone={() => { setCambiando(false); router.refresh(); }} />;
+  const actual = plans?.find((p) => p.slug === me.membershipSlug) ?? null;
+  return (
+    <div className="space-y-6 pb-8">
+      <Back onClick={onBack} />
+      <h1 className="font-pub-serif text-3xl font-semibold">Ajustes</h1>
+      {failed && <p role="alert" className="rounded-2xl bg-red-400/10 px-4 py-3 text-red-300">No pudimos cargar tu membresía. Volvé a ingresar.</p>}
+      {!plans && !failed && <Skeleton />}
+      {plans && (
+        <section className={`space-y-4 rounded-3xl p-5 ${glass}`}>
+          <h2 className="text-xs font-medium tracking-[0.2em] text-pub-lime uppercase">Mi membresía</h2>
+          {actual ? (
+            <>
+              <p className="font-pub-serif text-2xl font-semibold">{actual.nombre}</p>
+              <p className="text-pub-on-night-dim">Tu dispensa mensual: <b className="text-pub-on-night">{formatGrams(actual.gramos)}</b> · Cuota: <b className="text-pub-on-night">{formatMoney(actual.cuota ?? 0)}</b> por mes</p>
+            </>
+          ) : (
+            <p className="text-pub-on-night-dim">Todavía no tenés una membresía elegida.</p>
+          )}
+          <button type="button" onClick={() => setCambiando(true)} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-6 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.97]">{actual ? "Cambiar mi membresía" : "Elegir mi membresía"}</button>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Inicio del paciente: cuatro botones simétricos (Dispensarme, Mis pedidos, Mis datos, Ajustes) y Salir. */
 export function PatientApp({ me }: { me: PatientView }) {
   const router = useRouter();
   const reduced = useReducedMotion() ?? false;
@@ -213,6 +250,7 @@ export function PatientApp({ me }: { me: PatientView }) {
   else if (view === "dispensa") body = <DispenseChat me={me} onExit={() => go("inicio")} />;
   else if (view === "pedidos") body = <Orders onBack={() => go("inicio")} />;
   else if (view === "datos") body = <Datos onBack={() => go("inicio")} />;
+  else if (view === "ajustes") body = <Ajustes me={me} onBack={() => go("inicio")} />;
   else {
     body = (
       <div className="m-auto w-full space-y-8">
@@ -225,8 +263,9 @@ export function PatientApp({ me }: { me: PatientView }) {
           <MenuTile order={0} accent icon={ShoppingBag} label="Dispensarme" hint="Armá tu pedido" onClick={() => go("dispensa")} />
           <MenuTile order={1} icon={ReceiptText} label="Mis pedidos" hint="Seguí tus pedidos" onClick={() => go("pedidos")} />
           <MenuTile order={2} icon={IdCard} label="Mis datos" hint="Tu información" onClick={() => go("datos")} />
-          <MenuTile order={3} icon={LogOut} label="Salir" hint="Cerrar la sesión" onClick={exit} />
+          <MenuTile order={3} icon={Settings} label="Ajustes" hint="Tu membresía" onClick={() => go("ajustes")} />
         </div>
+        <button type="button" onClick={exit} className="mx-auto flex min-h-11 items-center gap-2 text-pub-on-night-dim transition hover:text-pub-on-night"><LogOut className="size-4" aria-hidden />Salir</button>
       </div>
     );
   }

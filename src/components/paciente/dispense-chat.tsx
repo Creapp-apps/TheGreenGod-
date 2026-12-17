@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Check, ChevronDown, Copy, FileText, Loader2, MapPin, Minus, Plus, Store, Truck, UploadCloud, X } from "lucide-react";
-import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, datosDePago, finalizarPedido, planesPaciente, type PatientPlan, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
+import { adjuntarComprobante, catalogoPaciente, confirmarRetiro, crearPedido, datosDeEnvio, elegirMembresia, datosDePago, finalizarPedido, planesPaciente, type PatientPlan, type PatientStrain, type PaymentInfo, type ShippingData } from "@/app/paciente/pedido-actions";
 import { formatGrams, formatMoney, MAX_QTY_PER_LINE, type CartItem } from "@/lib/paciente/orders";
 import { PlanPicker } from "./plan-picker";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
@@ -16,7 +16,7 @@ import { useBrandIdentity } from "@/components/brand/brand-identity";
 import { BeamComposer, type BeamPhase } from "./beam-composer";
 
 type Line = { text: string; who: "bot" | "me" };
-type Stage = "bienvenida" | "plan" | "catalogo" | "detalle" | "agregado" | "resumen" | "entrega" | "envio" | "creando" | "pago" | "listo" | "listoRetiro";
+type Stage = "bienvenida" | "membresia" | "plan" | "catalogo" | "detalle" | "agregado" | "resumen" | "entrega" | "envio" | "creando" | "pago" | "listo" | "listoRetiro";
 
 const btn = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-base font-semibold transition active:scale-[.97] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
 const primary = `${btn} bg-pub-lime text-pub-night hover:brightness-95`;
@@ -27,6 +27,7 @@ const typeLabel = (t: string) => TYPE_LABEL[t as StrainType] ?? t;
 
 const HINT: Record<Stage, string> = {
   bienvenida: "Tocá el botón para empezar",
+  membresia: "¿Seguís con tu membresía o la actualizás?",
   plan: "Elegí el plan que mejor te acompañe",
   catalogo: "Elegí una genética de la lista",
   detalle: "Elegí cuántos gramos querés",
@@ -124,20 +125,33 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
     try {
       const p = plans ?? (await planesPaciente());
       setPlans(p);
-      say({ who: "bot", text: p.length ? "Estos son los planes de la asociación. Cada uno cubre una cantidad mensual y se abona por adelantado. Elegí el que mejor acompañe tu tratamiento." : "Por ahora no hay planes disponibles. Probá más tarde." });
-      // Con la membresía ya elegida en el portal no se vuelve a pedir: se sigue directo con ese plan.
+      // Con la membresía ya elegida en el portal se le confirma en vez de volver a pedírsela.
       const mine = p.find((x) => x.slug === me.membershipSlug);
       if (mine) {
-        setBusy(false);
-        await pickPlan(mine);
+        say({ who: "bot", text: `Actualmente tenés la membresía ${mine.nombre}, con tu dispensa mensual correspondiente a ${formatGrams(mine.gramos)}. ¿Estás de acuerdo o querés actualizar tu membresía?` });
+        setStage("membresia");
         return;
       }
+      say({ who: "bot", text: p.length ? "Estos son los planes de la asociación. Cada uno cubre una cantidad mensual y se abona por adelantado. Elegí el que mejor acompañe tu tratamiento." : "Por ahora no hay planes disponibles. Probá más tarde." });
       if (p.length) setStage("plan");
     } catch {
       setError(ERR.sesion);
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Cambia la membresía desde el chat (queda guardada para el socio) y sigue el pedido con el plan nuevo. */
+  async function updatePlan(p: PatientPlan) {
+    setBusy(true);
+    setError(null);
+    const r = await elegirMembresia(p.slug);
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error === "sesion" ? ERR.sesion : "No pudimos actualizar tu membresía. Probá de nuevo.");
+      return;
+    }
+    await pickPlan(p);
   }
 
   async function pickPlan(p: PatientPlan) {
@@ -256,7 +270,14 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
           <button type="button" disabled={busy} onClick={openPlans} className={`${primary} w-full`}>{busy && <Loader2 className="size-5 animate-spin" aria-hidden />}{me.membershipSlug ? "Empezar mi pedido" : "Elegir mi plan"}</button>
         )}
 
-        {stage === "plan" && plans && <PlanPicker plans={plans} me={me} onPick={pickPlan} />}
+        {stage === "membresia" && plans && (
+          <div className="grid gap-3">
+            <button type="button" disabled={busy} onClick={() => { const mine = plans.find((x) => x.slug === me.membershipSlug); if (mine) { say({ who: "me", text: "Estoy de acuerdo" }); void pickPlan(mine); } }} className={`${primary} w-full`}>Estoy de acuerdo</button>
+            <button type="button" disabled={busy} onClick={() => { say({ who: "me", text: "Quiero actualizar mi membresía" }, { who: "bot", text: "Elegí la membresía que querés tener. Se guarda para tus próximos pedidos." }); setStage("plan"); }} className={`${ghost} w-full`}>Actualizar mi membresía</button>
+          </div>
+        )}
+
+        {stage === "plan" && plans && <PlanPicker plans={plans} me={me} onPick={me.membershipSlug ? updatePlan : pickPlan} />}
 
         {stage === "catalogo" && plan && (
           <>
