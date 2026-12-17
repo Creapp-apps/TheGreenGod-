@@ -206,7 +206,7 @@ export function DialMenu({
         aria-controls={menuId}
         aria-label={`Abrir menú. Sección actual: ${entries[currentIdx]?.label ?? ""}`}
         className={cn(
-          "fixed left-0 top-1/2 z-40 flex h-14 w-8 -translate-y-1/2 items-center justify-center rounded-r-2xl border border-l-0 border-pub-line-dark bg-pub-night/90 text-pub-on-night shadow-lg shadow-black/25 backdrop-blur-md transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime",
+          "fixed left-0 top-[50svh] z-40 flex h-14 w-8 -translate-y-1/2 items-center justify-center rounded-r-2xl border border-l-0 border-pub-line-dark bg-pub-night/90 text-pub-on-night shadow-lg shadow-black/25 backdrop-blur-md transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime",
           tone === "dark" && "border-pub-lime/40",
           pulsing && "tgg-dial-pulse",
           open && "pointer-events-none opacity-0",
@@ -243,7 +243,7 @@ export function DialMenu({
           {subtitle && (
             <p className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] max-w-[300px] truncate text-xs text-pub-on-night-dim">{subtitle}</p>
           )}
-          <div className="absolute left-0 top-1/2">
+          <div className="absolute left-0 top-[50svh]">
             {/* Riel del arco y barra de selección */}
             <div
               aria-hidden
