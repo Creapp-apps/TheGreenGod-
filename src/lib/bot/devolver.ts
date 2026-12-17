@@ -75,3 +75,14 @@ export function planDevolucion(a: { bot: BotSession | null; draft: Draft | null;
   const habla = pregunta && ventana;
   return { session, messages: habla ? messages : [], habla, descripcion: describir(session.state, session) };
 }
+
+/** `bot_state` guardado -> sesión (null si no hay, no se puede leer o el estado ya no existe). */
+export function parseBotState(raw: string | null): BotSession | null {
+  if (!raw) return null;
+  try {
+    const s = JSON.parse(raw) as BotSession;
+    return s && isBotStateId(s.state) ? { ...s, answers: s.answers ?? {} } : null;
+  } catch {
+    return null;
+  }
+}

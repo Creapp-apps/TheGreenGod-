@@ -14,6 +14,7 @@ import { VENTANA_MS } from "@/lib/asociacion/confirmacion";
 import { renderPlainText } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
+import { parseBotState, planDevolucion } from "@/lib/bot/devolver";
 
 type Result = { ok: boolean; error?: string };
 
@@ -289,6 +290,93 @@ export async function retomarTramite(conversationId: string): Promise<Result & {
         await recordOutbound(me.tenantId, { conversationId, text: renderPlainText(m), messageExternalId: res.messageId ?? null });
       } catch {
         console.error("[bandeja] retomar trámite: no se pudo enviar");
+        sent = false;
+        break;
+      }
+    }
+  }
+
+  revalidatePath("/admin/leads");
+  return { ok: true, sent };
+}
+
+type ConvDevolver = { id: string; channel: string; external_id: string; lead_id: string | null; last_inbound_at: string | null; bot_state: string | null };
+
+/** Conversación tomada por una persona + su borrador (si no se usó) y el plan de cómo seguiría el bot. */
+async function leerPlanDevolucion(me: { tenantId: string }, conversationId: string) {
+  const db = getTenantDb(me.tenantId);
+  const { data: conv, error } = await db
+    .from("conversations")
+    .select("id, channel, external_id, lead_id, last_inbound_at, bot_state")
+    .eq("id", conversationId)
+    .or(TAKEN_FILTER)
+    .maybeSingle();
+  const c = conv as ConvDevolver | null;
+  if (error || !c) return null;
+  const { data: row } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", conversationId).maybeSingle();
+  const d = row as { data: Record<string, string> | null; used_at: string | null } | null;
+  const draft = d && !d.used_at ? d.data : null;
+  const plan = planDevolucion({ bot: parseBotState(c.bot_state), draft, channel: c.channel, lastInboundAt: c.last_inbound_at, now: new Date() });
+  return { db, c, plan };
+}
+
+/** Qué hará el bot si se le devuelve el chat con «Continuar» (texto de la vista previa del botón). No escribe nada. */
+export async function previewDevolverAlBot(conversationId: string): Promise<{ ok: true; descripcion: string } | { ok: false }> {
+  const me = await requirePermission("bandeja");
+  if (!UUID.test(conversationId)) return { ok: false };
+  const r = await leerPlanDevolucion(me, conversationId);
+  return r ? { ok: true, descripcion: r.plan.descripcion } : { ok: false };
+}
+
+/**
+ * «Devolver al bot». `continuar`: el bot sigue desde el paso en que había quedado antes de la intervención humana
+ * (cruzado con el borrador) y habla primero solo si hay una pregunta real pendiente y la ventana del canal sigue abierta.
+ * `reiniciar`: el bot empieza de cero (el próximo mensaje recibe la bienvenida). Un lead en handoff pasa a en_seguimiento.
+ * `sent: false` = quedó devuelto pero no se escribió (sin pregunta pendiente, ventana vencida o falla del canal).
+ */
+export async function devolverAlBot(conversationId: string, modo: "continuar" | "reiniciar"): Promise<Result & { sent?: boolean }> {
+  if (modo === "reiniciar") return closeConversation(conversationId);
+  const me = await requirePermission("bandeja");
+  const failed = { ok: false, error: "No se pudo devolver el chat al bot." };
+  if (!UUID.test(conversationId)) return failed;
+  const r = await leerPlanDevolucion(me, conversationId);
+  if (!r || (r.c.channel !== "whatsapp" && r.c.channel !== "instagram")) return failed;
+  const { db, c, plan } = r;
+  const nowIso = new Date().toISOString();
+
+  // Conversación de vuelta al bot en el paso calculado (misma guardia, por si otra persona ya la devolvió).
+  const { data: claimed, error } = await db
+    .from("conversations")
+    .update({ handled_by: "bot", bot_active: true, assigned_to: null, bot_state: JSON.stringify(plan.session), bot_waiting_since: nowIso, bot_nudged_at: null })
+    .eq("id", conversationId)
+    .or(TAKEN_FILTER)
+    .select("id");
+  if (error || !claimed || claimed.length === 0) return failed;
+
+  // Lead: deja de figurar como «Requiere atención». Best-effort: el chat ya quedó devuelto.
+  if (c.lead_id) {
+    const { data: moved, error: leadErr } = await db.from("leads").update({ status: "en_seguimiento" }).eq("id", c.lead_id).eq("status", "handoff").select("id");
+    if (leadErr) console.error("[bandeja] devolver al bot: no se pudo actualizar el lead");
+    else if (moved && moved.length > 0) {
+      const { error: evErr } = await db.from("lead_events").insert({ lead_id: c.lead_id, actor_id: me.id, kind: "status", data: { from: "handoff", to: "en_seguimiento" } });
+      if (evErr) console.error("[bandeja] devolver al bot: lead_events insert falló");
+    }
+  }
+
+  let sent = false;
+  if (plan.habla) {
+    sent = true;
+    for (const m of plan.messages) {
+      try {
+        const res = await sendMessageForTenant(me.tenantId, c.channel as "whatsapp" | "instagram", c.external_id, m);
+        if (!res.ok) {
+          console.error("[bandeja] devolver al bot: no se pudo enviar");
+          sent = false;
+          break;
+        }
+        await recordOutbound(me.tenantId, { conversationId, text: renderPlainText(m), messageExternalId: res.messageId ?? null });
+      } catch {
+        console.error("[bandeja] devolver al bot: no se pudo enviar");
         sent = false;
         break;
       }

@@ -53,7 +53,7 @@ vi.mock("@/lib/tenant/db", () => ({
 }));
 
 import { requirePermission } from "@/lib/auth/roles";
-import { closeConversation, deleteConversation, getDatosTramite, guardarDatoTramite, puedeRetomarTramite, setConversationStar, retomarTramite, tieneDatosTramite } from "./conversation-actions";
+import { closeConversation, deleteConversation, devolverAlBot, previewDevolverAlBot, getDatosTramite, guardarDatoTramite, puedeRetomarTramite, setConversationStar, retomarTramite, tieneDatosTramite } from "./conversation-actions";
 
 /** Conversación tomada por una persona (lectura con la guardia) y su update. */
 function setConv(leadId: string | null) {
@@ -401,5 +401,76 @@ describe("datos del trámite", () => {
     h.results["asociacion_borradores.select"] = row({ nombre: "Ana" });
     expect((await getDatosTramite(C1)).ok).toBe(false);
     expect((await getDatosTramite("no-uuid")).ok).toBe(false);
+  });
+});
+
+describe("devolverAlBot / previewDevolverAlBot", () => {
+  const botState = (over: Record<string, unknown> = {}) => JSON.stringify({ state: "consentimiento", retries: 1, consent: true, answers: { flujo: "asociacion" }, touchedAt: "2026-12-01T00:00:00.000Z", ...over });
+  const conv = (over: Record<string, unknown> = {}) => ({
+    data: { id: "c1", channel: "whatsapp", external_id: "549110", lead_id: "l1", last_inbound_at: new Date().toISOString(), bot_state: botState(), ...over },
+    error: null,
+  });
+  beforeEach(() => {
+    sendMsg.mockReset();
+    sendMsg.mockResolvedValue({ ok: true, messageId: "m1" });
+    recordOut.mockReset();
+    h.results["conversations.update"] = { data: [{ id: "c1" }], error: null };
+    h.results["leads.update"] = { data: [{ id: "l1" }], error: null };
+    h.results["asociacion_borradores.select"] = { data: null, error: null };
+  });
+
+  test("continuar desde consentimiento con ventana abierta: renueva el reloj, devuelve al bot y habla primero", async () => {
+    h.results["conversations.select"] = conv();
+    expect(await devolverAlBot(C1, "continuar")).toEqual({ ok: true, sent: true });
+    const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
+    expect(patch).toMatchObject({ handled_by: "bot", bot_active: true, assigned_to: null, bot_nudged_at: null });
+    const st = JSON.parse(patch.bot_state as string);
+    expect(st).toMatchObject({ state: "consentimiento", retries: 0 });
+    expect(Date.now() - Date.parse(st.touchedAt)).toBeLessThan(60_000);
+    expect(sendMsg).toHaveBeenCalledTimes(2);
+    expect(callsOf(h.calls, "leads.update")).toEqual([[{ status: "en_seguimiento" }]]);
+  });
+
+  test("ventana vencida: queda devuelto pero no escribe (sent:false)", async () => {
+    h.results["conversations.select"] = conv({ last_inbound_at: new Date(Date.now() - 30 * 3600_000).toISOString() });
+    expect(await devolverAlBot(C1, "continuar")).toEqual({ ok: true, sent: false });
+    expect(sendMsg).not.toHaveBeenCalled();
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(1);
+  });
+
+  test("handoff sin pausedFrom (chat viejo): vuelve al menú en silencio", async () => {
+    h.results["conversations.select"] = conv({ bot_state: botState({ state: "handoff" }) });
+    expect(await devolverAlBot(C1, "continuar")).toEqual({ ok: true, sent: false });
+    const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
+    expect(JSON.parse(patch.bot_state as string).state).toBe("menu");
+    expect(sendMsg).not.toHaveBeenCalled();
+  });
+
+  test("chat que atiende el bot (sin fila con la guardia) o id inválido: ok:false y no escribe", async () => {
+    h.results["conversations.select"] = { data: null, error: null };
+    expect((await devolverAlBot(C1, "continuar")).ok).toBe(false);
+    expect((await devolverAlBot("x", "continuar")).ok).toBe(false);
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
+  });
+
+  test("segundo intento (otra persona ya lo devolvió): el update con guardia no toca nada y devuelve ok:false", async () => {
+    h.results["conversations.select"] = conv();
+    h.results["conversations.update"] = { data: [], error: null };
+    expect((await devolverAlBot(C1, "continuar")).ok).toBe(false);
+    expect(sendMsg).not.toHaveBeenCalled();
+  });
+
+  test("reiniciar hace lo que hacía «Cerrar chat»: sesión fin", async () => {
+    h.results["conversations.select"] = conv();
+    expect((await devolverAlBot(C1, "reiniciar")).ok).toBe(true);
+    const [patch] = callsOf(h.calls, "conversations.update")[0] as [Record<string, unknown>];
+    expect(JSON.parse(patch.bot_state as string).state).toBe("fin");
+  });
+
+  test("preview: describe el paso y no escribe nada", async () => {
+    h.results["conversations.select"] = conv();
+    const r = await previewDevolverAlBot(C1);
+    expect(r).toEqual({ ok: true, descripcion: expect.stringContaining("consentimiento") });
+    expect(callsOf(h.calls, "conversations.update")).toHaveLength(0);
   });
 });
