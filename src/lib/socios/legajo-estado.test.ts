@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { legajoRequisitos } from "./legajo-estado";
+import { cultivoEnOng, legajoRequisitos } from "./legajo-estado";
 
 const f = (kind: string) => ({ id: kind, name: kind, path: kind, mime: "image/png", size: 1, by: null, at: "2026-12-14T00:00:00Z", kind });
 const member = { dni: "23902712", first_name: "Gabriela", last_name: "Galarza", birth_date: "1974-01-01", address: "Guido Spano 1413" };
@@ -32,5 +32,24 @@ describe("legajoRequisitos", () => {
   test("médico sin matrícula no cumple", () => {
     const r = legajoRequisitos({ ...full, legajo: { medico: "Dra. Pérez" } });
     expect(r.items.find((i) => i.key === "medico")?.ok).toBe(false);
+  });
+
+  test("cultivo: sin declaración del paciente pero con la dirección de la ONG en la credencial, se da por cumplido", () => {
+    const sin = { ...full, legajo: { medico: "Dra. Pérez", matricula: "123", cultivo_domicilio: "Plutarco 5588, Moreno, La Perlita" } };
+    expect(legajoRequisitos(sin).items.find((i) => i.key === "cultivo")?.ok).toBe(false);
+    expect(legajoRequisitos({ ...sin, cultivoOng: "Plutarco 5588, Moreno, La Perlita" }).items.find((i) => i.key === "cultivo")?.ok).toBe(true);
+    expect(legajoRequisitos({ ...sin, cultivoOng: "Otra calle 123, Moreno" }).items.find((i) => i.key === "cultivo")?.ok).toBe(false);
+  });
+});
+
+describe("cultivoEnOng", () => {
+  test("compara calle y número sin importar mayúsculas, tildes ni lo que sigue a la coma", () => {
+    expect(cultivoEnOng("PLUTARCO 5588", "Plutarco 5588, Moreno, La Perlita")).toBe(true);
+    expect(cultivoEnOng("Plutarco 5588, Moreno, La Perlita", "plutarco  5588")).toBe(true);
+  });
+  test("otra altura o dato vacío: no coincide", () => {
+    expect(cultivoEnOng("Plutarco 5589", "Plutarco 5588, Moreno")).toBe(false);
+    expect(cultivoEnOng("", "Plutarco 5588")).toBe(false);
+    expect(cultivoEnOng("Plutarco 5588", null)).toBe(false);
   });
 });

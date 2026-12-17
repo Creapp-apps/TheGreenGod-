@@ -1,5 +1,6 @@
 "use server";
 
+import { loadOrg } from "@/lib/asociacion/submit";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { createServerClient } from "@/lib/supabase/server";
@@ -60,11 +61,13 @@ export async function getLegajoEstado(cardId: string): Promise<LegajoEstado> {
   ]);
   const mem = m as { first_name: string; last_name: string; dni: string | null; birth_date: string | null; address: string | null; legajo: unknown; files: unknown } | null;
   if (!mem) return { ...empty, memberId: card.member_id };
+  const org = await loadOrg(db);
   const checklist = legajoRequisitos({
     legajo: parseLegajo(mem.legajo),
     files: parseFiles(mem.files),
     member: { dni: mem.dni, first_name: mem.first_name, last_name: mem.last_name, birth_date: mem.birth_date, address: mem.address },
     djFirmada: !!(lead as { dj_firmada_at: string | null } | null)?.dj_firmada_at,
+    cultivoOng: org.cultivo_address,
   });
   return { memberId: card.member_id, checklist, sentAt: card.legajo_sent_at, confirmedAt: card.legajo_confirmed_at };
 }

@@ -157,6 +157,7 @@ export async function listBoard(): Promise<BoardCard[]> {
   const legajoByMember = new Map<string, { done: number; total: number; items: { key: string; label: string; ok: boolean }[] }>();
   const memberIds = [...new Set(rows.map((r) => r.member_id).filter((x): x is string => !!x))];
   if (memberIds.length) {
+    const cultivoOng = (await loadOrg(db)).cultivo_address;
     const { data: ms } = await db.from("members").select("id,first_name,last_name,dni,birth_date,address,legajo,files").in("id", memberIds);
     for (const m of (ms ?? []) as unknown as { id: string; first_name: string; last_name: string; dni: string | null; birth_date: string | null; address: string | null; legajo: unknown; files: unknown }[]) {
       const lead = rows.find((r) => r.member_id === m.id)?.lead_id;
@@ -165,6 +166,7 @@ export async function listBoard(): Promise<BoardCard[]> {
         files: parseFiles(m.files),
         member: { dni: m.dni, first_name: m.first_name, last_name: m.last_name, birth_date: m.birth_date, address: m.address },
         djFirmada: lead ? (leadInfo.get(lead)?.dj ?? false) : false,
+        cultivoOng,
       });
       legajoByMember.set(m.id, { done: r.done, total: r.total, items: r.items });
     }

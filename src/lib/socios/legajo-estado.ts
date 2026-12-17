@@ -9,7 +9,18 @@ export type LegajoRequisitosInput = {
   files: Pick<MemberFile, "kind">[];
   member: { dni: string | null; first_name: string; last_name: string; birth_date: string | null; address: string | null };
   djFirmada: boolean;
+  /** Dirección de cultivo de la ONG: si la credencial leída ya la trae, el cultivo está actualizado aunque el paciente no lo haya declarado. */
+  cultivoOng?: string | null;
 };
+
+const normDir = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** ¿El domicilio de cultivo de la credencial es el de la ONG? Compara calle y número (lo anterior a la primera coma). */
+export function cultivoEnOng(domicilio: string | null | undefined, ong: string | null | undefined): boolean {
+  if (!domicilio?.trim() || !ong?.trim()) return false;
+  const base = normDir(ong.split(",")[0]);
+  const d = normDir(domicilio);
+  return base !== "" && (d === base || d.startsWith(`${base} `));
+}
 
 const filled = (v: string | null | undefined) => !!v && v.trim() !== "";
 
@@ -24,7 +35,7 @@ export function legajoRequisitos(i: LegajoRequisitosInput): { items: LegajoRequi
     { key: "domicilio", label: "Domicilio", ok: filled(m.address) || filled(i.legajo.calle) },
     { key: "dj", label: "Declaración jurada firmada", ok: i.djFirmada },
     { key: "consent_reprocann", label: "Consentimiento REPROCANN", ok: has("consent_reprocann") },
-    { key: "cultivo", label: "Cultivo actualizado a la ONG en REPROCANN", ok: filled(i.legajo.cultivo_confirmado) },
+    { key: "cultivo", label: "Cultivo actualizado a la ONG en REPROCANN", ok: filled(i.legajo.cultivo_confirmado) || cultivoEnOng(i.legajo.cultivo_domicilio, i.cultivoOng) },
     { key: "medico", label: "Médico y matrícula", ok: filled(i.legajo.medico) && filled(i.legajo.matricula) },
   ];
   return { items, done: items.filter((x) => x.ok).length, total: items.length };
