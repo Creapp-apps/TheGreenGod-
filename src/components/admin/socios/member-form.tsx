@@ -1,5 +1,6 @@
 "use client";
 
+import { BlockingToast } from "@/components/admin/blocking-toast";
 import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -357,11 +358,7 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
           </button>
         </p>
       )}
-      {leyendo && (
-        <p role="status" className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          <Loader2 className="size-4 animate-spin" aria-hidden /> Leyendo con IA los documentos ya cargados para completar los datos…
-        </p>
-      )}
+      <BlockingToast open={leyendo} title="Leyendo los documentos con IA…" hint="Estamos completando los datos. Esperá un momento: no cierres ni avances hasta que termine." />
       {key === "personales" && (
         <div className="space-y-6">
           <div className="space-y-2">
