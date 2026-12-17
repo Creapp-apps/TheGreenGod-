@@ -3,6 +3,8 @@
 // Los valores y «¿Son de fiar?» son obligatorios para dar de alta una ONG: sin ellos el bot contesta con textos
 // genéricos e incompletos. Solo «Otros valores y modalidades» es opcional.
 
+import type { Plan } from "@/lib/paciente/plans";
+import { planesCosto, planesCuota } from "./planes-faq";
 import { DESCUENTO_TEXTO, formatArs, type IncorporacionPlan } from "@/lib/incorporacion/plan";
 
 export const BOT_FAQ_KEY = "bot_faq";
@@ -157,7 +159,7 @@ function fallbackFee(doctors: DoctorRow[]): string | null {
  * si tampoco hay, `undefined` (queda el texto genérico del chat web).
  * Cuota y alta: si la ONG no cargó la cuota a mano, salen del plan de incorporación (lo que cargó a mano siempre gana).
  */
-export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan): string[] | undefined {
+export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, planes: readonly Plan[] = []): string[] | undefined {
   const lines: string[] = [];
   let descuento = false;
   if (cfg.consulta) lines.push(`• Consulta médica: ${cfg.consulta}`);
@@ -172,6 +174,8 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
       descuento = plan.alta_descontable;
     }
   }
+  const membresia = planesCosto(planes);
+  if (membresia) lines.push(membresia);
   if (lines.length === 0 && cfg.valores === "" && !cfg.dispensa) {
     const fee = fallbackFee(doctors);
     if (!fee) return undefined;
@@ -196,11 +200,14 @@ function dispensaParagraphs(cfg: BotFaqConfig, plan: IncorporacionPlan | undefin
  * «¿Cómo funciona la cuota mensual y la dispensa?»: el texto que la ONG cargó en «Cuota y dispensa»
  * (con {{cuota}} reemplazado por el valor de la cuota). Sin texto cargado, responde como «¿Cuánto cuesta?».
  */
-export function cuotaAnswer(cfg: BotFaqConfig, plan: IncorporacionPlan | undefined, costo: string[] | undefined): string[] | undefined {
+export function cuotaAnswer(cfg: BotFaqConfig, plan: IncorporacionPlan | undefined, costo: string[] | undefined, planes: readonly Plan[] = []): string[] | undefined {
+  // Las membresías configuradas en Ajustes → Planes van primero; si la ONG además cargó su propio texto, sigue a continuación.
+  const membresias = planesCuota(planes);
+  if (membresias) return cfg.dispensa ? [...membresias, ...dispensaParagraphs(cfg, plan)] : membresias;
   return cfg.dispensa ? dispensaParagraphs(cfg, plan) : costo;
 }
 
-export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[]): ResolvedFaq {
-  const costo = costoAnswer(cfg, doctors, plan);
-  return { costo, cuota: cuotaAnswer(cfg, plan, costo), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
+export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[], planes: readonly Plan[] = []): ResolvedFaq {
+  const costo = costoAnswer(cfg, doctors, plan, planes);
+  return { costo, cuota: cuotaAnswer(cfg, plan, costo, planes), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
 }
