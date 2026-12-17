@@ -14,6 +14,8 @@ export type LegajoPdfInput = {
   issuedOn: string; // dd/mm/aaaa
   member: LegajoMemberData;
   legajo: Legajo;
+  /** Dirección de cultivo de la ONG (para dar por cumplido el cultivo cuando la credencial ya la trae). */
+  cultivoOng?: string | null;
   checklist: { label: string; done: boolean }[];
   /** Foto del legajo (recortada del DNI): avatar de la carátula. */
   photo?: { bytes: Uint8Array } | null;
@@ -146,7 +148,7 @@ export async function buildLegajoPdf(i: LegajoPdfInput): Promise<Uint8Array> {
     y -= 16;
   };
 
-  for (const sec of legajoSections(i.member, i.legajo)) {
+  for (const sec of legajoSections(i.member, i.legajo, i.cultivoOng)) {
     await titulo(sec.titulo);
     for (const f of sec.filas) {
       const lines = wrap(winAnsiSafe(f.value ?? "—"), font, 10.5, W - MX * 2 - LABEL_W);

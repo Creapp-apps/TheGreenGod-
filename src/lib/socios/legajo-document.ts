@@ -2,9 +2,10 @@ import "server-only";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getBrandingForDocument } from "@/lib/brand/branding";
 import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
-import { LEGAJO_DOCS, legajoChecklist, parseLegajo, type Legajo } from "@/lib/socios/legajo";
+import { LEGAJO_DOCS, cultivoActualizado, legajoChecklist, parseLegajo, type Legajo } from "@/lib/socios/legajo";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { buildLegajoPdf, legajoFileBase, type LegajoPdfDoc } from "@/lib/socios/legajo-pdf";
+import { loadOrg } from "@/lib/asociacion/submit";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { buildDeclaracionPdf } from "@/lib/asociacion/declaracion-pdf";
 
@@ -62,6 +63,7 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
     }
   }
   if (djPdf) all.push({ kind: "dj", label: "Declaración jurada firmada", mime: "application/pdf", bytes: djPdf });
+  const cultivoOng = (await loadOrg(getTenantDb(tenantId))).cultivo_address;
   const brand = await getBrandingForDocument(tenantId);
   const logo = await fetchLogoBytes(brand.logoMarkUrl, tenantId);
   const bytes = await buildLegajoPdf({
@@ -71,7 +73,8 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
     issuedOn: new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date()),
     member: { first_name: m.first_name, last_name: m.last_name, dni: m.dni, birth_date: m.birth_date, joined_at: m.joined_at, address: m.address, province: m.province, phone: m.phone, email: m.email },
     legajo: m.legajo,
-    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: Boolean(parseLegajo(m.legajo).cultivo_confirmado) }, ...legajoChecklist(files)],
+    cultivoOng,
+    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files)],
     djPendiente: !djPdf,
     photo: all.find((d) => d.kind === "foto_legajo") ?? null,
     docs: all.filter((d) => d.kind !== "foto_legajo"),

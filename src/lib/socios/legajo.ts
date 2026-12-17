@@ -107,6 +107,20 @@ export type LegajoMemberData = {
 export const fullName = (m: { first_name: string; last_name: string }) =>
   `${m.first_name} ${m.last_name}`.replace(/\S+/g, (w) => (w === w.toLowerCase() || w === w.toUpperCase() ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w)).replace(/\s+/g, " ").trim();
 
+const normDir = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** ¿El domicilio de cultivo de la credencial es el de la ONG? Compara calle y número (lo anterior a la primera coma). */
+export function cultivoEnOng(domicilio: string | null | undefined, ong: string | null | undefined): boolean {
+  if (!domicilio?.trim() || !ong?.trim()) return false;
+  const base = normDir(ong.split(",")[0]);
+  const d = normDir(domicilio);
+  return base !== "" && (d === base || d.startsWith(`${base} `));
+}
+/** Única fuente de verdad de «Cultivo actualizado a la ONG en REPROCANN»: lo declaró el paciente o la credencial leída ya trae la dirección de la ONG. */
+export function cultivoActualizado(l: Pick<Legajo, "cultivo_confirmado" | "cultivo_domicilio">, ong?: string | null): "declarado" | "credencial" | null {
+  if (l.cultivo_confirmado && l.cultivo_confirmado.trim() !== "") return "declarado";
+  return cultivoEnOng(l.cultivo_domicilio, ong) ? "credencial" : null;
+}
+
 export type LegajoSection = { titulo: string; filas: { label: string; value: string | null }[] };
 
 export function fmtIso(iso: string | null | undefined): string | null {
@@ -117,7 +131,7 @@ export function fmtIso(iso: string | null | undefined): string | null {
 const v = (s?: string) => (s && s.trim() ? s : null);
 
 /** Secciones del legajo en el orden del modelo en papel. Lo que falta sale con value null (el PDF lo muestra como «—»). */
-export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] {
+export function legajoSections(m: LegajoMemberData, l: Legajo, cultivoOng?: string | null): LegajoSection[] {
   return [
     {
       titulo: "Datos del paciente",
@@ -138,7 +152,7 @@ export function legajoSections(m: LegajoMemberData, l: Legajo): LegajoSection[] 
         { label: "Código postal", value: v(l.cp) },
         { label: "Provincia", value: v(m.province ?? undefined) },
         { label: "Lugar de cultivo", value: v(l.cultivo_domicilio) ?? "Mismo que el domicilio" },
-        { label: "Cultivo actualizado a la ONG en REPROCANN", value: l.cultivo_confirmado ? `Declarado por el paciente${fmtIso(l.cultivo_confirmado) ? ` el ${fmtIso(l.cultivo_confirmado)}` : ""}` : null },
+        { label: "Cultivo actualizado a la ONG en REPROCANN", value: cultivoActualizado(l, cultivoOng) === "declarado" ? `Declarado por el paciente${fmtIso(l.cultivo_confirmado) ? ` el ${fmtIso(l.cultivo_confirmado)}` : ""}` : cultivoActualizado(l, cultivoOng) === "credencial" ? "Confirmado por la credencial REPROCANN" : null },
       ],
     },
     {

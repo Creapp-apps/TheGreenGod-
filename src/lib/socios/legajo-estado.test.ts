@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { cultivoEnOng, legajoRequisitos } from "./legajo-estado";
+import { cultivoActualizado, legajoSections, parseLegajo } from "./legajo";
 
 const f = (kind: string) => ({ id: kind, name: kind, path: kind, mime: "image/png", size: 1, by: null, at: "2026-12-14T00:00:00Z", kind });
 const member = { dni: "23902712", first_name: "Gabriela", last_name: "Galarza", birth_date: "1974-01-01", address: "Guido Spano 1413" };
@@ -51,5 +52,21 @@ describe("cultivoEnOng", () => {
     expect(cultivoEnOng("Plutarco 5589", "Plutarco 5588, Moreno")).toBe(false);
     expect(cultivoEnOng("", "Plutarco 5588")).toBe(false);
     expect(cultivoEnOng("Plutarco 5588", null)).toBe(false);
+  });
+});
+
+describe("el cultivo se evalúa igual en el panel y en el PDF del legajo", () => {
+  const ong = "Plutarco 5588, Moreno, La Perlita";
+  const m = { first_name: "Juan", last_name: "Delfanti", dni: "29482674", birth_date: "1982-07-28", joined_at: null, address: null, province: null, phone: null, email: null };
+  const fila = (l: ReturnType<typeof parseLegajo>, o?: string) => legajoSections(m as never, l, o).flatMap((x) => x.filas).find((x) => x.label.startsWith("Cultivo actualizado"))?.value;
+  test("declarado, por credencial o falta", () => {
+    expect(cultivoActualizado({ cultivo_confirmado: "2026-12-15T10:00:00Z" }, ong)).toBe("declarado");
+    expect(cultivoActualizado({ cultivo_domicilio: "Plutarco 5588" }, ong)).toBe("credencial");
+    expect(cultivoActualizado({ cultivo_domicilio: "Plutarco 5588" }, null)).toBe(null);
+  });
+  test("el PDF dice lo mismo que el panel", () => {
+    const l = parseLegajo({ cultivo_domicilio: "Plutarco 5588, Moreno" });
+    expect(fila(l, ong)).toBe("Confirmado por la credencial REPROCANN");
+    expect(fila(l)).toBeNull();
   });
 });
