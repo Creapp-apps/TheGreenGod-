@@ -4,13 +4,12 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { closedConversationPatch } from "@/lib/inbox/close-chat";
-import { buildResume, hasDraftData } from "@/lib/asociacion/retomar";
+import { hasDraftData } from "@/lib/asociacion/retomar";
 import { describeDraft, type DatosTramite } from "@/lib/asociacion/datos-tramite";
 import { saveDraftField } from "@/lib/asociacion/borrador";
 import { asocStep, asocStepsAdmin } from "@/lib/bot/flow";
 import { parseLista } from "@/lib/bot/datos-lista";
 import type { BotStateId } from "@/lib/bot/flow.types";
-import { VENTANA_MS } from "@/lib/asociacion/confirmacion";
 import { renderPlainText } from "@/lib/bot/out-message";
 import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
@@ -22,7 +21,7 @@ const TAKEN_FILTER = "handled_by.eq.human,bot_active.eq.false";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * "Cerrar chat": devuelve la conversación al bot (sesión nueva, sin asignar) y, si el lead
+ * «Reiniciar desde la bienvenida» (modo `reiniciar` de `devolverAlBot`): devuelve la conversación al bot (sesión nueva, sin asignar) y, si el lead
  * estaba en handoff, lo pasa a en_seguimiento para que deje de figurar como "Requiere atención".
  * No inserta mensajes. No se registran textos ni teléfonos.
  */
@@ -105,18 +104,6 @@ export async function setConversationStar(conversationId: string, starred: boole
 }
 
 const SIN_TRAMITE = "No hay un trámite guardado para retomar (los borradores sin actividad se borran a las 48 h).";
-
-/** ¿Este chat tomado por una persona tiene un trámite de asociación a medias para retomar? Solo lectura. */
-export async function puedeRetomarTramite(conversationId: string): Promise<boolean> {
-  const me = await requirePermission("bandeja");
-  if (!UUID.test(conversationId)) return false;
-  const db = getTenantDb(me.tenantId);
-  const { data: conv } = await db.from("conversations").select("id").eq("id", conversationId).or(TAKEN_FILTER).maybeSingle();
-  if (!conv) return false;
-  const { data: row } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", conversationId).maybeSingle();
-  const r = row as { data: Record<string, string> | null; used_at: string | null } | null;
-  return !!r && !r.used_at && hasDraftData(r.data);
-}
 
 /** Borrador de asociación de la conversación (sin firmar) o null. Solo lectura; el permiso ya se validó. */
 async function borradorDe(me: { tenantId: string }, conversationId: string, opts: { vacio?: boolean } = {}) {
@@ -207,97 +194,6 @@ export async function cargarListaTramite(
   const nombres = new Map(describeDraft({}, b.channel).filas.map((f) => [f.paso, f.label]));
   const errores = Object.entries(leido.errores).map(([paso, msg]) => `${nombres.get(paso as BotStateId) ?? paso}: ${msg}`);
   return { ok: true, datos: describeDraft(after.data, after.channel), errores };
-}
-
-/**
- * "Retomar trámite": después de atender a mano, el bot sigue desde el primer dato que falta del borrador
- * («Bueno, retomando desde donde habíamos dejado…» + la pregunta pendiente). Devuelve la conversación al bot
- * y, si el lead seguía en handoff, lo pasa a en_seguimiento. `sent: false` = quedó listo pero no se pudo escribir
- * (ventana de 24 h vencida o falla del canal): sigue cuando la persona escriba. No se registran textos ni teléfonos.
- */
-export async function retomarTramite(conversationId: string): Promise<Result & { sent?: boolean }> {
-  const me = await requirePermission("bandeja");
-  const failed = { ok: false, error: "No se pudo retomar el trámite." };
-  if (!UUID.test(conversationId)) return failed;
-  const db = getTenantDb(me.tenantId);
-
-  const { data: conv, error: readErr } = await db
-    .from("conversations")
-    .select("id, channel, external_id, lead_id, last_inbound_at")
-    .eq("id", conversationId)
-    .or(TAKEN_FILTER)
-    .maybeSingle();
-  const c = conv as { id: string; channel: string; external_id: string; lead_id: string | null; last_inbound_at: string | null } | null;
-  if (readErr || !c || (c.channel !== "whatsapp" && c.channel !== "instagram")) return failed;
-
-  const { data: row, error: draftErr } = await db.from("asociacion_borradores").select("data,used_at").eq("conversation_id", conversationId).maybeSingle();
-  if (draftErr) return failed;
-  const draft = row as { data: Record<string, string> | null; used_at: string | null } | null;
-  if (!draft || draft.used_at || !hasDraftData(draft.data)) return { ok: false, error: SIN_TRAMITE };
-
-  const nowIso = new Date().toISOString();
-  const resume = buildResume(draft.data ?? {}, c.channel, nowIso);
-
-  // Conversación de vuelta al bot en el paso pendiente (misma guardia, por si cambió en el medio).
-  const { data: claimed, error } = await db
-    .from("conversations")
-    .update({
-      handled_by: "bot",
-      bot_active: true,
-      assigned_to: null,
-      bot_state: resume.session,
-      bot_waiting_since: nowIso,
-      bot_nudged_at: null,
-    })
-    .eq("id", conversationId)
-    .or(TAKEN_FILTER)
-    .select("id");
-  if (error || !claimed || claimed.length === 0) return failed;
-
-  // Lead: deja de figurar como "Requiere atención". Best-effort: el trámite ya quedó retomado.
-  if (c.lead_id) {
-    const { data: moved, error: leadErr } = await db
-      .from("leads")
-      .update({ status: "en_seguimiento" })
-      .eq("id", c.lead_id)
-      .eq("status", "handoff")
-      .select("id");
-    if (leadErr) console.error("[bandeja] retomar trámite: no se pudo actualizar el lead");
-    else if (moved && moved.length > 0) {
-      const { error: evErr } = await db.from("lead_events").insert({
-        lead_id: c.lead_id,
-        actor_id: me.id,
-        kind: "status",
-        data: { from: "handoff", to: "en_seguimiento" },
-      });
-      if (evErr) console.error("[bandeja] retomar trámite: lead_events insert falló");
-    }
-  }
-
-  // Escribirle ya, si la ventana del canal sigue abierta (si no, el bot sigue cuando la persona escriba).
-  let sent = false;
-  const last = c.last_inbound_at ? Date.parse(c.last_inbound_at) : NaN;
-  if (Number.isFinite(last) && Date.now() - last <= VENTANA_MS) {
-    sent = true;
-    for (const m of resume.messages) {
-      try {
-        const res = await sendMessageForTenant(me.tenantId, c.channel as "whatsapp" | "instagram", c.external_id, m);
-        if (!res.ok) {
-          console.error("[bandeja] retomar trámite: no se pudo enviar");
-          sent = false;
-          break;
-        }
-        await recordOutbound(me.tenantId, { conversationId, text: renderPlainText(m), messageExternalId: res.messageId ?? null });
-      } catch {
-        console.error("[bandeja] retomar trámite: no se pudo enviar");
-        sent = false;
-        break;
-      }
-    }
-  }
-
-  revalidatePath("/admin/leads");
-  return { ok: true, sent };
 }
 
 type ConvDevolver = { id: string; channel: string; external_id: string; lead_id: string | null; last_inbound_at: string | null; bot_state: string | null };
