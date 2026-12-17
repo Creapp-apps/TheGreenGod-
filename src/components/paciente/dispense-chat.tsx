@@ -325,7 +325,7 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
               ))}
             </ul>
             {plan && <PlanProgress plan={plan} used={used} />}
-            <p className="flex items-baseline justify-between text-xl"><span>Cuota del plan {plan?.nombre}</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(plan?.cuotaFinal ?? 0)}</b></p>
+            <p className="flex items-baseline justify-between text-xl"><span>Cuota del plan {plan?.nombre}</span><b className="font-pub-serif text-3xl text-pub-lime">{formatMoney(plan?.cuota ?? 0)}</b></p>
             {left > 0 && <p className="text-center text-sm text-amber-300">Te faltan {formatGrams(left)} para completar tu plan.</p>}
             <div className="grid gap-2">
               <button type="button" disabled={stage === "creando" || left > 0} onClick={confirm} className={primary}>{stage === "creando" && <Loader2 className="size-5 animate-spin" aria-hidden />}Confirmar pedido</button>

@@ -138,22 +138,8 @@ export function validarPlanes(input: unknown, strainIds: ReadonlySet<string>): {
 /** Planes que se muestran al paciente: solo los que tienen cuota. */
 export const offeredPlans = (plans: readonly Plan[]): Plan[] => plans.filter((p) => p.cuota != null && p.cuota > 0);
 
-// ── Descuento por permanencia ───────────────────────────────────────────────────────────────────────────────────────
-// Meses seguidos con un plan pagado: a los 3, 6, 12… la cuota del mes siguiente baja un escalón (configurable por ONG).
-
-export const PERMANENCIA_KEY = "planes_permanencia";
-export type PermanenciaStep = { desde: number; pct: number };
-
-const stepSchema = z.object({ desde: z.number().int().min(1).max(120), pct: z.number().gt(0).max(50) });
-
-/** Escalones guardados, ordenados de menor a mayor; lo inválido se descarta. Sin configurar = sin descuento. */
-export function parsePermanencia(value: unknown): PermanenciaStep[] {
-  const list = Array.isArray(value) ? value : [];
-  return list
-    .map((x) => stepSchema.safeParse(x))
-    .flatMap((r) => (r.success ? [r.data] : []))
-    .sort((a, b) => a.desde - b.desde);
-}
+// ── Permanencia (sellos de la tarjeta) ─────────────────────────────────────────────────────────────────────────────
+// Meses seguidos con un plan pagado: cada uno gana un sello holográfico en la tarjeta. No hay descuento por permanencia.
 
 const monthIndex = (ym: string): number | null => {
   const m = /^(\d{4})-(\d{2})$/.exec(ym);
@@ -172,9 +158,11 @@ export function consecutiveMonths(paidMonths: readonly string[], now: Date): num
   return n;
 }
 
-/** Porcentaje del escalón más alto alcanzado con `months` meses seguidos (0 si no llega a ninguno). */
-export const permanenceDiscount = (months: number, steps: readonly PermanenciaStep[]): number =>
-  steps.reduce((pct, s) => (months >= s.desde && s.pct > pct ? s.pct : pct), 0);
-
-/** Cuota con el descuento aplicado, en pesos enteros y nunca menor a 1. */
-export const applyDiscount = (cuota: number, pct: number): number => Math.max(1, Math.round(cuota * (1 - pct / 100)));
+/**
+ * Pendientes de la sección «Planes de membresía» (obligatoria para toda ONG): cada plan sin cuota no se ofrece, y sin ningún plan
+ * falta crear uno. Lo usa el badge numérico de Ajustes.
+ */
+export function countMissingPlanes(plans: readonly Plan[]): number {
+  if (plans.length === 0) return 1;
+  return plans.filter((p) => !(p.cuota != null && p.cuota > 0)).length;
+}

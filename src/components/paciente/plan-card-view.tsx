@@ -12,10 +12,8 @@ export type PlanCardData = {
   nombre: string;
   tono: PlanTone;
   gramos: number;
-  /** Cuota del mes con el descuento por permanencia aplicado. Null = el plan todavía no tiene cuota (solo se ve en el preview del editor). */
-  cuotaFinal: number | null;
+  /** Cuota mensual. Null = el plan todavía no tiene cuota (solo se ve en el preview del editor). */
   cuota: number | null;
-  descuentoPct: number;
   mesesSeguidos?: number;
   beneficios: string[];
   /** Ilustración de la tarjeta; null = tarjeta clásica por color. */
@@ -35,9 +33,8 @@ export function PlanCardView({ plan, memberName, memberNumber, action, className
         <p className="flex items-baseline justify-between gap-3">
           <span className="font-pub-serif text-2xl font-semibold">{plan.gramos} g <span className="text-base font-normal text-pub-on-night-dim">por mes</span></span>
           <span className="text-right">
-            {plan.descuentoPct > 0 && <s className="block text-xs text-pub-on-night-dim">{formatMoney(plan.cuota ?? 0)}</s>}
-            <b className="font-pub-serif text-2xl text-pub-lime">{plan.cuotaFinal == null ? "Sin cuota" : formatMoney(plan.cuotaFinal)}</b>
-            <span className="block text-xs text-pub-on-night-dim">{plan.descuentoPct > 0 ? `cuota por permanencia · ${plan.mesesSeguidos ?? 0} meses` : "cuota mensual"}</span>
+            <b className="font-pub-serif text-2xl text-pub-lime">{plan.cuota == null ? "Sin cuota" : formatMoney(plan.cuota)}</b>
+            <span className="block text-xs text-pub-on-night-dim">cuota mensual</span>
           </span>
         </p>
         <ul className="space-y-1.5 text-sm">

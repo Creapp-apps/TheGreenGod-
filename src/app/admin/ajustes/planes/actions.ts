@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
-import { parsePermanencia, PERMANENCIA_KEY, PLANS_SETTINGS_KEY, validarPlanes, type PermanenciaStep, type Plan } from "@/lib/paciente/plans";
+import { PLANS_SETTINGS_KEY, validarPlanes, type Plan } from "@/lib/paciente/plans";
 import { loadPlans } from "@/lib/paciente/plans-store";
 
 type SaveResult = { ok: boolean; error?: string; fieldErrors?: Record<string, string> };
@@ -43,28 +43,5 @@ export async function guardarPlanes(input: unknown): Promise<SaveResult> {
   revalidatePath("/admin/ajustes/planes");
   revalidatePath("/admin/catalogo");
   revalidatePath("/paciente");
-  return { ok: true };
-}
-
-export async function getPermanencia(): Promise<PermanenciaStep[]> {
-  const { tenantId } = await requirePermission("ajustes");
-  const { data } = await getTenantDb(tenantId).from("business_settings").select("value").eq("key", PERMANENCIA_KEY).maybeSingle();
-  return parsePermanencia((data as { value?: unknown } | null)?.value);
-}
-
-/** Escalones del descuento por permanencia (meses seguidos con plan pagado → % de la cuota). Vacío = sin descuento. */
-export async function guardarPermanencia(input: PermanenciaStep[]): Promise<SaveResult> {
-  const { tenantId } = await requirePermission("ajustes");
-  const list = Array.isArray(input) ? input : [];
-  const value = parsePermanencia(list);
-  if (value.length !== list.length) return { ok: false, error: "datos_invalidos" };
-  const { error } = await getTenantDb(tenantId)
-    .from("business_settings")
-    .upsert({ tenant_id: tenantId, key: PERMANENCIA_KEY, value, updated_at: new Date().toISOString() }, { onConflict: "tenant_id,key" });
-  if (error) {
-    console.error("[ajustes] guardarPermanencia falló", error);
-    return { ok: false, error: "error_guardar" };
-  }
-  revalidatePath("/admin/ajustes/planes");
   return { ok: true };
 }

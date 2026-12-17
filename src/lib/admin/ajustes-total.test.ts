@@ -6,8 +6,9 @@ import { countMissingPlan, DEFAULT_PLAN } from "@/lib/incorporacion/plan";
 
 describe("sumAjustesPending", () => {
   test("el total suma documentos, marca y respuestas automáticas", () => {
-    expect(sumAjustesPending(13, 4)).toEqual({ docs: 13, brand: 4, bot: 0, incorporacion: 0, legal: 0, contacto: 0, total: 17 });
+    expect(sumAjustesPending(13, 4)).toEqual({ docs: 13, brand: 4, bot: 0, incorporacion: 0, legal: 0, contacto: 0, planes: 0, total: 17 });
     expect(sumAjustesPending(1, 2, { bot: 4, incorporacion: 2, legal: 3, contacto: 5 }).total).toBe(17);
+    expect(sumAjustesPending(0, 0, { planes: 4 }).total).toBe(4);
   });
   test("sin pendientes", () => {
     expect(sumAjustesPending(0, 0).total).toBe(0);

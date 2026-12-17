@@ -101,7 +101,7 @@ export function PlanesForm({ defaultValues, geneticas }: { defaultValues: Plan[]
       {rows.length > 0 && !anyCuota && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Ningún plan tiene cuota: nadie va a poder pedir.</p>}
       {rows.map((r, i) => {
         const cuota = toNum(r.cuota);
-        const preview = { arte: r.arte, mesesSeguidos: 2, nombre: r.nombre.trim() || "Sin nombre", tono: r.tono, gramos: toNum(r.gramos) ?? 0, cuota, cuotaFinal: cuota && cuota > 0 ? cuota : null, descuentoPct: 0, beneficios: r.beneficios.split("\n").map((b) => b.trim()).filter(Boolean) };
+        const preview = { arte: r.arte, mesesSeguidos: 2, nombre: r.nombre.trim() || "Sin nombre", tono: r.tono, gramos: toNum(r.gramos) ?? 0, cuota: cuota && cuota > 0 ? cuota : null, beneficios: r.beneficios.split("\n").map((b) => b.trim()).filter(Boolean) };
         return (
           <fieldset key={r.slug} className="rounded-2xl border border-neutral-200 bg-white p-4">
             <legend className="px-2 text-sm font-semibold">Plan {i + 1}</legend>

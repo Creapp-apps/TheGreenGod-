@@ -39,13 +39,14 @@ const GROUPS: { label: string; items: { href: string; label: string; Icon: Lucid
 ];
 
 // Qué contador alimenta el badge de cada sección y cómo se nombra lo que falta.
-const BADGES: Record<string, { key: "documentos" | "marca" | "bot" | "incorporacion" | "legal" | "contacto"; noun: string }> = {
+const BADGES: Record<string, { key: "documentos" | "marca" | "bot" | "incorporacion" | "legal" | "contacto" | "planes"; noun: string }> = {
   "/admin/ajustes": { key: "legal", noun: "datos legales obligatorios" },
   "/admin/ajustes/contacto": { key: "contacto", noun: "datos de contacto obligatorios" },
   "/admin/ajustes/documentos": { key: "documentos", noun: "documentos" },
   "/admin/ajustes/marca": { key: "marca", noun: "elementos de marca" },
   "/admin/ajustes/bot": { key: "bot", noun: "datos obligatorios del bot" },
   "/admin/ajustes/incorporacion": { key: "incorporacion", noun: "montos obligatorios de incorporación" },
+  "/admin/ajustes/planes": { key: "planes", noun: "planes de membresía sin cuota (obligatorios)" },
 };
 
 // Pastilla verde que se desliza entre secciones (mismo resorte que el resto del panel).
@@ -58,6 +59,7 @@ export function AjustesNav({
   missingIncorporacion = 0,
   missingLegal = 0,
   missingContacto = 0,
+  missingPlanes = 0,
 }: {
   missingDocs?: number;
   missingBrand?: number;
@@ -65,6 +67,7 @@ export function AjustesNav({
   missingIncorporacion?: number;
   missingLegal?: number;
   missingContacto?: number;
+  missingPlanes?: number;
 }) {
   const pathname = usePathname();
   // Resalta el destino al instante (hasta que la ruta cambia).
@@ -106,7 +109,7 @@ export function AjustesNav({
                       <span className="relative">{label}</span>
                       {(() => {
                         const pending = BADGES[href];
-                        const n = pending ? { documentos: missingDocs, marca: missingBrand, bot: missingBot, incorporacion: missingIncorporacion, legal: missingLegal, contacto: missingContacto }[pending.key] : 0;
+                        const n = pending ? { documentos: missingDocs, marca: missingBrand, bot: missingBot, incorporacion: missingIncorporacion, legal: missingLegal, contacto: missingContacto, planes: missingPlanes }[pending.key] : 0;
                         if (!pending || n <= 0) return null;
                         return (
                           <span

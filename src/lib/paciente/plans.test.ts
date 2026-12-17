@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sellosGanados } from "./artes";
-import { applyDiscount, consecutiveMonths, DEFAULT_PLANS, nuevoPlan, offeredPlans, parsePermanencia, parsePlans, permanenceDiscount, planIncluye, validarPlanes } from "./plans";
+import { consecutiveMonths, countMissingPlanes, DEFAULT_PLANS, nuevoPlan, offeredPlans, parsePlans, planIncluye, validarPlanes } from "./plans";
 
 describe("parsePlans", () => {
   it("sin datos guardados devuelve los cuatro planes por defecto, sin cuota ni genéticas", () => {
@@ -156,29 +156,14 @@ describe("consecutiveMonths", () => {
   });
 });
 
-describe("permanenceDiscount", () => {
-  const steps = [{ desde: 3, pct: 3 }, { desde: 6, pct: 5 }, { desde: 12, pct: 8 }];
-  it("toma el escalón más alto alcanzado", () => {
-    expect(permanenceDiscount(0, steps)).toBe(0);
-    expect(permanenceDiscount(2, steps)).toBe(0);
-    expect(permanenceDiscount(3, steps)).toBe(3);
-    expect(permanenceDiscount(6, steps)).toBe(5);
-    expect(permanenceDiscount(40, steps)).toBe(8);
-  });
-  it("sin escalones configurados no hay descuento", () => {
-    expect(permanenceDiscount(12, [])).toBe(0);
-    expect(parsePermanencia(null)).toEqual([]);
-    expect(parsePermanencia([{ desde: 3, pct: 3 }, { desde: 0, pct: 5 }, { desde: 6, pct: 150 }, "x"])).toEqual([{ desde: 3, pct: 3 }]);
-  });
-});
 
-describe("applyDiscount", () => {
-  it("aplica el porcentaje y redondea a pesos", () => {
-    expect(applyDiscount(90000, 5)).toBe(85500);
-    expect(applyDiscount(33333, 3)).toBe(32333);
+describe("countMissingPlanes", () => {
+  it("sin ningún plan falta crear uno", () => {
+    expect(countMissingPlanes([])).toBe(1);
   });
-  it("la cuota nunca queda en cero o negativa", () => {
-    expect(applyDiscount(1000, 100)).toBe(1);
-    expect(applyDiscount(1000, 0)).toBe(1000);
+  it("cuenta los planes sin cuota (no se ofrecen)", () => {
+    expect(countMissingPlanes(DEFAULT_PLANS)).toBe(4);
+    expect(countMissingPlanes([{ ...DEFAULT_PLANS[0], cuota: 50000 }, DEFAULT_PLANS[1]])).toBe(1);
+    expect(countMissingPlanes(DEFAULT_PLANS.map((p) => ({ ...p, cuota: 1000 })))).toBe(0);
   });
 });

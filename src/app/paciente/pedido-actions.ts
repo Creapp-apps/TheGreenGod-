@@ -5,7 +5,7 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
 import { priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
-import { applyDiscount, consecutiveMonths, offeredPlans, parsePermanencia, permanenceDiscount, planIncluye, PERMANENCIA_KEY, type Plan } from "@/lib/paciente/plans";
+import { consecutiveMonths, offeredPlans, planIncluye, type Plan } from "@/lib/paciente/plans";
 import { loadPlans } from "@/lib/paciente/plans-store";
 import { checkProof } from "@/lib/turnos/proof-check";
 import { buildProofFlag } from "@/lib/paciente/proof-flag";
@@ -22,29 +22,24 @@ export type PatientStrain = { id: string; name: string; type: string; descriptio
 const COLS = "id,name,type,description,effects,flavors,thc_pct,thc_pct_max,cbd_pct,cbd_pct_max,image_url,images";
 const pct = (a: number | null, b: number | null) => (a == null ? null : b != null && b !== a ? `${a}%–${b}%` : `${a}%`);
 
-export type PatientPlan = Plan & { /** Cuota de este mes, con el descuento por permanencia ya aplicado. */ cuotaFinal: number; descuentoPct: number; mesesSeguidos: number };
+export type PatientPlan = Plan & { /** Meses seguidos con plan pagado: cada uno gana un sello en la tarjeta. */ mesesSeguidos: number };
 
 const PAID = ["pago_verificado", "preparado", "en_camino", "entregado"];
 
-/** Meses seguidos con plan pagado y el descuento que les corresponde (sin escalones configurados: 0 %). */
-async function permanencia(db: ReturnType<typeof getTenantDb>, memberId: string): Promise<{ meses: number; pct: number }> {
-  const [{ data: cfg }, { data: rows }] = await Promise.all([
-    db.from("business_settings").select("value").eq("key", PERMANENCIA_KEY).maybeSingle(),
-    db.from("patient_orders").select("submitted_at").eq("member_id", memberId).not("plan_slug", "is", null).in("status", PAID),
-  ]);
-  const steps = parsePermanencia((cfg as { value?: unknown } | null)?.value);
+/** Meses seguidos con plan pagado (sellos de la tarjeta). */
+async function mesesSeguidos(db: ReturnType<typeof getTenantDb>, memberId: string): Promise<number> {
+  const { data: rows } = await db.from("patient_orders").select("submitted_at").eq("member_id", memberId).not("plan_slug", "is", null).in("status", PAID);
   const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit" });
   const months = ((rows ?? []) as { submitted_at: string | null }[]).flatMap((r) => (r.submitted_at ? [fmt.format(new Date(r.submitted_at))] : []));
-  const meses = consecutiveMonths(months, new Date());
-  return { meses, pct: permanenceDiscount(meses, steps) };
+  return consecutiveMonths(months, new Date());
 }
 
 /** Los planes que la ONG ofrece (con cuota), con la cuota de este mes para el paciente. Nunca hay precio por gramo. */
 export async function planesPaciente(): Promise<PatientPlan[]> {
   const me = await requirePatient();
   const db = getTenantDb(me.tenantId);
-  const { meses, pct } = await permanencia(db, me.memberId);
-  return offeredPlans(await loadPlans(db)).map((p) => ({ ...p, cuotaFinal: applyDiscount(p.cuota ?? 0, pct), descuentoPct: pct, mesesSeguidos: meses }));
+  const meses = await mesesSeguidos(db, me.memberId);
+  return offeredPlans(await loadPlans(db)).map((p) => ({ ...p, mesesSeguidos: meses }));
 }
 
 /** Genéticas publicadas y disponibles. Las que el plan elegido no incluye vienen marcadas (`bloqueada`). */
@@ -104,8 +99,7 @@ export async function crearPedido(items: CartItem[], entrega: Delivery = "retiro
     const q = (cols: string) => db.from("strains").select(cols).in("id", ids).eq("published", true).eq("unavailable", false);
     const strains = ids.length ? (await q("id,name")).data : [];
     const catalog = ((strains ?? []) as unknown as { id: string; name: string }[]).map((s) => ({ id: s.id, name: s.name }));
-    const { pct } = await permanencia(db, me.memberId);
-    const priced = priceCartForPlan(items, { ...plan, cuota: applyDiscount(plan.cuota ?? 0, pct) }, catalog);
+    const priced = priceCartForPlan(items, plan, catalog);
     if (!priced.ok) return { ok: false, error: priced.error };
 
     await db.from("patient_orders").delete().eq("member_id", me.memberId).eq("status", "borrador");
