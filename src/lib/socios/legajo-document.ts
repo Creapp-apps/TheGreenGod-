@@ -49,7 +49,15 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
       return f && bytes ? { kind: k, label: LEGAJO_DOCS.find((d) => d.kind === k)?.label ?? k, mime: f.mime, bytes } : null;
     }),
   );
-  const all = loaded.filter((d): d is LegajoPdfDoc => Boolean(d));
+  // Un mismo archivo puede estar cargado como frente y dorso (credencial o DNI con las dos caras en un solo PDF): se incluye una sola vez.
+  const paths = new Set<string>();
+  const all = loaded.filter((d): d is LegajoPdfDoc => {
+    if (!d) return false;
+    const path = files.find((x) => x.kind === d.kind)?.path;
+    if (path && paths.has(path)) return false;
+    if (path) paths.add(path);
+    return true;
+  });
   // Declaración jurada firmada (obligatoria): se arma con la evidencia guardada en la solicitud de origen.
   let djPdf: Uint8Array | null = null;
   if (m.leadId) {
@@ -74,7 +82,7 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
     member: { first_name: m.first_name, last_name: m.last_name, dni: m.dni, birth_date: m.birth_date, joined_at: m.joined_at, address: m.address, province: m.province, phone: m.phone, email: m.email },
     legajo: m.legajo,
     cultivoOng,
-    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files)],
+    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files, { djFirmada: Boolean(djPdf) })],
     djPendiente: !djPdf,
     photo: all.find((d) => d.kind === "foto_legajo") ?? null,
     docs: all.filter((d) => d.kind !== "foto_legajo"),

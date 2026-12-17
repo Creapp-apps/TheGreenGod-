@@ -148,14 +148,24 @@ export async function buildLegajoPdf(i: LegajoPdfInput): Promise<Uint8Array> {
     y -= 16;
   };
 
+  // Cada fila parte su rótulo y su valor en líneas (el rótulo largo no se pisa con el valor) y la sección entera viaja junta:
+  // si no entra en lo que queda de la hoja, arranca en la siguiente, así no se corta a la mitad.
+  const filaLineas = (f: { label: string; value: string | null }) => ({
+    label: wrap(winAnsiSafe(f.label), font, 9.5, LABEL_W - 12),
+    value: wrap(winAnsiSafe(f.value ?? "—"), font, 10.5, W - MX * 2 - LABEL_W),
+  });
+  const altoFila = (l: { label: string[]; value: string[] }) => Math.max(l.label.length, l.value.length, 1) * 14 + 6;
+  const ALTO_UTIL = H - 90 - 80;
   for (const sec of legajoSections(i.member, i.legajo, i.cultivoOng)) {
+    const filas = sec.filas.map((f) => ({ f, l: filaLineas(f) }));
+    const altoSeccion = 24 + filas.reduce((a, x) => a + altoFila(x.l), 0) + 12;
+    if (altoSeccion <= ALTO_UTIL && y - altoSeccion < 80) await nueva();
     await titulo(sec.titulo);
-    for (const f of sec.filas) {
-      const lines = wrap(winAnsiSafe(f.value ?? "—"), font, 10.5, W - MX * 2 - LABEL_W);
-      const h = Math.max(lines.length, 1) * 14;
+    for (const { f, l } of filas) {
+      const h = altoFila(l) - 6;
       if (y - h < 80) await nueva();
-      page.drawText(winAnsiSafe(f.label), { x: MX, y, size: 9.5, font, color: muted });
-      lines.forEach((t, n) => page.drawText(t, { x: MX + LABEL_W, y: y - n * 14, size: 10.5, font: f.value ? bold : font, color: f.value ? ink : muted }));
+      l.label.forEach((t, n) => page.drawText(t, { x: MX, y: y - n * 14, size: 9.5, font, color: muted }));
+      l.value.forEach((t, n) => page.drawText(t, { x: MX + LABEL_W, y: y - n * 14, size: 10.5, font: f.value ? bold : font, color: f.value ? ink : muted }));
       y -= h + 6;
     }
     y -= 12;
