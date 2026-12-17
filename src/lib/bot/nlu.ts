@@ -248,6 +248,24 @@ export function matchAyudaDato(text: string, state?: string): "a_codigo" | null 
   return duda ? "a_codigo" : null;
 }
 
+/**
+ * La persona ya dijo que tiene el REPROCANN activo («tengo repro vigente», «mi reprocann está al día»): no hace falta preguntárselo.
+ * Conservador: un «no tengo», «vencido», «pendiente», «en trámite», un condicional («si tengo…») o una pregunta de cómo se hace NO cuentan.
+ */
+export function declaraReprocannActivo(text: string): boolean {
+  const n = normalize(text);
+  if (/\b(no (lo |la )?(tengo|cuento|poseo)|todavia no|aun no|ya no)\b/.test(n)) return false;
+  if (/\b(vencid\w*|vencio|vence|por vencer|pendiente|en tramite|tramitando|sin repro\w*|inactiv\w*|no activo|no vigente|esperando|renovar\w*|renovacion)\b/.test(n)) return false;
+  if (/\bsi (ya )?(tengo|cuento|poseo)\b/.test(n)) return false;
+  // Solo si lo dice explícito (vigente/activo/al día): «tengo reprocann» a secas puede ser uno vencido y por eso se pregunta.
+  return /\brepro\w*( \w+){0,2} (vigente|vigencia|activo|activa|al dia|actualizado|renovado)\b/.test(n) || /\b(vigente|activo|al dia)\b.{0,20}\brepro\w*/.test(n);
+}
+
+/** «Quiero asociarme»: pedido explícito de alta (no una pregunta suelta sobre el tema). */
+export function quiereAsociarse(text: string): boolean {
+  return /\b(quiero|quisiera|me gustaria|necesito|me interesa|busco|queria|quieria|deseo)\b.*\b(asoci\w*|ser socio\w*|ser miembro|unirme|sumarme|darme de alta|hacerme socio\w*)\b/.test(normalize(text));
+}
+
 /** Saludos y tanteos («hola», «ahora sí?») cuando ya se mostró el menú: no son una opción inválida. */
 const PING_PATTERN =
   /^(hola+|holaa+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|alo|ahora si|ya|ahi|estan|hay alguien|todo bien|que tal|que onda|como (estas|estan|andas|andan|va|les va|te va|anda|andamos))( \w+){0,2}$/;

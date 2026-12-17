@@ -30,6 +30,10 @@ function table(name: string) {
           filters.push((r) => r[c] !== v);
           return b;
         },
+        gte(c: string, v: unknown) {
+          filters.push((r) => String(r[c] ?? "") >= String(v));
+          return b;
+        },
         // Formato PostgREST simple: `col.eq."valor",col2.eq."valor2"`.
         or(expr: string) {
           const conds = expr.split(",").map((s) => {
@@ -148,6 +152,7 @@ beforeEach(() => {
 const SITE_URL = "https://ong-b.example";
 import { assertAllScoped } from "@/lib/tenant/testing/instrumented";
 import { fakeRestTenantDb } from "@/lib/tenant/testing/fake-rest";
+import { nodeMessage } from "./flow";
 import { COPY } from "./copy";
 import { fillOng } from "@/lib/brand/ong-fill";
 
@@ -1482,13 +1487,6 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(sentText()).not.toContain(COPY.fin);
     });
 
-    test("«hay cannabis a la venta con reprocann» en el menú: se aclara que no hay nada a la venta y no se deriva", async () => {
-      seedConv({ bot_state: session() });
-      await runBot(TID, "c1", "Hola como va , ahi cannabis ala venta con reprocann", null, deps());
-      expect(sentText()).toContain("nada a la venta");
-      expect(botState().state).not.toBe("handoff");
-    });
-
     test("un mensaje largo con varias consultas ofrece una persona; «No» vuelve al menú y «Sí» deriva", async () => {
       seedConv({ bot_state: session() });
       const largo = "Hola buenas tardes, yo cuento con reprocann vivo lejos y quería saber si podía comprar una cantidad una sola vez para sacarme el miedo de comprar así por redes. La verdad le hablé a muchas asociaciones y nunca llegué a completar nada por ese miedo.";
@@ -2173,9 +2171,18 @@ describe("intérprete conversacional", () => {
     conv(false);
     seedConv({ bot_state: session() });
     interpretTurn.mockResolvedValue({ kind: "info", confianza: "alta", puente: "Te entiendo 🙂", respuesta: RESP });
-    await runBot(TID, "c1", "hacen envíos a San Juan", null, deps());
+    await runBot(TID, "c1", "hacen reuniones los sábados", null, deps());
     expect(sentMsgs()[0]).toEqual({ body: "Te entiendo 🙂" });
     expect(sentText()).not.toContain(RESP);
+  });
+
+  test("el modelo dice «fuera de tema» pero hay un tema por palabras clave: se responde el tema, no un «Te entiendo» vacío", async () => {
+    conv(false);
+    seedConv({ bot_state: session() });
+    interpretTurn.mockResolvedValue({ kind: "fuera_de_tema", confianza: "alta", puente: "Te entiendo 🙂" });
+    await runBot(TID, "c1", "hacen envíos a San Juan", null, deps());
+    expect(sentText()).not.toContain("Te entiendo");
+    expect(botState().state).toBe("consulta_tema");
   });
 
   test("paso de datos: no se arma ni se pide base aunque el modo esté activo", async () => {
@@ -2265,6 +2272,92 @@ describe("números sueltos: viejos y decisiones apuradas", () => {
     seedConv({ bot_state: consent(ago(1_000)) });
     await runBot(TID, "c1", "2", null, deps());
     expect(botState().state).toBe("fin");
+  });
+});
+
+describe("huecos de conversación: venta, estado ya dicho", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  const deps = () => ({ now: () => NOW });
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+  });
+
+  test("«Quiero asociarme, tengo repro vigente»: no se le vuelve a preguntar el estado; va al consentimiento", async () => {
+    seedConv({ bot_state: session() });
+    classifyReply.mockResolvedValue({ kind: "topic", topic: "asociarme" }); // sin hook, el menú respondería el tema «cómo me asocio»
+    await runBot(TID, "c1", "Hola quiero asociarme, tengo repro vigente", null, deps());
+    expect(botState().state).toBe("consentimiento");
+    expect(sentText()).toContain("tomo nota");
+    expect(sentText()).not.toContain("estado de tu REPROCANN");
+  });
+  test("«tengo el reprocann vencido»: no se asume activo (no salta el consentimiento)", async () => {
+    seedConv({ bot_state: session() });
+    classifyReply.mockResolvedValue({ kind: "option", optionId: "asociarme" });
+    await runBot(TID, "c1", "Hola quiero asociarme, tengo el reprocann vencido", null, deps());
+    expect(botState().state).not.toBe("consentimiento");
+  });
+
+  test("«hay cannabis a la venta con reprocann» en el menú: se aclara que no hay nada a la venta y no se deriva", async () => {
+    seedConv({ bot_state: session() });
+    await runBot(TID, "c1", "Hola como va , ahi cannabis ala venta con reprocann", null, deps());
+    expect(sentText()).toContain("nada a la venta");
+    expect(botState().state).not.toBe("handoff");
+  });
+
+});
+
+describe("huecos de conversación: duplicados y adjuntos", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  const deps = () => ({ now: () => NOW });
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+  });
+  const hace = (seg: number) => new Date(NOW.getTime() - seg * 1000).toISOString();
+
+  test("doble toque: un mensaje idéntico a uno enviado hace 3 s no se repite", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", touchedAt: hace(5) }) });
+    // La bandeja ya tiene el mismo mensaje de consentimiento enviado hace 3 s.
+    db.tables.messages = [{ id: "m0", conversation_id: "c1", direction: "out", text: renderPlainText({ ...nodeMessage("consentimiento", "whatsapp") }), created_at: hace(3) }];
+    await runBot(TID, "c1", null, "inexistente", deps()); // opción vieja => reenvía el mismo paso
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  test("el mismo mensaje hace 60 s SÍ se manda (no era un doble toque)", async () => {
+    seedConv({ bot_state: session({ state: "consentimiento", touchedAt: hace(70) }) });
+    db.tables.messages = [{ id: "m0", conversation_id: "c1", direction: "out", text: renderPlainText({ ...nodeMessage("consentimiento", "whatsapp") }), created_at: hace(60) }];
+    await runBot(TID, "c1", null, "inexistente", deps());
+    expect(sendMessage).toHaveBeenCalled();
+  });
+
+  test("adjunto: se avisa que se recibió y que solo se lee texto; el segundo adjunto seguido no repite el aviso", async () => {
+    seedConv({ bot_state: session({ state: "a_datos", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot(TID, "c1", null, null, deps());
+    expect(sentText()).toContain("Recibí tu archivo");
+    const aviso = sentMsgs()[0];
+    sendMessage.mockClear();
+    db.tables.messages = [{ id: "m1", conversation_id: "c1", direction: "out", text: renderPlainText(aviso), created_at: hace(40) }];
+    await runBot(TID, "c1", null, null, deps());
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("huecos de conversación: vuelve con trámite en curso", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  const deps = () => ({ now: () => NOW });
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+  });
+  test("sesión nueva con lead en seguimiento: primero el aviso de trámite en curso, después la bienvenida", async () => {
+    seedConv({ bot_state: null, lead_id: "l1" });
+    db.tables.leads = [{ id: "l1", status: "en_seguimiento" }];
+    await runBot(TID, "c1", "Hola, hice todo el proceso, ¿cómo sigue?", null, deps());
+    expect(sentMsgs()[0].body).toContain("trámite en curso");
+    expect(sentMsgs().length).toBeGreaterThan(1);
+  });
+  test("sin lead no hay aviso", async () => {
+    seedConv({ bot_state: null });
+    await runBot(TID, "c1", "Hola", null, deps());
+    expect(sentText()).not.toContain("trámite en curso");
   });
 });
 

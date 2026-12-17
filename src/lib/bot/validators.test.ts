@@ -94,7 +94,7 @@ describe("parseFechaNacimiento", () => {
     expect(parseFechaNacimiento("1/1/05", NOW)).toMatchObject({ ok: true, value: { iso: "2005-01-01", edad: 21 } });
   });
   it("pivote nunca futuro", () => {
-    expect(parseFechaNacimiento("1/1/26", NOW)).toMatchObject({ ok: true, value: { iso: "2026-01-01", edad: 0 } });
+    expect(parseFechaNacimiento("1/1/26", NOW)).toMatchObject({ ok: false }); // 2026: no es futura, pero es menor de edad
     expect(parseFechaNacimiento("1/1/27", NOW)).toMatchObject({ ok: true, value: { iso: "1927-01-01", edad: 99 } });
   });
   it("edad calendario-correcta", () => {
@@ -107,6 +107,15 @@ describe("parseFechaNacimiento", () => {
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error).toContain("DD/MM/AAAA");
     }
+  });
+  it("solo mayores de 18, sin excepción: el día que cumple 18 pasa, el anterior no", () => {
+    const hoy = `${NOW.getDate()}/${NOW.getMonth() + 1}/${NOW.getFullYear() - 18}`;
+    const manana = `${NOW.getDate() + 1}/${NOW.getMonth() + 1}/${NOW.getFullYear() - 18}`;
+    expect(parseFechaNacimiento(hoy, NOW)).toMatchObject({ ok: true, value: { edad: 18 } });
+    const r = parseFechaNacimiento(manana, NOW);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("mayor de 18");
+    expect(parseFechaNacimiento("2/12/2008", NOW).ok).toBe(false); // cumple 18 mañana
   });
   it("29/02 bisiesto ok", () => {
     expect(parseFechaNacimiento("29/02/2000", NOW).ok).toBe(true);

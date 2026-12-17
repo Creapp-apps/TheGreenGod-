@@ -52,3 +52,26 @@ export async function loadRecentContext(db: Db, conversationId: string, limit = 
     return [];
   }
 }
+
+/**
+ * Mensajes que el bot mandó en esta conversación desde `sinceIso` (texto completo, tal cual quedó en la bandeja).
+ * Sirve para no repetir un mismo mensaje por un doble toque o una ráfaga. Ante cualquier falla, vacío (se manda igual).
+ */
+export async function recentOutTexts(db: Db, conversationId: string, sinceIso: string): Promise<{ text: string; at: number }[]> {
+  try {
+    const { data, error } = await db
+      .from("messages")
+      .select("text, created_at")
+      .eq("conversation_id", conversationId)
+      .eq("direction", "out")
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: false })
+      .limit(12);
+    if (error || !data) return [];
+    return (data as { text: string | null; created_at: string }[])
+      .filter((r) => !!r.text)
+      .map((r) => ({ text: r.text as string, at: Date.parse(r.created_at) }));
+  } catch {
+    return [];
+  }
+}

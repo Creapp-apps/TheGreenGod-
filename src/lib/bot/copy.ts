@@ -195,9 +195,17 @@ export const COPY = {
       sinEnlace: "Ingresá a nuestro sitio web y entrá a la sección de turnos.",
     },
   },
+  /** Vuelve a escribir (sesión nueva) con un trámite ya en curso con el equipo: se le avisa antes de mostrar el menú. */
+  tramiteEnCurso:
+    "🤝 Vimos que ya tenés un trámite en curso con el equipo: te van a responder por este mismo chat, no hace falta empezar de nuevo. Si tenés otra consulta, seguimos por acá 👇",
+  /** Vuelve a escribir alguien que ya es socio/a. */
+  yaEsSocio: "🙌 ¡Qué bueno verte de nuevo! Ya figurás como socio/a de {{ong.name}}. Si necesitás algo, elegí una opción 👇",
+  /** La persona ya había dicho que tiene el REPROCANN activo: se salta la pregunta. */
+  estadoYaDicho: "Perfecto, tomo nota de que ya tenés tu REPROCANN activo ✅",
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
   /** Mensaje entrante sin texto (audio, foto, documento, sticker...). */
-  soloTexto: "Por ahora solo puedo leer mensajes de texto 😊. Escribime tu respuesta o tocá una de las opciones.",
+  soloTexto:
+    "📎 Recibí tu archivo, pero por este chat solo puedo leer texto (no abro fotos, audios ni documentos). Los documentos (DNI, credencial) los subís en el enlace de firma al final del trámite. Escribime tu respuesta o tocá una de las opciones 😊",
   /** Sesión a medias de más de 4 h: se reinicia y sigue la bienvenida. */
   sesionVencida: "⏰ Pasó un tiempo desde tu último mensaje, así que empezamos de nuevo 😊",
   /** «No lo tengo activo»: qué va a pasar, antes de pedir el consentimiento. `plazo` (opcional) lo carga cada ONG. */

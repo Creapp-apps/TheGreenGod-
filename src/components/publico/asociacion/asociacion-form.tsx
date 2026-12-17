@@ -205,7 +205,7 @@ export function AsociacionForm({ onClose }: { onClose?: () => void } = {}) {
                   setValue("fecha_nacimiento", `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
                 }}
               />
-              {errors.edad && <p id="as-edad-err" className={errCls}>Elegí tu fecha de nacimiento.</p>}
+              {errors.edad && <p id="as-edad-err" className={errCls}>{errors.edad.message?.includes("18") ? errors.edad.message : "Elegí tu fecha de nacimiento."}</p>}
             </div>
             <div>
               <label htmlFor="as-dni" className={labelCls}>DNI</label>

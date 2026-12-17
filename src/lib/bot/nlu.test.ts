@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
+import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -333,5 +333,28 @@ describe("no_venta", () => {
     ["cuanto cuesta la consulta"],
   ])("«%s» NO es no_venta", (t) => {
     expect(matchTopic(t)).not.toBe("no_venta");
+  });
+});
+
+describe("declaraReprocannActivo / quiereAsociarse", () => {
+  it.each([
+    ["Quiero asociarme, tengo repro vigente"],
+    ["tengo el reprocann activo"],
+    ["mi reprocann está vigente"],
+  ])("«%s» declara REPROCANN activo", (t) => expect(declaraReprocannActivo(t)).toBe(true));
+  it.each([
+    ["no tengo reprocann"],
+    ["hola cuento con reprocann"], // a secas puede estar vencido: se pregunta
+    ["ya tengo el reprocann"],
+    ["tengo el reprocann vencido"],
+    ["tengo repro pendiente"],
+    ["tengo reprocann en trámite"],
+    ["si tengo reprocann, ¿cuánto sale?"],
+    ["quiero hacer el reprocann"],
+    ["todavía no tengo el repro"],
+  ])("«%s» NO lo declara", (t) => expect(declaraReprocannActivo(t)).toBe(false));
+  it("quiereAsociarse: pedido de alta", () => {
+    expect(quiereAsociarse("Hola Fede quiero asociarme")).toBe(true);
+    expect(quiereAsociarse("cuánto cuesta asociarme")).toBe(false);
   });
 });

@@ -13,7 +13,7 @@ import { resolveContactId } from "@/lib/socios/contacts";
 import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
-import { CONTEXT_STATES, loadRecentContext } from "./context";
+import { CONTEXT_STATES, loadRecentContext, recentOutTexts } from "./context";
 import { coalesceBurst } from "./burst";
 import { interpretTurn, maskSensitive, type ContextLine, type InterpretResult } from "./interpreter";
 import { loadInterpreterSettings } from "./interpreter-config";
@@ -27,7 +27,7 @@ import { extraerDatos } from "./datos-extractor";
 import { isBotStateId, type BotOption, type BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -60,6 +60,10 @@ const CONFIRM_FAST_MS = 8_000;
 const NUMERO_SUELTO = /^\s*(\d{1,2})[.)]?\s*$/;
 
 const WINDOW_MS = 24 * 3600_000;
+/** Un mensaje idéntico a uno enviado hace menos que esto es un doble toque: no se repite. */
+const REPETIDO_MS = 20_000;
+/** Aviso de «solo texto» (adjuntos): uno cada tanto, no uno por archivo. */
+const SOLO_TEXTO_FRENO_MS = 5 * 60_000;
 const NLU_TIMEOUT_MS = 8_000;
 const CONSENT_TEXT_VERSION = "v1";
 const signingPath = (base: string) => `${base}/asociarme/firmar/`;
@@ -366,7 +370,7 @@ async function runBotUnlocked(
     }
   };
   const planFor = async (r: InterpretResult | null, options: BotOption[]): Promise<InterpretPlan | null> =>
-    r ? await planInterpretation(conversationalMemo ? r : { ...r, respuesta: undefined }, { prev, options, channel: conv.channel, nowIso: now().toISOString(), isNew: !stored, renderCurrent }) : null;
+    r ? await planInterpretation(conversationalMemo ? r : { ...r, respuesta: undefined }, { prev, options, channel: conv.channel, nowIso: now().toISOString(), isNew: !stored, renderCurrent, keywordTopic: text ? matchTopic(text) : null }) : null;
 
   // Mensaje largo (varias consultas juntas) en menús/consultas: no se contesta de a una palabra clave; se ofrece pasar con una persona.
   const mensajeLargo = !optionId && !!text && text.length >= LARGO_MIN && TOPIC_STATES.has(prev.state) && !detectGlobalIntent(text);
@@ -584,6 +588,46 @@ async function runBotUnlocked(
     if (bridge) outcome = withBridge(outcome, bridge);
   }
 
+  // Ya dijo que tiene el REPROCANN activo («Quiero asociarme, tengo repro vigente»): no se le vuelve a preguntar; sigue el consentimiento.
+  // Dos caminos: pedido explícito de alta desde el menú/inicio, o cuando el turno ya cayó en la pregunta de estado.
+  if (text && !optionId && !outcome.handoff && !mensajeLargo && declaraReprocannActivo(text)) {
+    const ctxA = { channel: conv.channel, siteBase };
+    const desdeMenu = !stored || ["menu", "consultas", "consulta_tema"].includes(prev.state);
+    let enEstado: BotOutcome | null = null;
+    let previos: OutMessage[] = [];
+    let efectosPrevios: BotOutcome["effects"] = [];
+    if (outcome.session.state === "asoc_estado" && prev.state !== "asoc_estado") {
+      enEstado = outcome;
+      previos = outcome.out.slice(0, -1); // la última es la pregunta de estado
+      efectosPrevios = outcome.effects;
+    } else if (desdeMenu && quiereAsociarse(text)) {
+      const s1 = advance({ ...prev, state: "menu" }, { kind: "option", optionId: "asociarme" }, ctxA);
+      if (s1.session.state === "asoc_estado") {
+        enEstado = s1;
+        efectosPrevios = s1.effects;
+      }
+    }
+    if (enEstado) {
+      const s2 = advance(enEstado.session, { kind: "option", optionId: "activo" }, ctxA);
+      if (!s2.handoff && s2.session.state !== "asoc_estado") {
+        outcome = { ...s2, out: [...previos, { body: COPY.estadoYaDicho }, ...s2.out], effects: [...efectosPrevios, ...s2.effects] };
+      }
+    }
+  }
+
+  // Sesión nueva (o chat cerrado por el equipo) de alguien con un trámite ya en curso o que ya es socio: antes del menú se le avisa,
+  // en vez de recibir la bienvenida de cero como si no hubiera hecho nada. Solo informa; el turno sigue igual.
+  if (!stored && text && conv.lead_id && !outcome.handoff) {
+    try {
+      const { data: lead } = await db.from("leads").select("status").eq("id", conv.lead_id).maybeSingle();
+      const status = (lead as { status: string } | null)?.status;
+      const aviso = status === "socio" ? COPY.yaEsSocio : status === "handoff" || status === "en_seguimiento" ? COPY.tramiteEnCurso : null;
+      if (aviso) outcome = { ...outcome, out: [{ body: aviso }, ...outcome.out] };
+    } catch {
+      /* el aviso es un extra: nunca corta el turno */
+    }
+  }
+
   // ------------------------------------------------------------------ efectos previos al envío
   const out: OutMessage[] = [...outcome.out];
   // La pregunta que venía mezclada con los datos se responde primero; después, lo de siempre (anotado / qué falta / resumen).
@@ -688,6 +732,25 @@ async function runBotUnlocked(
   // Nombre y datos de ESTA ONG en los textos ({{ong.*}}): se completa al final, una sola vez, con lo que sale al paciente.
   const ong = await getOngTextVars(tenantId);
   for (let i = 0; i < out.length; i++) out[i] = fillOutMessage(out[i], ong);
+
+  // Doble toque o ráfaga («Lo tengo activo» dos veces, «Quiero asociarme» + «Consultas» juntos): no se repite un mensaje idéntico a uno
+  // que ya salió hace segundos. El aviso de «solo texto» se frena más (varios adjuntos seguidos reciben un solo aviso).
+  if (out.length) {
+    const nowMs = now().getTime();
+    const recientes = await recentOutTexts(db, conv.id, new Date(nowMs - SOLO_TEXTO_FRENO_MS).toISOString());
+    if (recientes.length) {
+      const esAviso = (t: string) => t.startsWith(COPY.soloTexto.slice(0, 30));
+      if (out.some((m) => esAviso(inboxText(m, siteBase)) && recientes.some((r) => esAviso(r.text)))) {
+        out.length = 0; // adjunto repetido: ya se avisó
+      } else {
+        const keep = out.filter((m) => {
+          const t = inboxText(m, siteBase);
+          return !recientes.some((r) => r.text === t && nowMs - r.at <= REPETIDO_MS);
+        });
+        out.splice(0, out.length, ...keep);
+      }
+    }
+  }
 
   // ------------------------------------------------------------------ envío (antes de persistir)
   // Si Meta rechaza un mensaje, el paciente no lo vio y el estado no debe avanzar (si no, los

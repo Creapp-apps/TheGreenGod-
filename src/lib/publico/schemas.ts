@@ -66,6 +66,19 @@ export const publicBookingSchema = z.object({
 export const CONSENT_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|jpg|png|webp)$/;
 const consentDoc = z.object({ file: z.string().regex(CONSENT_FILE_RE), name: z.string().trim().max(120) });
 
+/** Edad mínima para asociarse: 18, sin excepción. */
+export const EDAD_MINIMA = 18;
+export const MENOR_DE_EDAD = "Para asociarte tenés que ser mayor de 18 años.";
+
+/** Edad cumplida hoy a partir de AAAA-MM-DD (fecha inválida => 0, que no pasa la regla). */
+export function edadDesdeIso(iso: string, now: Date = new Date()): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return 0;
+  let edad = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) edad -= 1;
+  return edad;
+}
+
 const reqStr = (msg: string) => z.string().trim().min(1, msg);
 
 // Camino A: solicitud de asociación de quien ya tiene REPROCANN activo.
@@ -74,9 +87,14 @@ const reqStr = (msg: string) => z.string().trim().min(1, msg);
 export const asociacionDatosSchema = z.object({
   nombre,
   apellido: reqStr("Ingresá tu apellido."),
-  edad: z.coerce.number().int("Ingresá una edad válida.").positive("Ingresá una edad válida."),
+  // Solo mayores de 18, sin excepción (el bot y la web comparten esta regla).
+  edad: z.coerce.number().int("Ingresá una edad válida.").positive("Ingresá una edad válida.").min(EDAD_MINIMA, MENOR_DE_EDAD),
   // Fecha exacta (AAAA-MM-DD): se guarda con la solicitud para dar de alta sin volver a pedirla.
-  fecha_nacimiento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  fecha_nacimiento: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((iso) => edadDesdeIso(iso) >= EDAD_MINIMA, MENOR_DE_EDAD)
+    .nullish(),
   telefono: reqStr("Ingresá tu teléfono."),
   email: z.string().trim().email("Ingresá un email válido."),
   dni: reqStr("Ingresá tu DNI."),

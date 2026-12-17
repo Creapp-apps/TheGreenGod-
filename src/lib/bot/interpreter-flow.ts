@@ -1,4 +1,5 @@
 import { COPY } from "./copy";
+import type { TopicId } from "./nlu";
 import type { BotOption } from "./flow.types";
 import type { InterpretResult } from "./interpreter";
 import type { OutMessage } from "./out-message";
@@ -23,6 +24,8 @@ type PlanInput = {
   isNew: boolean;
   /** Paso actual re-renderizado (los t_* con datos frescos). */
   renderCurrent: () => Promise<OutMessage[]>;
+  /** Tema que dice el texto por palabras clave: si el modelo duda («fuera de tema»), esa respuesta fija gana a un «Te entiendo…» vacío. */
+  keywordTopic?: TopicId | null;
 };
 
 /** Antepone el puente (mensaje propio, nunca con texto de la persona). */
@@ -68,6 +71,9 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
 
   // Fuera de tema o baja confianza: puente + el paso actual; suma un reintento (al tope deriva, sin puente).
   // Si el modelo no dio una puente válida, se usa la frase fija (acá siempre hay opciones: menú o paso de botones).
+  // Antes de rendirse: si por palabras clave el mensaje toca un tema del FAQ («los valores para acceder»), se responde ese tema
+  // en lugar de un «Te entiendo» sin contenido ni un reintento.
+  if (a.keywordTopic) return { event: { kind: "topic", topic: a.keywordTopic } };
   const puente = r.puente ?? COPY.interprete.puenteFijo;
   if (a.isNew) {
     const w = welcomeOutcome(a.channel);

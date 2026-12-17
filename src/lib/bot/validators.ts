@@ -1,7 +1,7 @@
 // Validadores puros de los datos que el bot pide por WhatsApp.
 // Los `error` se le muestran tal cual al paciente: voseo, amables, sin jerga.
 
-import { asociacionDatosSchema } from "@/lib/publico/schemas";
+import { asociacionDatosSchema, EDAD_MINIMA, MENOR_DE_EDAD } from "@/lib/publico/schemas";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -89,6 +89,8 @@ export function parseFechaNacimiento(
   let edad = now.getFullYear() - y;
   if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) edad -= 1;
   if (edad > EDAD_MAX) return fail(FECHA_ERROR);
+  // Solo mayores de 18, sin excepción.
+  if (edad < EDAD_MINIMA) return fail(MENOR_DE_EDAD);
 
   const iso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   return ok({ iso, edad });
