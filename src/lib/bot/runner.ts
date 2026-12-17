@@ -27,7 +27,7 @@ import { extraerDatos } from "./datos-extractor";
 import { isBotStateId, type BotOption, type BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -446,6 +446,12 @@ async function runBotUnlocked(
     };
   } else if (
     !optionId && text && isDataStep(prev.state) && !(prev.state === "a_datos" && (tieneRotulos(text, asocStepsFor(conv.channel)) || text.split(/\r?\n/).filter((l) => l.trim()).length >= 3)) &&
+    matchAyudaDato(text, prev.state) && !detectGlobalIntent(text)
+  ) {
+    // Duda sobre el dato que se pide («¿cuáles son los 13 caracteres?»): se explica y se repite lo pendiente, sin reintento.
+    outcome = { session: prev, out: [{ body: COPY.asoc.ayuda[matchAyudaDato(text, prev.state)!] }, ...(await renderCurrent())], effects: [] };
+  } else if (
+    !optionId && text && isDataStep(prev.state) && !(prev.state === "a_datos" && (tieneRotulos(text, asocStepsFor(conv.channel)) || text.split(/\r?\n/).filter((l) => l.trim()).length >= 3)) &&
     matchQuestionTopic(text, prev.state) && !detectGlobalIntent(text)
   ) {
     // Pregunta del FAQ escrita donde se esperaba un dato («Quiero saber precios» en el nombre): se responde y se
@@ -483,8 +489,12 @@ async function runBotUnlocked(
       // «datos» queda para el intérprete: en el consentimiento «dale, ¿qué hacen con mis datos?» mezcla aceptar y preguntar.
       const tema = !TOPIC_STATES.has(prev.state) ? matchQuestionTopic(text!, prev.state) : null;
       const preguntaFaq = tema === "datos" ? null : tema;
+      // «¿Hay cannabis a la venta?»: no hay nada a la venta. Respuesta fija, sin depender del modelo, en cualquier paso de botones.
+      const sinVenta = !global && matchTopic(text!) === "no_venta" && classifyDeterministic(text!, options) === null;
       if (global) {
         event = global;
+      } else if (sinVenta) {
+        event = { kind: "topic", topic: "no_venta" };
       } else if (preguntaFaq && classifyDeterministic(text!, options) === null) {
         event = { kind: "topic", topic: preguntaFaq };
       } else if (CONTEXT_STATES.has(prev.state) && (await interpOn())) {

@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
+import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -73,9 +73,14 @@ describe("classifyReply (determinista)", () => {
     }
   });
 
-  test("consultas de compra, catálogo o dispensa se derivan a una persona", async () => {
-    for (const text of ["¿tienen catálogo de genéticas?", "quiero comprar flores", "cuánto sale el gramo de aceite", "hacen dispensa?"]) {
+  test("consultas de catálogo o dispensa se derivan a una persona", async () => {
+    for (const text of ["¿tienen catálogo de genéticas?", "hacen dispensa?"]) {
       expect(await cr({ text })).toEqual({ kind: "intent", intent: "humano" });
+    }
+  });
+  test("consultas de venta (flores, gramos) no derivan: se aclara que no hay nada a la venta (tema no_venta)", async () => {
+    for (const text of ["quiero comprar flores", "cuánto sale el gramo de aceite", "ahi cannabis ala venta con reprocann"]) {
+      expect(await classifyReply({ text, tenantId: "t", ongName: "ONG", topics: true })).toEqual({ kind: "topic", topic: "no_venta" });
     }
   });
   test("preguntas del trámite no se derivan", async () => {
@@ -287,5 +292,46 @@ describe("matchTopics (preguntas dobles)", () => {
   it("una sola consulta devuelve un solo tema", () => {
     expect(matchTopics("cuánto cuesta la cuota de socio")).toHaveLength(1);
     expect(matchTopics("gracias")).toEqual([]);
+  });
+});
+
+describe("matchAyudaDato (duda sobre el código de vinculación)", () => {
+  it.each([
+    ["Cual seria los 13 caracteres"],
+    ["Codigo de vinculacion que seria?"],
+    ["¿dónde encuentro el código de vinculación?"],
+    ["no encuentro el código"],
+    ["no tengo el codigo de vinculacion"],
+  ])("«%s» es una duda", (t) => {
+    expect(matchAyudaDato(t, "a_datos")).toBe("a_codigo");
+  });
+  it("en la lista de datos alcanza con tocar el tema; en un paso suelto exige forma de pregunta", () => {
+    expect(matchAyudaDato("codigo de vinculacion que seria", "a_datos")).toBe("a_codigo");
+    expect(matchAyudaDato("calle 5 codigo postal 1234 donde vivo", "a_domicilio")).toBeNull();
+  });
+  it("un dato no es una duda", () => {
+    expect(matchAyudaDato("2kWKqXo618302", "a_datos")).toBeNull();
+    expect(matchAyudaDato("Nombre y apellido: Ana", "a_datos")).toBeNull();
+  });
+});
+
+describe("no_venta", () => {
+  it.each([
+    ["Hola como va , ahi cannabis ala venta con reprocann"],
+    ["venden flores?"],
+    ["Aca venden Flores junto al reproccan"],
+    ["hay marihuana a la venta"],
+    ["cuanto sale el gramo de cannabis"],
+    ["tienen flores disponibles?"],
+  ])("«%s» -> no_venta", (t) => {
+    expect(matchTopic(t)).toBe("no_venta");
+  });
+  it.each([
+    ["hay que renovar el reprocann para cultivar plantas"],
+    ["quiero comprar sin asociarme pagando todos los meses"],
+    ["que es el cannabis medicinal"],
+    ["cuanto cuesta la consulta"],
+  ])("«%s» NO es no_venta", (t) => {
+    expect(matchTopic(t)).not.toBe("no_venta");
   });
 });

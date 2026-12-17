@@ -1482,6 +1482,13 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(sentText()).not.toContain(COPY.fin);
     });
 
+    test("«hay cannabis a la venta con reprocann» en el menú: se aclara que no hay nada a la venta y no se deriva", async () => {
+      seedConv({ bot_state: session() });
+      await runBot(TID, "c1", "Hola como va , ahi cannabis ala venta con reprocann", null, deps());
+      expect(sentText()).toContain("nada a la venta");
+      expect(botState().state).not.toBe("handoff");
+    });
+
     test("un mensaje largo con varias consultas ofrece una persona; «No» vuelve al menú y «Sí» deriva", async () => {
       seedConv({ bot_state: session() });
       const largo = "Hola buenas tardes, yo cuento con reprocann vivo lejos y quería saber si podía comprar una cantidad una sola vez para sacarme el miedo de comprar así por redes. La verdad le hablé a muchas asociaciones y nunca llegué a completar nada por ese miedo.";
@@ -2286,6 +2293,23 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["confirmar", "corregir"]);
     expect(db.tables.messages.map((m) => m.text)).toEqual([TODO]);
     expect(extraerDatos).not.toHaveBeenCalled();
+  });
+
+  test("«¿cuáles son los 13 caracteres?» en la lista: se explica el código y se repite lo pendiente, sin «No pude leer» ni reintento", async () => {
+    seedConv({ bot_state: aDatos({ answers: { flujo: "asociacion", faltan: "a_nacimiento,a_dni,a_codigo" } }) });
+    await runBot(TID, "c1", "Cual seria los 13 caracteres", null, deps());
+    expect(sentText()).toContain("código de vinculación");
+    expect(sentText()).not.toContain("No pude leer");
+    expect(sentText()).toContain("Código de vinculación REPROCANN");
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
+  });
+
+  test("DNI y teléfono sin «:» y la fecha dentro del paréntesis se leen (caso real: antes se pedían de nuevo)", async () => {
+    seedConv({ bot_state: aDatos({ answers: { flujo: "asociacion", faltan: "a_nacimiento,a_dni,a_codigo" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }];
+    await runBot(TID, "c1", "Fecha de nacimiento (03/07/1990):\nDNI 30123456\nCódigo de vinculación REPROCANN (13 caracteres):", null, deps());
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ dni: "30123456", fecha_nacimiento: "1990-07-03" });
+    expect(botState().answers.faltan).toBe("a_codigo");
   });
 
   test("los datos con una pregunta de costo al final: se guardan los datos Y se responde el costo (no se pierde la lista)", async () => {

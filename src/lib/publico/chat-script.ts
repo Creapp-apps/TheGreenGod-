@@ -114,10 +114,20 @@ export const NODES: ChatNode[] = [
     next: ["asociarme", "costo", "turno"],
   },
   {
+    id: "no_venta",
+    label: "¿Tienen cannabis a la venta?",
+    answer: [
+      "No, no tenemos nada a la venta 🌿 No somos un comercio: somos una ONG.",
+      "Con REPROCANN activo te asociás y tu cultivo pasa a ser el de la ONG (cambiás la dirección de cultivo en el REPROCANN). Cultivamos por vos, y la cuota mensual corresponde a una dispensa mínima. Sin REPROCANN, te ayudamos con el trámite.",
+    ],
+    next: ["asociarme", "cuota", "reprocann"],
+    action: { label: "Empezar mi asociación", href: "/asociarme" },
+  },
+  {
     id: "comprar",
     label: "¿Puedo comprar sin asociarme?",
     answer: [
-      "No. Para acceder tenés que estar asociado/a y dado/a de alta en la ONG: no dispensamos a quienes no lo estén, bajo ningún término.",
+      "No. No tenemos nada a la venta: somos una ONG y solo atendemos a personas asociadas y dadas de alta, bajo ningún término.",
       "Si ya tenés el REPROCANN activo, el alta es directa; si todavía no, te acompañamos con el trámite.",
     ],
     next: ["asociarme", "costo", "turno"],

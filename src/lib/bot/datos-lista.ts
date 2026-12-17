@@ -78,11 +78,44 @@ export type ListaLeida = {
 /** Saca viñetas, numeración y negritas de WhatsApp/Instagram del comienzo/alrededor de la línea. */
 const limpiarLinea = (l: string) => l.replace(/[*_~]/g, "").replace(/^\s*(?:[-•·–]|\d{1,2}\s*[.)])\s*/, "").trim();
 
+/** Instrucciones que la plantilla trae entre paréntesis: no son un dato («DD/MM/AAAA», «solo números», «13 caracteres»). */
+const INSTRUCCION = /caracteres|solo numeros|dd\s*\/\s*mm|codigo de area|aaaa/i;
+
+/** Dato escrito DENTRO del paréntesis del rótulo («Fecha de nacimiento (03/07/2007):»): la persona pisó la instrucción con su dato. */
+function valorEnParentesis(rotulo: string): string {
+  for (const m of rotulo.matchAll(/\(([^)]*)\)/g)) {
+    const t = m[1].trim();
+    if (/\d/.test(t) && !INSTRUCCION.test(normRotulo(t))) return t;
+  }
+  return "";
+}
+
+/** Alias ordenados de más largo a más corto (para que «nombre y apellido» gane a «nombre»), ya normalizados. */
+const ALIAS_LARGOS: [AsocTextStepId, string, number][] = (Object.entries(ALIAS) as [AsocTextStepId, string[]][])
+  .flatMap(([paso, nombres]) => nombres.map((n) => [paso, normRotulo(n), normRotulo(n).split(" ").length] as [AsocTextStepId, string, number]))
+  .sort((a, b) => b[1].length - a[1].length);
+
+/** Línea sin «:» que empieza con un rótulo («DNI 47797611», «Teléfono 2302 576416»): paso + valor. */
+function rotuloSinDosPuntos(linea: string): { paso: AsocTextStepId; valor: string } | null {
+  const paren = valorEnParentesis(linea);
+  const sinParen = linea.replace(/\(.*?\)/g, " ").replace(/\s+/g, " ").trim();
+  const palabras = sinParen.split(" ");
+  const norm = normRotulo(sinParen);
+  for (const [paso, alias, k] of ALIAS_LARGOS) {
+    if (norm === alias) return { paso, valor: paren };
+    if (norm.startsWith(alias + " ")) {
+      const valor = palabras.slice(k).join(" ").trim() || paren;
+      return { paso, valor };
+    }
+  }
+  return null;
+}
+
 /** Separa `Rótulo: valor` por líneas. Una línea sin rótulo continúa el diagnóstico (se escribe largo); un rótulo desconocido corta la continuación. */
-function porRotulos(text: string, steps: AsocStep[]): { valores: Map<AsocTextStepId, string>; rotulos: number } {
+function porRotulos(text: string, steps: AsocStep[]): { valores: Map<AsocTextStepId, string>; rotulos: number; sueltas: string[] } {
   const validos = new Set(steps.map((s) => s.state));
   const out = new Map<AsocTextStepId, string>();
-  let actual: AsocTextStepId | null = null;
+  const sueltas: string[] = []; // líneas sin rótulo: la lectura por forma del dato las mira después
   let rotulos = 0; // rótulos reconocidos, aunque vengan sin valor (la plantilla devuelta sin completar)
   for (const cruda of text.split(/\r?\n/)) {
     const l = limpiarLinea(cruda);
@@ -91,17 +124,43 @@ function porRotulos(text: string, steps: AsocStep[]): { valores: Map<AsocTextSte
     if (m) {
       const paso = pasoDeRotulo(m[1]);
       if (paso && validos.has(paso)) {
-        actual = paso;
         rotulos++;
-        const v = m[2].trim();
+        const v = m[2].trim() || valorEnParentesis(m[1]);
         if (v) out.set(paso, v);
         continue;
       }
-      actual = null; // rótulo ajeno («Obra social: …»): no se pega a lo anterior
+      continue; // rótulo ajeno («Obra social: …»)
+    }
+    const sd = rotuloSinDosPuntos(l);
+    if (sd && validos.has(sd.paso)) {
+      rotulos++;
+      if (sd.valor) out.set(sd.paso, sd.valor);
       continue;
     }
+    sueltas.push(l);
   }
-  return { valores: out, rotulos };
+  return { valores: out, rotulos, sueltas };
+}
+
+/**
+ * Lectura por la FORMA del dato, para lo que la persona escribió sin rótulo y que todavía falta: una fecha dd/mm/aaaa,
+ * un email, 7-8 dígitos (DNI), 10-13 dígitos (teléfono), 13 letras/números mezclados (código). Cada valor igual pasa por su validador.
+ */
+export function porForma(lineas: string[], pendientes: AsocStep[], ya: Map<AsocTextStepId, string>): Map<AsocTextStepId, string> {
+  const falta = new Set(pendientes.map((s) => s.state).filter((p) => !ya.has(p)));
+  const out = new Map<AsocTextStepId, string>();
+  for (const l of lineas) {
+    const t = l.trim();
+    const dig = t.replace(/[\s.\-+()]/g, "");
+    let paso: AsocTextStepId | null = null;
+    if (/^\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4}$/.test(t)) paso = "a_nacimiento";
+    else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) paso = "a_email";
+    else if (/^[\d\s.\-+()]+$/.test(t) && /^\d{7,8}$/.test(dig) && !/[+\-()]/.test(t)) paso = "a_dni";
+    else if (/^[\d\s.\-+()]+$/.test(t) && /^\d{10,13}$/.test(dig)) paso = "a_telefono";
+    else if (/^[A-Za-z0-9]{13}$/.test(t) && /\d/.test(t) && /[A-Za-z]/.test(t)) paso = "a_codigo";
+    if (paso && falta.has(paso) && !out.has(paso)) out.set(paso, paso === "a_telefono" || paso === "a_dni" ? dig : t);
+  }
+  return out;
 }
 
 /**
@@ -111,6 +170,11 @@ function porRotulos(text: string, steps: AsocStep[]): { valores: Map<AsocTextSte
 export function parseLista(text: string, steps: AsocStep[], pendientes: AsocStep[]): ListaLeida {
   const leido = porRotulos(text, steps);
   let valores = leido.valores;
+  // Con algún rótulo: lo que quedó suelto («47797611» solo en una línea) se lee por su forma si todavía falta.
+  if (leido.rotulos > 0 && leido.sueltas.length) {
+    const extra = porForma(leido.sueltas, pendientes, valores);
+    if (extra.size) valores = new Map([...valores, ...extra]);
+  }
   // Sin ningún rótulo (ni vacío): un dato suelto o líneas en orden. Con la plantilla devuelta sin completar no se adivina.
   if (leido.rotulos === 0) {
     const lineas = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -119,6 +183,8 @@ export function parseLista(text: string, steps: AsocStep[], pendientes: AsocStep
     // cada valor igual pasa por su validador y lo dudoso se pregunta en el resumen.
     else if (pendientes.length > 1 && (lineas.length === pendientes.length || (lineas.length >= 4 && lineas.length === pendientes.length - 1)))
       valores = new Map(lineas.map((l, i) => [pendientes[i].state, l]));
+    // Datos sueltos sin rótulo y fuera de orden («47797611» / «2302576416» / «03/07/2007»): se leen por su forma.
+    if (valores.size === 0) valores = porForma(lineas, pendientes, new Map());
   }
   const ok: ListaLeida["ok"] = {};
   const errores: ListaLeida["errores"] = {};

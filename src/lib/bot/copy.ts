@@ -114,6 +114,12 @@ export const COPY = {
       sinEntender:
         "No pude leer tus datos 😅 Copiá la lista, completá cada línea con tu dato (\"Campo: dato\") y mandala en un solo mensaje.\n\n",
     },
+    /** Duda sobre un dato que se está pidiendo: se responde y se repite lo pendiente. */
+    ayuda: {
+      a_codigo:
+        "🔑 El *código de vinculación* es un código de 13 caracteres (letras y números) que te da el REPROCANN. Lo encontrás en tu constancia o en tu perfil de REPROCANN.\n\n" +
+        "Si no lo encontrás o no lo tenés a mano, no pasa nada: seguí con el resto de los datos y escribí «persona» para que alguien del equipo te ayude con ese paso.",
+    },
     prompts: {
       a_nombre: "✍️ Por favor, indicanos tu *nombre completo* 👤",
       a_nacimiento: "🎂 ¿Cuál es tu *fecha de nacimiento*? Escribila como DD/MM/AAAA.",

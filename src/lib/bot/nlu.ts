@@ -50,8 +50,6 @@ const HUMANO_PATTERNS: RegExp[] = [
  */
 const PRODUCTO_PATTERNS: RegExp[] = [
   /\b(catalogo|dispensario|dispensa|dispensar|dispensan|geneticas?|cepas?|strain|stock)\b/,
-  /\b(comprar|compra|vender|venden|venta|precio|precios|cuanto sale|cuanto cuesta|cuanto vale)\b.*\b(flor|flores|cogollos?|aceites?|gramos?|productos?|semillas?|esquejes?|plantas?)\b/,
-  /\b(flor|flores|cogollos?|aceites?|gramos?|productos?|semillas?|esquejes?)\b.*\b(comprar|compra|vender|venden|venta|precio|precios)\b/,
 ];
 
 /**
@@ -81,7 +79,7 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   return null;
 }
 
-export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo" | "envio" | "comprar" | "confianza" | "web" | "ubicacion" | "beneficios";
+export type TopicId = "asociarme" | "reprocann" | "costo" | "tiempo" | "turno" | "cuota" | "datos" | "cultivo" | "catalogo" | "envio" | "no_venta" | "comprar" | "confianza" | "web" | "ubicacion" | "beneficios";
 
 /**
  * Temas del FAQ por palabras clave (sobre texto normalizado: sin tildes, minúsculas, sin puntuación; sin LLM).
@@ -94,6 +92,12 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
     // Comprar sin asociarse (antes que costo/cuota: «sin asociarme pagando todos los meses» es esto, no la cuota).
     "comprar",
     /\b((comprar|compro|adquirir|conseguir|consigo|acceder|me (venden|dispensan|dan)|venden|dispensan) .*(sin (asociar\w*|ser socio\w*|estar asociad\w*|membresia|pagar (la )?(cuota|membresia|todos los meses))|solo (una vez|una sola vez)|una (sola )?vez)|sin (asociar\w*|ser socio\w*|estar asociad\w*) .*(comprar|compro|conseguir|adquirir|acceder)|compra\w* (por fuera|sin ser socio))\b/,
+  ],
+  [
+    // «¿Hay cannabis a la venta?», «venden flores», «cuánto el gramo»: no hay nada a la venta; se explica cómo funciona la ONG.
+    // Va primero de todo salvo «comprar sin asociarme» (más específico). «hay que…» no es «hay <algo>».
+    "no_venta",
+    /\b(a ?la venta|en venta|venta de|se vende\w*|venden|vender|vendemos|a la vent\w*|(?:hay (?!que\b)|ahi|tienen|tenes|manejan|consigo|conseguir|comprar|compro|compra|dispensan|dan|ofrecen)(?: \w+){0,4} (?:cannabis|marihuana|flores?|cogollos?|gramos?|semillas|esquejes|faso|porro|yuyo|hierba)|cuanto (?:sale|cuesta|vale|es)(?: \w+){0,3} (?:gramos?|cannabis|marihuana|flores?|cogollos?)|(?:cannabis|marihuana|flores?|cogollos?|gramos?|faso|porro)(?: \w+){0,4} (?:venta|vender|venden|comprar|precio|precios|cuanto (?:sale|cuesta|vale)))\b/,
   ],
   [
     // Desconfianza o miedo a una estafa. Antes que costo/reprocann.
@@ -224,6 +228,24 @@ export function splitQuestion(text: string): { datos: string; topic: TopicId } |
     else rest.push(l);
   }
   return topic && rest.length >= 2 ? { datos: rest.join("\n"), topic } : null;
+}
+
+/**
+ * Duda sobre un DATO que se está pidiendo («¿Cuáles son los 13 caracteres?», «Código de vinculación, ¿qué sería?», «no encuentro el código»).
+ * Hoy solo el código de vinculación: es el dato que la gente no sabe de dónde sacar. Se responde la duda y se repite lo pendiente.
+ * Sin rótulos «Campo: valor» (eso es un dato, no una duda); el que llama ya lo descartó.
+ */
+export function matchAyudaDato(text: string, state?: string): "a_codigo" | null {
+  const n = normalize(text);
+  // En un paso de dato suelto (p. ej. el domicilio) «código postal» no es una duda: exige forma de pregunta. En la lista de datos alcanza con tocar el tema.
+  if (state !== "a_datos" && !(/[?¿]/.test(text) || QUESTION_START.test(n) || /^no /.test(n))) return null;
+  if (!/\b(codigo|vinculacion|13 caracteres|trece caracteres)\b/.test(n)) return null;
+  const duda =
+    /\b(cual|cuales|que|donde|como|de donde|cuando)\b.*\b(codigo|vinculacion|13 caracteres|trece caracteres)\b/.test(n) ||
+    /\b(codigo|vinculacion|13 caracteres|trece caracteres)\b.*\b(que (seria|es|son|significa)|donde|cual|cuales|como|de donde)\b/.test(n) ||
+    /\bno (lo |la )?(tengo|encuentro|se|veo|me aparece|aparece|figura|puedo encontrar|sale|logro encontrar)\b.*\b(codigo|vinculacion)\b/.test(n) ||
+    /\b(codigo|vinculacion)\b.*\bno (lo |la )?(tengo|encuentro|se|veo|aparece|figura|sale)\b/.test(n);
+  return duda ? "a_codigo" : null;
 }
 
 /** Saludos y tanteos («hola», «ahora sí?») cuando ya se mostró el menú: no son una opción inválida. */

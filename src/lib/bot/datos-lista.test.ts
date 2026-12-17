@@ -61,8 +61,10 @@ describe("parseLista", () => {
     expect(r.ok.a_provincia).toEqual({ provincia: "Buenos Aires" });
   });
 
-  it("con menos líneas que eso no se adivina nada", () => {
-    expect(read(["Ana Pérez", "30123456", "ana@mail.com"].join("\n")).reconocidos).toBe(0);
+  it("con menos líneas que eso no se adivina por orden: solo se leen los datos de forma inequívoca (DNI, email); el nombre no", () => {
+    const r = read(["Ana Pérez", "30123456", "ana@mail.com"].join("\n"));
+    expect(r.reconocidos).toBe(2);
+    expect(r.ok.a_nombre).toBeUndefined();
   });
 
   it("sin rótulos: tantas líneas como pendientes se leen en orden", () => {
@@ -80,5 +82,46 @@ describe("tieneRotulos / aTextoConRotulos", () => {
     expect(tieneRotulos("DNI: 23902712", steps)).toBe(true);
     const t = aTextoConRotulos({ a_dni: "23.902.712", a_email: "ana@mail.com", a_provincia: "  " });
     expect(read(t).ok).toEqual({ a_dni: { dni: "23902712" }, a_email: { email: "ana@mail.com" } });
+  });
+});
+
+describe("parseLista: caso real (IG) con rótulos sin «:» y dato dentro del paréntesis", () => {
+  const NICO = `Nombre y apellido: Nicolas Ismael Lopez
+Fecha de nacimiento (03/07/2007):
+DNI 47797611
+Email: 47797611nico.lopez@gmail.com
+Teléfono 2302576416
+Código de vinculación REPROCANN (13 caracteres):
+Domicilio: Barrio san Carlos pasaje Mercedes de san martin
+Localidad: Realico
+Provincia:La pampa`;
+  it("lee nacimiento (en el paréntesis), DNI y teléfono sin «:»; el código vacío queda pendiente", () => {
+    const r = parseLista(NICO, ig, ig);
+    expect(r.ok.a_nacimiento?.fecha_nacimiento).toBe("2007-07-03");
+    expect(r.ok.a_dni).toEqual({ dni: "47797611" });
+    expect(r.ok.a_telefono).toBeDefined();
+    expect(r.ok.a_provincia).toBeDefined();
+    expect(r.ok.a_codigo).toBeUndefined();
+    expect(r.errores.a_codigo).toBeUndefined();
+  });
+  it("«Teléfono 2302 576416» con espacio también se lee", () => {
+    expect(parseLista("Teléfono 2302 576416", ig, ig).ok.a_telefono).toBeDefined();
+  });
+  it("la instrucción de la plantilla entre paréntesis no se toma como dato", () => {
+    const r = parseLista("Fecha de nacimiento (DD/MM/AAAA):\nCódigo de vinculación REPROCANN (13 caracteres):", ig, ig);
+    expect(r.reconocidos).toBe(0);
+  });
+  it("datos sueltos sin rótulo y fuera de orden se leen por su forma", () => {
+    const r = parseLista("47797611\n2302576416\n03/07/2007", ig, ig);
+    expect(r.ok.a_dni).toEqual({ dni: "47797611" });
+    expect(r.ok.a_nacimiento?.fecha_nacimiento).toBe("2007-07-03");
+    expect(r.ok.a_telefono).toBeDefined();
+  });
+  it("con rótulos y un DNI suelto en otra línea, el suelto se lee si falta", () => {
+    const r = parseLista("Nombre: Ana Pérez\n47797611", ig, ig);
+    expect(r.ok.a_dni).toEqual({ dni: "47797611" });
+  });
+  it("«nombre completo» no se confunde con «nombre»: gana el rótulo más largo", () => {
+    expect(parseLista("Nombre y apellido Ana Pérez", ig, ig).ok.a_nombre).toBeDefined();
   });
 });
