@@ -12,6 +12,7 @@ import { BrandHead } from "./brand-head";
 import { DispenseChat } from "./dispense-chat";
 import { Typewriter } from "./typewriter";
 import { PortalBackdrop } from "./portal-backdrop";
+import { DATOS_TABS, seccionesDe, type DatosTabId } from "@/lib/paciente/datos-tabs";
 import { MembershipOnboarding } from "./membership-onboarding";
 
 type View = "inicio" | "dispensa" | "datos" | "pedidos" | "ajustes";
@@ -94,6 +95,7 @@ function Datos({ onBack }: { onBack: () => void }) {
   const reduced = useReducedMotion() ?? false;
   const [data, setData] = useState<MyData | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tab, setTab] = useState<DatosTabId>("personales");
   useEffect(() => {
     let alive = true;
     misDatos().then((d) => alive && setData(d)).catch(() => alive && setFailed(true));
@@ -109,21 +111,46 @@ function Datos({ onBack }: { onBack: () => void }) {
       {!data && !failed && <Skeleton />}
       {data && (
         <>
-          {data.sections.map((sec, i) => (
-            <motion.section key={sec.title} {...rise(i)} className={`rounded-3xl ${glass}`}>
-              <h2 className="px-5 pt-5 text-xs font-medium tracking-[0.2em] text-pub-lime uppercase">{sec.title}</h2>
-              <dl className="divide-y divide-pub-on-night/10 px-5 pb-2">
-                {sec.rows.map(([k, v]) => (
-                  <div key={k} className="flex items-baseline justify-between gap-6 py-3.5">
-                    <dt className="shrink-0 text-sm text-pub-on-night-dim">{k}</dt>
-                    <dd className="text-right font-semibold break-words">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            </motion.section>
-          ))}
+          <div role="tablist" aria-label="Secciones de Mis datos" className="grid grid-cols-2 gap-1.5 rounded-2xl border border-pub-on-night/12 bg-pub-night-2/60 p-1.5 sm:grid-cols-4">
+            {DATOS_TABS.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  id={`datos-tab-${t.id}`}
+                  aria-selected={active}
+                  aria-controls={`datos-panel-${t.id}`}
+                  onClick={() => setTab(t.id)}
+                  className={`relative min-h-11 rounded-xl px-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pub-lime ${active ? "text-pub-night" : "text-pub-on-night-dim hover:text-pub-on-night"}`}
+                >
+                  {active && <motion.span layoutId="datos-tab-pill" aria-hidden="true" className="absolute inset-0 rounded-xl bg-pub-lime" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+                  <span className="relative">{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-          <motion.section {...rise(data.sections.length)} className="space-y-3">
+          <div role="tabpanel" id={`datos-panel-${tab}`} aria-labelledby={`datos-tab-${tab}`} key={tab} className="space-y-6">
+            {tab !== "documentacion" && seccionesDe(tab, data.sections).length === 0 && (
+              <p className={`rounded-3xl p-6 text-center text-pub-on-night-dim ${glass}`}>Todavía no hay datos cargados en esta sección.</p>
+            )}
+            {tab !== "documentacion" && seccionesDe(tab, data.sections).map((sec, i) => (
+              <motion.section key={sec.title} {...rise(i)} className={`rounded-3xl ${glass}`}>
+                <h2 className="px-5 pt-5 text-xs font-medium tracking-[0.2em] text-pub-lime uppercase">{sec.title}</h2>
+                <dl className="divide-y divide-pub-on-night/10 px-5 pb-2">
+                  {sec.rows.map(([k, v]) => (
+                    <div key={k} className="flex items-baseline justify-between gap-6 py-3.5">
+                      <dt className="shrink-0 text-sm text-pub-on-night-dim">{k}</dt>
+                      <dd className="text-right font-semibold break-words">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </motion.section>
+            ))}
+            {tab === "documentacion" && (
+          <motion.section {...rise(0)} className="space-y-3">
             <h2 className="text-xs font-medium tracking-[0.2em] text-pub-lime uppercase">Mi documentación</h2>
             <ul className="space-y-3">
               {data.docs.map((d) => (
@@ -139,6 +166,8 @@ function Datos({ onBack }: { onBack: () => void }) {
               ))}
             </ul>
           </motion.section>
+            )}
+          </div>
           <p className="text-sm text-pub-on-night-dim">Si algo no está bien, avisale al equipo: los datos los actualiza la asociación.</p>
         </>
       )}
