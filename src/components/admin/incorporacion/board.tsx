@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { CenterModal } from "@/components/admin/ui/center-modal";
 import { AlertTriangle, CheckCircle2, HeartPulse, Loader2, UserMinus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -189,6 +190,10 @@ export function Board({
   const [seen, setSeen] = useState(initialCards);
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState<string | null>(null);
+  const [warnCardId, setWarnCardId] = useState<string | null>(null);
+  // El texto se conserva mientras el aviso se cierra, para que no quede vacío durante la salida.
+  const [shownMessage, setShownMessage] = useState("");
+  if (message && message !== shownMessage) setShownMessage(message);
   const [armarFor, setArmarFor] = useState<BoardCard | null>(null);
   const [canonFor, setCanonFor] = useState<{ card: BoardCard; tipo: "socio" | "paciente" } | null>(null);
   const [fly, setFly] = useState<{ name: string; tipo: "socio" | "paciente" } | null>(null);
@@ -272,7 +277,8 @@ export function Board({
     if (CLOSED_STEPS.includes(card.step)) return setMessage(moveErrorMessage("paso_cerrado"));
     if (tipo !== "baja" && !card.member_id) {
       setZoneDrop(false);
-      return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo».`);
+      setWarnCardId(card.id);
+      return setMessage(`Primero armá el legajo de ${card.name}: abrí su ficha y tocá «Armar legajo». Sin legajo no se lo puede dar de alta.`);
     }
     const first = card.name.split(" ")[0];
     const working = tipo === "baja" ? `Pasando a ${first} a «De baja»…` : `Dando de alta a ${first} como ${tipo}…`;
@@ -333,11 +339,39 @@ export function Board({
         </label>
       </div>
 
-      {message && (
-        <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          {message}
-        </p>
-      )}
+      {/* Aviso bloqueante: el motivo por el que no se pudo mover la tarjeta tiene que verse y leerse, no pasar desapercibido. */}
+      <CenterModal open={!!message} label="Atención" maxWidth="max-w-sm" onClose={() => { setMessage(null); setWarnCardId(null); }}>
+        <div className="space-y-4 text-center">
+          <motion.span
+            className="mx-auto flex size-14 items-center justify-center rounded-full bg-amber-100 text-amber-700 ring-8 ring-amber-50"
+            initial={{ scale: 0.6, rotate: -12 }}
+            animate={{ scale: [0.6, 1.15, 1], rotate: [-12, 8, 0] }}
+            transition={{ duration: 0.55, delay: 0.15 }}
+          >
+            <AlertTriangle className="size-7" aria-hidden />
+          </motion.span>
+          <h2 className="text-lg font-semibold text-neutral-900">Todavía no se puede</h2>
+          <p className="text-sm text-neutral-700">{shownMessage}</p>
+          <div className="flex justify-center gap-2 pt-1">
+            {warnCardId && (
+              <button
+                type="button"
+                onClick={() => { setOpenId(warnCardId); setMessage(null); setWarnCardId(null); }}
+                className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+              >
+                Abrir ficha
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { setMessage(null); setWarnCardId(null); }}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      </CenterModal>
 
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
         <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0">
