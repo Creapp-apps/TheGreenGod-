@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { StrainForm } from "@/components/admin/catalogo/strain-form";
-import { getStrain, planNames } from "../actions";
+import { getStrain, planesDeGenetica } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export default async function EditarGeneticaPage({ params }: { params: Promise<{
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-semibold">Editar genética</h1>
-      <StrainForm strain={strain} planNames={await planNames()} />
+      <StrainForm strain={strain} incluidaEn={await planesDeGenetica(strain.id)} />
     </div>
   );
 }

@@ -28,6 +28,11 @@ describe("strainSchema", () => {
       expect(r.data.published).toBe(false);
     }
   });
+  it("ya no maneja desde_plan: el acceso por plan se define en cada plan", () => {
+    const r = strainSchema.safeParse({ ...base, desde_plan: "3" });
+    expect(r.success).toBe(true);
+    if (r.success) expect("desde_plan" in r.data).toBe(false);
+  });
   it("rechaza porcentajes fuera de rango y tipo inválido", () => {
     expect(strainSchema.safeParse({ ...base, thc_pct: 120 }).success).toBe(false);
     expect(strainSchema.safeParse({ ...base, type: "otra" }).success).toBe(false);

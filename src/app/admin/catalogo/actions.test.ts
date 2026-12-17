@@ -47,7 +47,7 @@ vi.mock("@/lib/tenant/storage", () => ({
   },
 }));
 
-import { deleteStrain, getStrain, listStrains, removeStrainImage, saveStrain, setStrainPublished, uploadStrainImage } from "./actions";
+import { deleteStrain, getStrain, planesDeGenetica, listStrains, removeStrainImage, saveStrain, setStrainPublished, uploadStrainImage } from "./actions";
 
 let requests: RecordedRequest[];
 beforeEach(() => {
@@ -147,5 +147,20 @@ describe("catálogo: storage", () => {
     expect(await uploadStrainImage(S1, form(webp(0)))).toEqual({ ok: false, error: "imagen_invalida" });
     expect(await uploadStrainImage(S1, form(webp(1_500_001)))).toEqual({ ok: false, error: "imagen_muy_grande" });
     expect(h.storageIds).toEqual([]);
+  });
+});
+
+describe("planesDeGenetica", () => {
+  test("devuelve los nombres de los planes que incluyen la genética, y [] sin plan", async () => {
+    const plans = [
+      { slug: "a", nombre: "Oro", gramos: 10, cuota: 5000, tono: "oro", beneficios: [], geneticas: [S1] },
+      { slug: "b", nombre: "Plata", gramos: 10, cuota: 5000, tono: "plata", beneficios: [], geneticas: ["otra"] },
+    ];
+    const f = fakeRestTenantDb(A, (table) => (table === "business_settings" ? [{ value: plans }] : table === "strains" ? [{ id: S1, desde_plan: null }] : []));
+    h.db = f.db;
+    expect(await planesDeGenetica(S1)).toEqual(["Oro"]);
+    expect(await planesDeGenetica("zzz")).toEqual([]);
+    expect(await planesDeGenetica(null)).toEqual([]);
+    expect(h.perms).toContain("catalogo");
   });
 });

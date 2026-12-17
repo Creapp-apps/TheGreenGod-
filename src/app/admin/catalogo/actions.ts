@@ -6,7 +6,8 @@ import { MAX_STRAIN_PHOTOS, photoSlot, slugify, strainSchema, type Strain, type 
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { QuotaError } from "@/lib/usage/quotas";
-import { parsePlans, PLANS_SETTINGS_KEY } from "@/lib/paciente/plans";
+import { planIncluye } from "@/lib/paciente/plans";
+import { loadPlans } from "@/lib/paciente/plans-store";
 
 const BUCKET = "strain-images";
 // Ruta relativa a la carpeta de la ONG (getTenantStorage le antepone `<ONG>/`).
@@ -37,11 +38,12 @@ function refresh() {
   revalidatePath("/catalogo");
 }
 
-/** Nombres de los planes (de menor a mayor) para elegir «desde qué plan» se puede pedir una genética. */
-export async function planNames(): Promise<string[]> {
+/** Nombres de los planes que incluyen esta genética (en el orden de los planes). Sin id (genética nueva) o sin planes: []. */
+export async function planesDeGenetica(strainId: string | null): Promise<string[]> {
   const { tenantId } = await requirePermission("catalogo");
-  const { data } = await getTenantDb(tenantId).from("business_settings").select("value").eq("key", PLANS_SETTINGS_KEY).maybeSingle();
-  return parsePlans((data as { value?: unknown } | null)?.value).map((p) => p.nombre);
+  if (!strainId) return [];
+  const plans = await loadPlans(getTenantDb(tenantId));
+  return plans.filter((p) => planIncluye(p, strainId)).map((p) => p.nombre);
 }
 
 export async function listStrains(): Promise<Strain[]> {

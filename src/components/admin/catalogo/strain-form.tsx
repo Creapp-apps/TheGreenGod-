@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { removeStrainImage, saveStrain, uploadStrainImage } from "@/app/admin/catalogo/actions";
@@ -41,7 +42,7 @@ const ERR: Record<string, string> = {
   datos_invalidos: "Revisá los campos marcados.",
 };
 
-export function StrainForm({ strain, planNames = [] }: { strain?: Strain; planNames?: string[] }) {
+export function StrainForm({ strain, incluidaEn = [] }: { strain?: Strain; incluidaEn?: string[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [v, setV] = useState({
@@ -61,7 +62,6 @@ export function StrainForm({ strain, planNames = [] }: { strain?: Strain; planNa
     unavailable: strain?.unavailable ?? false,
     sort_order: String(strain?.sort_order ?? 0),
     price_per_gram: strain?.price_per_gram?.toString().replace(".", ",") ?? "",
-    desde_plan: strain?.desde_plan?.toString() ?? "",
   });
   const [photos, setPhotos] = useState<PhotoChanges>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -203,12 +203,11 @@ export function StrainForm({ strain, planNames = [] }: { strain?: Strain; planNa
           checked={v.unavailable}
           onChange={(e) => set("unavailable", e.target.checked)}
         />
-        <Field label="Disponible desde el plan" hint="Los planes más bajos la ven bloqueada. Vacío = disponible en todos los planes." error={errors.desde_plan}>
-          <select className={`${input} max-w-60`} value={v.desde_plan} onChange={(e) => set("desde_plan", e.target.value)}>
-            <option value="">Todos los planes</option>
-            {planNames.map((n, i) => <option key={n + i} value={String(i + 1)}>{n}</option>)}
-          </select>
-        </Field>
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">Planes que la incluyen</p>
+          <p className="text-neutral-700">{strain ? (incluidaEn.length > 0 ? incluidaEn.join(", ") : "Ningún plan todavía.") : "Se elige desde cada plan, una vez guardada la genética."}</p>
+          <p className="text-xs text-neutral-500">Se tilda en <Link href="/admin/ajustes/planes" className="underline">Ajustes → Planes</Link>. Una genética nueva no entra en ningún plan hasta que se la agrega.</p>
+        </div>
         <Field label="Precio por gramo (interno)" hint="Solo para el equipo: el paciente ya no lo ve (pide por plan)." error={errors.price_per_gram}>
           <input className={`${input} max-w-40`} inputMode="decimal" placeholder="10000" value={v.price_per_gram} onChange={(e) => set("price_per_gram", e.target.value)} />
         </Field>
