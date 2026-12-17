@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, Circle, Download, FileText, Loader2, Pencil, Trash2, X } from "lucide-react";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
-import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { WhatsappPlantillasButton } from "@/components/admin/whatsapp-plantillas";
 import { cn } from "@/lib/utils";
 import {
   addLeadNote,
@@ -172,7 +172,7 @@ export function LeadDrawer({
     } else if (detail.status === "fuera") {
       next = { title: "Solicitud fuera del circuito", hint: "Cambiá el estado en «Notas» si la persona retoma el trámite." };
     } else if (!signed) {
-      next = { title: "Falta la declaración jurada", hint: "Escribile a la persona para que complete y firme su solicitud.", action: <WhatsappButton phone={detail.contact?.phone} label="Escribirle por WhatsApp" /> };
+      next = { title: "Falta la declaración jurada", hint: "Escribile a la persona para que complete y firme su solicitud.", action: <WhatsappPlantillasButton phone={detail.contact?.phone} nombre={name} label="Escribirle por WhatsApp" /> };
     } else if (check && check.status !== "coincide") {
       next = { title: "Revisá el consentimiento a mano", hint: consentCheckLabel(check), action: <button type="button" onClick={() => setTab("docs")} className={primary}>Ver documentos</button> };
     } else if (cta.kind === "convert") {
@@ -491,7 +491,7 @@ export function LeadDrawer({
 
                 {/* Pie fijo: contacto y salida, siempre a mano. */}
                 <footer className="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-neutral-100 bg-white/95 px-6 py-3 backdrop-blur">
-                  <WhatsappButton phone={detail.contact?.phone} label="Escribirle por WhatsApp" />
+                  <WhatsappPlantillasButton phone={detail.contact?.phone} nombre={name} label="Escribirle por WhatsApp" />
                   <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50">
                     <Pencil className="size-3.5" aria-hidden="true" /> Editar
                   </button>

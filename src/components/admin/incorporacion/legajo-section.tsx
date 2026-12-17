@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, Circle, Download, FileText } from "lucide-react";
-import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { WhatsappPlantillasButton } from "@/components/admin/whatsapp-plantillas";
 import { confirmarLegajo, marcarLegajoEnviado } from "@/app/admin/incorporacion/legajo-actions";
 import type { BoardCard } from "@/app/admin/incorporacion/actions";
 import { cn } from "@/lib/utils";
@@ -82,7 +82,7 @@ export function LegajoSection({
         <a href={`/admin/legajo-socio/${card.member_id}?descargar=1`} className={btn}>
           <Download className="size-4" aria-hidden /> Descargar PDF
         </a>
-        <WhatsappButton phone={card.phone} text={mensaje} label="Escribirle por WhatsApp" />
+        <WhatsappPlantillasButton phone={card.phone} nombre={card.name} sugerido={{ titulo: "Mensaje sugerido: revisar el legajo", texto: mensaje }} label="Escribirle por WhatsApp" />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3">

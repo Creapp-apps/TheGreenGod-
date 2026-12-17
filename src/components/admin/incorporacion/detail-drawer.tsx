@@ -8,6 +8,7 @@ import { playFlush, unlockAudio } from "@/lib/ui/flush-sound";
 import { Check, ChevronDown, Circle, ClipboardList, Copy, FileSignature, Loader2, MessageCircle, MessageSquare, Trash2, X } from "lucide-react";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { WhatsappPlantillasButton } from "@/components/admin/whatsapp-plantillas";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { VerifyDialog, type VerifyItem } from "@/components/admin/turnos/verify-request-card";
 import { assignCard, generateDeclaracionJurada, getCardTurno, getCardTwin, mergeCardIntoTwin, moveCard, updateNotes, type BoardCard, type CardTwin, type DjLinkResult } from "@/app/admin/incorporacion/actions";
@@ -509,7 +510,7 @@ export function DetailDrawer({
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <WhatsappButton phone={card.phone} text={mensaje} label="Escribirle por WhatsApp" />
+              <WhatsappPlantillasButton phone={card.phone} nombre={card.name} sugerido={{ titulo: "Mensaje sugerido de incorporación", texto: mensaje }} label="Escribirle por WhatsApp" />
               {card.conversation_id && (
                 <Link href={`/admin/leads?chat=${card.conversation_id}`} className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 px-3 py-1.5 text-sm hover:bg-neutral-50">
                   <MessageSquare className="size-4" aria-hidden /> Ver chat
