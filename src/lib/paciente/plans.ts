@@ -7,51 +7,126 @@ export const TONES = ["bronce", "plata", "oro", "grafito"] as const;
 export type PlanTone = (typeof TONES)[number];
 
 export type Plan = {
+  /** Id estable: se genera al crear el plan y no cambia al renombrarlo. */
   slug: string;
   nombre: string;
   gramos: number;
   /** Cuota mensual en pesos. Sin cuota (null) el plan no se ofrece. */
   cuota: number | null;
   tono: PlanTone;
-  rank: number;
   beneficios: string[];
+  /** Ids de las genéticas que incluye el plan. Una genética nueva no entra en ningún plan hasta que se la agrega. */
+  geneticas: string[];
 };
 
+export const MAX_PLANS = 12;
+
 export const DEFAULT_PLANS: Plan[] = [
-  { slug: "bronce", nombre: "Bronce", gramos: 10, cuota: null, tono: "bronce", rank: 1, beneficios: ["Genéticas base de la asociación", "Cobertura mensual de 10 g"] },
-  { slug: "plata", nombre: "Plata", gramos: 20, cuota: null, tono: "plata", rank: 2, beneficios: ["Más variedad de genéticas", "Envío bonificado", "Acceso bonificado a eventos"] },
-  { slug: "oro", nombre: "Oro", gramos: 30, cuota: null, tono: "oro", rank: 3, beneficios: ["Acceso casi completo al catálogo", "Prioridad en la preparación", "Envío incluido", "Turno de consulta prioritario", "Acceso bonificado a eventos"] },
-  { slug: "thegreengod", nombre: "TheGreenGod", gramos: 40, cuota: null, tono: "grafito", rank: 4, beneficios: ["Todas las genéticas, incluidas las ediciones limitadas", "Máxima prioridad de preparación y entrega", "Envío incluido y prioritario", "Turno de consulta prioritario", "Acceso bonificado a todos nuestros eventos"] },
+  { slug: "bronce", nombre: "Bronce", gramos: 10, cuota: null, tono: "bronce", geneticas: [], beneficios: ["Genéticas base de la asociación", "Cobertura mensual de 10 g"] },
+  { slug: "plata", nombre: "Plata", gramos: 20, cuota: null, tono: "plata", geneticas: [], beneficios: ["Más variedad de genéticas", "Envío bonificado", "Acceso bonificado a eventos"] },
+  { slug: "oro", nombre: "Oro", gramos: 30, cuota: null, tono: "oro", geneticas: [], beneficios: ["Acceso casi completo al catálogo", "Prioridad en la preparación", "Envío incluido", "Turno de consulta prioritario", "Acceso bonificado a eventos"] },
+  { slug: "thegreengod", nombre: "TheGreenGod", gramos: 40, cuota: null, tono: "grafito", geneticas: [], beneficios: ["Todas las genéticas, incluidas las ediciones limitadas", "Máxima prioridad de preparación y entrega", "Envío incluido y prioritario", "Turno de consulta prioritario", "Acceso bonificado a todos nuestros eventos"] },
 ];
 
-const saved = z.object({
-  slug: z.string().min(1).max(40),
-  nombre: z.string().trim().min(1).max(40).optional(),
-  gramos: z.number().positive().max(40).optional(),
-  cuota: z.number().positive().max(100_000_000).nullable().optional(),
-  tono: z.enum(TONES).optional(),
-  beneficios: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
-});
+/** Nivel que tenía cada plan fijo antes de que los planes fueran configurables: solo sirve para leer lo guardado entonces. */
+const LEGACY_LEVEL: Record<string, number> = { bronce: 1, plata: 2, oro: 3, thegreengod: 4 };
 
-/** Mezcla lo guardado con los planes por defecto (por slug). Lo inválido se ignora campo por campo. */
-export function parsePlans(value: unknown): Plan[] {
-  const list = Array.isArray(value) ? value : [];
-  return DEFAULT_PLANS.map((d) => {
-    const raw = list.find((x) => x && typeof x === "object" && (x as { slug?: unknown }).slug === d.slug);
-    const base = saved.safeParse(raw);
-    const s = base.success ? base.data : null;
-    // un campo inválido no tira el resto: se valida cada uno por su lado
-    const r = (raw ?? {}) as Record<string, unknown>;
-    const pick = <K extends keyof typeof saved.shape>(k: K) => (saved.shape[k].safeParse(r[k]).success ? (r[k] as never) : undefined);
-    return {
-      ...d,
-      nombre: s?.nombre ?? pick("nombre") ?? d.nombre,
-      gramos: s?.gramos ?? pick("gramos") ?? d.gramos,
-      cuota: s?.cuota ?? pick("cuota") ?? d.cuota,
-      tono: s?.tono ?? pick("tono") ?? d.tono,
-      beneficios: s?.beneficios ?? pick("beneficios") ?? d.beneficios,
-    };
-  });
+export type StrainRef = { id: string; desde_plan: number | null };
+
+const nombreSchema = z.string().trim().min(1).max(40);
+const gramosSchema = z.number().positive().max(40).refine((g) => Math.round(g * 2) === g * 2);
+const cuotaSchema = z.number().positive().max(100_000_000).nullable();
+const beneficiosSchema = z.array(z.string().trim().min(1).max(120)).max(12);
+const tonoSchema = z.enum(TONES);
+
+/**
+ * Planes a partir de lo guardado. Sin nada guardado (nunca se configuró): los cuatro por defecto. Con una lista guardada, esa lista
+ * define los planes (también si está vacía). Lo inválido de cada campo cae al default del mismo `slug`, si lo hay.
+ * Un plan guardado sin `geneticas` (anterior a que fueran configurables) recibe las que le correspondían por la regla vieja.
+ */
+export function parsePlans(value: unknown, strains: readonly StrainRef[] = []): Plan[] {
+  const legacy = (slug: string): string[] => {
+    const level = LEGACY_LEVEL[slug];
+    return level === undefined ? [] : strains.filter((s) => s.desde_plan == null || s.desde_plan <= level).map((s) => s.id);
+  };
+  if (!Array.isArray(value)) return DEFAULT_PLANS.map((d) => ({ ...d, beneficios: [...d.beneficios], geneticas: legacy(d.slug) }));
+  const out: Plan[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.slug !== "string" || !r.slug || r.slug.length > 40) continue;
+    const d = DEFAULT_PLANS.find((x) => x.slug === r.slug);
+    const nombre = nombreSchema.safeParse(r.nombre);
+    const gramos = gramosSchema.safeParse(r.gramos);
+    const cuota = cuotaSchema.safeParse(r.cuota);
+    const tono = tonoSchema.safeParse(r.tono);
+    const beneficios = beneficiosSchema.safeParse(r.beneficios);
+    const n = nombre.success ? nombre.data : d?.nombre;
+    if (!n) continue;
+    out.push({
+      slug: r.slug,
+      nombre: n,
+      gramos: gramos.success ? gramos.data : (d?.gramos ?? 10),
+      cuota: cuota.success ? cuota.data : (d?.cuota ?? null),
+      tono: tono.success ? tono.data : (d?.tono ?? "grafito"),
+      beneficios: beneficios.success ? beneficios.data : [...(d?.beneficios ?? [])],
+      geneticas: Array.isArray(r.geneticas) ? r.geneticas.filter((x): x is string => typeof x === "string") : legacy(r.slug),
+    });
+  }
+  return out;
+}
+
+/** ¿El plan incluye esta genética? Única fuente de verdad del acceso. */
+export const planIncluye = (plan: Pick<Plan, "geneticas">, strainId: string): boolean => plan.geneticas.includes(strainId);
+
+/** Plan nuevo para «+ Crear»: sin cuota ni genéticas, así que no se ofrece hasta completarlo. */
+export function nuevoPlan(existing: readonly Plan[]): Plan {
+  const taken = new Set(existing.map((p) => p.slug));
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let slug = "";
+  do {
+    slug = "plan-" + Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+  } while (taken.has(slug));
+  return { slug, nombre: "Plan nuevo", gramos: 10, cuota: null, tono: "grafito", beneficios: [], geneticas: [] };
+}
+
+/**
+ * Valida la lista que manda el editor (cliente = no confiable) y devuelve los planes listos para guardar.
+ * `strainIds`: ids de genéticas que existen; los demás se descartan sin error.
+ */
+export function validarPlanes(input: unknown, strainIds: ReadonlySet<string>): { ok: true; plans: Plan[] } | { ok: false; fieldErrors: Record<string, string> } {
+  const fieldErrors: Record<string, string> = {};
+  if (!Array.isArray(input)) return { ok: false, fieldErrors: { planes: "No se pudo leer la lista de planes." } };
+  if (input.length > MAX_PLANS) return { ok: false, fieldErrors: { planes: `Hasta ${MAX_PLANS} planes.` } };
+  const plans: Plan[] = [];
+  const slugs = new Set<string>();
+  const names = new Map<string, string>();
+  for (const raw of input) {
+    const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const slug = typeof r.slug === "string" ? r.slug : "";
+    if (!slug || slug.length > 40 || slugs.has(slug)) return { ok: false, fieldErrors: { planes: "Hay un plan repetido o sin identificador." } };
+    slugs.add(slug);
+    const nombre = nombreSchema.safeParse(r.nombre);
+    if (!nombre.success) fieldErrors[`${slug}.nombre`] = "Poné un nombre (hasta 40 caracteres).";
+    else {
+      const k = nombre.data.toLowerCase();
+      if (names.has(k)) fieldErrors[`${slug}.nombre`] = "Ya hay otro plan con ese nombre.";
+      names.set(k, slug);
+    }
+    const gramos = gramosSchema.safeParse(r.gramos);
+    if (!gramos.success) fieldErrors[`${slug}.gramos`] = "Los gramos van de 0,5 a 40, de a medio gramo.";
+    const cuota = cuotaSchema.safeParse(r.cuota === undefined ? null : r.cuota);
+    if (!cuota.success) fieldErrors[`${slug}.cuota`] = "Ingresá un monto mayor a cero, o dejalo vacío para no ofrecer el plan.";
+    const beneficios = beneficiosSchema.safeParse(r.beneficios ?? []);
+    if (!beneficios.success) fieldErrors[`${slug}.beneficios`] = "Hasta 12 beneficios de hasta 120 caracteres.";
+    const tono = tonoSchema.safeParse(r.tono);
+    const geneticas = [...new Set((Array.isArray(r.geneticas) ? r.geneticas : []).filter((x): x is string => typeof x === "string" && strainIds.has(x)))];
+    if (cuota.success && cuota.data != null && geneticas.length === 0) fieldErrors[`${slug}.geneticas`] = "Elegí al menos una genética para ofrecer el plan.";
+    if (nombre.success && gramos.success && cuota.success && beneficios.success) {
+      plans.push({ slug, nombre: nombre.data, gramos: gramos.data, cuota: cuota.data, tono: tono.success ? tono.data : "grafito", beneficios: beneficios.data, geneticas });
+    }
+  }
+  return Object.keys(fieldErrors).length > 0 ? { ok: false, fieldErrors } : { ok: true, plans };
 }
 
 /** Planes que se muestran al paciente: solo los que tienen cuota. */

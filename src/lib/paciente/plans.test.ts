@@ -1,22 +1,97 @@
 import { describe, expect, it } from "vitest";
-import { applyDiscount, consecutiveMonths, DEFAULT_PLANS, offeredPlans, parsePermanencia, parsePlans, permanenceDiscount } from "./plans";
+import { applyDiscount, consecutiveMonths, DEFAULT_PLANS, nuevoPlan, offeredPlans, parsePermanencia, parsePlans, permanenceDiscount, planIncluye, validarPlanes } from "./plans";
 
 describe("parsePlans", () => {
-  it("sin datos devuelve los cuatro planes por defecto, sin cuota", () => {
+  it("sin datos guardados devuelve los cuatro planes por defecto, sin cuota ni genéticas", () => {
     const p = parsePlans(null);
-    expect(p.map((x) => [x.slug, x.gramos, x.cuota])).toEqual([["bronce", 10, null], ["plata", 20, null], ["oro", 30, null], ["thegreengod", 40, null]]);
-    expect(p.map((x) => x.rank)).toEqual([1, 2, 3, 4]);
+    expect(p.map((x) => [x.slug, x.gramos, x.cuota, x.geneticas])).toEqual([["bronce", 10, null, []], ["plata", 20, null, []], ["oro", 30, null, []], ["thegreengod", 40, null, []]]);
   });
-  it("conserva lo guardado y completa el resto con los defaults", () => {
-    const p = parsePlans([{ slug: "plata", cuota: 90000 }]);
-    const plata = p.find((x) => x.slug === "plata")!;
-    expect(plata.gramos).toBe(20);
-    expect(plata.cuota).toBe(90000);
-    expect(p).toHaveLength(4);
+  it("una lista guardada vacía NO resucita los planes por defecto", () => {
+    expect(parsePlans([])).toEqual([]);
   });
-  it("lo inválido cae a los defaults", () => {
+  it("la lista guardada define los planes: solo los que están", () => {
+    const p = parsePlans([{ slug: "plata", cuota: 90000, geneticas: ["g1"] }]);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ slug: "plata", gramos: 20, cuota: 90000, geneticas: ["g1"] });
+  });
+  it("lo inválido cae a los defaults del mismo slug", () => {
     expect(parsePlans("x")).toEqual(DEFAULT_PLANS);
-    expect(parsePlans([{ slug: "oro", gramos: -5, cuota: -1 }]).find((x) => x.slug === "oro")).toMatchObject({ gramos: 30, cuota: null });
+    expect(parsePlans([{ slug: "oro", gramos: -5, cuota: -1, geneticas: [] }])[0]).toMatchObject({ gramos: 30, cuota: null });
+  });
+  it("un plan viejo sin geneticas recibe las de la regla vieja (desde_plan vacío o ≤ su nivel)", () => {
+    const strains = [{ id: "a", desde_plan: null }, { id: "b", desde_plan: 3 }, { id: "c", desde_plan: 4 }];
+    expect(parsePlans([{ slug: "oro", nombre: "Oro" }], strains)[0].geneticas).toEqual(["a", "b"]);
+    expect(parsePlans([{ slug: "bronce" }], strains)[0].geneticas).toEqual(["a"]);
+  });
+  it("un plan propio sin geneticas queda sin genéticas", () => {
+    expect(parsePlans([{ slug: "plan-abc123", nombre: "Mío", gramos: 10, cuota: 5000 }], [{ id: "a", desde_plan: null }])[0].geneticas).toEqual([]);
+  });
+  it("una entrada sin nombre válido y sin default se omite", () => {
+    expect(parsePlans([{ slug: "plan-x" }])).toEqual([]);
+  });
+});
+
+describe("planIncluye", () => {
+  it("incluye solo lo listado", () => {
+    expect(planIncluye({ geneticas: ["a"] }, "a")).toBe(true);
+    expect(planIncluye({ geneticas: ["a"] }, "b")).toBe(false);
+  });
+});
+
+describe("nuevoPlan", () => {
+  it("nace sin cuota ni genéticas y con slug único", () => {
+    const base = parsePlans(null);
+    const n = nuevoPlan(base);
+    expect(n).toMatchObject({ nombre: "Plan nuevo", gramos: 10, cuota: null, geneticas: [], beneficios: [] });
+    expect(base.map((p) => p.slug)).not.toContain(n.slug);
+    expect(n.slug).toMatch(/^plan-[a-z0-9]{6}$/);
+  });
+});
+
+describe("validarPlanes", () => {
+  const ids = new Set(["g1", "g2"]);
+  const plan = (o: Record<string, unknown> = {}) => ({ slug: "p1", nombre: "Uno", gramos: 10, cuota: 50000, tono: "oro", beneficios: ["x"], geneticas: ["g1"], ...o });
+  it("acepta un plan válido y descarta ids de genéticas que no existen", () => {
+    const r = validarPlanes([plan({ geneticas: ["g1", "zzz"] })], ids);
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok) expect(r.plans[0].geneticas).toEqual(["g1"]);
+  });
+  it("lista vacía es válida", () => {
+    expect(validarPlanes([], ids)).toEqual({ ok: true, plans: [] });
+  });
+  it("nombres repetidos sin importar mayúsculas se rechazan", () => {
+    const r = validarPlanes([plan({ slug: "a", nombre: "Oro" }), plan({ slug: "b", nombre: "oro" })], ids);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.fieldErrors["b.nombre"] ?? r.fieldErrors.planes).toBeTruthy();
+  });
+  it("más de 12 planes se rechaza", () => {
+    const many = Array.from({ length: 13 }, (_, i) => plan({ slug: `p${i}`, nombre: `N${i}` }));
+    const r = validarPlanes(many, ids);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.fieldErrors.planes).toBeTruthy();
+  });
+  it("con cuota y sin genéticas se rechaza; sin cuota y sin genéticas es válido", () => {
+    const r = validarPlanes([plan({ geneticas: [] })], ids);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.fieldErrors["p1.geneticas"]).toBeTruthy();
+    expect(validarPlanes([plan({ geneticas: [], cuota: null })], ids).ok).toBe(true);
+  });
+  it("una cuota con solo genéticas desconocidas cuenta como sin genéticas", () => {
+    const r = validarPlanes([plan({ geneticas: ["zzz"] })], ids);
+    expect(r.ok).toBe(false);
+  });
+  it("gramos fuera de rango o no múltiplos de 0,5, nombre vacío y cuota inválida se rechazan", () => {
+    for (const [o, key] of [[{ gramos: 0.3 }, "p1.gramos"], [{ gramos: 41 }, "p1.gramos"], [{ nombre: " " }, "p1.nombre"], [{ cuota: -1 }, "p1.cuota"]] as const) {
+      const r = validarPlanes([plan(o)], ids);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.fieldErrors[key]).toBeTruthy();
+    }
+  });
+  it("slug repetido se rechaza", () => {
+    expect(validarPlanes([plan({ nombre: "A" }), plan({ nombre: "B" })], ids).ok).toBe(false);
+  });
+  it("no es un arreglo: se rechaza", () => {
+    expect(validarPlanes("x", ids).ok).toBe(false);
   });
 });
 
