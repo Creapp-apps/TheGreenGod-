@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { assertAllScoped, instrumentedTenantDb, type RecordedRequest } from "@/lib/tenant/testing/instrumented";
 import type { TenantDb } from "@/lib/tenant/db";
-import { parsePlans } from "@/lib/paciente/plans";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const h = vi.hoisted(() => ({ db: null as unknown as TenantDb }));
@@ -13,7 +12,8 @@ vi.mock("@/lib/auth/roles", () => ({
 }));
 vi.mock("@/lib/tenant/db", async (orig) => ({ ...(await orig<object>()), getTenantDb: () => h.db }));
 
-import { guardarPermanencia, guardarPlanes } from "./actions";
+import { requirePermission } from "@/lib/auth/roles";
+import { getGeneticasParaPlanes, guardarPermanencia, guardarPlanes } from "./actions";
 
 let requests: RecordedRequest[];
 beforeEach(() => {
@@ -22,24 +22,84 @@ beforeEach(() => {
   requests = i.requests;
 });
 
+/** Base falsa mínima: graba los upserts y responde las lecturas con las filas dadas. */
+function fakeDb(tables: Record<string, unknown[]>) {
+  const writes: { table: string; row: unknown }[] = [];
+  const db = {
+    from: (table: string) => {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order"]) b[m] = () => b;
+      b.upsert = (row: unknown) => {
+        writes.push({ table, row });
+        return Promise.resolve({ error: null });
+      };
+      b.maybeSingle = async () => ({ data: null, error: null });
+      b.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(res);
+      return b;
+    },
+  };
+  return { db: db as unknown as TenantDb, writes };
+}
+
 describe("guardarPlanes", () => {
-  test("guarda con upsert en business_settings, clave planes, del tenant", async () => {
-    const planes = parsePlans([{ slug: "bronce", cuota: 50000 }]);
-    expect(await guardarPlanes(planes)).toEqual({ ok: true });
-    const post = requests.filter((r) => r.method === "POST");
-    expect(post).toHaveLength(1);
-    expect(post[0].body).toMatchObject({ tenant_id: A, key: "planes" });
-    expect((post[0].body as { value: { slug: string; cuota: number | null }[] }).value[0]).toMatchObject({ slug: "bronce", cuota: 50000 });
+  const plan = (o: Record<string, unknown> = {}) => ({ slug: "p1", nombre: "Uno", gramos: 10, cuota: 50000, tono: "oro", beneficios: ["x"], geneticas: ["g1"], ...o });
+  const strains = { strains: [{ id: "g1", name: "A", published: true }, { id: "g2", name: "B", published: false }] };
+
+  test("guarda la lista completa con upsert en business_settings, clave planes", async () => {
+    const f = fakeDb(strains);
+    h.db = f.db;
+    expect(await guardarPlanes([plan(), plan({ slug: "p2", nombre: "Dos", cuota: null, geneticas: [] })])).toEqual({ ok: true });
+    expect(f.writes).toHaveLength(1);
+    expect(f.writes[0].table).toBe("business_settings");
+    expect(f.writes[0].row).toMatchObject({ tenant_id: A, key: "planes" });
+    expect((f.writes[0].row as { value: unknown[] }).value).toHaveLength(2);
+    expect((f.writes[0].row as { value: { geneticas: string[] }[] }).value[0].geneticas).toEqual(["g1"]);
+  });
+  test("guardar [] guarda [] (todos los planes borrados)", async () => {
+    const f = fakeDb(strains);
+    h.db = f.db;
+    expect(await guardarPlanes([])).toEqual({ ok: true });
+    expect((f.writes[0].row as { value: unknown[] }).value).toEqual([]);
+  });
+  test("con cuota y sin genéticas no guarda y marca el plan", async () => {
+    const f = fakeDb(strains);
+    h.db = f.db;
+    const res = await guardarPlanes([plan({ geneticas: [] })]);
+    expect(res.ok).toBe(false);
+    expect(res.fieldErrors?.["p1.geneticas"]).toBeTruthy();
+    expect(f.writes).toHaveLength(0);
+  });
+  test("nombres «Oro» y «oro» no se guardan", async () => {
+    const f = fakeDb(strains);
+    h.db = f.db;
+    const res = await guardarPlanes([plan({ slug: "a", nombre: "Oro" }), plan({ slug: "b", nombre: "oro" })]);
+    expect(res.ok).toBe(false);
+    expect(f.writes).toHaveLength(0);
+  });
+  test("una genética que no existe se descarta al guardar", async () => {
+    const f = fakeDb(strains);
+    h.db = f.db;
+    await guardarPlanes([plan({ geneticas: ["g1", "borrada"] })]);
+    expect((f.writes[0].row as { value: { geneticas: string[] }[] }).value[0].geneticas).toEqual(["g1"]);
+  });
+  test("si el permiso falla (no es presidente) no toca la base", async () => {
+    const f = fakeDb(strains);
+    h.db = f.db;
+    vi.mocked(requirePermission).mockRejectedValueOnce(new Error("REDIRECT:/acceso-denegado"));
+    await expect(guardarPlanes([plan()])).rejects.toThrow();
+    expect(f.writes).toHaveLength(0);
+    expect(requirePermission).toHaveBeenCalledWith("ajustes");
+  });
+  test("las consultas salen acotadas a la ONG", async () => {
+    await guardarPlanes([]);
     assertAllScoped(requests, A);
   });
-  test("rechaza gramos fuera de rango o cuota negativa y no guarda", async () => {
-    const planes = parsePlans(null);
-    planes[0] = { ...planes[0], gramos: 0 };
-    planes[1] = { ...planes[1], cuota: -5 };
-    const res = await guardarPlanes(planes);
-    expect(res.ok).toBe(false);
-    expect(Object.keys(res.fieldErrors ?? {})).toEqual(["bronce.gramos", "plata.cuota"]);
-    expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
+});
+
+describe("getGeneticasParaPlanes", () => {
+  test("devuelve todas las genéticas con su estado de publicación", async () => {
+    h.db = fakeDb({ strains: [{ id: "g1", name: "A", published: true }, { id: "g2", name: "B", published: false }] }).db;
+    expect(await getGeneticasParaPlanes()).toEqual([{ id: "g1", nombre: "A", publicada: true }, { id: "g2", nombre: "B", publicada: false }]);
   });
 });
 
