@@ -8,6 +8,7 @@ import { playFlush, unlockAudio } from "@/lib/ui/flush-sound";
 import { Check, ChevronDown, Circle, ClipboardList, Copy, FileSignature, Loader2, MessageCircle, MessageSquare, Trash2, X } from "lucide-react";
 import { DatosTramiteDialog } from "@/components/admin/datos-tramite-dialog";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { mensajePedirDocumentos } from "@/lib/whatsapp/mensajes";
 import { WhatsappPlantillasButton } from "@/components/admin/whatsapp-plantillas";
 import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { VerifyDialog, type VerifyItem } from "@/components/admin/turnos/verify-request-card";
@@ -199,7 +200,7 @@ export function DetailDrawer({
   const docs = card.request?.docs ?? null;
   const docsOk = docs ? docs.filter((d) => d.ok).length : 0;
   const missingDocs = docs ? docs.filter((d) => !d.ok).map((d) => d.label) : [];
-  const docsMsg = `Hola ${firstName}! Para avanzar con tu trámite nos faltan estos documentos: ${missingDocs.join(", ")}. ¿Me los podés mandar por acá?`;
+  const docsMsg = mensajePedirDocumentos(firstName, missingDocs);
   const confirmed = card.legajo?.confirmedAt ?? null;
   const sent = card.legajo?.sentAt ?? null;
   const dayIn = open ? ` · hace ${daysIn(card, now)} d en ${STEP_LABEL[card.step].toLowerCase()}` : "";
