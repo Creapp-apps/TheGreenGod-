@@ -213,9 +213,6 @@ export const ASOC_STEPS: AsocStep[] = [
   { state: "a_domicilio", field: "domicilio", prompt: P.a_domicilio, parse: (s) => single("domicilio", parseTexto(s, 160, "domicilio")) },
   { state: "a_localidad", field: "localidad", prompt: P.a_localidad, parse: (s) => single("localidad", parseTexto(s, 80, "localidad")) },
   { state: "a_provincia", field: "provincia", prompt: P.a_provincia, parse: (s) => single("provincia", parseTexto(s, 80, "provincia")) },
-  { state: "a_medico", field: "medico_tratante", prompt: P.a_medico, parse: (s) => single("medico_tratante", parseTexto(s, 120, "médico/a tratante")) },
-  { state: "a_matricula", field: "medico_matricula", prompt: P.a_matricula, parse: (s) => single("medico_matricula", parseTexto(s, 40, "matrícula")) },
-  { state: "a_diagnostico", field: "diagnostico", prompt: P.a_diagnostico, parse: (s) => single("diagnostico", parseTexto(s, 600, "diagnóstico")) },
 ];
 
 export const asocStep = (id: BotStateId): AsocStep | undefined => ASOC_STEPS.find((st) => st.state === id);

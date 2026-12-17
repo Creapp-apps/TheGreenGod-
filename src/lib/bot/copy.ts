@@ -107,7 +107,7 @@ export const COPY = {
       intro:
         "✍️ ¡Gracias por tu conformidad! Para ir más rápido, mandanos *todos tus datos juntos en un solo mensaje*: copiá la lista de abajo, completala y enviala.\n\n",
       pie:
-        "\n\n🔒 El diagnóstico es un dato sensible: lo guardamos con confidencialidad y solo lo ve el equipo. Si algo no lo tenés a mano, dejalo en blanco y te lo pedimos después.",
+        "\n\n📎 Los documentos (consentimiento, DNI y credencial) los subís en el enlace de firma que te mandamos al terminar. Si algo no lo tenés a mano, dejalo en blanco y te lo pedimos después.",
       anotado: (nombres: string[]) => `✅ Anoté: ${nombres.join(", ")}.`,
       revisar: "⚠️ Revisá estos datos:",
       faltan: "📝 Para terminar necesito que me mandes esto (en un solo mensaje, copiando la lista):\n\n",
@@ -125,10 +125,6 @@ export const COPY = {
       a_domicilio: "Por favor, indicanos tu *domicilio* 🏠",
       a_localidad: "📍 ¿En qué *localidad* vivís?",
       a_provincia: "🗺️ ¿Y en qué *provincia*?",
-      a_medico: "🩺 ¿Cómo se llama tu *profesional tratante*? Escribí nombre y apellido.",
-      a_matricula: "🏥 ¿Cuál es la *matrícula* de tu profesional tratante?",
-      a_diagnostico:
-        "📋 Por último, contanos tu *diagnóstico* o motivo de consulta. Es un dato sensible: lo guardamos con confidencialidad y no lo repetimos en el resumen.",
     },
     resumen: {
       titulo: "✅ ¡Gracias! Revisá que tus datos estén bien:",
@@ -150,8 +146,6 @@ export const COPY = {
         email: "Email",
         codigo: "Código y trámite",
         domicilio: "Domicilio",
-        medico: "Profesional y matrícula",
-        diagnostico: "Diagnóstico",
         telefono: "Teléfono",
       },
     },
@@ -183,55 +177,17 @@ export const COPY = {
       lead_abierto: "🙌 Con ese DNI ya tenemos una solicitud en curso, así que no hace falta cargar otra.",
     },
   },
-  /** Reserva de turno por chat (Tarea 9). */
+  /** Turno: la reserva se hace solo en la web; el bot deriva con el enlace. */
   turno: {
     /** La reserva se hace en la web: allí se elige profesional y horario, se paga y se carga la historia clínica. */
     web: {
       body:
         "🌿 ¡Gracias por tu conformidad! Para reservar tu consulta médica, hacelo desde nuestro sitio en unos pasos:\n\n" +
         "1️⃣ Elegís profesional y horario\n2️⃣ Hacés el pago de la consulta\n3️⃣ Completás tu historia clínica\n\n" +
-        "Tu turno queda confirmado cuando termines 👇",
+        "Tu turno queda pendiente hasta que la médica verifique tu pago y lo confirme 👇",
       cta: "Reservar mi turno",
       sinEnlace: "Ingresá a nuestro sitio web y entrá a la sección de turnos.",
     },
-    medico: {
-      body: "🩺 ¡Gracias por tu conformidad! Elegí con qué profesional querés atenderte 👇",
-      cta: "Ver profesionales",
-    },
-    dia: { body: "📅 Elegí el día que te quede mejor 👇", cta: "Ver días" },
-    hora: {
-      body: (dia: string) => `🕐 Estos son los horarios disponibles para el ${dia}. Elegí el que prefieras 👇`,
-      cta: "Ver horarios",
-      more: "Ver más horarios",
-    },
-    prompts: {
-      t_nombre: "✍️ ¡Perfecto! Ahora necesitamos algunos datos para la reserva.\n\nPor favor, indicanos tu *nombre completo* 👤",
-      t_dni: "🪪 ¿Cuál es tu *número de DNI*? Escribilo solo con números.",
-      t_email: "📧 ¿Cuál es tu *email*? Por ejemplo, nombre@ejemplo.com",
-      t_telefono: "📱 ¿A qué *teléfono* podemos contactarte? Escribilo con código de área y solo números.",
-    },
-    resumen: {
-      titulo: "📝 Revisá los datos de tu turno:",
-      medico: "🩺 Profesional",
-      fecha: "📅 Fecha y hora",
-      nombre: "👤 Nombre",
-      dni: "🪪 DNI",
-      email: "📧 Email",
-      telefono: "📱 Teléfono",
-      pie: "Si está todo correcto, tocá *Confirmar turno*. Si preferís no reservar, tocá *Cancelar*.",
-      confirmar: "Confirmar turno",
-      cancelar: "Cancelar",
-    },
-    cierre: "🙌 ¡Gracias por confiar en nosotros! Si necesitás algo más, escribinos cuando quieras.",
-    cancelado: "👌 Listo, no reservamos el turno. Tus datos de la reserva se descartaron.",
-    noEntendido: "🤔 Disculpá, no te entendimos. Elegí una opción de la lista o escribí su número 👇",
-    /** Contestador: sin médicos cargados no se puede reservar; se pide nombre y teléfono para devolver el llamado. */
-    sinMedicos:
-      "😔 Por el momento no tenemos médicos con turnos disponibles. Dejanos tu nombre y un teléfono por acá 👇 y nos comunicamos con vos a la brevedad, apenas tengamos confirmación de nuestro equipo médico. 🙌",
-    sinDias:
-      "😔 Por ahora ese/a profesional no tiene horarios libres en los próximos días. Una persona del equipo te va a ayudar a coordinar tu turno.",
-    sinHorariosDia: "😔 Ese día ya no tiene horarios libres. Elegí otro día, por favor 👇",
-    slotInvalido: "🙏 Disculpá, ese horario ya no está disponible. Elegí otro día, por favor 👇",
   },
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
   /** Mensaje entrante sin texto (audio, foto, documento, sticker...). */

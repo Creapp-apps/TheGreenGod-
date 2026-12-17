@@ -66,7 +66,7 @@ export const MAX_RETRIES = 2;
 export function isMidFlow(state: BotStateId): boolean {
   // a_firma no cuenta: el paciente está en la página web (el enlace dura 48 h) y el silencio es normal.
   return (
-    (state === "asoc_estado" || state === "consentimiento" || state.startsWith("a_") || state.startsWith("t_")) &&
+    (state === "asoc_estado" || state === "consentimiento" || state.startsWith("a_")) &&
     state !== "a_firma"
   );
 }
@@ -399,7 +399,7 @@ export function advance(session: BotSession, event: BotEvent, ctx: BotContext): 
       const next: BotStateId = "a_datos";
       return {
         session: { ...session, consent: true, state: next, retries: 0 },
-        // Primer mensaje del flujo de asociación; el de turno lo renderiza la Tarea 10 (t_*).
+        // Primer mensaje del flujo de asociación.
         out: [nodeMessage("a_datos", ctx.channel)],
         effects: [{ type: "consent", kind: CONSENT_KIND[flujo] }],
       };

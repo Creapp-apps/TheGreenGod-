@@ -171,25 +171,6 @@ export default async function PanoramaPage() {
         </section>
       ) : null}
 
-      {signed.length > 0 ? (
-        <Link
-          href="/admin/incorporacion"
-          role="status"
-          className="tgg-breathe-emerald flex items-center gap-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3 transition hover:bg-emerald-100/70"
-        >
-          <FileCheck className="size-5 shrink-0 text-emerald-700" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-emerald-950">
-              {signed.length === 1 ? `${signed[0].name} firmó la declaración jurada` : `${signed.length} personas firmaron la declaración jurada`}
-            </span>
-            <span className="block truncate text-sm text-emerald-900">
-              {signed.length === 1 ? "Falta finalizar su gestión." : `${signed.slice(0, 3).map((x) => x.name).join(", ")}${signed.length > 3 ? "…" : ""} · falta finalizar su gestión.`}
-            </span>
-          </span>
-          <span className="text-sm font-medium text-emerald-900">Finalizar →</span>
-        </Link>
-      ) : null}
-
       {overdueOnboarding > 0 ? (
         <Link
           href="/admin/incorporacion"
@@ -203,7 +184,7 @@ export default async function PanoramaPage() {
         </Link>
       ) : null}
 
-      <PatientPipeline data={pipeline} tz={tz} />
+      <PatientPipeline data={pipeline} tz={tz} signedCount={signed.length} />
 
       <div className="tgg-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile href="/admin/leads" label="Formularios nuevos" value={counts.leadsNuevos} hint="Solicitudes web sin atender" Icon={Globe} alert />

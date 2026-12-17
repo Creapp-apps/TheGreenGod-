@@ -90,8 +90,4 @@ describe("flow", () => {
       expect(m.link).toEqual({ label: "Leer guía", url: `${SITE_URL}/guias/${g.slug}` });
     }
   });
-
-  test("estados t_* sin nodo propio caen al mensaje del menú", () => {
-    expect(nodeMessage("t_medico", "whatsapp")).toEqual(nodeMessage("menu", "whatsapp"));
-  });
 });

@@ -19,9 +19,6 @@ const LABELS: Partial<Record<BotStateId, string>> = {
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
-  a_medico: "Médico/a tratante",
-  a_matricula: "Matrícula del médico",
-  a_diagnostico: "Diagnóstico",
 };
 
 const filled = (v: string | undefined): v is string => typeof v === "string" && v.trim() !== "";
@@ -57,7 +54,6 @@ export function describeDraft(draft: Draft, channel: string): DatosTramite {
     value: valueOf(st, draft),
     paso: st.state,
     edit: editOf(st, draft),
-    ...(st.state === "a_diagnostico" ? { sensible: true } : {}),
   }));
   // En WhatsApp no se pregunta el teléfono: sale del chat y se guarda igual en el borrador.
   if (channel === "whatsapp" && filled(draft.telefono)) filas.splice(4, 0, { label: LABELS.a_telefono!, value: draft.telefono.trim(), paso: "a_telefono", edit: draft.telefono.trim() });

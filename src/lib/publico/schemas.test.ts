@@ -66,7 +66,6 @@ describe("asociacionDatosSchema: datos de la declaración jurada", () => {
     "domicilio",
     "localidad",
     "provincia",
-    "diagnostico",
   ] as const)("exige %s", (campo) => {
     const res = asociacionDatosSchema.safeParse({ ...base, [campo]: "   " });
     expect(res.success).toBe(false);

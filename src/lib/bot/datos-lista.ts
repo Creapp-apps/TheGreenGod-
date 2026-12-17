@@ -15,9 +15,6 @@ export const LISTA_ROTULOS: Partial<Record<AsocTextStepId, string>> = {
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
-  a_medico: "Profesional tratante",
-  a_matricula: "Matrícula del profesional",
-  a_diagnostico: "Diagnóstico o motivo de consulta",
 };
 
 /** Nombre corto del dato (para «Anoté: …» y los errores). */
@@ -31,9 +28,6 @@ export const NOMBRE_CORTO: Partial<Record<AsocTextStepId, string>> = {
   a_domicilio: "Domicilio",
   a_localidad: "Localidad",
   a_provincia: "Provincia",
-  a_medico: "Profesional tratante",
-  a_matricula: "Matrícula",
-  a_diagnostico: "Diagnóstico",
 };
 
 // Rótulos que la persona puede escribir (normalizados abajo: sin tildes, minúsculas, sin paréntesis ni signos).
@@ -47,9 +41,6 @@ const ALIAS: Partial<Record<AsocTextStepId, string[]>> = {
   a_domicilio: ["domicilio", "direccion"],
   a_localidad: ["localidad", "ciudad"],
   a_provincia: ["provincia"],
-  a_medico: ["profesional tratante", "profesional", "medico a tratante", "medico tratante", "medica tratante", "medico", "medica", "doctor", "doctora"],
-  a_matricula: ["matricula del profesional", "matricula del medico a", "matricula del medico", "matricula"],
-  a_diagnostico: ["diagnostico o motivo de consulta", "diagnostico", "motivo de consulta", "motivo", "patologia"],
 };
 
 /** Minúsculas, sin tildes, sin lo que va entre paréntesis y sin signos: «Código de vinculación (13 caracteres)» -> «codigo de vinculacion». */
@@ -109,7 +100,6 @@ function porRotulos(text: string, steps: AsocStep[]): { valores: Map<AsocTextSte
       actual = null; // rótulo ajeno («Obra social: …»): no se pega a lo anterior
       continue;
     }
-    if (actual === "a_diagnostico") out.set(actual, `${out.get(actual) ?? ""} ${l}`.trim());
   }
   return { valores: out, rotulos };
 }

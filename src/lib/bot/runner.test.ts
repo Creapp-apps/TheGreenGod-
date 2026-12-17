@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { TurnoDeps } from "./flows/turnos";
 import { renderPlainText, type OutMessage } from "./out-message";
 
 type Row = Record<string, unknown>;
@@ -165,7 +164,7 @@ const VALID_DRAFT: Record<string, string> = {
   nombre: "Ana", apellido: "García", fecha_nacimiento: "1992-01-01", edad: "34", dni: "30123456",
   email: "ana@x.com", telefono: "5491100000000", codigo_vinculacion: "geQaSJR596596",
   domicilio: "Av. Siempreviva 742", localidad: "Olivos", provincia: "Buenos Aires",
-  medico_tratante: "Dra. Prueba", medico_matricula: "MN 12345", diagnostico: "Dolor crónico",
+  diagnostico: "",
 };
 
 function seedConv(over: Row = {}) {
@@ -198,20 +197,6 @@ const sentMsgs = (): OutMessage[] => sendMessage.mock.calls.map((c) => c[3] as O
 /** Texto de todos los mensajes enviados, para matchear. */
 const sentText = () => sentMsgs().map(renderPlainText).join("\n\n");
 const botState = () => JSON.parse(db.tables.conversations[0].bot_state as string);
-
-const DOCTORS = [
-  { id: "d1", full_name: "Dra. Pérez", especialidad: "Clínica", avatar_url: null, matricula: null, refeps: null },
-];
-function fakeTurno(over: Partial<TurnoDeps> = {}): TurnoDeps {
-  return {
-    listDoctors: vi.fn(async () => DOCTORS),
-    listDays: vi.fn(async () => [{ dayKey: "2026-12-10", label: "Jue 10/12", count: 2 }]),
-    listSlots: vi.fn(async () => []),
-    book: vi.fn(async () => ({ ok: true })),
-    tz: "UTC",
-    ...over,
-  };
-}
 
 beforeEach(() => {
   getTenantDb.mockReset().mockImplementation((tenantId: string) => ({ tenantId, from: (t: string) => table(t) }));
@@ -408,9 +393,7 @@ describe("runBot", () => {
 
   test("aceptar consentimiento (turno): deriva a la reserva web (sin lista de médicos) y registra booking_whatsapp", async () => {
     seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "turno" } }) });
-    const turno = fakeTurno();
-    await runBot(TID, "c1", null, "acepto", { turno });
-    expect(turno.listDoctors).not.toHaveBeenCalled();
+    await runBot(TID, "c1", null, "acepto");
     const msgs = sentMsgs();
     expect(msgs).toHaveLength(1);
     expect(msgs[0].list).toBeUndefined();
@@ -425,7 +408,7 @@ describe("runBot", () => {
   test("consentimiento con envío fallido: no registra consents", async () => {
     seedConv({ bot_state: session({ state: "consentimiento", answers: { flujo: "turno" } }) });
     sendMessage.mockResolvedValue({ ok: false, error: "x" });
-    await runBot(TID, "c1", null, "acepto", { turno: fakeTurno() });
+    await runBot(TID, "c1", null, "acepto");
     expect(db.tables.consents).toHaveLength(0);
     expect(botState().state).toBe("consentimiento");
   });
@@ -494,29 +477,6 @@ describe("pasos de texto libre", () => {
     expect(db.tables[BORRADORES]).toHaveLength(0);
   });
 
-  test("texto en un paso t_* de datos no llama al NLU", async () => {
-    seedConv({
-      bot_state: session({
-        state: "t_nombre",
-        consent: true,
-        answers: { flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30" },
-      }),
-    });
-    await runBot(TID, "c1", "Ana Gómez", null, { turno: fakeTurno() });
-    expect(classifyReply).not.toHaveBeenCalled();
-    expect(botState()).toMatchObject({ state: "t_dni", answers: { t_nombre: "Ana Gómez" } });
-  });
-
-  test("toque en una lista t_* va a advanceTurno", async () => {
-    seedConv({ bot_state: session({ state: "t_medico", consent: true, answers: { flujo: "turno" } }) });
-    const turno = fakeTurno();
-    await runBot(TID, "c1", "Dra. Pérez", "doc:d1", { turno });
-    expect(classifyReply).not.toHaveBeenCalled();
-    expect(turno.listDays).toHaveBeenCalledWith("d1");
-    expect(botState()).toMatchObject({ state: "t_dia", answers: { flujo: "turno", doctorId: "d1" } });
-    expect(sentMsgs()[0].list?.rows[0].id).toBe("day:2026-12-10");
-  });
-
   test("«quiero hablar con una persona» en un paso de datos deriva sin LLM", async () => {
     seedConv({ bot_state: session({ state: "a_domicilio", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot(TID, "c1", "quiero hablar con una persona");
@@ -526,15 +486,13 @@ describe("pasos de texto libre", () => {
 
   test.each([
     ["a_nombre", { flujo: "asociacion" }],
-    ["t_nombre", { flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30" }],
     ["a_firma", { flujo: "asociacion" }],
   ])("la palabra sola «persona» en %s deriva y no se guarda como dato", async (state, answers) => {
     seedConv({ bot_state: session({ state, consent: true, answers }) });
-    await runBot(TID, "c1", "persona", null, { turno: fakeTurno() });
+    await runBot(TID, "c1", "persona", null);
     expect(classifyReply).not.toHaveBeenCalled();
     expect(db.tables.conversations[0].handled_by).toBe("human");
     expect(db.tables[BORRADORES]).toHaveLength(0);
-    expect(botState().answers.t_nombre).toBeUndefined();
   });
 
   test("la palabra sola «humano» en un estado de botones deriva (capa determinista del NLU)", async () => {
@@ -553,34 +511,17 @@ describe("pasos de texto libre", () => {
   });
 
   test("diagnóstico sin id de mensaje entrante: no lanza y el flujo sigue", async () => {
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
-    await expect(runBot(TID, "c1", "Asma severa")).resolves.toBeUndefined();
+    seedConv({ bot_state: session({ state: "a_provincia", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, provincia: "" } }];
+    await expect(runBot(TID, "c1", "Buenos Aires")).resolves.toBeUndefined();
     expect(botState().state).toBe("a_resumen");
-  });
-
-  test("el diagnóstico va al borrador y NUNCA a conversations", async () => {
-    const DIAG = "Fibromialgia con dolor crónico lumbar";
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
-    await runBot(TID, "c1", DIAG);
-    expect(classifyReply).not.toHaveBeenCalled();
-    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
-    expect(JSON.stringify(db.tables.conversations)).not.toContain(DIAG);
-    expect(JSON.stringify(db.tables.conversations)).not.toContain("Fibromialgia");
-    // Resumen desde el borrador, sin el diagnóstico.
-    expect(botState().state).toBe("a_resumen");
-    const m = sentMsgs()[0];
-    expect(m.body).toContain("30123456");
-    expect(m.body).not.toContain("Fibromialgia");
-    expect(m.buttons?.map((b) => b.id)).toEqual(["confirmar", "corregir"]);
   });
 
   test("DNI ya socio al armar el resumen: mensaje informativo y derivación", async () => {
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
+    seedConv({ bot_state: session({ state: "a_provincia", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, provincia: "" } }];
     db.tables.members = [{ id: "m1", dni: "30123456" }];
-    await runBot(TID, "c1", "Dolor crónico");
+    await runBot(TID, "c1", "Buenos Aires");
     expect(sentText()).toContain(fillOng(COPY.asoc.existente.socio, ONG_B));
     expect(sentText()).not.toContain("Revisá que tus datos");
     const conv = db.tables.conversations[0];
@@ -590,10 +531,10 @@ describe("pasos de texto libre", () => {
   });
 
   test("DNI con lead abierto: mensaje informativo y derivación", async () => {
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
+    seedConv({ bot_state: session({ state: "a_provincia", consent: true, answers: { flujo: "asociacion" } }) });
+    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, provincia: "" } }];
     db.tables.leads = [{ id: "l0", dni: "30123456", status: "nuevo" }];
-    await runBot(TID, "c1", "Dolor crónico");
+    await runBot(TID, "c1", "Buenos Aires");
     expect(sentText()).toContain(fillOng(COPY.asoc.existente.lead_abierto, ONG_B));
     expect(db.tables.conversations[0].handled_by).toBe("human");
   });
@@ -614,117 +555,13 @@ describe("envío parcial y listas t_*", () => {
     expect(recordOutbound).toHaveBeenCalledTimes(1);
     expect(recordOutbound).toHaveBeenCalledWith(TID, { conversationId: "c1", text: COPY.noEntendido, messageExternalId: "wamid.1" });
   });
-
-  test.each([
-    ["t_medico", { flujo: "turno" }],
-    ["t_dia", { flujo: "turno", doctorId: "d1" }],
-    ["t_hora", { flujo: "turno", doctorId: "d1", dia: "2026-12-10", pagina: "0" }],
-  ])("texto libre en %s nunca llama al NLU", async (state, answers) => {
-    seedConv({ bot_state: session({ state, consent: true, answers }) });
-    const slots = [{ starts_at: "2026-12-10T13:00:00.000Z", ends_at: "2026-12-10T13:30:00.000Z" }];
-    await runBot(TID, "c1", "el que sea más temprano", null, { turno: fakeTurno({ listSlots: vi.fn(async () => slots) }) });
-    expect(classifyReply).not.toHaveBeenCalled();
-    expect(sendMessage).toHaveBeenCalled();
-  });
-});
-
-describe("reserva confirmada", () => {
-  const ready = () =>
-    session({
-      state: "t_confirmar",
-      consent: true,
-      answers: {
-        flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30",
-        t_nombre: "Ana Gómez", t_dni: "30123456", t_email: "ana@x.com",
-      },
-    });
-
-  test("book ok + envío fallido: se persiste fin (sin datos del turno) y no se reserva dos veces", async () => {
-    seedConv({ bot_state: ready() });
-    const turno = fakeTurno();
-    sendMessage.mockResolvedValue({ ok: false, error: "x" });
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno });
-    err.mockRestore();
-    expect(turno.book).toHaveBeenCalledTimes(1);
-    expect(botState()).toEqual({ state: "fin", retries: 0, consent: true, answers: { flujo: "turno" }, touchedAt: expect.any(String) });
-    expect(db.tables.conversations[0].handled_by).toBe("bot");
-
-    sendMessage.mockResolvedValue({ ok: true, messageId: "wamid.out" });
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno });
-    expect(turno.book).toHaveBeenCalledTimes(1);
-    expect(botState().state).toBe("menu");
-  });
-});
-
-describe("reserva confirmada: vínculo con la bandeja", () => {
-  const ready = () =>
-    session({
-      state: "t_confirmar",
-      consent: true,
-      answers: {
-        flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30",
-        t_nombre: "Ana Gómez", t_dni: "30123456", t_email: "ana@x.com",
-      },
-    });
-  const booked = () => fakeTurno({ book: vi.fn(async () => ({ ok: true, leadId: "lead-n", contactId: "cont-n" })) });
-
-  test("la conversación queda con contact_id y lead_id del turno", async () => {
-    seedConv({ bot_state: ready() });
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno: booked() });
-    expect(db.tables.conversations[0].lead_id).toBe("lead-n");
-    expect(db.tables.conversations[0].contact_id).toBe("cont-n");
-  });
-
-  test("no pisa un lead_id ni un contact_id existentes", async () => {
-    seedConv({ bot_state: ready(), lead_id: "lead-old", contact_id: "cont-old" });
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno: booked() });
-    expect(db.tables.conversations[0].lead_id).toBe("lead-old");
-    expect(db.tables.conversations[0].contact_id).toBe("cont-old");
-  });
-
-  test("completa solo el que falta", async () => {
-    seedConv({ bot_state: ready(), contact_id: "cont-old" });
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno: booked() });
-    expect(db.tables.conversations[0].lead_id).toBe("lead-n");
-    expect(db.tables.conversations[0].contact_id).toBe("cont-old");
-  });
-
-  test("lead que falló: contacto completado, fin guardado, sin excepción", async () => {
-    seedConv({ bot_state: ready() });
-    const turno = fakeTurno({ book: vi.fn(async () => ({ ok: true, contactId: "cont-n" })) });
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno });
-    expect(db.tables.conversations[0].lead_id).toBeNull();
-    expect(db.tables.conversations[0].contact_id).toBe("cont-n");
-    expect(botState().state).toBe("fin");
-  });
-
-  test("Instagram: no se vincula la conversación", async () => {
-    const r = JSON.parse(ready());
-    r.answers.t_telefono = "1155550000";
-    seedConv({ channel: "instagram", external_id: "ig-1", bot_state: JSON.stringify(r) });
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno: booked() });
-    expect(db.tables.conversations[0].lead_id).toBeNull();
-    expect(db.tables.conversations[0].contact_id).toBeNull();
-    expect(botState().state).toBe("fin");
-  });
-
-  test("los ids se guardan aunque falle el envío de la confirmación", async () => {
-    seedConv({ bot_state: ready() });
-    sendMessage.mockResolvedValue({ ok: false, error: "x" });
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    await runBot(TID, "c1", "Confirmar turno", "confirmar_turno", { turno: booked() });
-    err.mockRestore();
-    expect(db.tables.conversations[0].lead_id).toBe("lead-n");
-    expect(db.tables.conversations[0].contact_id).toBe("cont-n");
-  });
 });
 
 describe("borrador inválido o vencido", () => {
   test("resumen con borrador incompleto (cron lo limpió): reinicia en a_datos, sin resumen", async () => {
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }) });
+    seedConv({ bot_state: session({ state: "a_provincia", consent: true, answers: { flujo: "asociacion" } }) });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana", dni: "30123456" } }];
-    await runBot(TID, "c1", "Dolor crónico");
+    await runBot(TID, "c1", "Buenos Aires");
     expect(sentMsgs()).toHaveLength(1);
     expect(sentMsgs()[0].body).toContain(COPY.asoc.reiniciar);
     expect(sentMsgs()[0].body).toContain("Nombre y apellido: ");
@@ -766,23 +603,22 @@ describe("mensajes sin texto (audio, foto...)", () => {
     expect(classifyReply).not.toHaveBeenCalled();
   });
 
-  test("en un t_* re-renderiza el estado con datos frescos", async () => {
-    const st = session({ state: "t_medico", consent: true, answers: { flujo: "turno" } });
-    seedConv({ bot_state: st });
-    const turno = fakeTurno();
-    await runBot(TID, "c1", "", null, { turno });
-    const msgs = sentMsgs();
-    expect(msgs[0].body).toBe(COPY.soloTexto);
-    expect(msgs[1].list?.rows[0].id).toBe("doc:d1");
-    expect(db.tables.conversations[0].bot_state).toBe(st);
-  });
-
   test("en un estado de botones repite el mensaje con botones", async () => {
     await runBot(TID, "c1", null);
     const msgs = sentMsgs();
     expect(msgs[0].body).toBe(COPY.soloTexto);
     expect(msgs[1].buttons?.length).toBe(3);
     expect(botState()).toMatchObject({ state: "menu", retries: 0 });
+  });
+});
+
+describe("sesión guardada en un estado que ya no existe", () => {
+  test.each(["t_dia", "a_diagnostico"])("%s se trata como sesión nueva (bienvenida), sin error", async (state) => {
+    seedConv({ bot_state: session({ state, consent: true, answers: { flujo: "turno" } }) });
+    await expect(runBot(TID, "c1", "hola")).resolves.toBeUndefined();
+    expect(sentMsgs().length).toBeGreaterThan(0);
+    expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["asociarme", "consultas", "guias"]);
+    expect(botState().state).toBe("menu");
   });
 });
 
@@ -871,11 +707,11 @@ describe("corregir un dato", () => {
     expect(botState()).toMatchObject({ state: "a_domicilio", answers: { flujo: "asociacion", corrigiendo: "domicilio" } });
   });
 
-  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 10 filas", async () => {
+  test("instagram: la lista de corregir incluye Teléfono y un botón viejo reenvía la lista de 8 filas", async () => {
     seedConv({ channel: "instagram", external_id: "ig-1", bot_state: session({ state: "a_corregir", consent: true, answers: { flujo: "asociacion" } }) });
     await runBot(TID, "c1", null, "grupo:inexistente");
     expect(botState()).toMatchObject({ state: "a_corregir", retries: 0 });
-    expect(sentMsgs()[0].list?.rows).toHaveLength(10);
+    expect(sentMsgs()[0].list?.rows).toHaveLength(8);
     await runBot(TID, "c1", null, "grupo:telefono");
     expect(botState()).toMatchObject({ state: "a_telefono", answers: { corrigiendo: "telefono" } });
   });
@@ -887,16 +723,6 @@ describe("corregir un dato", () => {
     await runBot(TID, "c1", "27111222");
     expect(sentText()).toContain(fillOng(COPY.asoc.existente.socio, ONG_B));
     expect(db.tables.conversations[0].handled_by).toBe("human");
-  });
-
-  test("el diagnóstico corregido no aparece en conversations", async () => {
-    const DIAG = "Migraña crónica refractaria";
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion", corrigiendo: "diagnostico" } }) });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT } }];
-    await runBot(TID, "c1", DIAG);
-    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
-    expect(JSON.stringify(db.tables.conversations)).not.toContain("Migraña");
-    expect(botState().state).toBe("a_resumen");
   });
 });
 
@@ -1416,16 +1242,16 @@ describe("reconocer solicitante por teléfono", () => {
 describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
   const NOW = new Date();
   const ago = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
-  const deps = (over: Record<string, unknown> = {}) => ({ now: () => NOW, turno: fakeTurno(), ...over });
+  const deps = (over: Record<string, unknown> = {}) => ({ now: () => NOW, ...over });
   const conv = () => db.tables.conversations[0];
   const dniSession = (over: Record<string, unknown> = {}) =>
     session({ state: "a_dni", retries: 1, consent: true, answers: { flujo: "asociacion" }, ...over });
 
-  test("t_nombre tocada hace 5 h: aviso + bienvenida, estado menu, turno limpio, borrador intacto", async () => {
+  test("a_dni tocada hace 5 h: aviso + bienvenida, estado menu, respuestas limpias, borrador intacto", async () => {
     seedConv({
       bot_state: session({
-        state: "t_nombre", consent: true, touchedAt: ago(5),
-        answers: { flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30" },
+        state: "a_dni", consent: true, touchedAt: ago(5),
+        answers: { flujo: "asociacion" },
       }),
     });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { nombre: "Ana" } }];
@@ -1497,14 +1323,6 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
       expect(botState()).toMatchObject({ state: "a_dni", retries: 1 });
     },
   );
-
-  test("con aviso enviado, en un t_* repite el estado re-renderizado", async () => {
-    seedConv({ bot_state: session({ state: "t_medico", consent: true, answers: { flujo: "turno" } }), bot_nudged_at: ago(0.5) });
-    await runBot(TID, "c1", "dale", null, deps());
-    expect(sentMsgs()[0].body).toBe(COPY.seguimos);
-    expect(sentMsgs()[1].list?.rows[0].id).toBe("doc:d1");
-    expect(botState().state).toBe("t_medico");
-  });
 
   test("con aviso enviado, «12345678» se procesa como DNI", async () => {
     seedConv({ bot_state: dniSession({ touchedAt: ago(1) }), bot_nudged_at: ago(0.5) });
@@ -1683,7 +1501,7 @@ describe("inactividad: reinicio a las 4 h y respuesta al aviso", () => {
 
 describe("persistencia de pending y ctxSince", () => {
   const NOW = new Date("2026-12-09T12:00:00.000Z");
-  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const deps = () => ({ now: () => NOW });
   const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
   const pend = (at: string) => ({ optionId: "asociarme", label: "Quiero asociarme", state: "menu", at });
 
@@ -1707,7 +1525,7 @@ describe("persistencia de pending y ctxSince", () => {
 
 describe("intérprete", () => {
   const NOW = new Date("2026-12-09T12:00:00.000Z");
-  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const deps = () => ({ now: () => NOW });
   const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
   const PUENTE = "¡Genial que ya tengas tu REPROCANN! Te ayudo con tu asociación.";
   const opcion = (optionId: string, confianza: "alta" | "media" | "baja" = "alta") => ({ kind: "opcion", optionId, confianza, puente: PUENTE });
@@ -2000,15 +1818,10 @@ describe("intérprete", () => {
   });
 
   describe("fix ronda 1: solo estados de contexto, un único intento LLM, plazo compartido", () => {
-    const TURNO_ANS = {
-      flujo: "turno", doctorId: "d1", dia: "2026-12-10", slot: "2026-12-10T13:00:00.000Z", duracion: "30",
-      t_nombre: "Ana Gómez", t_dni: "30123456", t_email: "ana@x.com",
-    };
     const legacy: [string, Record<string, unknown>][] = [
       ["a_corregir", { state: "a_corregir", consent: true }],
       ["a_firma", { state: "a_firma", consent: true }],
       ["a_resumen", { state: "a_resumen", consent: true }],
-      ["t_confirmar", { state: "t_confirmar", consent: true, answers: TURNO_ANS }],
     ];
     test.each(legacy)("%s con flag encendido: no se consulta al intérprete y se usa el NLU de siempre", async (_n, over) => {
       seedConv({ bot_state: session(over) });
@@ -2019,11 +1832,11 @@ describe("intérprete", () => {
       expect(classifyReply).toHaveBeenCalledTimes(1);
     });
 
-    test("pending en t_confirmar (o en cualquier estado que no es de contexto) + «sí»: se ignora y se limpia, no se va al menú", async () => {
-      seedConv({ bot_state: session({ state: "t_confirmar", consent: true, answers: TURNO_ANS, pending: pend(ago(60_000), { state: "t_confirmar" }) }) });
+    test("pending en a_corregir (o en cualquier estado que no es de contexto) + «sí»: se ignora y se limpia, no se va al menú", async () => {
+      seedConv({ bot_state: session({ state: "a_corregir", consent: true, answers: { flujo: "asociacion" }, pending: pend(ago(60_000), { state: "a_corregir" }) }) });
       classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
       await runBot(TID, "c1", "sí", null, deps());
-      expect(botState().state).toBe("t_confirmar");
+      expect(botState().state).toBe("a_corregir");
       expect("pending" in botState()).toBe(false);
     });
 
@@ -2206,17 +2019,10 @@ describe("intérprete", () => {
       expect(botState()).toMatchObject({ state: "a_nombre", retries: 0 });
     });
 
-    test.each(["a_diagnostico", "a_corregir", "a_firma", "a_resumen"])("%s: el intérprete nunca se llama", async (state) => {
+    test.each(["a_corregir", "a_firma", "a_resumen"])("%s: el intérprete nunca se llama", async (state) => {
       seedConv({ bot_state: aSess(state) });
       interpretTurn.mockResolvedValue(fuera);
       await runBot(TID, "c1", FUERA_TEXTO, null, deps());
-      expect(interpretTurn).not.toHaveBeenCalled();
-    });
-
-    test("t_nombre (turno): el intérprete nunca se llama", async () => {
-      seedConv({ bot_state: session({ state: "t_nombre", consent: true, answers: { flujo: "turno" } }) });
-      interpretTurn.mockResolvedValue(fuera);
-      await runBot(TID, "c1", "1", null, deps());
       expect(interpretTurn).not.toHaveBeenCalled();
     });
 
@@ -2260,7 +2066,7 @@ describe("intérprete", () => {
 
 describe("intérprete conversacional", () => {
   const NOW = new Date("2026-12-09T12:00:00.000Z");
-  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const deps = () => ({ now: () => NOW });
   const RESP = "¡Hola! Qué bueno que escribas desde San Juan. Primero necesitamos saber si ya tenés el REPROCANN activo, ¿seguimos?";
   const tema = (topic: string, over: Record<string, unknown> = {}) => ({ kind: "tema", topic, confianza: "alta", puente: "Te ayudo con eso.", respuesta: RESP, ...over });
   const conv = (on: boolean) => loadInterpreterSettings.mockImplementation(async () => ({ enabled: true, conversational: on }));
@@ -2410,7 +2216,7 @@ describe("números sueltos: viejos y decisiones apuradas", () => {
   const NOW = new Date("2026-12-09T12:00:00.000Z");
   const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
   const at = (ms: number) => new Date(NOW.getTime() + ms);
-  const deps = (receivedAt?: Date) => ({ now: () => NOW, turno: fakeTurno(), ...(receivedAt ? { receivedAt } : {}) });
+  const deps = (receivedAt?: Date) => ({ now: () => NOW, ...(receivedAt ? { receivedAt } : {}) });
   const consent = (touched: string) => session({ state: "consentimiento", answers: { flujo: "asociacion" }, touchedAt: touched });
 
   test("número que llegó ANTES de la pregunta actual: no se toma, se repite la pregunta, sin reintento", async () => {
@@ -2457,12 +2263,12 @@ describe("números sueltos: viejos y decisiones apuradas", () => {
 
 describe("a_datos: todos los datos en un solo mensaje", () => {
   const NOW = new Date("2026-12-10T15:00:00.000Z");
-  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const deps = () => ({ now: () => NOW });
   const aDatos = (over: Record<string, unknown> = {}) => session({ state: "a_datos", consent: true, answers: { flujo: "asociacion" }, ...over });
   const TODO = [
     "Nombre y apellido: Ana Pérez", "Fecha de nacimiento: 15/03/1990", "DNI: 30123456", "Email: ana@mail.com",
     "Código de vinculación: ABC123DEF4567", "N° de trámite: 123456", "Domicilio: Av. Siempre Viva 742", "Localidad: Rosario",
-    "Provincia: Santa Fe", "Médico/a tratante: Dra. Gómez", "Matrícula: MN 1234", "Diagnóstico: insomnio crónico",
+    "Provincia: Santa Fe",
   ].join("\n");
 
   beforeEach(() => {
@@ -2470,15 +2276,14 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     extraerDatos.mockReset();
   });
 
-  test("un solo mensaje completo: se guarda todo, va al resumen y el mensaje queda tal cual en el historial (con el diagnóstico)", async () => {
+  test("un solo mensaje completo: se guarda todo, va al resumen y el mensaje queda tal cual en el historial", async () => {
     seedConv({ bot_state: aDatos() });
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }]; // lo guarda el consentimiento en WhatsApp
     db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: TODO }];
     await runBot(TID, "c1", TODO, null, deps(), "w1");
-    expect(db.tables[BORRADORES][0].data).toMatchObject({ nombre: "Ana", apellido: "Pérez", dni: "30123456", diagnostico: "insomnio crónico" });
+    expect(db.tables[BORRADORES][0].data).toMatchObject({ nombre: "Ana", apellido: "Pérez", dni: "30123456" });
     expect(botState().state).toBe("a_resumen");
     expect(sentMsgs().at(-1)?.buttons?.map((b) => b.id)).toEqual(["confirmar", "corregir"]);
-    expect(sentText()).not.toContain("insomnio");
     expect(db.tables.messages.map((m) => m.text)).toEqual([TODO]);
     expect(extraerDatos).not.toHaveBeenCalled();
   });
@@ -2488,19 +2293,19 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { telefono: "5491100000000" } }];
     db.tables.business_settings = [{ key: "bot_faq", value: { consulta: "$60.000" } }];
     const msg = [
-      "Nicolás Albarracín", "16/03/1997", "40241910", "nico@mail.com", "ABC123DEF4567",
-      "Felipe Lavallol 105", "Isidro Casanova", "Buenos Aires", "Dra. Gómez", "MN 1234", "Me gustaría saber el costo mensual y que incluye",
+      "Nombre y apellido: Nicolás Albarracín", "Fecha de nacimiento: 16/03/1997", "DNI: 40241910", "Email: nico@mail.com",
+      "Código de vinculación: ABC123DEF4567", "Domicilio: Felipe Lavallol 105", "Localidad: Isidro Casanova", "Me gustaría saber el costo mensual y que incluye",
     ].join("\n");
     await runBot(TID, "c1", msg, null, deps());
     const data = db.tables[BORRADORES][0].data as Record<string, string>;
-    expect(data).toMatchObject({ nombre: "Nicolás", apellido: "Albarracín", dni: "40241910", domicilio: "Felipe Lavallol 105", provincia: "Buenos Aires" });
-    // la pregunta no se tomó como diagnóstico
-    expect(data.diagnostico).toBeUndefined();
+    expect(data).toMatchObject({ nombre: "Nicolás", apellido: "Albarracín", dni: "40241910", domicilio: "Felipe Lavallol 105" });
+    // la pregunta no se tomó como dato
+    expect(data.provincia).toBeUndefined();
     const txt = sentText();
     expect(txt).toContain("Consulta médica: $60.000");
     expect(txt).toContain("Anoté");
     expect(botState().state).toBe("a_datos");
-    expect((botState().answers as Record<string, string>).faltan).toBe("a_diagnostico");
+    expect((botState().answers as Record<string, string>).faltan).toBe("a_provincia");
   });
 
   test("incompleto: guarda lo válido y pide solo lo que falta; `faltan` queda en la sesión", async () => {
@@ -2551,7 +2356,7 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
 
 describe("preguntas de costo en cualquier paso", () => {
   const NOW = new Date("2026-12-10T15:00:00.000Z");
-  const deps = () => ({ now: () => NOW, turno: fakeTurno() });
+  const deps = () => ({ now: () => NOW });
   const FAQ = { cuota: "$40.000", dispensa: "La cuota mensual es de {{cuota}} y corresponde a una dispensa mínima de 10 gramos." };
 
   // seedConv reinicia las tablas: la config del bot se carga después.
@@ -2586,19 +2391,5 @@ describe("preguntas de costo en cualquier paso", () => {
     expect(sentText()).toContain("La cuota mensual es de $40.000");
     expect(sentText()).toContain("Nombre y apellido: "); // se vuelve a mostrar la lista
     expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
-  });
-});
-
-describe("historial: no se censura nada", () => {
-  test("el diagnóstico queda tal cual en messages y en la vista previa, y también en el borrador", async () => {
-    const DIAG = "Fibromialgia con dolor crónico lumbar";
-    seedConv({ bot_state: session({ state: "a_diagnostico", consent: true, answers: { flujo: "asociacion" } }), last_message_preview: DIAG });
-    db.tables[BORRADORES] = [{ id: "b1", conversation_id: "c1", data: { ...VALID_DRAFT, diagnostico: "" } }];
-    db.tables.messages = [{ id: "m1", conversation_id: "c1", external_id: "w1", text: DIAG }];
-    await runBot(TID, "c1", DIAG, null, {}, "w1");
-    expect(db.tables.messages.map((m) => m.text)).toEqual([DIAG]);
-    expect(db.tables.conversations[0].last_message_preview).toBe(DIAG);
-    expect(db.tables[BORRADORES][0].data).toMatchObject({ diagnostico: DIAG });
-    expect(sentText()).not.toContain("[dato de salud omitido]");
   });
 });

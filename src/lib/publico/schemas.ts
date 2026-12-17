@@ -91,7 +91,7 @@ export const asociacionDatosSchema = z.object({
   // Opcionales acá: en el chat los asigna el equipo al revisar el trámite. El formulario web los sigue exigiendo (asociacionWebDatosSchema).
   medico_tratante: z.string().trim().max(120).default(""),
   medico_matricula: z.string().trim().max(40).default(""),
-  diagnostico: reqStr("Ingresá tu diagnóstico.").max(600),
+  diagnostico: z.string().trim().max(600).default(""),
   // Consentimiento informado subido por la persona (nombre generado por el servidor); reemplaza a los datos del tratamiento.
   consentimiento_doc: consentDoc.nullish(),
   consentimiento,

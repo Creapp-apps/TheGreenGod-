@@ -53,7 +53,6 @@ describe("guardia contra ejemplos personales", () => {
     expect(COPY.asoc.prompts.a_nacimiento).toContain("DD/MM/AAAA");
     expect(validatorErrors.some((e) => e.includes("DD/MM/AAAA"))).toBe(true);
     expect(COPY.asoc.prompts.a_email).toContain("nombre@ejemplo.com");
-    expect(COPY.turno.prompts.t_email).toContain("nombre@ejemplo.com");
   });
   it("el domicilio se pide sin ejemplo", () => {
     expect(COPY.asoc.prompts.a_domicilio).toBe("Por favor, indicanos tu *domicilio* 🏠");

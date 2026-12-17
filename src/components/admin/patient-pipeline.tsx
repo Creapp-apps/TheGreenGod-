@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BadgeCheck, CalendarCheck, Hourglass, UserPlus } from "lucide-react";
+import { BadgeCheck, CalendarCheck, FileCheck, Hourglass, UserPlus } from "lucide-react";
 import { AltaCard } from "@/components/admin/alta-dialog";
 import type { Pipeline, PipelineItem, PipelineStage } from "@/lib/admin/pipeline";
 
@@ -14,7 +14,7 @@ function hrefFor(_i: PipelineItem, day: string): string {
 }
 
 /** Seguimiento de pacientes de punta a punta: pago a verificar → confirmado → consulta realizada, lista para el alta. */
-export function PatientPipeline({ data, tz }: { data: Pipeline; tz: string }) {
+export function PatientPipeline({ data, tz, signedCount = 0 }: { data: Pipeline; tz: string; signedCount?: number }) {
   const when = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
   return (
@@ -25,6 +25,16 @@ export function PatientPipeline({ data, tz }: { data: Pipeline; tz: string }) {
         <span className="flex items-center gap-1.5 text-xs text-neutral-500">
           <span className="size-2 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" /> En vivo
         </span>
+        {signedCount > 0 && (
+          <Link
+            href="/admin/incorporacion"
+            title="Personas que ya firmaron la declaración jurada y siguen abiertas en Incorporación"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-200"
+          >
+            <FileCheck className="size-3.5" aria-hidden="true" />
+            <span className="tabular-nums">{signedCount}</span> con DJ firmada, falta el alta
+          </Link>
+        )}
       </div>
       <div className="grid gap-3 lg:grid-cols-3">
         {COLS.map(({ stage, title, hint, Icon, box, head, chip, empty, breathe }) => {

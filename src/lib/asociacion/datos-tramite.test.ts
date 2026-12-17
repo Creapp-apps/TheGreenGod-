@@ -15,17 +15,19 @@ describe("describeDraft", () => {
     ]);
     expect(d.filas.find((f) => f.label === "Código de vinculación")?.value).toBeNull();
     expect(d.completos).toBe(5);
-    expect(d.total).toBe(12);
+    expect(d.total).toBe(9);
     expect(d.texto).toContain("Código de vinculación: — falta —");
     expect(d.texto).toContain("DNI: 12345678");
   });
-  it("el diagnóstico va marcado como dato sensible", () => {
-    expect(describeDraft({ diagnostico: "x" }, "instagram").filas.find((f) => f.label === "Diagnóstico")).toMatchObject({ sensible: true, value: "x" });
+  it("ya no se piden profesional, matrícula ni diagnóstico (salen del consentimiento, como en la web)", () => {
+    const labels = describeDraft({}, "instagram").filas.map((f) => f.label);
+    expect(labels).not.toContain("Diagnóstico");
+    expect(labels).not.toContain("Médico/a tratante");
   });
   it("en WhatsApp el teléfono sale del chat: se muestra pero no cuenta como paso que falte", () => {
     const d = describeDraft(draft, "whatsapp");
     expect(d.filas.filter((f) => f.label === "Teléfono")).toMatchObject([{ label: "Teléfono", value: "1167497341", paso: "a_telefono" }]);
-    expect(d.total).toBe(12);
+    expect(d.total).toBe(9);
     expect(describeDraft({ nombre: "A", apellido: "B" }, "whatsapp").filas.some((f) => f.label === "Teléfono")).toBe(false);
   });
   it("nombre sin apellido y valores en blanco cuentan como faltantes", () => {

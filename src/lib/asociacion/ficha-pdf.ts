@@ -25,7 +25,6 @@ const SECCIONES: { titulo: string; pasos: string[] }[] = [
   { titulo: "Datos personales", pasos: ["a_nombre", "a_nacimiento", "a_dni", "a_email", "a_telefono"] },
   { titulo: "REPROCANN", pasos: ["a_codigo"] },
   { titulo: "Domicilio", pasos: ["a_domicilio", "a_localidad", "a_provincia"] },
-  { titulo: "Médico tratante y diagnóstico", pasos: ["a_medico", "a_matricula", "a_diagnostico"] },
 ];
 
 export function hexToRgb(hex: string) {

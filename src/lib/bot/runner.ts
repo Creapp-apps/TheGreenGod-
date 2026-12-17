@@ -10,9 +10,6 @@ import { recordOutbound } from "@/lib/meta/inbox";
 import { sendMessageForTenant } from "@/lib/meta/send-for-tenant";
 import { CHANNEL_SOURCE, type Channel } from "@/lib/meta/types";
 import { resolveContactId } from "@/lib/socios/contacts";
-import {
-  bookAppointmentCore, listAvailableDays, listBookableDoctors, listSlotsForDay, loadClubTz,
-} from "@/lib/turnos/public-booking";
 import type { LeadStatus } from "@/lib/crm/types";
 import type { TablesUpdate } from "@/types/database.types";
 import { COPY } from "./copy";
@@ -27,9 +24,8 @@ import { loadBotFaq } from "./faq-data";
 import { ASOCIARME_ID, asocStep, asocStepsFor, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import { aTextoConRotulos, plantilla, tieneRotulos } from "./datos-lista";
 import { extraerDatos } from "./datos-extractor";
-import type { BotOption, BotStateId } from "./flow.types";
+import { isBotStateId, type BotOption, type BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
-import { advanceTurno, renderTurnoState, startTurno, TURNO_KEYS, type TurnoCtx, type TurnoDeps } from "./flows/turnos";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
 import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
@@ -52,7 +48,6 @@ type Db = TenantDb;
 
 export type RunnerDeps = {
   db: Db;
-  turno: TurnoDeps;
   now: () => Date;
   /** Base https://<host de la ONG> para los enlaces; null = sin enlaces. Sin inyectar se resuelve por tenantId. */
   siteBase: string | null;
@@ -100,13 +95,13 @@ function classifyOffline(text: string, options: BotOption[]): BotEvent {
 }
 
 /** Pasos de la asociación donde el modelo nunca interviene (salud o confirmaciones): el diagnóstico y los de botones. */
-const INTERPRETER_BLOCKED_STATES = new Set<BotStateId>(["a_diagnostico", "a_corregir", "a_firma", "a_resumen"]);
+const INTERPRETER_BLOCKED_STATES = new Set<BotStateId>(["a_corregir", "a_firma", "a_resumen"]);
 
 const NO_ENTENDIDO: BotEvent = { kind: "intent", intent: "no_entendido" };
 
 /** Estados cuyo mensaje tiene botones/lista: el texto libre pasa por el NLU acotado. */
 const BUTTON_STATES = new Set<BotStateId>([
-  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "otra_consulta", "ofrecer_humano", "a_resumen", "a_corregir", "a_firma", "t_confirmar",
+  "menu", "asoc_estado", "consentimiento", "guias", "consultas", "consulta_tema", "otra_consulta", "ofrecer_humano", "a_resumen", "a_corregir", "a_firma",
 ]);
 
 /** Estados donde el texto libre puede ser una pregunta del FAQ (en el resto el texto es un dato o una opción puntual). */
@@ -116,14 +111,14 @@ const TOPIC_STATES = new Set<BotStateId>(["menu", "consultas", "consulta_tema", 
 const LARGO_MIN = 200;
 
 /** Pasos donde el bot espera un dato libre: una pregunta del FAQ se responde sin perder el paso. El diagnóstico queda afuera (dato de salud). */
-const isDataStep = (s: BotStateId): boolean => ((s.startsWith("a_") && asocStep(s) !== undefined && s !== "a_diagnostico") || s === "a_datos") || ["t_nombre", "t_dni", "t_email", "t_telefono"].includes(s);
+const isDataStep = (s: BotStateId): boolean => ((s.startsWith("a_") && asocStep(s) !== undefined) || s === "a_datos");
 
 /** Únicas claves de `answers` que se persisten (nunca datos de la asociación). */
 // `faltan`: ids de los pasos que aún faltan en la lista de datos (no sensible).
 /** Si el menú se mostró hace menos que esto, un saludo suelto no lo repite. */
 const MENU_RECIENTE_MS = 2 * 60_000;
 
-const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", "tema", "ult", ...TURNO_KEYS];
+const ANSWER_KEYS: readonly string[] = ["flujo", "corrigiendo", "faltan", "tema", "ult"];
 
 type Conv = {
   id: string;
@@ -142,19 +137,6 @@ type Conv = {
 
 const CONV_COLS =
   "id, channel, external_id, contact_name, last_inbound_at, bot_active, handled_by, bot_state, contact_id, lead_id, bot_waiting_since, bot_nudged_at";
-
-const isTurnoState = (s: BotStateId) => s.startsWith("t_");
-
-/** TurnoDeps reales sobre el cliente de la ONG y su TZ. */
-export function buildTurnoDeps(db: Db, tz: string): TurnoDeps {
-  return {
-    listDoctors: () => listBookableDoctors(db),
-    listDays: (id) => listAvailableDays(db, id, tz),
-    listSlots: (id, day) => listSlotsForDay(db, id, day, tz),
-    book: (i) => bookAppointmentCore(db, i),
-    tz,
-  };
-}
 
 /** Config de horario; sin fila (o con error) => null => siempre abierto. */
 async function loadBusinessHours(db: Db): Promise<BusinessHours | null> {
@@ -177,7 +159,9 @@ function parseSession(raw: string | null): BotSession | null {
   if (!raw) return null;
   try {
     const s = JSON.parse(raw) as BotSession;
-    return s && typeof s.state === "string" ? { ...s, answers: s.answers ?? {} } : null;
+    // Un estado que ya no existe (p. ej. una reserva de turno por chat que quedó a medias: ahora se reserva solo en la web) se
+    // trata como sin sesión: la persona vuelve a la bienvenida en vez de quedar trabada en un paso que nadie atiende.
+    return s && typeof s.state === "string" && isBotStateId(s.state) ? { ...s, answers: s.answers ?? {} } : null;
   } catch {
     return null;
   }
@@ -254,8 +238,6 @@ async function runBotUnlocked(
   const db = deps.db ?? getTenantDb(tenantId);
   const now = deps.now ?? (() => new Date());
   const siteBase = deps.siteBase !== undefined ? deps.siteBase : await getTenantSiteBase(tenantId);
-  let turnoDeps = deps.turno;
-  const getTurno = async () => (turnoDeps ??= buildTurnoDeps(db, await loadClubTz(db)));
 
   const { data, error } = await db.from("conversations").select(CONV_COLS).eq("id", conversationId).single();
   if (error || !data) throw new Error(`runBot: conversación no encontrada (${error?.message ?? "sin data"})`);
@@ -263,7 +245,6 @@ async function runBotUnlocked(
 
   if (!conv.bot_active || conv.handled_by === "human") return;
 
-  const tctx: TurnoCtx = { channel: conv.channel, phone: conv.channel === "whatsapp" ? conv.external_id : null };
   let text = inboundText?.trim() ? inboundText : null;
   // Conversación cerrada (`fin`): escribir de nuevo arranca una sesión nueva, igual que sin sesión. Así una pregunta («¿cuánto sale?»)
   // se responde directo en vez de repetir «Quedamos a disposición» (un audio) o mandar la bienvenida sin leer lo que preguntó.
@@ -328,9 +309,8 @@ async function runBotUnlocked(
   let faqP: ReturnType<typeof loadBotFaq> | undefined;
   const getFaq = () => (faqP ??= loadBotFaq(db));
 
-  /** Mensaje del estado actual, re-renderizado (los t_* con datos frescos). */
-  const renderCurrent = async (): Promise<OutMessage[]> =>
-    isTurnoState(prev.state) ? await renderTurnoState(prev, await getTurno(), tctx) : [nodeMessage(prev.state, conv.channel)];
+  /** Mensaje del estado actual. */
+  const renderCurrent = async (): Promise<OutMessage[]> => [nodeMessage(prev.state, conv.channel)];
 
   // Números sueltos en pasos con botones: «2» solo vale para la pregunta que el paciente tenía a la vista.
   // - Si llegó ANTES de que el bot mostrara la pregunta actual (touchedAt), respondía a la anterior: no se toma.
@@ -481,14 +461,12 @@ async function runBotUnlocked(
     let event: BotEvent;
     let interpreted: BotOutcome | undefined; // respuesta ya resuelta por el intérprete (candidata, fuera de tema)
     if (optionId) {
-      // Toque de botón/fila: sin NLU; `advance`/`advanceTurno` validan el id contra el estado actual.
+      // Toque de botón/fila: sin NLU; `advance` valida el id contra el estado actual.
       event = { kind: "option", optionId };
     } else if (BUTTON_STATES.has(prev.state)) {
       // consulta_tema tras «¿Cómo me asocio?»: la persona ve cuatro opciones (la primera es «Quiero asociarme»).
       const current =
-        prev.state === "t_confirmar"
-          ? (await renderTurnoState(prev, await getTurno(), tctx))[0]
-          : prev.state === "consulta_tema" && prev.answers.tema === ASOCIARME_ID
+        prev.state === "consulta_tema" && prev.answers.tema === ASOCIARME_ID
             ? temaMessage(ASOCIARME_ID, siteBase, await getFaq())
             : nodeMessage(prev.state, conv.channel);
       // Primero los intents globales deterministas («persona», «menú»): no dependen del LLM.
@@ -503,7 +481,7 @@ async function runBotUnlocked(
       // Pregunta del FAQ escrita en un paso de botones (consentimiento, estado del REPROCANN...): por palabras clave, antes del
       // intérprete, que la daba por «fuera de tema» y derivaba a una persona («cuánto me va a salir»). Se responde y se repite el paso.
       // «datos» queda para el intérprete: en el consentimiento «dale, ¿qué hacen con mis datos?» mezcla aceptar y preguntar.
-      const tema = !TOPIC_STATES.has(prev.state) && prev.state !== "t_confirmar" ? matchQuestionTopic(text!, prev.state) : null;
+      const tema = !TOPIC_STATES.has(prev.state) ? matchQuestionTopic(text!, prev.state) : null;
       const preguntaFaq = tema === "datos" ? null : tema;
       if (global) {
         event = global;
@@ -585,15 +563,8 @@ async function runBotUnlocked(
           ],
           effects: [],
         }
-      : isTurnoState(prev.state)
-        ? await advanceTurno(prev, event, await getTurno(), tctx)
-        : advance(prev, event, { channel: conv.channel, siteBase, faq }));
+      : advance(prev, event, { channel: conv.channel, siteBase, faq }));
 
-    // Consentimiento en flujo turno: el primer mensaje (lista de médicos) lo arma el núcleo de turnos.
-    if (outcome.session.state === "t_medico" && outcome.out.length === 0) {
-      const started = await startTurno(outcome.session, await getTurno());
-      outcome = { ...started, effects: [...outcome.effects, ...started.effects] };
-    }
     if (respuestaTema && !askedInStep && !interpreted && event.kind === "topic" && !outcome.handoff) {
       // Tema conversacional: un solo mensaje (respuesta + los mismos botones/enlace). Si la forma no lo permite, queda la respuesta como puente.
       const merged = mergeTemaRespuesta(outcome.out, respuestaTema);
@@ -696,7 +667,7 @@ async function runBotUnlocked(
       closed = false; // un error de horario nunca corta el handoff
     }
     // «Otra consulta → Con el equipo» ya pide dejar la consulta por escrito y no habla de horarios: se respeta tal cual.
-    if (hours && closed && out.at(-1)?.body !== COPY.consultas.derivada && out.at(-1)?.body !== COPY.turno.sinMedicos) {
+    if (hours && closed && out.at(-1)?.body !== COPY.consultas.derivada) {
       // La respuesta de handoff es siempre la última acumulada: se reemplaza por el aviso de horario.
       const msg: OutMessage = { body: outOfHoursReply(hours) };
       if (out.length) out[out.length - 1] = msg;

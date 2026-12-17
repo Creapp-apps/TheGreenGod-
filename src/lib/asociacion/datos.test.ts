@@ -14,9 +14,10 @@ describe("draftToAsociacionDatos", () => {
   });
   test("borrador vacío o incompleto: null", () => {
     expect(draftToAsociacionDatos({})).toBeNull();
+    // El diagnóstico ya no se pide por chat (sale del consentimiento): sin él el borrador igual es válido.
     const { diagnostico: _d, ...sinDiag } = DRAFT;
     void _d;
-    expect(draftToAsociacionDatos(sinDiag)).toBeNull();
+    expect(draftToAsociacionDatos(sinDiag)).not.toBeNull();
   });
   test("email que zod rechaza: null", () => {
     expect(draftToAsociacionDatos({ ...DRAFT, email: "juan@gmail.com." })).toBeNull();

@@ -17,6 +17,9 @@ export function HoldToConfirmButton({
   disabled = false,
   onConfirm,
   className,
+  fillClassName = "bg-red-600/90",
+  pendingLabel = "Eliminando…",
+  icon,
 }: {
   label: string;
   holdingLabel?: string;
@@ -25,6 +28,11 @@ export function HoldToConfirmButton({
   disabled?: boolean;
   onConfirm: () => void;
   className?: string;
+  /** Color de la barra que se llena (por defecto rojo, de «eliminar»). */
+  fillClassName?: string;
+  pendingLabel?: string;
+  /** Ícono de la izquierda (por defecto un tacho). */
+  icon?: React.ReactNode;
 }) {
   const [progress, setProgress] = useState(0);
   const [holding, setHolding] = useState(false);
@@ -108,12 +116,12 @@ export function HoldToConfirmButton({
     >
       <span
         aria-hidden="true"
-        className="absolute inset-y-0 left-0 bg-red-600/90"
+        className={cn("absolute inset-y-0 left-0", fillClassName)}
         style={{ width: `${progress * 100}%`, transition: holding ? "none" : "width 200ms ease-out" }}
       />
       <span className={cn("relative z-10 flex items-center gap-2 transition-colors", progress > 0.5 && "text-white")}>
-        {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-        {pending ? "Eliminando…" : holding ? `${holdingLabel} ${seconds}s` : label}
+        {pending ? <Loader2 className="size-4 animate-spin" /> : (icon ?? <Trash2 className="size-4" />)}
+        {pending ? pendingLabel : holding ? `${holdingLabel} ${seconds}s` : label}
       </span>
       <span className="sr-only" role="status" aria-live="polite">
         {holding ? `Faltan ${seconds} segundos` : ""}

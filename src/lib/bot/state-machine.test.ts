@@ -209,14 +209,6 @@ describe("advance", () => {
     expect(advance(o1.session, { kind: "topic", topic: "envio" }, ctx).session.state).toBe("consulta_tema");
   });
 
-  test("estados t_* sin handler todavía -> vuelven al menú", () => {
-    for (const st of ["t_hora"] as BotStateId[]) {
-      const o = advance(s(st), { kind: "text", text: "hola" }, ctx);
-      expect(o.session.state).toBe("menu");
-      expect(o.out).toEqual([nodeMessage("menu", "whatsapp")]);
-    }
-  });
-
   test("estado viejo/corrupto guardado (salud, constructor) -> menu sin romper", () => {
     for (const st of ["salud", "clasificacion", "constructor"]) {
       const o = advance(s(st as BotStateId), { kind: "text", text: "hola" }, ctx);
@@ -270,7 +262,7 @@ describe("advance", () => {
 });
 
 describe("isMidFlow", () => {
-  test.each<BotStateId>(["asoc_estado", "consentimiento", "a_nombre", "a_dni", "a_corregir", "a_resumen", "t_medico", "t_confirmar"])(
+  test.each<BotStateId>(["asoc_estado", "consentimiento", "a_nombre", "a_dni", "a_corregir", "a_resumen"])(
     "%s está a medias",
     (st) => expect(isMidFlow(st)).toBe(true),
   );
@@ -430,7 +422,7 @@ describe("enlaces del bot por ONG", () => {
 });
 
 describe("esperaRespuesta", () => {
-  test.each<BotStateId>(["menu", "guias", "consultas", "consulta_tema", "asoc_estado", "a_nombre", "a_firma", "t_hora"])("%s tiene reloj", (st) =>
+  test.each<BotStateId>(["menu", "guias", "consultas", "consulta_tema", "asoc_estado", "a_nombre", "a_firma"])("%s tiene reloj", (st) =>
     expect(esperaRespuesta(st)).toBe(true));
   test.each<BotStateId>(["handoff", "fin"])("%s no tiene reloj", (st) => expect(esperaRespuesta(st)).toBe(false));
 });

@@ -12,17 +12,14 @@ Email: ana@mail.com
 Código: ABC123DEF4567
 Domicilio: Av. Siempre Viva 742
 Localidad: Rosario
-Provincia: Santa Fe
-Profesional tratante: Dra. Gómez
-Matrícula: MN 1234
-Diagnóstico: insomnio`;
+Provincia: Santa Fe`;
 
 describe("a_datos: todos los datos en un solo mensaje", () => {
   it("con todo válido guarda todo y pasa al resumen (sin mensajes: lo arma el runner)", () => {
     const o = advance(sess(), text(TODO), ctx);
     expect(o.session.state).toBe("a_resumen");
     expect(o.out).toEqual([]);
-    expect(o.effects.filter((e) => e.type === "draft")).toHaveLength(13);
+    expect(o.effects.filter((e) => e.type === "draft")).toHaveLength(10);
     expect(o.effects.at(-1)).toEqual({ type: "draft_summary" });
     expect(o.session.answers.faltan).toBeUndefined();
   });
@@ -82,15 +79,5 @@ describe("a_datos: todos los datos en un solo mensaje", () => {
     const o = advance(sess({ answers: { flujo: "asociacion", faltan: "a_codigo" } }), text("Código: ABC123DEF4567\nDNI: 30123456"), ctx);
     expect(o.effects).toContainEqual({ type: "draft", field: "dni", value: "30123456" });
     expect(o.session.state).toBe("a_resumen");
-  });
-});
-
-describe("profesional tratante y matrícula se piden a la persona", () => {
-  it("paso a paso: el profesional lleva a la matrícula y la matrícula al diagnóstico", () => {
-    const o = advance(sess({ state: "a_medico" }), text("Dra. Gómez"), ctx);
-    expect(o.session.state).toBe("a_matricula");
-    expect(o.effects).toContainEqual({ type: "draft", field: "medico_tratante", value: "Dra. Gómez" });
-    const o2 = advance(sess({ state: "a_matricula" }), text("MN 1234"), ctx);
-    expect(o2.session.state).toBe("a_diagnostico");
   });
 });

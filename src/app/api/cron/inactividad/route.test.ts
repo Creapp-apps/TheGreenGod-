@@ -112,7 +112,7 @@ function conv(over: Row = {}): Row {
     external_id: "5491122334455",
     bot_active: true,
     handled_by: "bot",
-    bot_state: JSON.stringify({ state: "t_dia", retries: 0, consent: true, answers: { flujo: "turno", t_dia: "x" } }),
+    bot_state: JSON.stringify({ state: "a_dni", retries: 0, consent: true, answers: { flujo: "asociacion" } }),
     bot_waiting_since: ago(31),
     bot_nudged_at: null,
     last_inbound_at: ago(31),
@@ -473,13 +473,13 @@ describe("GET /api/cron/inactividad", () => {
       );
     });
 
-    it("cierre desde a_diagnostico deja closedFrom en la sesión guardada", async () => {
+    it("cierre desde a_provincia deja closedFrom en la sesión guardada", async () => {
       table = [conv({
         bot_nudged_at: ago(6),
-        bot_state: JSON.stringify({ state: "a_diagnostico", retries: 0, consent: true, answers: { flujo: "asociacion" } }),
+        bot_state: JSON.stringify({ state: "a_provincia", retries: 0, consent: true, answers: { flujo: "asociacion" } }),
       })];
       await run();
-      expect(JSON.parse(table[0].bot_state)).toMatchObject({ state: "fin", closedFrom: "a_diagnostico" });
+      expect(JSON.parse(table[0].bot_state)).toMatchObject({ state: "fin", closedFrom: "a_provincia" });
     });
 
     it("cierre desde otro estado marca ese estado; con bot_state ilegible no marca", async () => {

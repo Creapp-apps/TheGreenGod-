@@ -3,13 +3,14 @@
 import { mmss } from "@/lib/publico/wait";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BadgeCheck, BookOpen, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, HeartHandshake, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { BadgeCheck, BookOpen, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { confirmCultivoByToken, unconfirmCultivoByToken, uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import { DOC_SLOTS, isCredencialKind, type DocKind } from "@/lib/asociacion/documentos";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
 import { matchesAccept } from "@/components/ui/file-upload-card";
 import { cn } from "@/lib/utils";
+import { HoldToConfirmButton } from "@/components/admin/ui/hold-to-confirm-button";
 
 type Slot = { status: "empty" | "queued" | "busy" | "done" | "error"; name?: string; progress: number; message?: string; error?: string; /** Cuándo (ms) se puede reintentar tras un límite de intentos: se muestra una cuenta regresiva. */ retryAt?: number; preview?: string; /** El archivo trae frente y dorso: el dorso no se pide. */ both?: boolean; /** Advertencia (no bloquea): el cultivo de la credencial no coincide con el de la ONG. */ aviso?: string };
 const EMPTY: Slot = { status: "empty", progress: 0 };
@@ -302,8 +303,11 @@ function CultivoMismatchNotice({ message, onClose }: { message: string; onClose:
   );
 }
 
-/** Aviso central al elegir «los envío después»: explica qué sigue y recién ahí pasa a la firma. */
-function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: () => void }) {
+/**
+ * Aviso central al elegir «los envío después»: firmar sin toda la documentación es una decisión consciente, así que hay que
+ * MANTENER apretado «CONFIRMAR» 3 segundos. Dice qué falta y qué pasa si se sigue igual.
+ */
+function SkipNotice({ faltan, onClose, onContinue }: { faltan: string[]; onClose: () => void; onContinue: () => void }) {
   const reduce = useReducedMotion();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -314,28 +318,46 @@ function SkipNotice({ onClose, onContinue }: { onClose: () => void; onContinue: 
     <motion.div className="fixed inset-0 z-50 grid place-items-center p-4" initial={reduce ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
       <button type="button" aria-label="Cerrar aviso" onClick={onClose} className="absolute inset-0 cursor-default bg-black/60 backdrop-blur-sm" />
       <motion.div
-        role="dialog"
+        role="alertdialog"
         aria-modal="true"
         aria-labelledby="skip-title"
-        className="relative w-full max-w-sm rounded-3xl border border-pub-line-dark bg-pub-night-2 p-7 text-center shadow-2xl"
-        initial={reduce ? false : { opacity: 0, scale: 0.9, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
+        className="relative w-full max-w-sm rounded-3xl border border-amber-400/40 bg-pub-night-2 p-7 text-center shadow-2xl"
+        initial={reduce ? false : { opacity: 0, y: 64, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, y: 32, scale: 0.97 }}
         transition={spring}
       >
-        <motion.span className="mx-auto grid size-14 place-items-center rounded-full bg-pub-lime text-pub-night" initial={reduce ? false : { scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ ...spring, delay: 0.1 }}>
-          <HeartHandshake className="size-7" aria-hidden />
+        <motion.span className="mx-auto grid size-14 place-items-center rounded-full bg-amber-400 text-pub-night" initial={reduce ? false : { scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ ...spring, delay: 0.1 }}>
+          <TriangleAlert className="size-7" aria-hidden />
         </motion.span>
-        <h3 id="skip-title" className="mt-4 font-pub-serif text-xl font-semibold text-pub-on-night">Podés avanzar a la firma</h3>
+        <h3 id="skip-title" className="mt-4 font-pub-serif text-xl font-semibold text-pub-on-night">¿Firmar sin toda la documentación?</h3>
         <p className="mt-2 text-pub-on-night-dim">
-          Podés avanzar a la firma de la declaración jurada. El equipo se va a estar comunicando con vos para solicitarte la documentación faltante. ¡Muchas gracias!
+          Tu solicitud va a quedar <strong className="text-pub-on-night">incompleta</strong> y no podemos darte el alta hasta recibir lo que falta. El equipo te va a escribir para pedírtelo.
         </p>
-        <button type="button" autoFocus onClick={onContinue} className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-8 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.98]">
-          Ir a la firma
-        </button>
-        <button type="button" onClick={onClose} className="mt-3 text-sm text-pub-on-night-dim underline underline-offset-4 hover:text-pub-on-night">
-          Prefiero subirlos ahora
-        </button>
+        {faltan.length > 0 && (
+          <ul className="mt-3 space-y-1 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-left text-sm text-pub-on-night">
+            {faltan.map((f) => (
+              <li key={f} className="flex items-start gap-2">
+                <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-400" />
+                {f}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-4 text-xs text-pub-on-night-dim">Para confirmar que querés seguir igual, mantené apretado el botón 3 segundos.</p>
+        <div className="mt-3 flex flex-col gap-3">
+          <HoldToConfirmButton
+            label="CONFIRMAR"
+            holdingLabel="Seguí apretando…"
+            className="min-h-12 w-full rounded-full border-amber-400/60 bg-amber-400/10 text-base text-amber-200 hover:bg-amber-400/20 focus-visible:outline-amber-400"
+            fillClassName="bg-amber-500"
+            icon={<FileSignature className="size-4" />}
+            onConfirm={onContinue}
+          />
+          <button type="button" autoFocus onClick={onClose} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-pub-lime px-8 text-base font-semibold text-pub-night transition hover:brightness-95 active:scale-[.98]">
+            Prefiero subirlos ahora
+          </button>
+        </div>
       </motion.div>
     </motion.div>
   );
@@ -419,6 +441,10 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
   const patch = useCallback((kind: DocKind, p: Partial<Slot>) => setSlots((s) => ({ ...s, [kind]: { ...s[kind], ...p } })), []);
   const doneCount = SLOTS.filter((s) => slots[s.kind].status === "done").length + (cultivoAddress && cultivoOk ? 1 : 0);
   const total = SLOTS.length + (cultivoAddress ? 1 : 0);
+  const faltan = [
+    ...SLOTS.filter((x) => slots[x.kind].status !== "done").map((x) => x.label),
+    ...(cultivoAddress && !cultivoOk ? ["Confirmar el cambio de lugar de cultivo en tu REPROCANN"] : []),
+  ];
   const anyBusy = SLOTS.some((s) => slots[s.kind].status === "busy" || slots[s.kind].status === "queued");
 
   const run = useCallback(
@@ -529,7 +555,7 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
           {doneCount === total ? "" : "No los tengo ahora, los envío después"}
         </button>
       </div>
-      <AnimatePresence>{notice && <SkipNotice onClose={() => setNotice(false)} onContinue={onDone} />}</AnimatePresence>
+      <AnimatePresence>{notice && <SkipNotice faltan={faltan} onClose={() => setNotice(false)} onContinue={onDone} />}</AnimatePresence>
       <AnimatePresence>{cultivoWarn && <CultivoMismatchNotice message={cultivoWarn} onClose={() => setCultivoWarn(null)} />}</AnimatePresence>
       <p className="sr-only" aria-live="polite">{doneCount} de {total} documentos subidos</p>
     </div>
