@@ -9,6 +9,8 @@ export type PublicContact = {
   /** Razón social tal como está cargada en Ajustes (se muestra siempre: Meta y otros la piden en el sitio). */
   legalName: string | null;
   cuit: string | null;
+  /** N° de inscripción de la ONG ante REPROCANN (sello legal del sitio). */
+  reprocann: string | null;
 };
 
 // Datos de contacto que el pie de página del sitio muestra al público. Respeta los interruptores
@@ -29,11 +31,12 @@ export async function getPublicContact(): Promise<PublicContact> {
       address: o.show_address ? address : null,
       legalName: o.legal_name,
       cuit: o.cuit ? formatCuit(o.cuit) : null,
+      reprocann: o.reprocann_registration,
     };
   } catch (e) {
     rethrowTenantDenial(e);
     console.error("[footer] getPublicContact falló", e);
-    return { email: null, phone: null, address: null, legalName: null, cuit: null };
+    return { email: null, phone: null, address: null, legalName: null, cuit: null, reprocann: null };
   }
 }
 

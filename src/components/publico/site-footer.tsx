@@ -3,6 +3,7 @@ import { getPublicContact } from "@/lib/org/public-contact";
 import { getSiteCopy } from "@/lib/site-copy/public";
 import { getBranding } from "@/lib/brand/branding";
 import { brandIdentity } from "@/lib/brand/identity";
+import { AvisoLegal } from "@/components/legal/aviso-legal";
 
 const link =
   "rounded-sm underline-offset-4 hover:underline hover:text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
@@ -77,6 +78,7 @@ export async function SiteFooter() {
               .filter(Boolean)
               .join(" · ")}
           </p>
+          <AvisoLegal nivel="pie" className="text-center md:text-left" />
           <p>{c["footer.legal"]}</p>
         </div>
       </div>

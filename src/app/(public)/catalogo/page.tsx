@@ -7,6 +7,7 @@ import { CatalogView } from "@/components/publico/catalogo/catalog-view";
 import { PageHero } from "@/components/publico/landing/page-hero";
 import { getSiteCopy } from "@/lib/site-copy/public";
 import { tx } from "@/lib/site-copy/copy";
+import { AvisoLegal } from "@/components/legal/aviso-legal";
 
 export const metadata: Metadata = {
   title: "Catálogo de genéticas",
@@ -26,6 +27,7 @@ export default async function CatalogoPage() {
         lead={tx(copy, "catalogo.lead")}
       />
       <div className="relative z-10 pt-6">
+        <div className="mx-auto max-w-3xl px-4 pb-4 sm:px-6"><AvisoLegal nivel="pie" /></div>
         {strains.length > 0 ? (
           <CatalogView strains={strains} />
         ) : (
