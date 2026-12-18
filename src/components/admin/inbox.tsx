@@ -10,10 +10,13 @@ import {
   Eye,
   Globe,
   Inbox as InboxIcon,
+  ClipboardList,
   Loader2,
   MessageCircle,
   MessageSquare,
+  MessageSquareText,
   Send,
+  UserRound,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -29,6 +32,10 @@ import { convertCta } from "@/lib/socios/convert-cta";
 import { SendToOnboardingButton } from "@/components/admin/incorporacion/send-button";
 import { ChatSkeleton } from "@/components/admin/ui/chat-skeleton";
 import { Select } from "@/components/admin/ui/select";
+import { MenuButton, type MenuItem } from "@/components/admin/ui/menu-button";
+import { CenterModal } from "@/components/admin/ui/center-modal";
+import { SignerButton } from "@/components/admin/signer-button";
+import { PlantillasPicker } from "@/components/admin/plantillas-picker";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { markLeadsSeen } from "@/app/admin/leads-lista/actions";
@@ -909,6 +916,7 @@ function Thread({
   // Cuántos mensajes trajo la carga inicial: fija qué escalona y qué entra después.
   const [initialCount, setInitialCount] = useState(0);
   const [text, setText] = useState("");
+  const [plantillasOpen, setPlantillasOpen] = useState(false);
   // Nombre con el que firma esta persona (Instagram/WhatsApp no muestran quién responde).
   // Se recuerda en este navegador; por defecto, el nombre del perfil.
   const [signer, setSigner] = useState(() => {
@@ -1020,7 +1028,11 @@ function Thread({
   }, [messages, loading]);
 
   function send() {
-    const body = text.trim();
+    doSend(text.trim(), true);
+  }
+
+  /** Envía `body` por el chat. `fromDraft`: es lo que se escribió en el cuadro (se vacía al enviar); una plantilla no lo toca. */
+  function doSend(body: string, fromDraft: boolean) {
     if (!body) return;
     setError(null);
     startSend(async () => {
@@ -1048,7 +1060,8 @@ function Thread({
           created_at: new Date().toISOString(),
         },
       ]);
-      setText("");
+      if (fromDraft) setText("");
+      else setPlantillasOpen(false);
     });
   }
 
@@ -1140,7 +1153,7 @@ function Thread({
     // Al cambiar de chat el hilo se remonta (key): entra con un fundido corto.
     <div className="tgg-thread-in flex min-h-0 flex-1 flex-col">
       {/* flex-wrap: en móvil los controles bajan a una segunda línea en vez de recortarse. */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 px-4 py-3 max-md:gap-x-2 max-md:bg-white max-md:px-2 max-md:pt-[max(0.5rem,env(safe-area-inset-top))] max-md:pb-2">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-neutral-200 px-4 py-3 md:flex-nowrap max-md:gap-x-2 max-md:bg-white max-md:px-2 max-md:pt-[max(0.5rem,env(safe-area-inset-top))] max-md:pb-2">
         <button
           type="button"
           onClick={onBack}
@@ -1160,7 +1173,7 @@ function Thread({
           <p className="truncate font-medium leading-tight max-md:text-[17px] max-md:font-semibold">
             {nameOf(conversation)}
           </p>
-          <p className="flex items-center gap-1 text-xs text-neutral-500">
+          <p className="flex items-center gap-1 whitespace-nowrap text-xs text-neutral-500">
             {meta.label} ·{" "}
             {botOn ? (
               <>
@@ -1185,137 +1198,69 @@ function Thread({
             Tomar
           </button>
         ) : null}
-        {/* Celular: todas las acciones viven en «Info. del contacto» (tocá la foto o el nombre); en escritorio van en línea. */}
-        <div className="hidden w-full flex-wrap items-center gap-2 md:contents">
-        <HandledBadge c={conversation} />
-        <button
-          type="button"
-          onClick={() => setPerfilOpen(true)}
-          title="Teléfono, mail y datos de la persona."
-          className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
-        >
-          Perfil
-        </button>
-        {cta.kind === "convert" ? (
-          <SendToOnboardingButton leadId={cta.leadId} conversationId={cta.conversationId} />
-        ) : cta.kind === "view" ? (
-          <Link
-            href={`/admin/socios/${cta.memberId}`}
-            className="ml-auto rounded-md border border-neutral-300 px-2 py-1 text-xs"
+        {/* Celular: todas las acciones viven en «Info. del contacto» (tocá la foto o el nombre). Escritorio: una sola fila, lo frecuente a la vista y lo demás en «⋯». */}
+        <div className="hidden shrink-0 items-center gap-2 md:flex">
+          {cta.kind === "convert" ? (
+            <SendToOnboardingButton leadId={cta.leadId} conversationId={cta.conversationId} />
+          ) : cta.kind === "view" ? (
+            <Link href={`/admin/socios/${cta.memberId}`} className="inline-flex h-9 items-center rounded-lg border border-neutral-200 bg-white px-3 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              Ver socio
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            onClick={toggleStar}
+            disabled={starring}
+            aria-pressed={starred}
+            aria-label={starred ? "Quitar de destacados" : "Destacar chat"}
+            title={starred ? "Quitar de destacados" : "Destacar este chat para no perderlo de vista"}
+            className={cn(
+              "flex size-9 items-center justify-center rounded-lg border transition",
+              starred ? "border-yellow-400 bg-yellow-50" : "border-neutral-200 bg-white hover:bg-neutral-50",
+            )}
           >
-            Ver socio
-          </Link>
-        ) : null}
-        <button
-          type="button"
-          onClick={toggleStar}
-          disabled={starring}
-          aria-pressed={starred}
-          title={starred ? "Quitar de destacados" : "Destacar este chat para no perderlo de vista"}
-          className={cn(
-            "flex items-center gap-1 rounded-md border px-2 py-1 text-xs",
-            starred ? "border-yellow-400 bg-yellow-50 text-yellow-900" : "border-neutral-300 hover:bg-neutral-100",
-            cta.kind === "none" && "ml-auto",
+            <Star className={cn("size-4", starred ? "fill-yellow-500 text-yellow-500" : "text-neutral-600")} aria-hidden="true" />
+          </button>
+          {taken && assignedTo === userId ? (
+            <span className="inline-flex h-9 items-center rounded-lg bg-emerald-50 px-3 text-sm font-medium whitespace-nowrap text-emerald-800">Lo atendés vos</span>
+          ) : (
+            <button
+              type="button"
+              onClick={claim}
+              disabled={claiming}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:opacity-60"
+            >
+              {claiming ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+              Tomar
+            </button>
           )}
-        >
-          <Star className={cn("size-3.5", starred && "fill-yellow-500 text-yellow-500")} aria-hidden="true" />
-          {starred ? "Destacado" : "Destacar"}
-        </button>
-        {taken && assignedTo === userId ? (
-          <span className="flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">
-            Lo atendés vos
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={claim}
-            disabled={claiming}
-            className="flex items-center gap-1 rounded-md bg-neutral-900 px-2 py-1 text-xs text-white disabled:opacity-60"
-          >
-            {claiming ? <Loader2 className="size-3 animate-spin" aria-hidden="true" /> : null}
-            Tomar
-          </button>
-        )}
-        {staff.length > 0 ? (
-          <Select
-            size="sm"
-            className="w-40"
-            aria-label="Asignar a"
-            value={assignedTo}
-            onChange={(v) => assign(v)}
-            options={[
-              { value: "", label: "Sin asignar" },
-              ...staff.map((st) => ({ value: st.id, label: st.full_name || st.id.slice(0, 8) })),
-            ]}
+          <MenuButton
+            items={[
+              { label: "Perfil del contacto", icon: <UserRound />, onSelect: () => setPerfilOpen(true) },
+              ...(hasDatos ? [{ label: "Ver datos del trámite", icon: <ClipboardList />, onSelect: () => setDatosOpen(true) }] : []),
+              ...(botOn ? [] : [{ label: "Devolver al bot", icon: <Bot />, onSelect: () => setConfirmClose(true) }]),
+              ...(isAdmin ? [{ label: "Eliminar chat", icon: <Trash2 />, onSelect: () => setDeleteOpen(true), danger: true, divider: true }] : []),
+            ] satisfies MenuItem[]}
           />
-        ) : null}
-        {hasDatos ? (
-          <button
-            type="button"
-            onClick={() => setDatosOpen(true)}
-            title="Ver lo que la persona ya cargó en el bot y lo que falta."
-            className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
-          >
-            Ver datos del trámite
-          </button>
-        ) : null}
-        {botOn ? null : confirmClose ? (
-          <span
-            role="group"
-            aria-label="Devolver el chat al bot"
-            className="flex flex-wrap items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 py-0.5 pr-0.5 pl-2 text-xs text-emerald-900"
-          >
-            <span className="max-w-64">{preview ?? "Devolver al bot"}</span>
-            <button
-              type="button"
-              onClick={() => devolver("continuar")}
-              disabled={closing}
-              className="flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
-            >
-              {closing && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
-              Continuar desde donde quedó
-            </button>
-            <button
-              type="button"
-              onClick={() => devolver("reiniciar")}
-              disabled={closing}
-              className="rounded px-2 py-0.5 hover:bg-emerald-100 disabled:opacity-60"
-            >
-              Reiniciar desde la bienvenida
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmClose(false)}
-              disabled={closing}
-              autoFocus
-              className="rounded px-2 py-0.5 hover:bg-emerald-100 disabled:opacity-60"
-            >
-              Cancelar
-            </button>
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmClose(true)}
-            title="Devuelve el chat al bot: sigue desde donde había quedado antes de la atención personalizada."
-            className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
-          >
-            Devolver al bot
-          </button>
-        )}
-        {isAdmin ? (
-          <button
-            type="button"
-            onClick={() => setDeleteOpen(true)}
-            aria-label="Eliminar chat"
-            title="Eliminar chat"
-            className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
-          >
-            <Trash2 className="size-4" aria-hidden="true" />
-          </button>
-        ) : null}
         </div>
       </header>
+
+      <CenterModal open={confirmClose} label="Devolver el chat al bot" busy={closing} onClose={() => setConfirmClose(false)}>
+        <h2 className="text-lg font-semibold text-neutral-900">Devolver el chat al bot</h2>
+        <p className="mt-2 text-sm text-neutral-600">{preview ?? "El bot vuelve a atender este chat."}</p>
+        <div className="mt-5 flex flex-col gap-2">
+          <button type="button" onClick={() => devolver("continuar")} disabled={closing} className="flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60">
+            {closing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+            Continuar desde donde quedó
+          </button>
+          <button type="button" onClick={() => devolver("reiniciar")} disabled={closing} className="h-10 rounded-lg border border-neutral-200 px-4 text-sm font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-60">
+            Reiniciar desde la bienvenida
+          </button>
+          <button type="button" onClick={() => setConfirmClose(false)} disabled={closing} className="h-10 rounded-lg px-4 text-sm text-neutral-600 hover:bg-neutral-100 disabled:opacity-60">
+            Cancelar
+          </button>
+        </div>
+      </CenterModal>
 
       {closedNoticeVisible({ closed: closedNotice, botOn, assignedTo, sawBotOn }) ? (
         <div
@@ -1512,18 +1457,18 @@ function Thread({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-2 border-t border-neutral-200 px-3 pt-2 text-xs text-neutral-500 max-md:hidden">
-        <label htmlFor="signer">Firmar como</label>
-        <input
-          id="signer"
-          value={signer}
-          onChange={(e) => changeSigner(e.target.value.slice(0, 40))}
-          placeholder="Sin firma"
-          className="h-7 w-44 rounded-md border border-neutral-200 px-2 text-xs text-neutral-800"
-        />
-        <span className="hidden sm:inline">Se antepone a tus mensajes: «{signer.trim() || "…"}: hola».</span>
-      </div>
       <div className="flex items-end gap-2 p-3 max-md:bg-[#f0f2f5] max-md:px-2 max-md:pt-1.5 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <SignerButton signer={signer} onChange={changeSigner} />
+        <button
+          type="button"
+          onClick={() => setPlantillasOpen(true)}
+          disabled={waExpired || sending}
+          aria-label="Plantillas de mensajes"
+          title="Plantillas de mensajes: respuestas listas para enviar con un toque"
+          className="flex size-10 shrink-0 items-center justify-center rounded-md border border-neutral-200 text-neutral-600 transition hover:bg-neutral-50 hover:text-neutral-900 disabled:opacity-40 max-md:size-11 max-md:rounded-full max-md:border-0 max-md:bg-white"
+        >
+          <MessageSquareText className="size-4" aria-hidden="true" />
+        </button>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1552,6 +1497,13 @@ function Thread({
           )}
         </button>
       </div>
+      <PlantillasPicker
+        open={plantillasOpen}
+        nombre={nameOf(conversation)}
+        sending={sending}
+        onClose={() => setPlantillasOpen(false)}
+        onPick={(t) => doSend(t, false)}
+      />
       {deleteOpen && isAdmin ? (
         <DeleteConversationDialog
           conversationId={conversation.id}

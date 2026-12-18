@@ -3,7 +3,23 @@
 
 export const WA_PLANTILLAS_KEY = "whatsapp_plantillas";
 
-export type Plantilla = { id: string; titulo: string; texto: string };
+export type Plantilla = { id: string; titulo: string; texto: string; /** Tema: ordena el modal en pestañas. Sin categoría va en «Otros». */ categoria?: string };
+
+/** Orden de las pestañas del modal; una categoría que no esté acá se agrega al final. */
+export const CATEGORIAS = ["Asociación", "Membresías y pagos", "Trámite", "Seguimiento", "Otros"] as const;
+export const CATEGORIA_DEFAULT = "Otros";
+
+/** Agrupa por categoría en el orden de CATEGORIAS (las desconocidas, después); solo las que tienen mensajes. */
+export function agruparPlantillas<T extends { categoria?: string }>(items: readonly T[]): { categoria: string; items: T[] }[] {
+  const map = new Map<string, T[]>();
+  for (const it of items) {
+    const c = it.categoria?.trim() || CATEGORIA_DEFAULT;
+    map.set(c, [...(map.get(c) ?? []), it]);
+  }
+  const known: string[] = [...CATEGORIAS];
+  const order = [...known.filter((c) => map.has(c)), ...[...map.keys()].filter((c) => !known.includes(c))];
+  return order.map((categoria) => ({ categoria, items: map.get(categoria)! }));
+}
 
 /** Plantillas guardadas, en orden. Descarta las que no tienen título o texto; sin id, se lo arma del lugar. */
 export function parsePlantillas(value: unknown): Plantilla[] {
@@ -15,7 +31,8 @@ export function parsePlantillas(value: unknown): Plantilla[] {
     const titulo = typeof r.titulo === "string" ? r.titulo.trim() : "";
     const texto = typeof r.texto === "string" ? r.texto.trim() : "";
     if (!titulo || !texto) return;
-    out.push({ id: typeof r.id === "string" && r.id ? r.id : `p${i + 1}`, titulo, texto });
+    const categoria = typeof r.categoria === "string" ? r.categoria.trim().slice(0, 30) : "";
+    out.push({ id: typeof r.id === "string" && r.id ? r.id : `p${i + 1}`, titulo, texto, ...(categoria ? { categoria } : {}) });
   });
   return out;
 }

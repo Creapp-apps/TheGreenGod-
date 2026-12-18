@@ -6,10 +6,11 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Loader2, MessageCircle, MessageSquareText, X } from "lucide-react";
+import { Loader2, MessageCircle, X } from "lucide-react";
+import { PlantillasLista } from "@/components/admin/plantillas-lista";
 import { getPlantillasWhatsapp } from "@/app/admin/plantillas-wa/actions";
 import { waMeUrl } from "@/lib/phone/wa-link";
-import { renderPlantilla, type Plantilla } from "@/lib/whatsapp/plantillas";
+import type { Plantilla } from "@/lib/whatsapp/plantillas";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -54,8 +55,8 @@ export function WhatsappPlantillasButton({ phone, nombre, sugerido, label = "Esc
     if (href) window.open(href, "_blank", "noopener,noreferrer");
     setOpen(false);
   };
-  const lista: { id: string; titulo: string; texto: string }[] = [
-    ...(sugerido ? [{ id: "sugerido", ...sugerido }] : []),
+  const lista: Plantilla[] = [
+    ...(sugerido ? [{ id: "sugerido", categoria: "Seguimiento", ...sugerido }] : []),
     ...(items ?? []).map((p) => ({ id: p.id, titulo: p.titulo, texto: p.texto })),
   ];
 
@@ -95,19 +96,12 @@ export function WhatsappPlantillasButton({ phone, nombre, sugerido, label = "Esc
                       <X className="size-5" aria-hidden="true" />
                     </button>
                   </header>
-                  <div className="space-y-2 overflow-y-auto p-4">
-                    {!items && !failed && (
-                      <p className="flex items-center gap-2 px-1 py-4 text-sm text-neutral-500"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Cargando plantillas…</p>
-                    )}
-                    {failed && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No pudimos cargar las plantillas. Podés escribir sin plantilla.</p>}
-                    {items && lista.length === 0 && <p className="px-1 py-2 text-sm text-neutral-500">Todavía no hay plantillas cargadas.</p>}
-                    {lista.map((p) => (
-                      <button key={p.id} type="button" onClick={() => send(renderPlantilla(p.texto, nombre))} className="group block w-full rounded-xl border border-neutral-200 p-3 text-left transition hover:border-green-600/50 hover:bg-green-50/60">
-                        <span className="flex items-center gap-2 text-sm font-semibold text-neutral-900"><MessageSquareText className="size-4 text-green-700" aria-hidden="true" />{p.titulo}</span>
-                        <span className="mt-1 line-clamp-3 block whitespace-pre-line text-xs text-neutral-600">{renderPlantilla(p.texto, nombre)}</span>
-                      </button>
-                    ))}
-                  </div>
+                  {!items && !failed && (
+                    <p className="flex items-center gap-2 px-5 py-6 text-sm text-neutral-500"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Cargando plantillas…</p>
+                  )}
+                  {failed && <p role="alert" className="m-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No pudimos cargar las plantillas. Podés escribir sin plantilla.</p>}
+                  {items && lista.length === 0 && <p className="px-5 py-6 text-sm text-neutral-500">Todavía no hay plantillas cargadas.</p>}
+                  {items && lista.length > 0 && <PlantillasLista items={lista} nombre={nombre} onPick={send} />}
                   <footer className="border-t border-neutral-100 px-4 py-3">
                     <button type="button" onClick={() => send()} className="text-sm text-neutral-600 underline-offset-4 hover:text-neutral-900 hover:underline">Escribir sin plantilla</button>
                   </footer>

@@ -74,10 +74,10 @@ describe("getInbox", () => {
     expect(items[0].id).toBe("lw1");
   });
 
-  test("limita la fuente leads a web/asociacion", async () => {
+  test("limita la fuente leads a web/asociacion/consulta", async () => {
     await getInbox({ page: 1 });
     const inCall = find("leads.in")[0];
-    expect(inCall[1]).toEqual(["channel_source", ["web", "asociacion"]]);
+    expect(inCall[1]).toEqual(["channel_source", ["web", "asociacion", "consulta"]]);
   });
 
   test("la búsqueda aplica ilike sobre el contacto (histórico, server-side)", async () => {
