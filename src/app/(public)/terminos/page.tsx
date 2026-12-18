@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getBranding } from "@/lib/brand/branding";
 import { metaName } from "@/lib/brand/metadata";
+import { LEGAL } from "@/lib/legal/legal-copy";
 
 export const metadata: Metadata = { title: "Términos del servicio" };
 
@@ -17,6 +18,12 @@ export default async function TerminosPage() {
           {name} es una organización sin fines de lucro que acompaña a sus socios y
           pacientes en el trámite de REPROCANN y en la coordinación de turnos médicos.
         </p>
+      </section>
+      <section className="space-y-2 leading-relaxed text-pub-muted">
+        <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Uso exclusivamente medicinal</h2>
+        <p>{LEGAL.pie}</p>
+        <p>{LEGAL.dispensa}</p>
+        <p>{LEGAL.aporte}</p>
       </section>
       <section className="space-y-2 leading-relaxed text-pub-muted">
         <h2 className="font-pub-serif text-xl font-semibold text-pub-ink">Uso del sitio y de los canales de mensajes</h2>
