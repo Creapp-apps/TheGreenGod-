@@ -25,7 +25,10 @@ export function SolicitudAltaCard({ doc, firmada, pendiente = false, nudge = 0, 
   onSign: (firma: string) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const [signed, setSigned] = useState(firmada);
+  // Firmada = lo que dice el padre (fuente de verdad: se puede perder la firma guardada) o lo que acaba de firmar acá.
+  const [justSigned, setJustSigned] = useState(false);
+  // Si el servidor avisa que falta (pendiente), manda eso aunque haya firmado antes.
+  const signed = firmada || (justSigned && !pendiente);
   // La firma recién hecha se conserva para mostrarla si vuelve a leer la solicitud (no se pierde ni hay que firmar de nuevo).
   const [saved, setSaved] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -35,19 +38,13 @@ export function SolicitudAltaCard({ doc, firmada, pendiente = false, nudge = 0, 
   useEffect(() => {
     if (nudge > 0) ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [nudge]);
-  // El padre puede marcarla como no firmada (p. ej. se perdió la firma guardada): la fila lo refleja.
-  useEffect(() => {
-    setSigned(firmada);
-    if (!firmada) setSaved(null);
-  }, [firmada]);
-
   async function confirm(firma: string) {
     setSubmitting(true);
     setError(null);
     try {
       const r = await onSign(firma);
       if (r.ok) {
-        setSigned(true);
+        setJustSigned(true);
         setSaved(firma);
         // Las hojas salen volando y se desordenan, igual que al firmar la declaración jurada, y recién después se cierra.
         setLeaving(true);
