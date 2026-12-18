@@ -21,12 +21,13 @@ export async function loadOrg(db: Db) {
 
 export const toPatient = (v: {
   nombre: string; apellido: string; dni: string; domicilio: string; localidad: string;
-  provincia: string; medico_tratante: string; medico_matricula: string; diagnostico: string;
+  provincia: string; medico_tratante: string; medico_matricula: string; diagnostico: string; codigo_vinculacion?: string;
 }): DjPatient => ({
   nombre: v.nombre, apellido: v.apellido, dni: v.dni, domicilio: v.domicilio, localidad: v.localidad,
   provincia: v.provincia, medico_tratante: v.medico_tratante, medico_matricula: v.medico_matricula,
   // Con el consentimiento adjunto puede venir vacío: la declaración remite al documento firmado por el profesional.
   diagnostico: v.diagnostico.trim() || "las patologías consignadas en el consentimiento informado adjunto",
+  ...(v.codigo_vinculacion ? { codigo_vinculacion: v.codigo_vinculacion } : {}),
 });
 
 /**
