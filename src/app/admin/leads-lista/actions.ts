@@ -46,6 +46,8 @@ export type LeadDetail = {
   dj_firma: string | null;
   dj_firmada_at: string | null;
   dj_version: string | null;
+  /** Cuándo firmó la nota de solicitud de membresía (lead_firmas); null si no la firmó o la migración 0099 no está aplicada. */
+  solicitud_firmada_at?: string | null;
   /** Consentimiento informado que subió la persona (migración 0081); null si no hay o la columna no existe. */
   consentimiento_doc?: { file: string; name: string; check?: { status: string; motivo?: string } } | null;
   contact: {
@@ -197,9 +199,14 @@ async function fetchLeadDetail(
       ? { file: cd.file, name: typeof cd.name === "string" ? cd.name : "", ...(typeof cd.check?.status === "string" ? { check: { status: cd.check.status, ...(typeof cd.check.motivo === "string" ? { motivo: cd.check.motivo } : {}) } } : {}) }
       : null;
 
+  // También aparte y de mejor esfuerzo (migración 0099): solo la fecha; la firma y el texto se leen en la ruta del PDF.
+  const solRes = await Promise.resolve(supabase.from("lead_firmas").select("firmada_at").eq("lead_id", leadId).eq("kind", "solicitud_alta").maybeSingle()).catch(() => null);
+  const solicitud_firmada_at = (solRes?.data as { firmada_at?: string } | null)?.firmada_at ?? null;
+
   return {
     ...lead,
     consentimiento_doc,
+    solicitud_firmada_at,
     contact: lead.contact ?? null,
     assignee: lead.assignee ?? null,
     consents: (consents.data ?? []) as LeadDetail["consents"],

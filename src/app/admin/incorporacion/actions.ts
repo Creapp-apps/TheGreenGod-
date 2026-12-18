@@ -159,6 +159,9 @@ export async function listBoard(): Promise<BoardCard[]> {
   if (memberIds.length) {
     const cultivoOng = (await loadOrg(db)).cultivo_address;
     const { data: ms } = await db.from("members").select("id,first_name,last_name,dni,birth_date,address,legajo,files").in("id", memberIds);
+    // Quiénes firmaron la solicitud de membresía (lead_firmas, migración 0099): sin la tabla, nadie figura como firmada y el tablero sigue andando.
+    const { data: sols } = await db.from("lead_firmas").select("lead_id").eq("kind", "solicitud_alta").in("lead_id", leadIds);
+    const conSolicitud = new Set(((sols ?? []) as unknown as { lead_id: string }[]).map((x) => x.lead_id));
     for (const m of (ms ?? []) as unknown as { id: string; first_name: string; last_name: string; dni: string | null; birth_date: string | null; address: string | null; legajo: unknown; files: unknown }[]) {
       const lead = rows.find((r) => r.member_id === m.id)?.lead_id;
       const r = legajoRequisitos({
@@ -166,6 +169,7 @@ export async function listBoard(): Promise<BoardCard[]> {
         files: parseFiles(m.files),
         member: { dni: m.dni, first_name: m.first_name, last_name: m.last_name, birth_date: m.birth_date, address: m.address },
         djFirmada: lead ? (leadInfo.get(lead)?.dj ?? false) : false,
+        solicitudFirmada: lead ? conSolicitud.has(lead) : false,
         cultivoOng,
       });
       legajoByMember.set(m.id, { done: r.done, total: r.total, items: r.items });

@@ -9,6 +9,7 @@ const full = {
   files: [f("dni_frente"), f("dni_dorso"), f("consent_reprocann")],
   member,
   djFirmada: true,
+  solicitudFirmada: true,
 };
 
 describe("legajoRequisitos", () => {
@@ -18,9 +19,9 @@ describe("legajoRequisitos", () => {
     expect(r.items.every((i) => i.ok)).toBe(true);
   });
   test("vacío: ningún requisito cumplido", () => {
-    const r = legajoRequisitos({ legajo: {}, files: [], member: { dni: null, first_name: "", last_name: "", birth_date: null, address: null }, djFirmada: false });
+    const r = legajoRequisitos({ legajo: {}, files: [], member: { dni: null, first_name: "", last_name: "", birth_date: null, address: null }, djFirmada: false, solicitudFirmada: false });
     expect(r.done).toBe(0);
-    expect(r.total).toBe(8);
+    expect(r.total).toBe(9);
   });
   test("solo falta el dorso del DNI", () => {
     const r = legajoRequisitos({ ...full, files: [f("dni_frente"), f("consent_reprocann")] });
@@ -29,6 +30,11 @@ describe("legajoRequisitos", () => {
   test("sin declaración jurada firmada", () => {
     const r = legajoRequisitos({ ...full, djFirmada: false });
     expect(r.items.find((i) => i.key === "dj")?.ok).toBe(false);
+  });
+  test("sin la solicitud de membresía firmada, es lo único que falta", () => {
+    const r = legajoRequisitos({ ...full, solicitudFirmada: false });
+    expect(r.items.filter((i) => !i.ok).map((i) => [i.key, i.label])).toEqual([["solicitud", "Solicitud de membresía firmada"]]);
+    expect(r.done).toBe(r.total - 1);
   });
   test("médico sin matrícula no cumple", () => {
     const r = legajoRequisitos({ ...full, legajo: { medico: "Dra. Pérez" } });
