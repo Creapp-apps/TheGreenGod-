@@ -12,7 +12,11 @@ export type ChatNode = {
 };
 
 /** Saludo con {{ong.name}}: el widget lo completa con el nombre de la ONG (fillOng). */
-export const GREETING = ["¡Hola! 👋 Soy {{ong.name}}!", "¿En qué te puedo ayudar?"];
+export const GREETING = [
+  "¡Hola! 👋 Soy {{ong.name}}!",
+  "Somos una ONG inscripta en el programa REPROCANN: todo es de uso exclusivamente medicinal, nunca recreativo.",
+  "¿En qué te puedo ayudar?",
+];
 
 export const ROOT: string[] = ["asociarme", "reprocann", "costo", "cuota", "tiempo", "turno", "datos", "cultivo", "catalogo", "persona"];
 
@@ -170,6 +174,7 @@ export const NODES: ChatNode[] = [
     label: "¿Puedo comprar sin asociarme?",
     answer: [
       "No. No tenemos nada a la venta: somos una ONG y solo atendemos a personas asociadas y dadas de alta, bajo ningún término.",
+      "Es de uso exclusivamente medicinal; el aporte no es una venta ni busca lucro.",
       "Si ya tenés el REPROCANN activo, el alta es directa; si todavía no, te acompañamos con el trámite.",
     ],
     next: ["asociarme", "costo", "turno"],

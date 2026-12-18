@@ -9,6 +9,7 @@ import { GREETING } from "@/lib/publico/chat-script";
 import { brandMetadata, metaName } from "@/lib/brand/metadata";
 import { ChatWidget } from "@/components/publico/chat-widget";
 import { SmoothScroll } from "@/components/publico/landing/smooth-scroll";
+import { SelloBanda } from "@/components/legal/sello-banda";
 import { SiteFooter } from "@/components/publico/site-footer";
 import { SiteHeader } from "@/components/publico/site-header";
 import { AGE_GATE_BOOT_SCRIPT } from "@/components/publico/age-gate-boot";
@@ -65,6 +66,7 @@ export default async function PublicLayout({ children }: { children: React.React
       <main id="contenido" className="flex flex-1 flex-col">
         {children}
       </main>
+      <SelloBanda />
       <SiteFooter />
       <ChatWidget greeting={greeting} />
     </div>
