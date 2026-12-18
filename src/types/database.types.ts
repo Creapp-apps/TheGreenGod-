@@ -624,11 +624,11 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "lead_firmas_lead_id_fkey"
-      columns: ["lead_id"]
+      foreignKeyName: "lead_firmas_tenant_id_lead_id_fkey"
+      columns: ["tenant_id","lead_id"]
 isOneToOne: false
       referencedRelation: "leads"
-      referencedColumns: ["id"]
+      referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "lead_firmas_tenant_id_fkey"
       columns: ["tenant_id"]

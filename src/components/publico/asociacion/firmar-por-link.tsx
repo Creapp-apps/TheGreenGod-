@@ -11,6 +11,7 @@ import { FirmaStage } from "./firma-stage";
 import { DocumentosStep } from "./documentos-step";
 import { SolicitudAltaCard } from "./solicitud-alta-card";
 import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
+import { volverADocumentos } from "@/lib/asociacion/solicitud-borrador";
 
 // Firma de la declaración jurada desde el link que manda el asistente de WhatsApp.
 export function FirmarPorLink({
@@ -61,7 +62,13 @@ export function FirmarPorLink({
     try {
       const res = await submitByToken(token, firma, needsCode ? code : undefined);
       if (res.ok) setSent(true);
-      else if (res.error) setError(leadErrorMessage(res.error, res.retryAfter));
+      else if (volverADocumentos(res.error)) {
+        // Se perdió la firma de la solicitud guardada en el enlace: vuelve a Documentos a firmarla otra vez (no hay otra salida desde acá).
+        setSolFirmada(false);
+        setOpen(false);
+        setStep("docs");
+        setTries((n) => n + 1);
+      } else if (res.error) setError(leadErrorMessage(res.error, res.retryAfter));
       else setExpired(true);
     } catch {
       setError(leadErrorMessage("error"));

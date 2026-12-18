@@ -17,6 +17,7 @@ const st = vi.hoisted(() => ({
   consumeThrows: false,
   createFails: false,
   firmaFails: false,
+  draftWrites: [] as Record<string, unknown>[],
   deletes: [] as { table: string; filters: Record<string, unknown> }[],
   convUpdates: [] as { patch: Record<string, unknown>; filters: Record<string, unknown> }[],
   convUpdateFails: false,
@@ -72,6 +73,7 @@ function makeClient(tenantId: string = A_ID) {
             // Síncrono => atómico: emula el UPDATE condicional de Postgres.
             if (st.consumeThrows && "token_hash" in patch) return { data: null, error: { message: "boom" } };
             const hit = st.rows.filter((r) => preds.every((p) => p(r)));
+            if ("data" in patch) st.draftWrites.push(patch);
             for (const r of hit) Object.assign(r, patch);
             return { data: hit[0] ? { conversation_id: hit[0].conversation_id, data: hit[0].data } : null, error: null };
           }
@@ -166,6 +168,7 @@ beforeEach(() => {
   st.consumeThrows = false;
   st.createFails = false;
   st.firmaFails = false;
+  st.draftWrites = [];
   st.deletes = [];
   st.convUpdates = [];
   st.convUpdateFails = false;
@@ -499,6 +502,13 @@ describe("signSolicitudByToken", () => {
     expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: true });
     expect(st.rows[0].data.sa_firma).toBe(FIRMA);
     expect(Date.parse(st.rows[0].data.sa_firmada_at)).toBeGreaterThanOrEqual(antes);
+  });
+
+  test("firma y momento se guardan en UNA sola escritura (no pueden quedar a medias ni pisarse con la subida de un archivo)", async () => {
+    st.rows = [row({ data: SIN() })];
+    await signSolicitudByToken(TOKEN, FIRMA);
+    expect(st.draftWrites).toHaveLength(1);
+    expect(st.draftWrites[0].data).toMatchObject({ sa_firma: FIRMA, sa_firmada_at: expect.any(String), dni: "30111222" });
   });
 
   test("firmar de nuevo reemplaza la firma anterior", async () => {

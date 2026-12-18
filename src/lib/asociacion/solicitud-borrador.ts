@@ -13,3 +13,6 @@ export function solicitudFromDraft(data: Record<string, string | undefined>): { 
   const ms = typeof at === "string" ? Date.parse(at) : NaN;
   return Number.isNaN(ms) ? null : { firma: firma.data, firmadaAt: new Date(ms) };
 }
+
+/** Si al enviar el servidor dice que falta la solicitud (se perdió la firma guardada), la persona tiene que volver al paso Documentos a firmarla de nuevo. */
+export const volverADocumentos = (error?: string): boolean => error === "solicitud_pendiente";

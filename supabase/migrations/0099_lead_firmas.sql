@@ -12,7 +12,7 @@ begin;
 create table public.lead_firmas (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null default public.current_tenant_id() references public.tenants (id) on delete cascade,
-  lead_id uuid not null references public.leads (id) on delete cascade,
+  lead_id uuid not null,
   kind text not null check (kind in ('solicitud_alta')),
   texto text not null,
   firma text not null,
@@ -20,7 +20,9 @@ create table public.lead_firmas (
   hash text not null,
   firmada_at timestamptz not null,
   created_at timestamptz not null default now(),
-  unique (lead_id, kind)
+  unique (lead_id, kind),
+  -- FK compuesta por ONG (regla de 0028): una firma no puede apuntar a un lead de otra ONG.
+  foreign key (tenant_id, lead_id) references public.leads (tenant_id, id) on delete cascade
 );
 create index lead_firmas_tenant_lead_idx on public.lead_firmas (tenant_id, lead_id);
 

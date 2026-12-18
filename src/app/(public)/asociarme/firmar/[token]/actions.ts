@@ -16,7 +16,7 @@ import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 import { CULTIVO_KEY, cultivoConfirmedAt, docsFromDraft, draftKey, encodeDocRef, isCredencialKind, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
-import { saveDraftField } from "@/lib/asociacion/borrador";
+import { saveDraftField, saveDraftFields } from "@/lib/asociacion/borrador";
 import { detectSides } from "@/lib/incorporacion/doc-sides";
 import { inspectUpload } from "@/lib/asociacion/doc-gate";
 import { getTenantStorage } from "@/lib/tenant/storage";
@@ -239,8 +239,7 @@ export async function signSolicitudByToken(token: string, firma: string, code?: 
   const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
   if (!draft) return { ok: false };
   try {
-    await saveDraftField(db, draft.conversationId, SA_KEY, f.data);
-    await saveDraftField(db, draft.conversationId, SA_AT_KEY, new Date().toISOString());
+    await saveDraftFields(db, draft.conversationId, { [SA_KEY]: f.data, [SA_AT_KEY]: new Date().toISOString() });
   } catch (e) {
     console.error("[asociacion] signSolicitudByToken falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error" };
