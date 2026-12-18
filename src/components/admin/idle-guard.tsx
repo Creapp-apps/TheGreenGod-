@@ -11,7 +11,7 @@ const EVENTS = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
  * Temporizador de inactividad del panel. Avisa 60 s antes de cerrar y cierra la sesión al vencer (lo que corta también
  * las conexiones MCP). Es una comodidad: el vencimiento real lo decide el servidor en cada pedido y en cada latido.
  */
-export function IdleGuard({ limitMin, warnSeconds = 60 }: { limitMin: number; warnSeconds?: number }) {
+export function IdleGuard({ limitMin, warnSeconds = 60, disabled = false }: { limitMin: number; warnSeconds?: number; /** Celular: sin temporizador ni cierre por inactividad. */ disabled?: boolean }) {
   const lastActivity = useRef(0);
   const lastBeat = useRef(0);
   const warning = useRef(false);
@@ -41,6 +41,7 @@ export function IdleGuard({ limitMin, warnSeconds = 60 }: { limitMin: number; wa
   }, [beat]);
 
   useEffect(() => {
+    if (disabled) return;
     lastActivity.current = Date.now();
     lastBeat.current = Date.now();
     const onActivity = () => {
@@ -74,7 +75,7 @@ export function IdleGuard({ limitMin, warnSeconds = 60 }: { limitMin: number; wa
       for (const e of EVENTS) window.removeEventListener(e, onActivity);
       window.clearInterval(timer);
     };
-  }, [limitMin, warnSeconds, beat, goLogout]);
+  }, [limitMin, warnSeconds, beat, goLogout, disabled]);
 
   if (remaining === null) return null;
   return (

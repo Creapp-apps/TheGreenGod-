@@ -11,7 +11,7 @@ const TOUCH_EVERY_MS = 20_000;
  * NO se renueva (un latido tardío no la revive) y se terminan las conexiones MCP de la persona.
  * `touch`: registra esta actividad (como mucho una vez cada 20 s).
  */
-export async function checkPanelActivity(a: { tenantId: string; userId: string; sessionId: string | null; touch: boolean; now?: Date }): Promise<{ expired: boolean; sessionIdleMin: number }> {
+export async function checkPanelActivity(a: { tenantId: string; userId: string; sessionId: string | null; touch: boolean; /** Pedido desde un celular: no vence por inactividad (el cierre apagaba las notificaciones). */ mobile?: boolean; now?: Date }): Promise<{ expired: boolean; sessionIdleMin: number }> {
   const now = a.now ?? new Date();
   const { limits } = await getMcpSettings(a.tenantId);
   if (!a.sessionId) return { expired: false, sessionIdleMin: limits.sessionIdleMin };
@@ -21,6 +21,11 @@ export async function checkPanelActivity(a: { tenantId: string; userId: string; 
     return { expired: false, sessionIdleMin: limits.sessionIdleMin };
   }
   const idleMs = now.getTime() - last.getTime();
+  if (a.mobile) {
+    // Celular: la sesión no se cierra por inactividad (ni se cortan sus conexiones). Se renueva la actividad cuando hay latido.
+    if (a.touch && idleMs >= TOUCH_EVERY_MS) await touchActivity({ tenantId: a.tenantId, userId: a.userId, sessionId: a.sessionId, now });
+    return { expired: false, sessionIdleMin: limits.sessionIdleMin };
+  }
   if (idleMs > limits.sessionIdleMin * 60_000) {
     await endSessionConnections(a.tenantId, a.userId, a.sessionId, "inactividad_web");
     return { expired: true, sessionIdleMin: limits.sessionIdleMin };

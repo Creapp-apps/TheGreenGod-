@@ -45,6 +45,13 @@ describe("checkPanelActivity", () => {
     expect(mem.tables.panel_activity[0].last_seen_at).toBe(ago(31));
     expect(mem.tables.mcp_connections[0]).toMatchObject({ status: "vencida", end_reason: "inactividad_web" });
   });
+  test("celular: pasado el límite NO vence ni corta las conexiones (mantiene viva la sesión para las notificaciones) y renueva la actividad", async () => {
+    seed(300);
+    conn();
+    expect(await run({ mobile: true })).toEqual({ expired: false, sessionIdleMin: 30 });
+    expect(mem.tables.mcp_connections[0].status).toBe("activa");
+    expect(mem.tables.panel_activity[0].last_seen_at).toBe(NOW.toISOString());
+  });
   test("vencida una sesión: solo se cortan las conexiones atadas a ella", async () => {
     seed(31);
     mem.tables.mcp_connections = [

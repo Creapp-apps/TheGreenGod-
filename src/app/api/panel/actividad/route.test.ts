@@ -38,8 +38,12 @@ describe("POST /api/panel/actividad", () => {
     const r = await POST(req());
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ ok: true, sessionIdleMin: 30 });
-    expect(h.check).toHaveBeenCalledWith({ tenantId: "t1", userId: "u1", sessionId: "s1", touch: true });
+    expect(h.check).toHaveBeenCalledWith({ tenantId: "t1", userId: "u1", sessionId: "s1", touch: true, mobile: false });
     expect(r.headers.get("cache-control")).toBe("no-store");
+  });
+  test("desde un celular el latido avisa que es móvil (el servidor no vence la sesión por inactividad)", async () => {
+    await POST(new Request("http://x/api/panel/actividad", { method: "POST", headers: { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148" } }));
+    expect(h.check).toHaveBeenCalledWith(expect.objectContaining({ mobile: true }));
   });
   test("vencida → 401, cierra la sesión y revoca las conexiones (latido tardío no la revive)", async () => {
     h.expired = true;

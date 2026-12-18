@@ -7,7 +7,9 @@ import { MobileTableLabels } from "@/components/admin/mobile-table-labels";
 import { AdminDial } from "@/components/admin/admin-dial";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { navFor } from "@/components/admin/nav-config";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { isMobileRequest } from "@/lib/mcp/mobile-device";
 import { Chrome } from "@/components/admin/chrome-gate";
 import { IdleGuard } from "@/components/admin/idle-guard";
 import { getSessionId, getSessionProfile, requireStaff } from "@/lib/auth/roles";
@@ -46,10 +48,12 @@ export default async function AdminLayout({
   const staff = await requireStaff();
   // Inactividad de la sesión, medida en el servidor: pasado el límite se cierra la sesión (y se cortan las conexiones MCP).
   // `redirect` va fuera de todo try/catch.
+  // En el celular no se cierra la sesión por inactividad (apaga las notificaciones).
+  const mobile = isMobileRequest(await headers());
   let redirectIdle = false;
   let idleMin = 30;
   try {
-    const r = await checkPanelActivity({ tenantId: staff.tenantId, userId: staff.id, sessionId: await getSessionId(), touch: false });
+    const r = await checkPanelActivity({ tenantId: staff.tenantId, userId: staff.id, sessionId: await getSessionId(), touch: false, mobile });
     idleMin = r.sessionIdleMin;
     if (r.expired) redirectIdle = true;
   } catch {
@@ -74,7 +78,7 @@ export default async function AdminLayout({
         <AdminSidebar brandName={brand.name} markUrl={brand.markUrl} email={email} groups={groups} signOut={signOut} stamp={Date.now()} />
       </Chrome>
       <MobileTableLabels />
-      <IdleGuard limitMin={idleMin} />
+      <IdleGuard limitMin={idleMin} disabled={mobile} />
       <PwaRegister />
       <Chrome>
         <InstallPrompt />
