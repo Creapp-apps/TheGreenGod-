@@ -227,6 +227,16 @@ describe("previewDeclaracion", () => {
     if (r.ok) expect(r.doc.paragraphs.join(" ")).toContain("Ana García");
     expect(writes()).toHaveLength(0);
   });
+  test("trae también la solicitud de membresía lista para firmar en Documentos", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const { firma: _omit, ...datos } = asoc();
+    const r = await previewDeclaracion(datos);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.solicitud.title).toBe("NOTA DE SOLICITUD DE MEMBRESÍA.");
+      expect(r.solicitud.signature).toMatchObject({ aclaracion: "Ana García", dni: "30111222", codigo: "geQaSJR596596" });
+    }
+  });
   test("datos inválidos", async () => {
     expect(await previewDeclaracion({})).toEqual({ ok: false, error: "datos_invalidos" });
   });
