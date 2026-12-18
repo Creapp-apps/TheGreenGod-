@@ -82,6 +82,7 @@ export function AsociacionForm({ onClose }: { onClose?: () => void } = {}) {
   // Solicitud de membresía: se firma en el paso de documentos; la firma espera acá hasta enviar (el servidor rearma el texto).
   const [solicitud, setSolicitud] = useState<DjDocument | null>(null);
   const [firmaAlta, setFirmaAlta] = useState<string | null>(null);
+  const [firmaAltaAt, setFirmaAltaAt] = useState<string | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
   // Enviada: la hoja firmada se dispersa y recién después se muestra el cierre.
@@ -142,7 +143,7 @@ export function AsociacionForm({ onClose }: { onClose?: () => void } = {}) {
     setSignError(null);
     try {
       const { consentimiento, ...otros } = docRefs;
-      const res = await submitAsociacion({ ...datos, firma, firma_alta: firmaAlta, documentos: otros, consentimiento_doc: consentimiento ?? null, cultivo_ok: cultivoOk });
+      const res = await submitAsociacion({ ...datos, firma, firma_alta: firmaAlta, firma_alta_at: firmaAltaAt, documentos: otros, consentimiento_doc: consentimiento ?? null, cultivo_ok: cultivoOk });
       if (res.ok) setSent(true);
       else setSignError(leadErrorMessage(res.error, res.retryAfter));
     } catch {
@@ -341,6 +342,7 @@ export function AsociacionForm({ onClose }: { onClose?: () => void } = {}) {
           solicitudFirmada={!!firmaAlta}
           onSignSolicitud={async (firma) => {
             setFirmaAlta(firma);
+            setFirmaAltaAt(new Date().toISOString());
             return { ok: true };
           }}
           initial={docRefs}

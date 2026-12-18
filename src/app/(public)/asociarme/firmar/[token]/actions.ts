@@ -10,7 +10,8 @@ import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schem
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, verifyAccessCode } from "@/lib/asociacion/borrador";
-import { SA_AT_KEY, SA_KEY, solicitudFromDraft } from "@/lib/asociacion/solicitud-borrador";
+import { SA_AT_KEY, SA_HASH_KEY, SA_KEY, solicitudFromDraft } from "@/lib/asociacion/solicitud-borrador";
+import { saContentHash, solicitudValida } from "@/lib/asociacion/solicitud-firma";
 import { buildSolicitudAlta } from "@/lib/asociacion/solicitud-alta";
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
@@ -222,7 +223,7 @@ async function previewOf(db: Db, token: string, code?: string): Promise<Preview>
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
     return { ok: false };
   }
-  return { ok: true, doc: built.doc, solicitud: solicitud.doc, solicitudFirmada: solicitudFromDraft(r.data) !== null };
+  return { ok: true, doc: built.doc, solicitud: solicitud.doc, solicitudFirmada: solicitudValida(r.data, solicitud.doc) };
 }
 
 /**
@@ -236,10 +237,14 @@ export async function signSolicitudByToken(token: string, firma: string, code?: 
   const f = asociacionSchema.shape.firma.safeParse(firma);
   if (!f.success) return { ok: false, error: "datos_invalidos" };
   const db = await requestTenantDb();
-  const draft = await loadDraftByToken(db, token, new Date(), typeof code === "string" ? code.trim() : undefined);
-  if (!draft) return { ok: false };
+  const r = await draftToDatos(db, token, typeof code === "string" ? code.trim() : undefined);
+  if (!r) return { ok: false };
+  if (r === "invalid") return { ok: false, error: "datos_invalidos" };
+  // La firma solo se guarda si el documento se puede armar (ONG con razón social y CUIT) y queda sellada al contenido que se le mostró.
+  const sol = buildSolicitudAlta(toPatient(r.datos), await loadOrg(db), new Date());
+  if (!sol.ok) return { ok: false, error: "documento_no_disponible" };
   try {
-    await saveDraftFields(db, draft.conversationId, { [SA_KEY]: f.data, [SA_AT_KEY]: new Date().toISOString() });
+    await saveDraftFields(db, r.conversationId, { [SA_KEY]: f.data, [SA_AT_KEY]: new Date().toISOString(), [SA_HASH_KEY]: saContentHash(sol.doc) });
   } catch (e) {
     console.error("[asociacion] signSolicitudByToken falló", e instanceof Error ? e.message : e);
     return { ok: false, error: "error" };
@@ -266,7 +271,10 @@ export async function submitByToken(token: string, firma: string, code?: string)
   let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
     // La solicitud de membresía se firmó en Documentos y espera en el borrador; sin ella createAsociacionLead no crea nada.
-    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data), solicitudFromDraft(claim.data));
+    // La firma de la solicitud solo vale si el texto sigue siendo el que la persona vio (si cambiaron sus datos, tiene que firmarla de nuevo).
+    const sa = buildSolicitudAlta(toPatient(datos), await loadOrg(db), new Date());
+    const solicitud = !sa.ok || solicitudValida(claim.data, sa.doc) ? solicitudFromDraft(claim.data) : null;
+    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data), solicitud);
   } catch {
     res = { ok: false, error: "error" };
   }

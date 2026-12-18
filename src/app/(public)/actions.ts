@@ -8,6 +8,7 @@ import { findActiveMember } from "@/lib/turnos/active-member";
 import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { buildSolicitudAlta } from "@/lib/asociacion/solicitud-alta";
+import { firmaAltaAtWeb } from "@/lib/asociacion/solicitud-borrador";
 import { getClubTz } from "@/lib/time/zone";
 import { BOT_FAQ_KEY, parseBotFaq } from "@/lib/bot/faq-config";
 import { asPaymentInfo, type PaymentInfo } from "@/lib/clinica/payment-info";
@@ -85,7 +86,6 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
   const parsed = leadFormSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
-
   const ident = (v.telefono || v.email || "").toLowerCase();
   const leadWait = await rateLimitWait("lead", await clientIpHash(), ident ? hashId(ident) : null);
   if (leadWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: leadWait };
@@ -155,6 +155,9 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
 
+  // Sin la solicitud firmada no hay nada que hacer: se avisa ya, sin gastar un intento del límite ni leer archivos.
+  if (!v.firma_alta) return { ok: false, error: "solicitud_pendiente" };
+
   const ident = (v.telefono || v.email || "").toLowerCase();
   const asocWait = await rateLimitWait("asociacion", await clientIpHash(), ident ? hashId(ident) : null);
   if (asocWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: asocWait };
@@ -181,7 +184,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
     }
   }
   const cultivoAt = (raw as { cultivo_ok?: unknown }).cultivo_ok === true ? new Date().toISOString() : null;
-  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt, v.firma_alta ? { firma: v.firma_alta, firmadaAt: new Date() } : null);
+  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt, { firma: v.firma_alta, firmadaAt: firmaAltaAtWeb(v.firma_alta_at, new Date()) });
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
   // Los documentos que subió la persona pasan por el lector de IA del equipo, después de responder (no demora la firma).
   if (res.ok && res.leadId && db.tenantId) {

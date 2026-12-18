@@ -88,6 +88,7 @@ vi.mock("@/lib/turnos/slots", async (orig) => {
   };
 });
 
+import { dateParts } from "@/lib/asociacion/declaracion-jurada";
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
 import * as actions from "./actions";
@@ -547,6 +548,21 @@ describe("submitAsociacion (delegado a createAsociacionLead)", () => {
     expect(r).toEqual({ ok: false, error: "solicitud_pendiente" });
     expect(writes("leads")).toHaveLength(0);
     expect(writes("lead_firmas")).toHaveLength(0);
+  });
+
+  test("sin firma de la solicitud responde enseguida: ni consulta la base ni gasta un intento del límite", async () => {
+    await submitAsociacion(asoc({ firma_alta: undefined }));
+    expect(calls).toHaveLength(0);
+  });
+
+  test("el texto guardado lleva el día en que la persona firmó la solicitud, no el del envío", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const ayer = new Date(Date.now() - 24 * 3600_000);
+    await submitAsociacion(asoc({ firma_alta_at: ayer.toISOString() }));
+    const f = writes("lead_firmas")[0]?.payload as Record<string, unknown>;
+    const { day } = dateParts(ayer);
+    expect(String(f.texto)).toContain(`Buenos Aires, ${day} de `);
+    expect(f.firmada_at).toBe(ayer.toISOString());
   });
 
   test("firma de la solicitud que no es un PNG: datos_invalidos y no escribe nada", async () => {

@@ -86,7 +86,8 @@ export async function createAsociacionLead(
   // Los textos firmados se vuelven a armar en el servidor: es lo que queda como evidencia.
   const org = await loadOrg(db);
   const built = buildDeclaracionJurada(toPatient(v), org, signedAt);
-  const builtSa = buildSolicitudAlta(toPatient(v), org, signedAt);
+  // El texto de la solicitud lleva el día en que la persona la firmó (en Documentos), no el del envío final.
+  const builtSa = buildSolicitudAlta(toPatient(v), org, solicitud.firmadaAt);
   if (!built.ok || !builtSa.ok) {
     console.error("[asociacion] documento no disponible: completar razón social y CUIT en /admin/ajustes");
     return { ok: false, error: "documento_no_disponible" };

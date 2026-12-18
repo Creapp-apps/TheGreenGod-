@@ -11,7 +11,7 @@ import { FirmaStage } from "./firma-stage";
 import { DocumentosStep } from "./documentos-step";
 import { SolicitudAltaCard } from "./solicitud-alta-card";
 import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
-import { volverADocumentos } from "@/lib/asociacion/solicitud-borrador";
+import { enlaceVencido, volverADocumentos } from "@/lib/asociacion/solicitud-borrador";
 
 // Firma de la declaración jurada desde el link que manda el asistente de WhatsApp.
 export function FirmarPorLink({
@@ -171,6 +171,8 @@ export function FirmarPorLink({
                   setSolFirmada(true);
                   return { ok: true };
                 }
+                // Sin código de error: el enlace ya no sirve (venció o se anuló): se muestra la pantalla de enlace vencido.
+                if (enlaceVencido(r)) setExpired(true);
                 return { ok: false, error: r.error ? leadErrorMessage(r.error, r.retryAfter) : undefined };
               } catch {
                 return { ok: false, error: leadErrorMessage("error") };
