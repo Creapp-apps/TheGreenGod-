@@ -611,6 +611,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"lead_firmas": {
+                  Row: {
+                    "created_at": string,"firma": string,"firmada_at": string,"hash": string,"id": string,"kind": string,"lead_id": string,"tenant_id": string,"texto": string,"version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"firma": string,"firmada_at": string,"hash": string,"id"?: string,"kind": string,"lead_id": string,"tenant_id"?: string,"texto": string,"version": string
+                  }
+                  Update: {
+                    "created_at"?: string,"firma"?: string,"firmada_at"?: string,"hash"?: string,"id"?: string,"kind"?: string,"lead_id"?: string,"tenant_id"?: string,"texto"?: string,"version"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lead_firmas_tenant_id_lead_id_fkey"
+      columns: ["tenant_id","lead_id"]
+isOneToOne: false
+      referencedRelation: "leads"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "lead_firmas_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"leads": {
                   Row: {
                     "assigned_to": string | null,"channel_source": string | null,"classification": string | null,"codigo_vinculacion": string | null,"contact_id": string | null,"converted_member_id": string | null,"created_at": string,"diagnostico": string | null,"dj_firma": string | null,"dj_firmada_at": string | null,"dj_hash": string | null,"dj_texto": string | null,"dj_version": string | null,"dni": string | null,"domicilio": string | null,"edad": number | null,"id": string,"localidad": string | null,"medico_matricula": string | null,"medico_tratante": string | null,"notes": string | null,"numero_tramite": string | null,"provincia": string | null,"status": string,"tenant_id": string,"updated_at": string

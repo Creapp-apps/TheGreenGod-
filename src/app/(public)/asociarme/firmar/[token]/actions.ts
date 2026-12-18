@@ -10,11 +10,14 @@ import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schem
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, verifyAccessCode } from "@/lib/asociacion/borrador";
+import { SA_AT_KEY, SA_HASH_KEY, SA_KEY, solicitudFromDraft } from "@/lib/asociacion/solicitud-borrador";
+import { saContentHash, solicitudValida } from "@/lib/asociacion/solicitud-firma";
+import { buildSolicitudAlta } from "@/lib/asociacion/solicitud-alta";
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
 import { CULTIVO_KEY, cultivoConfirmedAt, docsFromDraft, draftKey, encodeDocRef, isCredencialKind, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
-import { saveDraftField } from "@/lib/asociacion/borrador";
+import { saveDraftField, saveDraftFields } from "@/lib/asociacion/borrador";
 import { detectSides } from "@/lib/incorporacion/doc-sides";
 import { inspectUpload } from "@/lib/asociacion/doc-gate";
 import { getTenantStorage } from "@/lib/tenant/storage";
@@ -41,7 +44,7 @@ async function draftToDatos(db: Db, token: string, code?: string) {
   const draft = await loadDraftByToken(db, token, new Date(), code);
   if (!draft) return null;
   const datos = toDatos(draft.data);
-  return datos ? { conversationId: draft.conversationId, datos } : "invalid";
+  return datos ? { conversationId: draft.conversationId, datos, data: draft.data } : "invalid";
 }
 
 /** ¿El link sirve y pide código de ingreso? No muestra la declaración ni datos de la persona. */
@@ -169,7 +172,7 @@ export async function unlockByToken(
   token: string,
   code: string,
 ): Promise<
-  | { ok: true; doc: DjDocument; docs: Partial<Record<DocKind, { name: string }>> | null; cultivo: { address: string | null; confirmedAt: string | null } | null }
+  | { ok: true; doc: DjDocument; solicitud: DjDocument; solicitudFirmada: boolean; docs: Partial<Record<DocKind, { name: string }>> | null; cultivo: { address: string | null; confirmedAt: string | null } | null }
   | { ok: false; error: "codigo_incorrecto" | "bloqueado" | "demasiados_intentos"; retryAfter?: number }
 > {
   const wait = await gate();
@@ -182,14 +185,14 @@ export async function unlockByToken(
   // Todo lo que la pantalla necesita viaja en esta única respuesta: así nada puede quedar a medias por un límite en el medio.
   const p = await previewOf(db, token, clean);
   if (!p.ok) return { ok: false, error: "bloqueado" };
-  return { ok: true, doc: p.doc, docs: await docsOf(db, token, clean).catch(() => null), cultivo: await cultivoOf(db, token, clean).catch(() => null) };
+  return { ok: true, doc: p.doc, solicitud: p.solicitud, solicitudFirmada: p.solicitudFirmada, docs: await docsOf(db, token, clean).catch(() => null), cultivo: await cultivoOf(db, token, clean).catch(() => null) };
 }
 
 /** Todo lo que necesita la pantalla del enlace en una sola consulta (una sola vez contra el límite de ráfagas). */
 export async function firmarPageData(token: string): Promise<
   | { state: "limited"; retryAfter: number }
   | { state: "invalid" }
-  | { state: "ok"; needsCode: boolean; doc: DjDocument | null; docs: Partial<Record<DocKind, { name: string }>>; cultivo: { address: string | null; confirmedAt: string | null } | null }
+  | { state: "ok"; needsCode: boolean; doc: DjDocument | null; solicitud: DjDocument | null; solicitudFirmada: boolean; docs: Partial<Record<DocKind, { name: string }>>; cultivo: { address: string | null; confirmedAt: string | null } | null }
 > {
   const wait = await gate();
   if (wait > 0) return { state: "limited", retryAfter: wait };
@@ -197,25 +200,56 @@ export async function firmarPageData(token: string): Promise<
   const a = await tokenAccess(db, token);
   if (!a.valid) return { state: "invalid" };
   // Con código de ingreso, la declaración no se arma hasta validarlo (unlockByToken).
-  if (a.needsCode) return { state: "ok", needsCode: true, doc: null, docs: {}, cultivo: null };
+  if (a.needsCode) return { state: "ok", needsCode: true, doc: null, solicitud: null, solicitudFirmada: false, docs: {}, cultivo: null };
   const p = await previewOf(db, token);
   if (!p.ok) return { state: "invalid" };
-  return { state: "ok", needsCode: false, doc: p.doc, docs: (await docsOf(db, token).catch(() => null)) ?? {}, cultivo: await cultivoOf(db, token).catch(() => null) };
+  return { state: "ok", needsCode: false, doc: p.doc, solicitud: p.solicitud, solicitudFirmada: p.solicitudFirmada, docs: (await docsOf(db, token).catch(() => null)) ?? {}, cultivo: await cultivoOf(db, token).catch(() => null) };
 }
 
-export async function previewByToken(token: string, code?: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
+type Preview = { ok: true; doc: DjDocument; solicitud: DjDocument; solicitudFirmada: boolean } | { ok: false };
+
+export async function previewByToken(token: string, code?: string): Promise<Preview> {
   if ((await gate()) > 0) return { ok: false };
   return previewOf(await requestTenantDb(), token, code);
 }
-async function previewOf(db: Db, token: string, code?: string): Promise<{ ok: true; doc: DjDocument } | { ok: false }> {
+async function previewOf(db: Db, token: string, code?: string): Promise<Preview> {
   const r = await draftToDatos(db, token, code);
   if (!r || r === "invalid") return { ok: false };
-  const built = buildDeclaracionJurada(toPatient(r.datos), await loadOrg(db), new Date());
-  if (!built.ok) {
+  const org = await loadOrg(db);
+  const patient = toPatient(r.datos);
+  const built = buildDeclaracionJurada(patient, org, new Date());
+  const solicitud = buildSolicitudAlta(patient, org, new Date());
+  if (!built.ok || !solicitud.ok) {
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
     return { ok: false };
   }
-  return { ok: true, doc: built.doc };
+  return { ok: true, doc: built.doc, solicitud: solicitud.doc, solicitudFirmada: solicitudValida(r.data, solicitud.doc) };
+}
+
+/**
+ * La persona firmó la solicitud de membresía en el paso Documentos: la firma y el momento (hora del servidor) esperan en el
+ * borrador hasta que firme la declaración jurada y se cree el lead. Con un enlace inválido no se escribe nada.
+ */
+export async function signSolicitudByToken(token: string, firma: string, code?: string): Promise<{ ok: boolean; error?: string; retryAfter?: number }> {
+  const wait = await gate();
+  if (wait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: wait };
+  // Primero la firma: un formato inválido responde igual con token válido o no.
+  const f = asociacionSchema.shape.firma.safeParse(firma);
+  if (!f.success) return { ok: false, error: "datos_invalidos" };
+  const db = await requestTenantDb();
+  const r = await draftToDatos(db, token, typeof code === "string" ? code.trim() : undefined);
+  if (!r) return { ok: false };
+  if (r === "invalid") return { ok: false, error: "datos_invalidos" };
+  // La firma solo se guarda si el documento se puede armar (ONG con razón social y CUIT) y queda sellada al contenido que se le mostró.
+  const sol = buildSolicitudAlta(toPatient(r.datos), await loadOrg(db), new Date());
+  if (!sol.ok) return { ok: false, error: "documento_no_disponible" };
+  try {
+    await saveDraftFields(db, r.conversationId, { [SA_KEY]: f.data, [SA_AT_KEY]: new Date().toISOString(), [SA_HASH_KEY]: saContentHash(sol.doc) });
+  } catch (e) {
+    console.error("[asociacion] signSolicitudByToken falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error" };
+  }
+  return { ok: true };
 }
 
 export async function submitByToken(token: string, firma: string, code?: string): Promise<{ ok: boolean; error?: string; retryAfter?: number }> {
@@ -236,7 +270,11 @@ export async function submitByToken(token: string, firma: string, code?: string)
   }
   let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
-    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data));
+    // La solicitud de membresía se firmó en Documentos y espera en el borrador; sin ella createAsociacionLead no crea nada.
+    // La firma de la solicitud solo vale si el texto sigue siendo el que la persona vio (si cambiaron sus datos, tiene que firmarla de nuevo).
+    const sa = buildSolicitudAlta(toPatient(datos), await loadOrg(db), new Date());
+    const solicitud = !sa.ok || solicitudValida(claim.data, sa.doc) ? solicitudFromDraft(claim.data) : null;
+    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data), solicitud);
   } catch {
     res = { ok: false, error: "error" };
   }

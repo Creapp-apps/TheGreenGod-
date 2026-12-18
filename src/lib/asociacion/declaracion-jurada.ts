@@ -19,6 +19,8 @@ export type DjPatient = {
   medico_tratante: string;
   medico_matricula: string;
   diagnostico: string;
+  /** Código de vinculación REPROCANN: lo usa la solicitud de membresía en su bloque de firma. */
+  codigo_vinculacion?: string;
 };
 
 export type DjDocument = {
@@ -26,7 +28,7 @@ export type DjDocument = {
   subtitle: string;
   paragraphs: string[];
   closing: string;
-  signature: { label: string; aclaracion: string; dni: string };
+  signature: { label: string; aclaracion: string; dni: string; /** Código de vinculación REPROCANN (solo la solicitud de membresía). */ codigo?: string };
   version: string;
 };
 

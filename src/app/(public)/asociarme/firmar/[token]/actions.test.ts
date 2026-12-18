@@ -16,6 +16,9 @@ const st = vi.hoisted(() => ({
   limited: false,
   consumeThrows: false,
   createFails: false,
+  firmaFails: false,
+  draftWrites: [] as Record<string, unknown>[],
+  deletes: [] as { table: string; filters: Record<string, unknown> }[],
   convUpdates: [] as { patch: Record<string, unknown>; filters: Record<string, unknown> }[],
   convUpdateFails: false,
   org: { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as Record<string, unknown>,
@@ -45,6 +48,10 @@ function makeClient(tenantId: string = A_ID) {
         patch = p;
         return b;
       };
+      b.delete = () => {
+        op = "delete";
+        return b;
+      };
       const preds: ((r: Row) => boolean)[] = [(r) => (r.tenant_id ?? A_ID) === tenantId];
       b.eq = (k: string, v: unknown) => {
         filters[k] = v;
@@ -66,6 +73,7 @@ function makeClient(tenantId: string = A_ID) {
             // Síncrono => atómico: emula el UPDATE condicional de Postgres.
             if (st.consumeThrows && "token_hash" in patch) return { data: null, error: { message: "boom" } };
             const hit = st.rows.filter((r) => preds.every((p) => p(r)));
+            if ("data" in patch) st.draftWrites.push(patch);
             for (const r of hit) Object.assign(r, patch);
             return { data: hit[0] ? { conversation_id: hit[0].conversation_id, data: hit[0].data } : null, error: null };
           }
@@ -78,7 +86,14 @@ function makeClient(tenantId: string = A_ID) {
         }
         if (table === "business_settings") return { data: { value: st.org }, error: null };
         if (table === "public_submissions") return { data: null, count: 0, error: null };
-        if (op === "insert") return { data: table === "leads" && st.createFails ? null : { id: `${table}-new` }, error: table === "leads" && st.createFails ? { code: "x" } : null };
+        if (op === "delete") {
+          st.deletes.push({ table, filters: { ...filters } });
+          return { data: null, error: null };
+        }
+        if (op === "insert") {
+          const fails = (table === "leads" && st.createFails) || (table === "lead_firmas" && st.firmaFails);
+          return { data: fails ? null : { id: `${table}-new` }, error: fails ? { code: "x" } : null };
+        }
         return { data: table === "contacts" ? [{ id: "c1" }] : null, error: null };
       };
       b.single = async () => settle();
@@ -117,7 +132,10 @@ vi.mock("@/lib/publico/rate-limit", () => ({ rateLimitWait: async () => (st.limi
 import { createHash } from "node:crypto";
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx } from "@/lib/tenant/testing/request-ctx";
-import { docsByToken, previewByToken, submitByToken, uploadDocByToken } from "./actions";
+import { saContentHash } from "@/lib/asociacion/solicitud-firma";
+import { buildSolicitudAlta } from "@/lib/asociacion/solicitud-alta";
+import { toPatient } from "@/lib/asociacion/submit";
+import { docsByToken, firmarPageData, previewByToken, signSolicitudByToken, submitByToken, uploadDocByToken } from "./actions";
 
 const TOKEN = "tok_valido_0123456789abcdefghij";
 const h = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -130,12 +148,20 @@ const DATA = {
   medico_tratante: "Dra. Prueba", medico_matricula: "12345", diagnostico: "Dolor crónico",
   fecha_nacimiento: "1992-01-01",
 };
+const saHash = (d: Record<string, string> = DATA) => {
+  const r = buildSolicitudAlta(toPatient(d as never), { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as never, new Date("2026-12-18T15:00:00Z"));
+  if (!r.ok) throw new Error("x");
+  return saContentHash(r.doc);
+};
+/** Lo que deja guardado el borrador cuando la persona firmó la solicitud en Documentos. */
+const SA_SIGNED = { sa_firma: FIRMA, sa_firmada_at: "2026-12-18T15:00:00.000Z", sa_hash: saHash() };
 const row = (over: Partial<Row> = {}): Row => ({
   conversation_id: "conv1",
   token_hash: h(TOKEN),
   used_at: null,
   expires_at: new Date(Date.now() + 3600_000).toISOString(),
-  data: { ...DATA },
+  // La solicitud de membresía ya firmada en Documentos (la DJ la exige para crear el lead).
+  data: { ...DATA, ...SA_SIGNED },
   ...over,
 });
 const leads = () => st.inserts.filter((i) => i.table === "leads");
@@ -151,6 +177,9 @@ beforeEach(() => {
   st.limited = false;
   st.consumeThrows = false;
   st.createFails = false;
+  st.firmaFails = false;
+  st.draftWrites = [];
+  st.deletes = [];
   st.convUpdates = [];
   st.convUpdateFails = false;
   st.org = { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" };
@@ -201,7 +230,7 @@ describe("submitByToken", () => {
 
   test("los documentos subidos antes de firmar pasan al lead (consentimiento en su columna, el resto en `documentos`)", async () => {
     const F = (n: number) => `0b7e1c1e-8a53-4f0e-9a43-2f5f6a1d7c0${n}`;
-    st.rows = [row({ data: { ...DATA, doc_consentimiento: `${F(1)}.pdf|consent.pdf`, doc_dni_frente: `${F(2)}.jpg|frente.jpg`, doc_credencial_dorso: `${F(3)}.png|dorso.png` } })];
+    st.rows = [row({ data: { ...DATA, ...SA_SIGNED, doc_consentimiento: `${F(1)}.pdf|consent.pdf`, doc_dni_frente: `${F(2)}.jpg|frente.jpg`, doc_credencial_dorso: `${F(3)}.png|dorso.png` } })];
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
     expect(leads()[0].payload).toMatchObject({
       consentimiento_doc: { file: `${F(1)}.pdf`, name: "consent.pdf" },
@@ -307,6 +336,57 @@ describe("submitByToken", () => {
     st.limited = true;
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos", retryAfter: 30 });
     expect(leads()).toHaveLength(0);
+  });
+});
+
+describe("solicitud de membresía firmada en Documentos", () => {
+  const firmas = () => st.inserts.filter((i) => i.table === "lead_firmas");
+
+  test("al firmar la DJ guarda la solicitud: texto oficial, versión, hash y la fecha en que la firmó", async () => {
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(firmas()).toHaveLength(1);
+    const p = firmas()[0].payload as Record<string, unknown>;
+    expect(p.kind).toBe("solicitud_alta");
+    expect(p.lead_id).toBe("leads-new");
+    expect(String(p.texto)).toMatch(/^NOTA DE SOLICITUD DE MEMBRESÍA\. DECLARACIÓN JURADA Y COMPROMISO DE INDEMNIDAD\./);
+    expect(String(p.texto)).toContain("Código de vinculación REPROCANN: geQaSJR596596");
+    expect(p.firma).toBe(FIRMA);
+    expect(p.version).toBe("2026-12-18");
+    expect(p.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(p.firmada_at).toBe("2026-12-18T15:00:00.000Z");
+  });
+
+  test("sin la solicitud firmada: solicitud_pendiente, no crea el lead y libera el link", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(leads()).toHaveLength(0);
+    expect(firmas()).toHaveLength(0);
+    expect(st.rows[0].used_at).toBeNull();
+    expect(st.rows[0].token_hash).toBe(h(TOKEN));
+  });
+
+  test("firma de la solicitud guardada como basura: también solicitud_pendiente", async () => {
+    st.rows = [row({ data: { ...DATA, ...SA_SIGNED, sa_firma: "basura" } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(leads()).toHaveLength(0);
+  });
+
+  test("falla guardar la solicitud: borra el lead recién creado, libera el link y el reintento funciona", async () => {
+    st.firmaFails = true;
+    expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(false);
+    expect(st.deletes).toEqual([{ table: "leads", filters: { id: "leads-new" } }]);
+    expect(st.rows[0].used_at).toBeNull();
+    expect(conf.fn).not.toHaveBeenCalled();
+    st.firmaFails = false;
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+  });
+
+  test("ONG sin razón social o CUIT: no firma nada (documento_no_disponible) y libera el link", async () => {
+    st.org = {};
+    const r = await submitByToken(TOKEN, FIRMA);
+    expect(r.ok).toBe(false);
+    expect(firmas()).toHaveLength(0);
+    expect(st.rows[0].used_at).toBeNull();
   });
 });
 
@@ -420,5 +500,118 @@ describe("docsByToken", () => {
     await uploadDocByToken(TOKEN, "dni_dorso", formWith(PNG, "dorso.png"));
     expect(await docsByToken(TOKEN)).toEqual({ dni_dorso: { name: "dorso.png" } });
     expect(await docsByToken("x")).toBeNull();
+  });
+});
+
+describe("signSolicitudByToken", () => {
+  const SIN = () => ({ ...DATA });
+
+  test("guarda la firma y el momento en que se firmó en el borrador del enlace", async () => {
+    st.rows = [row({ data: SIN() })];
+    const antes = Date.now();
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(st.rows[0].data.sa_firma).toBe(FIRMA);
+    expect(Date.parse(st.rows[0].data.sa_firmada_at)).toBeGreaterThanOrEqual(antes);
+  });
+
+  test("firma y momento se guardan en UNA sola escritura (no pueden quedar a medias ni pisarse con la subida de un archivo)", async () => {
+    st.rows = [row({ data: SIN() })];
+    await signSolicitudByToken(TOKEN, FIRMA);
+    expect(st.draftWrites).toHaveLength(1);
+    expect(st.draftWrites[0].data).toMatchObject({ sa_firma: FIRMA, sa_firmada_at: expect.any(String), dni: "30111222" });
+  });
+
+  test("firmar de nuevo reemplaza la firma anterior", async () => {
+    st.rows = [row({ data: { ...SIN(), sa_firma: "data:image/png;base64,AAAA", sa_firmada_at: "2026-01-01T00:00:00.000Z" } })];
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(st.rows[0].data.sa_firma).toBe(FIRMA);
+  });
+
+  test.each([
+    ["inventado", () => {}, "tok_inventado_0123456789abcdef"],
+    ["usado", () => { st.rows = [row({ data: SIN(), used_at: new Date().toISOString() })]; }, TOKEN],
+    ["vencido", () => { st.rows = [row({ data: SIN(), expires_at: new Date(Date.now() - 1000).toISOString() })]; }, TOKEN],
+    ["de otra ONG", () => { st.rows = [row({ data: SIN(), tenant_id: B_ID })]; }, TOKEN],
+  ])("token %s: {ok:false} y no escribe en el borrador", async (_n, setup, tok) => {
+    st.rows = [row({ data: SIN() })];
+    setup();
+    expect(await signSolicitudByToken(tok, FIRMA)).toEqual({ ok: false });
+    expect(st.rows.every((r) => r.data.sa_firma === undefined)).toBe(true);
+  });
+
+  test("firma que no es un PNG: datos_invalidos y no se guarda", async () => {
+    st.rows = [row({ data: SIN() })];
+    expect(await signSolicitudByToken(TOKEN, "basura")).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(st.rows[0].data.sa_firma).toBeUndefined();
+  });
+
+  test("rate limited: espera y no guarda", async () => {
+    st.rows = [row({ data: SIN() })];
+    st.limited = true;
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos", retryAfter: 30 });
+    expect(st.rows[0].data.sa_firma).toBeUndefined();
+  });
+});
+
+describe("la solicitud en la pantalla del enlace", () => {
+  test("previewByToken trae también el texto de la solicitud con el código de vinculación", async () => {
+    const r = await previewByToken(TOKEN);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.solicitud.title).toBe("NOTA DE SOLICITUD DE MEMBRESÍA.");
+      expect(r.solicitud.signature.codigo).toBe("geQaSJR596596");
+    }
+  });
+
+  test("firmarPageData: solicitudFirmada refleja lo que hay en el borrador", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    const sin = await firmarPageData(TOKEN);
+    expect(sin).toMatchObject({ state: "ok", solicitudFirmada: false });
+    st.rows = [row()];
+    const con = await firmarPageData(TOKEN);
+    expect(con).toMatchObject({ state: "ok", solicitudFirmada: true });
+    if (con.state === "ok") expect(con.solicitud?.title).toBe("NOTA DE SOLICITUD DE MEMBRESÍA.");
+  });
+
+  test("una firma guardada que no es un PNG no cuenta como firmada", async () => {
+    st.rows = [row({ data: { ...DATA, ...SA_SIGNED, sa_firma: "basura" } })];
+    expect(await firmarPageData(TOKEN)).toMatchObject({ state: "ok", solicitudFirmada: false });
+  });
+});
+
+describe("la solicitud firmada tiene que ser la que la persona vio", () => {
+  test("al firmar guarda el hash del contenido que se le mostró", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    await signSolicitudByToken(TOKEN, FIRMA);
+    expect(st.rows[0].data.sa_hash).toBe(saHash());
+  });
+
+  test("si después de firmar cambian sus datos (p. ej. el equipo corrige el DNI), la firma ya no vale: se pide firmar de nuevo", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    await signSolicitudByToken(TOKEN, FIRMA);
+    st.rows[0].data.dni = "99999999";
+    expect(await firmarPageData(TOKEN)).toMatchObject({ state: "ok", solicitudFirmada: false });
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(leads()).toHaveLength(0);
+  });
+
+  test("una firma guardada sin hash (enlace viejo) tampoco cuenta", async () => {
+    st.rows = [row({ data: { ...DATA, sa_firma: FIRMA, sa_firmada_at: "2026-12-18T15:00:00.000Z" } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "solicitud_pendiente" });
+  });
+
+  test("ONG sin razón social o CUIT: no se guarda ninguna firma (documento_no_disponible)", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    st.org = {};
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "documento_no_disponible" });
+    expect(st.rows[0].data.sa_firma).toBeUndefined();
+  });
+
+  test("la fecha del texto guardado es la del día en que firmó la solicitud", async () => {
+    st.rows = [row({ data: { ...DATA, ...SA_SIGNED, sa_firmada_at: "2026-12-10T15:00:00.000Z" } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    const p = st.inserts.find((i) => i.table === "lead_firmas")?.payload as Record<string, unknown>;
+    expect(String(p.texto)).toContain("Buenos Aires, 10 de diciembre de 2026.");
+    expect(p.firmada_at).toBe("2026-12-10T15:00:00.000Z");
   });
 });

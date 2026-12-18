@@ -4,6 +4,8 @@ import { documentosForLead, type DocKind, type DocRef } from "./documentos";
 import { createHash } from "node:crypto";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { buildDeclaracionJurada, djPlainText, type DjPatient } from "@/lib/asociacion/declaracion-jurada";
+import { buildSolicitudAlta, saPlainText } from "@/lib/asociacion/solicitud-alta";
+import { insertSolicitudFirma } from "@/lib/asociacion/solicitud-firma";
 import { resolveContactId } from "@/lib/socios/contacts";
 import { refreshContactFromForm } from "@/lib/asociacion/contact-refresh";
 import type { AsociacionDatosInput } from "@/lib/publico/schemas";
@@ -21,12 +23,13 @@ export async function loadOrg(db: Db) {
 
 export const toPatient = (v: {
   nombre: string; apellido: string; dni: string; domicilio: string; localidad: string;
-  provincia: string; medico_tratante: string; medico_matricula: string; diagnostico: string;
+  provincia: string; medico_tratante: string; medico_matricula: string; diagnostico: string; codigo_vinculacion?: string;
 }): DjPatient => ({
   nombre: v.nombre, apellido: v.apellido, dni: v.dni, domicilio: v.domicilio, localidad: v.localidad,
   provincia: v.provincia, medico_tratante: v.medico_tratante, medico_matricula: v.medico_matricula,
   // Con el consentimiento adjunto puede venir vacío: la declaración remite al documento firmado por el profesional.
   diagnostico: v.diagnostico.trim() || "las patologías consignadas en el consentimiento informado adjunto",
+  ...(v.codigo_vinculacion ? { codigo_vinculacion: v.codigo_vinculacion } : {}),
 });
 
 /**
@@ -76,11 +79,17 @@ export async function createAsociacionLead(
   consentCheck?: { status: string; motivo?: string; via?: string },
   /** Cuándo declaró la persona que actualizó el lugar de cultivo en su REPROCANN (del borrador). */
   cultivoAt?: string | null,
+  /** Solicitud de membresía firmada en el paso Documentos (firma y momento de la firma). Sin ella no se crea nada. */
+  solicitud: { firma: string; firmadaAt: Date } | null = null,
 ): Promise<{ ok: boolean; error?: string; copia?: CopiaFirmada; leadId?: string; contactId?: string }> {
-  // El texto firmado se vuelve a armar en el servidor: es lo que queda como evidencia.
-  const built = buildDeclaracionJurada(toPatient(v), await loadOrg(db), signedAt);
-  if (!built.ok) {
-    console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
+  if (!solicitud) return { ok: false, error: "solicitud_pendiente" };
+  // Los textos firmados se vuelven a armar en el servidor: es lo que queda como evidencia.
+  const org = await loadOrg(db);
+  const built = buildDeclaracionJurada(toPatient(v), org, signedAt);
+  // El texto de la solicitud lleva el día en que la persona la firmó (en Documentos), no el del envío final.
+  const builtSa = buildSolicitudAlta(toPatient(v), org, solicitud.firmadaAt);
+  if (!built.ok || !builtSa.ok) {
+    console.error("[asociacion] documento no disponible: completar razón social y CUIT en /admin/ajustes");
     return { ok: false, error: "documento_no_disponible" };
   }
   const texto = djPlainText(built.doc);
@@ -141,7 +150,15 @@ export async function createAsociacionLead(
     .single();
   if (le) return { ok: false, error: "error" };
   const newLeadId = (created as { id: string } | null)?.id;
-  if (newLeadId) await startOnboarding(db, newLeadId, c.contactId);
+  if (!newLeadId) return { ok: false, error: "error" };
+  // La solicitud firmada se guarda junto al lead; si no se puede, el lead no queda (nunca un trámite sin su solicitud).
+  const guardada = await insertSolicitudFirma(db, { leadId: newLeadId, texto: saPlainText(builtSa.doc), firma: solicitud.firma, version: builtSa.doc.version, firmadaAt: solicitud.firmadaAt });
+  if (!guardada.ok) {
+    const { error: de } = await db.from("leads").delete().eq("id", newLeadId);
+    if (de) console.error("[asociacion] no se pudo deshacer el lead sin solicitud", { leadId: newLeadId });
+    return { ok: false, error: "error" };
+  }
+  await startOnboarding(db, newLeadId, c.contactId);
   // Aviso al equipo: la persona firmó online, su trámite queda listo para finalizar. Mejor esfuerzo (nunca rompe la firma).
   // El texto lleva solo el nombre: la pantalla bloqueada no debe mostrar más datos.
   if (db.tenantId) {

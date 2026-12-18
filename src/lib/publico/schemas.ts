@@ -152,7 +152,9 @@ export const asociacionWebDatosSchema = asociacionDatosSchema.extend({
 export function missingConsentDoc(v: { consentimiento_doc?: unknown }): boolean {
   return !v.consentimiento_doc;
 }
-export const asociacionWebSchema = asociacionWebDatosSchema.extend({ firma: asociacionSchema.shape.firma });
+// `firma_alta` es la firma de la solicitud de membresía (paso Documentos). Es opcional acá a propósito: si falta, el envío responde
+// «solicitud_pendiente» (mensaje claro) en vez de «datos inválidos»; si viene, tiene que ser un PNG válido.
+export const asociacionWebSchema = asociacionWebDatosSchema.extend({ firma: asociacionSchema.shape.firma, firma_alta: asociacionSchema.shape.firma.nullish(), firma_alta_at: z.string().max(40).nullish() });
 
 export type LeadFormInput = z.infer<typeof leadFormSchema>;
 export type PublicBookingInput = z.infer<typeof publicBookingSchema>;

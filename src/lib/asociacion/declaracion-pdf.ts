@@ -12,6 +12,8 @@ export type DjPdfInput = {
   hash: string | null;
   /** Nombre de la ONG dueña del lead (Branding.displayName): va como autor del PDF. */
   orgName?: string | null;
+  /** Título de los metadatos del PDF (por defecto el de la declaración jurada). */
+  pdfTitle?: string;
 };
 
 const PAGE = { w: 595.28, h: 841.89 };
@@ -57,21 +59,35 @@ function firmaBytes(firma: string): Uint8Array {
   return bytes;
 }
 
-/** Arma el PDF de la declaración jurada firmada, a partir de lo que quedó guardado como evidencia. */
+/**
+ * Parte el texto plano guardado (declaración jurada o solicitud de membresía) en título, cuerpo y filas del bloque de firma.
+ * El bloque de firma es todo lo que sigue al bloque «Firma…: [firmado]»; cada bloque posterior es una fila «Clave: valor».
+ */
+export function splitTexto(texto: string): { head: string; body: string[]; rows: [string, string][] } {
+  const blocks = winAnsiSafe(texto).split("\n\n");
+  let at = blocks.findIndex((b) => /^Firma[^\n]*:\s*\[firmado\]$/.test(b));
+  if (at < 0) at = Math.max(blocks.length - 3, 1);
+  const rows = blocks
+    .slice(at + 1)
+    .filter((b) => b.includes(":"))
+    .map((b): [string, string] => {
+      const i = b.indexOf(":");
+      return [b.slice(0, i + 1), b.slice(i + 1).trim()];
+    });
+  return { head: blocks[0] ?? "", body: blocks.slice(1, at), rows };
+}
+
+/** Arma el PDF de un documento firmado (declaración jurada o solicitud de membresía), a partir de lo que quedó guardado como evidencia. */
 export async function buildDeclaracionPdf(input: DjPdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle("Declaración jurada del paciente");
+  pdf.setTitle(input.pdfTitle ?? "Declaración jurada del paciente");
   pdf.setProducer("MiONG");
   pdf.setAuthor(sanitizeMetaText(input.orgName, 80) || "MiONG");
   const font = await pdf.embedFont(StandardFonts.TimesRoman);
   const bold = await pdf.embedFont(StandardFonts.TimesRomanBold);
   const small = await pdf.embedFont(StandardFonts.Helvetica);
 
-  const blocks = winAnsiSafe(input.texto).split("\n\n");
-  // Estructura de djPlainText: [título+subtítulo, ...párrafos, cierre, firma, aclaración, DNI]
-  const head = blocks[0] ?? "";
-  const tail = blocks.slice(-3);
-  const body = blocks.slice(1, -3);
+  const { head, body, rows } = splitTexto(input.texto);
   const maxW = PAGE.w - M.x * 2;
 
   let page: PDFPage = pdf.addPage([PAGE.w, PAGE.h]);
@@ -109,7 +125,6 @@ export async function buildDeclaracionPdf(input: DjPdfInput): Promise<Uint8Array
   // Bloque de firma: se mantiene junto en una sola página.
   ensure(170);
   y -= 6;
-  const [label, aclaracion, dni] = tail;
   page.drawText("Firma del paciente:", { x: M.x, y, size: BODY, font: bold });
   y -= 6;
 
@@ -122,14 +137,12 @@ export async function buildDeclaracionPdf(input: DjPdfInput): Promise<Uint8Array
   y -= h + 10;
   page.drawLine({ start: { x: M.x, y }, end: { x: M.x + boxW + 20, y }, thickness: 0.6 });
   y -= 18;
-  void label;
   const row = (k: string, v: string) => {
     page.drawText(k, { x: M.x, y, size: BODY, font: bold });
     page.drawText(v, { x: M.x + bold.widthOfTextAtSize(k, BODY) + 4, y, size: BODY, font });
     y -= LEAD;
   };
-  row("Aclaración:", (aclaracion ?? "").replace(/^Aclaración:\s*/, ""));
-  row("DNI:", (dni ?? "").replace(/^DNI:\s*/, ""));
+  for (const [k, v] of rows) row(k, v);
 
   // Pie con la evidencia en todas las páginas.
   const fecha = input.firmadaAt

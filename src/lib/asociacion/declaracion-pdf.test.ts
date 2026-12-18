@@ -2,7 +2,8 @@ import { describe, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { PDFDocument } from "pdf-lib";
-import { buildDeclaracionPdf, FirmaInvalidaError, winAnsiSafe } from "./declaracion-pdf";
+import { buildDeclaracionPdf, FirmaInvalidaError, splitTexto, winAnsiSafe } from "./declaracion-pdf";
+import { buildSolicitudAlta, saPlainText } from "./solicitud-alta";
 import { buildDeclaracionJurada, djPlainText } from "./declaracion-jurada";
 import { EMPTY_ORG } from "@/lib/org/settings";
 
@@ -67,5 +68,41 @@ describe("firma con dimensiones fuera de tope", () => {
   });
   test("rechaza una firma que no es un PNG con cabecera válida", async () => {
     await expect(buildDeclaracionPdf({ ...base, texto: texto(), firma: "data:image/png;base64,AAAA" })).rejects.toThrow(/firma/i);
+  });
+});
+
+function textoSolicitud(codigo: string | undefined = "ABC123") {
+  const r = buildSolicitudAlta(
+    { nombre: "Ana", apellido: "Prueba", dni: "30111222", domicilio: "x", localidad: "y", provincia: "Buenos Aires", medico_tratante: "", medico_matricula: "", diagnostico: "", codigo_vinculacion: codigo },
+    { ...EMPTY_ORG, legal_name: "Asociación de Prueba", cuit: "20-12345678-6" },
+    new Date("2026-11-30T15:00:00Z"),
+  );
+  if (!r.ok) throw new Error("x");
+  return saPlainText(r.doc);
+}
+
+describe("splitTexto (bloque de firma genérico)", () => {
+  test("la declaración jurada conserva sus dos filas: Aclaración y DNI", () => {
+    const t = splitTexto(texto());
+    expect(t.rows).toEqual([["Aclaración:", "Ana Prueba"], ["DNI:", "30111222"]]);
+    expect(t.body.at(-1)).toMatch(/^En prueba de conformidad/);
+  });
+  test("la solicitud suma el código de vinculación y no deja el cierre vacío", () => {
+    const t = splitTexto(textoSolicitud());
+    expect(t.rows).toEqual([["Aclaración:", "Ana Prueba"], ["DNI:", "30111222"], ["Código de vinculación REPROCANN:", "ABC123"]]);
+    expect(t.body).toHaveLength(7);
+    expect(t.head).toBe("NOTA DE SOLICITUD DE MEMBRESÍA. DECLARACIÓN JURADA Y COMPROMISO DE INDEMNIDAD.");
+  });
+});
+
+describe("buildDeclaracionPdf con la solicitud", () => {
+  test("usa el título del documento y se arma con las tres filas de firma", async () => {
+    const bytes = await buildDeclaracionPdf({ texto: textoSolicitud(), firma: PNG, firmadaAt: "2026-12-18T15:00:00Z", version: "2026-12-18", hash: "ab".repeat(32), pdfTitle: "Solicitud de membresía" });
+    const d = await PDFDocument.load(bytes, OPT);
+    expect(d.getTitle()).toBe("Solicitud de membresía");
+  });
+  test("sin pdfTitle el de la declaración jurada no cambia", async () => {
+    const d = await PDFDocument.load(await buildDeclaracionPdf({ texto: texto(), firma: PNG, firmadaAt: null, version: null, hash: null }), OPT);
+    expect(d.getTitle()).toBe("Declaración jurada del paciente");
   });
 });

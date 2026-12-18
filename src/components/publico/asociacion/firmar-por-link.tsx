@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
+import { signSolicitudByToken, submitByToken, unlockByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { leadErrorMessage } from "@/lib/publico/lead-messages";
 import { tooManyMessage } from "@/lib/publico/wait";
@@ -9,12 +9,16 @@ import { prefersReducedMotion } from "@/lib/publico/motion";
 import { AsociacionCelebration } from "./asociacion-celebration";
 import { FirmaStage } from "./firma-stage";
 import { DocumentosStep } from "./documentos-step";
+import { SolicitudAltaCard } from "./solicitud-alta-card";
 import { DOC_SLOTS, type DocKind } from "@/lib/asociacion/documentos";
+import { enlaceVencido, volverADocumentos } from "@/lib/asociacion/solicitud-borrador";
 
 // Firma de la declaración jurada desde el link que manda el asistente de WhatsApp.
 export function FirmarPorLink({
   token,
   doc: initialDoc,
+  solicitud: initialSolicitud = null,
+  solicitudFirmada: initialSolFirmada = false,
   needsCode,
   chatUrl,
   initialDocs = {},
@@ -22,6 +26,9 @@ export function FirmarPorLink({
 }: {
   token: string;
   doc: DjDocument | null;
+  /** Solicitud de membresía para leer y firmar en el paso de documentos (null hasta validar el código de ingreso). */
+  solicitud?: DjDocument | null;
+  solicitudFirmada?: boolean;
   needsCode: boolean;
   chatUrl: string | null;
   /** Documentos que ya subió en este enlace (si volvió a abrirlo). */
@@ -43,7 +50,11 @@ export function FirmarPorLink({
   const [sent, setSent] = useState(false);
   // Primero los documentos, después la firma. Si ya los subió todos en una visita anterior, va directo a firmar.
   const [docs, setDocs] = useState(initialDocs);
-  const [step, setStep] = useState<"docs" | "firma">(DOC_SLOTS.every((s) => initialDocs[s.kind]) ? "firma" : "docs");
+  // La solicitud de membresía también hay que firmarla antes de pasar a la declaración jurada.
+  const [solicitud, setSolicitud] = useState<DjDocument | null>(initialSolicitud);
+  const [solFirmada, setSolFirmada] = useState(initialSolFirmada);
+  const [tries, setTries] = useState(0);
+  const [step, setStep] = useState<"docs" | "firma">(DOC_SLOTS.every((s) => initialDocs[s.kind]) && (!initialSolicitud || initialSolFirmada) ? "firma" : "docs");
 
   async function onSign(firma: string) {
     setSigning(true);
@@ -51,7 +62,13 @@ export function FirmarPorLink({
     try {
       const res = await submitByToken(token, firma, needsCode ? code : undefined);
       if (res.ok) setSent(true);
-      else if (res.error) setError(leadErrorMessage(res.error, res.retryAfter));
+      else if (volverADocumentos(res.error)) {
+        // Se perdió la firma de la solicitud guardada en el enlace: vuelve a Documentos a firmarla otra vez (no hay otra salida desde acá).
+        setSolFirmada(false);
+        setOpen(false);
+        setStep("docs");
+        setTries((n) => n + 1);
+      } else if (res.error) setError(leadErrorMessage(res.error, res.retryAfter));
       else setExpired(true);
     } catch {
       setError(leadErrorMessage("error"));
@@ -70,9 +87,11 @@ export function FirmarPorLink({
         // docs y cultivo vienen en la misma respuesta: un límite de ráfagas no puede dejar el paso a medias.
         const { docs: subidos, cultivo: cv } = r;
         if (cv) setCultivo(cv);
+        setSolicitud(r.solicitud);
+        setSolFirmada(r.solicitudFirmada);
         if (subidos) {
           setDocs(subidos);
-          if (DOC_SLOTS.every((s) => subidos[s.kind])) setStep("firma");
+          if (DOC_SLOTS.every((s) => subidos[s.kind]) && r.solicitudFirmada) setStep("firma");
         }
         setDoc(r.doc);
         setOpen(true);
@@ -139,7 +158,29 @@ export function FirmarPorLink({
     return (
       <div>
         <p className="mb-5 text-center text-xs font-semibold uppercase tracking-widest text-pub-lime">Paso 1 de 2 · Documentos</p>
-        <DocumentosStep token={token} code={needsCode ? code : undefined} initial={docs} cultivo={cultivo} onDone={() => setStep("firma")} />
+        {solicitud && (
+          <SolicitudAltaCard
+            doc={solicitud}
+            firmada={solFirmada}
+            pendiente={tries > 0}
+            nudge={tries}
+            onSign={async (firma) => {
+              try {
+                const r = await signSolicitudByToken(token, firma, needsCode ? code : undefined);
+                if (r.ok) {
+                  setSolFirmada(true);
+                  return { ok: true };
+                }
+                // Sin código de error: el enlace ya no sirve (venció o se anuló): se muestra la pantalla de enlace vencido.
+                if (enlaceVencido(r)) setExpired(true);
+                return { ok: false, error: r.error ? leadErrorMessage(r.error, r.retryAfter) : undefined };
+              } catch {
+                return { ok: false, error: leadErrorMessage("error") };
+              }
+            }}
+          />
+        )}
+        <DocumentosStep token={token} code={needsCode ? code : undefined} initial={docs} cultivo={cultivo} onDone={() => (!solicitud || solFirmada ? setStep("firma") : setTries((n) => n + 1))} />
       </div>
     );
   }

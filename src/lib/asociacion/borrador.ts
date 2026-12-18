@@ -104,11 +104,20 @@ export async function saveDraftField(
   field: string,
   value: string,
 ): Promise<void> {
+  return saveDraftFields(db, conversationId, { [field]: value });
+}
+
+/** Guarda varios campos del borrador en UNA sola escritura (nunca quedan a medias). */
+export async function saveDraftFields(
+  db: Db,
+  conversationId: string,
+  fields: Record<string, string>,
+): Promise<void> {
   const row = await getRow(db, conversationId);
   if (!row) {
     const { error } = await db
       .from(TABLE)
-      .insert({ conversation_id: conversationId, data: { [field]: value } });
+      .insert({ conversation_id: conversationId, data: { ...fields } });
     if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
     return;
   }
@@ -118,7 +127,7 @@ export async function saveDraftField(
   const base = row.used_at ? {} : (row.data ?? {});
   const { error } = await db
     .from(TABLE)
-    .update({ ...reset, data: { ...base, [field]: value } })
+    .update({ ...reset, data: { ...base, ...fields } })
     .eq("conversation_id", conversationId);
   if (error) throw new Error(`borrador: ${error.message ?? "error"}`);
 }

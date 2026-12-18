@@ -44,10 +44,13 @@ export const MIGRATION_0085 = "0085_tenant_service_mcp.sql";
 /** Copia del JSON con el que se generó 0087 (propuestas MCP): 0087 quedó fija y rollback-0091 vuelve a esto. */
 export const GRANTS_0087_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0087.json");
 export const MIGRATION_0087 = "0087_tenant_service_proposals.sql";
+/** Copia del JSON con el que se generó 0091 (portal del paciente): 0091 quedó fija y rollback-0100 vuelve a esto. */
+export const GRANTS_0091_PATH = path.join(ROOT, "supabase/tests/isolation/tenant-service-grants.0091.json");
+export const MIGRATION_0091 = "0091_tenant_service_portal_paciente.sql";
 export const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
 export const MIGRATION_PATH = path.join(MIGRATIONS_DIR, "0040_tenant_service_trim.sql");
 /** Última migración generada desde el JSON actual: la que valida --check. */
-export const LATEST_GENERATED = "0091_tenant_service_portal_paciente.sql";
+export const LATEST_GENERATED = "0100_tenant_service_firmas.sql";
 const MIGRATION_FILE = /^(\d{4})_[a-z0-9_]+\.sql$/;
 
 const COND = "tenant_id = (select public.current_tenant_id())";
@@ -244,7 +247,11 @@ function main(): void {
       console.error("0087 no coincide con tenant-service-grants.0087.json: 0087 quedó fija, no se edita");
       process.exit(1);
     }
-    console.log(`${LATEST_GENERATED} coincide con el JSON (y 0040/0043/0052/0059/0085/0087 con sus copias .json)`);
+    if (readFileSync(path.join(MIGRATIONS_DIR, MIGRATION_0091), "utf8") !== renderTenantServiceRegen(JSON.parse(readFileSync(GRANTS_0091_PATH, "utf8")), MIGRATION_0091)) {
+      console.error("0091 no coincide con tenant-service-grants.0091.json: 0091 quedó fija, no se edita");
+      process.exit(1);
+    }
+    console.log(`${LATEST_GENERATED} coincide con el JSON (y 0040/0043/0052/0059/0085/0087/0091 con sus copias .json)`);
     return;
   }
   const i = argv.indexOf("--out");
@@ -256,6 +263,7 @@ function main(): void {
   if (out === MIGRATION_0059) throw new Error("0059 quedó fija: no se regenera con --out");
   if (out === MIGRATION_0085) throw new Error("0085 quedó fija: no se regenera con --out");
   if (out === MIGRATION_0087) throw new Error("0087 quedó fija: no se regenera con --out");
+  if (out === MIGRATION_0091) throw new Error("0091 quedó fija: no se regenera con --out");
   const file = path.join(MIGRATIONS_DIR, out);
   writeFileSync(file, renderTenantServiceRegen(grants, out));
   console.log(`escrito ${path.relative(ROOT, file)}`);

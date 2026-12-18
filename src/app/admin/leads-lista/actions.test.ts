@@ -196,6 +196,19 @@ describe("getLeadDetail", () => {
     expect(d?.events[0].actor?.full_name).toBe("Seba");
     expect(d?.notes).toBe("DNI 1");
   });
+  test("trae cuándo firmó la solicitud de membresía (lead_firmas), sin la firma ni el texto", async () => {
+    h.results.lead_firmas = { data: { firmada_at: "2026-12-18T15:00:00Z" }, error: null };
+    const d = await getLeadDetail(L1);
+    expect(d?.solicitud_firmada_at).toBe("2026-12-18T15:00:00Z");
+    expect(find("lead_firmas.select")[0][1]).toEqual(["firmada_at"]);
+    expect(find("lead_firmas.eq").map((c: Call) => c[1])).toEqual([["lead_id", L1], ["kind", "solicitud_alta"]]);
+  });
+  test("sin solicitud firmada (o sin la migración 0099 aplicada) el detalle igual se arma", async () => {
+    h.results.lead_firmas = { data: null, error: { message: "relation does not exist" } };
+    const d = await getLeadDetail(L1);
+    expect(d?.solicitud_firmada_at).toBeNull();
+    expect(d?.id).toBe(L1);
+  });
   test("lead inexistente -> null", async () => {
     h.results.leads = { data: null, error: null };
     expect(await getLeadDetail("x")).toBeNull();

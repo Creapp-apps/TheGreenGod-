@@ -414,6 +414,36 @@ export function LeadDrawer({
                               <p className="text-neutral-600">Sin firmar.</p>
                             )}
                           </section>
+                          {/* La nota de solicitud de membresía se firma online en el paso Documentos (tabla lead_firmas). */}
+                          <section className="space-y-2 rounded-xl border border-neutral-200 p-4">
+                            <h3 className="font-medium">Solicitud de membresía</h3>
+                            {detail.solicitud_firmada_at ? (
+                              <div className="space-y-2">
+                                <p className="text-emerald-700">✓ Firmada el {fmt(detail.solicitud_firmada_at)}</p>
+                                <div className="flex flex-wrap gap-2">
+                                  <a
+                                    href={`/admin/leads/${detail.id}/solicitud`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800"
+                                  >
+                                    <FileText className="size-3.5" aria-hidden="true" />
+                                    Visualizar solicitud de membresía
+                                  </a>
+                                  <a
+                                    href={`/admin/leads/${detail.id}/solicitud?descargar=1`}
+                                    download
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100"
+                                  >
+                                    <Download className="size-3.5" aria-hidden="true" />
+                                    Descargar PDF
+                                  </a>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-neutral-600">Sin firmar.</p>
+                            )}
+                          </section>
                         </>
                       )}
 

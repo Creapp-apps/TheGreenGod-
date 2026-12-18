@@ -18,6 +18,7 @@
   "finance_categories": ["select"],
   "finance_movements": ["select", "insert"],
   "lead_events": ["select", "insert"],
+  "lead_firmas": ["select", "insert"],
   "leads": ["select", "insert", "update", "delete"],
   "mcp_audit": ["select", "insert"],
   "mcp_connections": ["select", "insert", "update"],

@@ -7,6 +7,8 @@ import { rateLimitWait } from "@/lib/publico/rate-limit";
 import { findActiveMember } from "@/lib/turnos/active-member";
 import { asociacionWebDatosSchema, asociacionWebSchema, leadFormSchema, publicBookingSchema } from "@/lib/publico/schemas";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
+import { buildSolicitudAlta } from "@/lib/asociacion/solicitud-alta";
+import { firmaAltaAtWeb } from "@/lib/asociacion/solicitud-borrador";
 import { getClubTz } from "@/lib/time/zone";
 import { BOT_FAQ_KEY, parseBotFaq } from "@/lib/bot/faq-config";
 import { asPaymentInfo, type PaymentInfo } from "@/lib/clinica/payment-info";
@@ -84,7 +86,6 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
   const parsed = leadFormSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
-
   const ident = (v.telefono || v.email || "").toLowerCase();
   const leadWait = await rateLimitWait("lead", await clientIpHash(), ident ? hashId(ident) : null);
   if (leadWait > 0) return { ok: false, error: "demasiados_intentos", retryAfter: leadWait };
@@ -116,15 +117,19 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
 // cargados + los de la ONG (Ajustes) para mostrarla antes de firmar. No escribe nada.
 export async function previewDeclaracion(
   input: unknown,
-): Promise<{ ok: true; doc: DjDocument } | { ok: false; error: string }> {
+): Promise<{ ok: true; doc: DjDocument; solicitud: DjDocument } | { ok: false; error: string }> {
   const parsed = asociacionWebDatosSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
-  const built = buildDeclaracionJurada(toPatient(parsed.data), await loadOrg(await requestTenantDb()), new Date());
-  if (!built.ok) {
+  const org = await loadOrg(await requestTenantDb());
+  const patient = toPatient(parsed.data);
+  const built = buildDeclaracionJurada(patient, org, new Date());
+  // La nota de solicitud de membresía se firma en el paso Documentos: se arma acá con los mismos datos.
+  const solicitud = buildSolicitudAlta(patient, org, new Date());
+  if (!built.ok || !solicitud.ok) {
     console.error("[asociacion] DJ no disponible: completar razón social y CUIT en /admin/ajustes");
     return { ok: false, error: "documento_no_disponible" };
   }
-  return { ok: true, doc: built.doc };
+  return { ok: true, doc: built.doc, solicitud: solicitud.doc };
 }
 
 // Camino A: solicitud de asociación (socio con REPROCANN activo). Crea un lead
@@ -149,6 +154,9 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
   const parsed = asociacionWebSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "datos_invalidos" };
   const v = parsed.data;
+
+  // Sin la solicitud firmada no hay nada que hacer: se avisa ya, sin gastar un intento del límite ni leer archivos.
+  if (!v.firma_alta) return { ok: false, error: "solicitud_pendiente" };
 
   const ident = (v.telefono || v.email || "").toLowerCase();
   const asocWait = await rateLimitWait("asociacion", await clientIpHash(), ident ? hashId(ident) : null);
@@ -176,7 +184,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
     }
   }
   const cultivoAt = (raw as { cultivo_ok?: unknown }).cultivo_ok === true ? new Date().toISOString() : null;
-  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt);
+  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt, { firma: v.firma_alta, firmadaAt: firmaAltaAtWeb(v.firma_alta_at, new Date()) });
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
   // Los documentos que subió la persona pasan por el lector de IA del equipo, después de responder (no demora la firma).
   if (res.ok && res.leadId && db.tenantId) {

@@ -72,6 +72,7 @@ const TENANT_TABLE_RECORD: Record<TenantTable, true> = {
   leads: true,
   mcp_audit: true,
   mcp_connections: true,
+  lead_firmas: true,
   mcp_proposals: true,
   mcp_settings: true,
   member_onboarding: true,

@@ -88,6 +88,7 @@ vi.mock("@/lib/turnos/slots", async (orig) => {
   };
 });
 
+import { dateParts } from "@/lib/asociacion/declaracion-jurada";
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx, TENANT_A, TENANT_B } from "@/lib/tenant/testing/request-ctx";
 import * as actions from "./actions";
@@ -211,6 +212,7 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   diagnostico: "Dolor crónico",
   consentimiento_doc: { file: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f.pdf", name: "consentimiento.pdf" },
   firma: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  firma_alta: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
   consentimiento: true,
   ...over,
 });
@@ -225,6 +227,16 @@ describe("previewDeclaracion", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.doc.paragraphs.join(" ")).toContain("Ana García");
     expect(writes()).toHaveLength(0);
+  });
+  test("trae también la solicitud de membresía lista para firmar en Documentos", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const { firma: _omit, ...datos } = asoc();
+    const r = await previewDeclaracion(datos);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.solicitud.title).toBe("NOTA DE SOLICITUD DE MEMBRESÍA.");
+      expect(r.solicitud.signature).toMatchObject({ aclaracion: "Ana García", dni: "30111222", codigo: "geQaSJR596596" });
+    }
   });
   test("datos inválidos", async () => {
     expect(await previewDeclaracion({})).toEqual({ ok: false, error: "datos_invalidos" });
@@ -512,11 +524,52 @@ describe("submitAsociacion (delegado a createAsociacionLead)", () => {
   test("mismo orden de escrituras y mismo lead que antes: consent y luego lead", async () => {
     state.tables.business_settings = { data: { value: ORG } };
     await submitAsociacion(asoc());
-    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads", "member_onboarding"].filter((t) => writes().some((c) => c.table === t)));
+    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads", "lead_firmas", "member_onboarding"].filter((t) => writes().some((c) => c.table === t)));
     const l = writes("leads")[0].payload as Record<string, unknown>;
     expect(l.channel_source).toBe("asociacion");
     expect(l.dj_firma).toBe(asoc().firma);
     expect(l.dj_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("guarda la solicitud de membresía firmada con el texto oficial y el hash", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    await submitAsociacion(asoc());
+    const f = writes("lead_firmas")[0]?.payload as Record<string, unknown> | undefined;
+    expect(f?.kind).toBe("solicitud_alta");
+    expect(String(f?.texto)).toContain("NOTA DE SOLICITUD DE MEMBRESÍA.");
+    expect(String(f?.texto)).toContain("Código de vinculación REPROCANN: geQaSJR596596");
+    expect(f?.firma).toBe(asoc().firma_alta);
+    expect(f?.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("sin firma de la solicitud: solicitud_pendiente y no escribe ningún lead", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const r = await submitAsociacion(asoc({ firma_alta: undefined }));
+    expect(r).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(writes("leads")).toHaveLength(0);
+    expect(writes("lead_firmas")).toHaveLength(0);
+  });
+
+  test("sin firma de la solicitud responde enseguida: ni consulta la base ni gasta un intento del límite", async () => {
+    await submitAsociacion(asoc({ firma_alta: undefined }));
+    expect(calls).toHaveLength(0);
+  });
+
+  test("el texto guardado lleva el día en que la persona firmó la solicitud, no el del envío", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const ayer = new Date(Date.now() - 24 * 3600_000);
+    await submitAsociacion(asoc({ firma_alta_at: ayer.toISOString() }));
+    const f = writes("lead_firmas")[0]?.payload as Record<string, unknown>;
+    const { day } = dateParts(ayer);
+    expect(String(f.texto)).toContain(`Buenos Aires, ${day} de `);
+    expect(f.firmada_at).toBe(ayer.toISOString());
+  });
+
+  test("firma de la solicitud que no es un PNG: datos_invalidos y no escribe nada", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const r = await submitAsociacion(asoc({ firma_alta: "basura" }));
+    expect(r).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(writes("leads")).toHaveLength(0);
   });
 
   test("la solicitud firmada entra sola a Incorporación en «En proceso»", async () => {
