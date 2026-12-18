@@ -5,6 +5,8 @@ import { sniffImageType } from "@/lib/brand/assets";
 import { isHex } from "@/lib/brand/palette";
 import { sanitizeMetaText } from "@/lib/brand/sanitize";
 import type { OrgSettings } from "@/lib/org/settings";
+import { LEGAL } from "@/lib/legal/legal-copy";
+import type { LegalLogos } from "@/lib/legal/logos";
 import { formatGrams, formatMoney, formatOrderNumber } from "./orders";
 
 export type OrderPdfInput = {
@@ -19,6 +21,8 @@ export type OrderPdfInput = {
   org: OrgSettings;
   brand: Branding;
   logo: Uint8Array | null;
+  /** Logos oficiales REPROCANN y Ministerio de Salud (blancos, van sobre la franja oscura). */
+  legalLogos?: LegalLogos;
 };
 
 // A4 vertical con la identidad de la ONG (nombre, logo y paleta ya validados).
@@ -75,7 +79,27 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   const nTxt = `N° ${number}`;
   page.drawText(nTxt, { x: W - MX - serif.widthOfTextAtSize(nTxt, 24), y: H - 62, size: 24, font: serif, color: ON });
 
-  let y = H - headH - 34;
+  // Franja del marco legal: logos oficiales sobre fondo oscuro + leyenda del sello.
+  const bandH = 46;
+  const bandY = H - headH - 3 - bandH;
+  page.drawRectangle({ x: 0, y: bandY, width: W, height: bandH, color: NIGHT });
+  let lx = MX;
+  for (const [bytes, maxH] of [[i.legalLogos?.reprocann, 22], [i.legalLogos?.salud, 26]] as const) {
+    if (!bytes) continue;
+    try {
+      const img = await pdf.embedPng(bytes);
+      const k = maxH / img.height;
+      page.drawImage(img, { x: lx, y: bandY + (bandH - img.height * k) / 2, width: img.width * k, height: img.height * k });
+      lx += img.width * k + 16;
+    } catch {
+      /* logo ilegible: el PDF sale igual */
+    }
+  }
+  const selloTxt = t(LEGAL.sello);
+  const selloW = W - MX - lx;
+  if (selloW > 120) page.drawText(selloTxt, { x: lx, y: bandY + bandH / 2 - 3, size: 7.5, font: bold, color: ON, maxWidth: selloW, lineHeight: 9 });
+
+  let y = bandY - 34;
   const label = (s: string, yy: number) => page.drawText(t(s.toUpperCase()), { x: MX, y: yy, size: 7, font: bold, color: GREEN });
   const when = new Intl.DateTimeFormat("es-AR", { timeZone: i.tz, dateStyle: "full", timeStyle: "short" }).format(new Date(i.createdAt));
   label("Fecha", y);
@@ -124,6 +148,28 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   const org = [i.org.legal_name, i.org.cuit && `CUIT ${i.org.cuit}`, i.org.reprocann_registration && `Inscripción REPROCANN ${i.org.reprocann_registration}`].filter(Boolean) as string[];
   label("Organización", y);
   org.forEach((l, n) => page.drawText(t(l), { x: MX, y: y - 15 - n * 12, size: 9, font, color: INK, maxWidth: W - MX * 2 }));
+
+  // Aviso nominal (nivel 5): uso exclusivamente medicinal, destinado solo a la persona registrada.
+  const wrap = (s: string, f: PDFFont, size: number, maxW: number): string[] => {
+    const out: string[] = [];
+    let cur = "";
+    for (const w of s.split(" ")) {
+      const next = cur ? `${cur} ${w}` : w;
+      if (f.widthOfTextAtSize(next, size) > maxW && cur) { out.push(cur); cur = w; } else cur = next;
+    }
+    return cur ? [...out, cur] : out;
+  };
+  const legal = LEGAL.comprobante({ nombre: i.patient.name, dni: i.patient.dni });
+  const inner = W - MX * 2 - 24;
+  const legalLines = [
+    ...wrap(t(legal[0]), bold, 8.5, inner).map((x) => ({ x, f: bold, c: GREEN })),
+    ...wrap(t(legal[1]), bold, 9, inner).map((x) => ({ x, f: bold, c: INK })),
+    ...legal.slice(2).flatMap((s) => wrap(t(s), font, 8.5, inner)).map((x) => ({ x, f: font, c: INK })),
+  ];
+  const boxH = legalLines.length * 11 + 18;
+  const boxY = 48 + 14;
+  page.drawRectangle({ x: MX, y: boxY, width: W - MX * 2, height: boxH, color: MIST, borderColor: GREEN, borderWidth: 0.8 });
+  legalLines.forEach((l, n) => page.drawText(l.x, { x: MX + 12, y: boxY + boxH - 16 - n * 11, size: l.f === bold && n === 0 ? 8.5 : 8.5, font: l.f, color: l.c }));
 
   page.drawRectangle({ x: 0, y: 0, width: W, height: 48, color: NIGHT });
   page.drawText(t("Orden generada desde el portal del paciente. Se entrega una vez verificado el pago."), { x: MX, y: 28, size: 8, font, color: hexRgb(p.onNightDim) });

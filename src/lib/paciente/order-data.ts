@@ -5,6 +5,7 @@ import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { getBrandingForDocument } from "@/lib/brand/branding";
 import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
 import { buildOrderPdf } from "./order-pdf";
+import { loadLegalLogos } from "@/lib/legal/logos";
 
 export type OrderRow = { id: string; order_number: number; member_id: string; status: string; total: number; proof_file: string | null; proof_name: string | null; created_at: string; submitted_at: string | null; reject_reason: string | null };
 export type OrderItemRow = { strain_name: string; unit_price: number; quantity: number };
@@ -45,6 +46,7 @@ export async function loadOrderPdf(tenantId: string, orderId: string, memberId?:
     org: parseOrg((settings as { value?: unknown } | null)?.value),
     brand,
     logo,
+    legalLogos: await loadLegalLogos(),
   });
   return { bytes, number: order.order_number };
 }
