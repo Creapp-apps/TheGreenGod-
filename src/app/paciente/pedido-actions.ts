@@ -4,7 +4,7 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { requirePatient } from "@/lib/paciente/session";
-import { priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type CartItem, type PricedLine } from "@/lib/paciente/orders";
+import { planCart, priceCartForPlan, formatMoney, formatOrderNumber, type CartError, type PricedLine } from "@/lib/paciente/orders";
 import { consecutiveMonths, offeredPlans, planIncluye, type Plan } from "@/lib/paciente/plans";
 import { loadPlans } from "@/lib/paciente/plans-store";
 import { leerMembresia } from "@/lib/paciente/membresia";
@@ -108,8 +108,8 @@ export type CreateOrderResult =
   | { ok: true; orderId: string; number: string; total: number; lines: PricedLine[] }
   | { ok: false; error: CartError | "sesion" | "error" };
 
-/** Crea el pedido (en borrador) desde el carrito. Un paciente tiene un solo borrador abierto: se reemplaza. */
-export async function crearPedido(items: CartItem[], entrega: Delivery = "retiro", planSlug = ""): Promise<CreateOrderResult> {
+/** Crea el pedido (en borrador) con UNA genética y los gramos de su plan. Un paciente tiene un solo borrador abierto: se reemplaza. */
+export async function crearPedido(strainId: string, entrega: Delivery = "retiro", planSlug = ""): Promise<CreateOrderResult> {
   let me;
   try {
     me = await requirePatient();
@@ -120,7 +120,9 @@ export async function crearPedido(items: CartItem[], entrega: Delivery = "retiro
     const db = getTenantDb(me.tenantId);
     const plan = offeredPlans(await loadPlans(db)).find((p) => p.slug === planSlug);
     if (!plan) return { ok: false, error: "plan_no_disponible" };
-    const ids = [...new Set((Array.isArray(items) ? items : []).map((i) => i?.strainId).filter((x): x is string => typeof x === "string" && UUID.test(x)))];
+    // Dispensa sin selector: el cliente solo elige la genética; la cantidad es SIEMPRE la del plan y la pone el servidor.
+    const items = typeof strainId === "string" && UUID.test(strainId) ? planCart(strainId, plan) : [];
+    const ids = items.map((i) => i.strainId);
     const q = (cols: string) => db.from("strains").select(cols).in("id", ids).eq("published", true).eq("unavailable", false);
     const strains = ids.length ? (await q("id,name")).data : [];
     const catalog = ((strains ?? []) as unknown as { id: string; name: string }[]).map((s) => ({ id: s.id, name: s.name }));

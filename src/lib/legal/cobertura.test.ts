@@ -14,3 +14,14 @@ describe("cobertura legal", () => {
   test("portal del paciente (todas las pantallas, login incluido): sello y pie", () => req("src/app/paciente/layout.tsx", "<SelloReprocann", '<AvisoLegal nivel="pie"'));
   test("dispensa: aviso de dispensa y de aporte", () => req("src/components/paciente/dispense-chat.tsx", '<AvisoLegal nivel="dispensa"', '<AvisoLegal nivel="aporte"', "ticketLegalLines"));
 });
+
+describe("dispensa sin selector de cantidades", () => {
+  const src = readFileSync("src/components/paciente/dispense-chat.tsx", "utf8");
+  test("el chat no tiene selector (−/+, atajos ni estado de cantidad)", () => {
+    for (const rastro of ["setQty", "QUICK", "aria-label=\"Más\"", "aria-label=\"Menos\"", "setCart"]) expect(src).not.toContain(rastro);
+  });
+  test("el pedido se crea solo con la genética (la cantidad la pone el servidor)", () => {
+    expect(src).toMatch(/crearPedido\(choice\.id,/);
+    expect(readFileSync("src/app/paciente/pedido-actions.ts", "utf8")).toContain("planCart(strainId, plan)");
+  });
+});

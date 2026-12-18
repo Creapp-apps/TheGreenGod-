@@ -1,6 +1,6 @@
 import { parsePlans, type Plan } from "./plans";
 import { describe, expect, it } from "vitest";
-import { canTransition, formatMoney, formatOrderNumber, priceCart, priceCartForPlan } from "./orders";
+import { canTransition, formatMoney, formatOrderNumber, planCart, priceCart, priceCartForPlan } from "./orders";
 import { checkCode, generateCode, hashCode, isValidCode, normalizeDni } from "./code";
 
 const catalog = [
@@ -73,8 +73,18 @@ describe("priceCartForPlan", () => {
     { id: "b", name: "B" },
     { id: "c", name: "C" },
   ];
+  it("dispensa sin selector: más de una genética se rechaza (una_sola_genetica), aunque sumen los gramos del plan", () => {
+    expect(priceCartForPlan([{ strainId: "a", quantity: 12 }, { strainId: "b", quantity: 8 }], plata, cat)).toEqual({ ok: false, error: "una_sola_genetica" });
+  });
+  it("planCart: la cantidad la pone el servidor (los gramos del plan), nunca el cliente", () => {
+    expect(planCart("a", plata)).toEqual([{ strainId: "a", quantity: plata.gramos }]);
+    const r = priceCartForPlan(planCart("b", plata), plata, cat);
+    expect(r).toMatchObject({ ok: true, total: 90000 });
+    expect(r.ok && r.lines).toHaveLength(1);
+    expect(r.ok && r.lines[0].quantity).toBe(plata.gramos);
+  });
   it("gramos exactos del plan: ok y el total es la cuota (sin precio por gramo)", () => {
-    const r = priceCartForPlan([{ strainId: "a", quantity: 12 }, { strainId: "b", quantity: 8 }], plata, cat);
+    const r = priceCartForPlan([{ strainId: "a", quantity: 20 }], plata, cat);
     expect(r).toMatchObject({ ok: true, total: 90000 });
     expect(r.ok && r.lines.every((l) => l.unitPrice === 0 && l.subtotal === 0)).toBe(true);
   });

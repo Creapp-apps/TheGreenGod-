@@ -35,7 +35,7 @@ export const nextStatuses = (from: OrderStatus): readonly OrderStatus[] => NEXT[
 export type CartItem = { strainId: string; quantity: number };
 export type CatalogEntry = { id: string; name: string; price: number | null };
 export type PricedLine = { strainId: string; name: string; unitPrice: number; quantity: number; subtotal: number };
-export type CartError = "vacio" | "demasiadas_lineas" | "cantidad_invalida" | "genetica_no_disponible" | "minimo_no_alcanzado" | "plan_incompleto" | "plan_no_disponible";
+export type CartError = "vacio" | "demasiadas_lineas" | "cantidad_invalida" | "genetica_no_disponible" | "minimo_no_alcanzado" | "plan_incompleto" | "plan_no_disponible" | "una_sola_genetica";
 
 const cents = (n: number) => Math.round(n * 100);
 
@@ -84,7 +84,8 @@ export function priceCartForPlan(
     if (!it || typeof it.strainId !== "string" || !validQuantity(it.quantity)) return { ok: false, error: "cantidad_invalida" };
     merged.set(it.strainId, (merged.get(it.strainId) ?? 0) + it.quantity);
   }
-  if (merged.size > MAX_LINES) return { ok: false, error: "demasiadas_lineas" };
+  // Dispensa sin selector: UNA genética con todos los gramos del plan.
+  if (merged.size > 1) return { ok: false, error: "una_sola_genetica" };
   const byId = new Map(catalog.map((c) => [c.id, c]));
   const lines: PricedLine[] = [];
   let halfGrams = 0;
@@ -98,6 +99,9 @@ export function priceCartForPlan(
   if (halfGrams !== Math.round(plan.gramos * 2)) return { ok: false, error: "plan_incompleto" };
   return { ok: true, lines, total: plan.cuota };
 }
+
+/** Carrito de la dispensa sin selector: una genética con EXACTAMENTE los gramos del plan (los pone el servidor). */
+export const planCart = (strainId: string, plan: Pick<Plan, "gramos">): CartItem[] => [{ strainId, quantity: plan.gramos }];
 
 const ARS = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 export const formatMoney = (n: number): string => `$${ARS.format(n)}`;
