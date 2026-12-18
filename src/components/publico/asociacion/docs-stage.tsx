@@ -68,8 +68,8 @@ export function DocsStage({ initial, cultivoOk, solicitud, solicitudFirmada, onS
             <p className="py-16 text-center text-pub-on-night-dim" role="status">Cargando…</p>
           ) : (
             <>
-            <SolicitudAltaCard doc={solicitud} firmada={solicitudFirmada} pendiente={tries > 0} nudge={tries} onSign={onSignSolicitud} />
             <DocumentosStep
+              extra={{ done: solicitudFirmada, node: <SolicitudAltaCard doc={solicitud} firmada={solicitudFirmada} pendiente={tries > 0} nudge={tries} onSign={onSignSolicitud} /> }}
               initial={initial}
               kinds={WEB_DOC_KINDS}
               cultivo={address ? { address, confirmedAt: cultivoOk ? "ok" : null } : null}

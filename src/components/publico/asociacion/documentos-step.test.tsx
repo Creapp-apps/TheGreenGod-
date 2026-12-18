@@ -58,4 +58,12 @@ describe("DocumentosStep", () => {
     expect(html).not.toContain("El lugar de cultivo no coincide");
     expect(html).not.toContain("Ver la guía paso a paso");
   });
+
+  test("con un documento extra (la solicitud) lo lista al final y lo cuenta en el avance", () => {
+    const html = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} onDone={() => {}} extra={{ done: false, node: <li>FILA-SOLICITUD</li> }} />);
+    expect(html).toContain("0 de 6 documentos subidos");
+    expect(html.indexOf("FILA-SOLICITUD")).toBeGreaterThan(html.indexOf("Credencial REPROCANN · dorso"));
+    const hecho = renderToStaticMarkup(<DocumentosStep token="t" initial={{}} onDone={() => {}} extra={{ done: true, node: <li>FILA</li> }} />);
+    expect(hecho).toContain("1 de 6 documentos subidos");
+  });
 });

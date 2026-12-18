@@ -16,6 +16,10 @@ type Props = {
   onConfirm: (firmaPng: string) => void;
   /** La solicitud ya se envió: la hoja firmada se dispersa en hojas sueltas antes del cierre. */
   leaving?: boolean;
+  /** El documento ya está firmado: se abre para releerlo SIN perder la firma (se muestra la guardada; «Firmar de nuevo» la reemplaza). */
+  signed?: boolean;
+  /** La firma guardada (PNG) para mostrarla al releer. Si no está disponible (p. ej. se firmó en otra visita) se avisa que está guardada. */
+  savedFirma?: string | null;
   /** Textos de la hoja. Por defecto, los de la declaración jurada; otros documentos (p. ej. la solicitud de membresía) pasan los suyos. */
   labels?: { aria?: string; submit?: string; submitting?: string; lastStep?: string; signHint?: string };
 };
@@ -58,12 +62,15 @@ const useIsClient = () => useSyncExternalStore(noopSubscribe, () => true, () => 
 // Paso de firma: la declaración jurada como una hoja de papel en 3D (se despliega al
 // entrar y se inclina suavemente con el mouse). Hay que leerla hasta el final y firmar a
 // mano; recién ahí se habilita "Enviar solicitud de asociación".
-export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving = false, labels }: Props) {
+export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving = false, signed = false, savedFirma = null, labels }: Props) {
   const isClient = useIsClient();
   const reduced = prefersReducedMotion();
   const [read, setRead] = useState(false);
   const [firma, setFirma] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
+  // Releyendo un documento ya firmado: la firma guardada se muestra y se conserva hasta que elija firmar de nuevo.
+  const [redo, setRedo] = useState(false);
+  const viewing = signed && !redo;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -115,7 +122,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
 
   if (!isClient) return null;
 
-  const canSend = read && !!firma && !submitting && !leaving;
+  const canSend = !viewing && read && !!firma && !submitting && !leaving;
 
   return createPortal(
     <motion.div
@@ -139,9 +146,9 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
           Volver
         </button>
         <ol className="flex items-center gap-2 text-xs text-pub-on-night-dim sm:text-sm">
-          <Step done={read} n={1} label="Leé el documento" />
+          <Step done={read || viewing} n={1} label="Leé el documento" />
           <span aria-hidden="true">›</span>
-          <Step done={!!firma} n={2} label="Firmá" />
+          <Step done={!!firma || viewing} n={2} label="Firmá" />
           <span aria-hidden="true">›</span>
           <Step done={false} n={3} label={labels?.lastStep ?? "Enviá"} />
         </ol>
@@ -185,7 +192,21 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
 
               <div className="mt-6 space-y-3 font-(family-name:--font-pub-serif)">
                 <p className="text-sm font-semibold">{doc.signature.label}:</p>
-                <SignaturePad disabled={!read} onChange={setFirma} onDrawingChange={(d) => { setDrawing(d); if (d) flatten(); }} />
+                {viewing ? (
+                  <div className="space-y-2">
+                    <div className="grid h-40 place-items-center rounded-lg border border-dashed border-[#1d1d1b]/30 bg-white/60">
+                      {savedFirma ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={savedFirma} alt="Tu firma guardada" className="max-h-36 max-w-full object-contain" />
+                      ) : (
+                        <p className="px-4 text-center text-sm text-[#1d1d1b]/70">Tu firma ya está guardada.</p>
+                      )}
+                    </div>
+                    <button type="button" onClick={() => setRedo(true)} className="text-sm text-[#1d1d1b]/70 underline underline-offset-4 hover:text-[#1d1d1b]">Firmar de nuevo</button>
+                  </div>
+                ) : (
+                  <SignaturePad disabled={!read} onChange={setFirma} onDrawingChange={(d) => { setDrawing(d); if (d) flatten(); }} />
+                )}
                 <p className="text-sm">
                   <span className="font-semibold">Aclaración:</span> {doc.signature.aclaracion}
                 </p>
@@ -221,14 +242,14 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
         )}
         <button
           type="button"
-          disabled={!canSend}
-          onClick={() => firma && onConfirm(firma)}
+          disabled={!viewing && !canSend}
+          onClick={() => (viewing ? onBack() : firma && onConfirm(firma))}
           className="inline-flex min-h-11 items-center gap-2 rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:cursor-not-allowed disabled:opacity-45"
         >
           {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-          {submitting ? (labels?.submitting ?? "Enviando…") : (labels?.submit ?? "Enviar solicitud de asociación")}
+          {viewing ? "Cerrar" : submitting ? (labels?.submitting ?? "Enviando…") : (labels?.submit ?? "Enviar solicitud de asociación")}
         </button>
-        {!canSend && !submitting && (
+        {!viewing && !canSend && !submitting && (
           <p className="text-xs text-pub-on-night-dim">
             {!read ? "Leé el documento completo para habilitar la firma." : (labels?.signHint ?? "Firmá en el recuadro para poder enviar.")}
           </p>
