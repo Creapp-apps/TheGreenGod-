@@ -21,7 +21,7 @@ export type OrderPdfInput = {
   org: OrgSettings;
   brand: Branding;
   logo: Uint8Array | null;
-  /** Logos oficiales REPROCANN y Ministerio de Salud (blancos, van sobre la franja oscura). */
+  /** Logos oficiales REPROCANN y Ministerio de Salud (en tinta oscura, van sobre franja clara). */
   legalLogos?: LegalLogos;
 };
 
@@ -79,10 +79,11 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   const nTxt = `N° ${number}`;
   page.drawText(nTxt, { x: W - MX - serif.widthOfTextAtSize(nTxt, 24), y: H - 62, size: 24, font: serif, color: ON });
 
-  // Franja del marco legal: logos oficiales sobre fondo oscuro + leyenda del sello.
+  // Franja del marco legal: logos oficiales en tinta oscura + leyenda del sello.
   const bandH = 46;
   const bandY = H - headH - 3 - bandH;
-  page.drawRectangle({ x: 0, y: bandY, width: W, height: bandH, color: NIGHT });
+  page.drawRectangle({ x: 0, y: bandY, width: W, height: bandH, color: MIST });
+  page.drawLine({ start: { x: 0, y: bandY }, end: { x: W, y: bandY }, thickness: 0.6, color: LINE });
   let lx = MX;
   for (const [bytes, maxH] of [[i.legalLogos?.reprocann, 22], [i.legalLogos?.salud, 26]] as const) {
     if (!bytes) continue;
@@ -97,7 +98,7 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   }
   const selloTxt = t(LEGAL.sello);
   const selloW = W - MX - lx;
-  if (selloW > 120) page.drawText(selloTxt, { x: lx, y: bandY + bandH / 2 - 3, size: 7.5, font: bold, color: ON, maxWidth: selloW, lineHeight: 9 });
+  if (selloW > 120) page.drawText(selloTxt, { x: lx, y: bandY + bandH / 2 - 3, size: 7.5, font: bold, color: INK, maxWidth: selloW, lineHeight: 9 });
 
   let y = bandY - 34;
   const label = (s: string, yy: number) => page.drawText(t(s.toUpperCase()), { x: MX, y: yy, size: 7, font: bold, color: GREEN });

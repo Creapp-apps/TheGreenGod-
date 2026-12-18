@@ -31,5 +31,5 @@ Pública: banda de sello antes del footer (el header es flotante) + pie (nivel 2
 A) Módulo central + componentes (elegido). B) Textos sueltos por pantalla (descartado: no se ajusta en un lugar). C) A + todo editable desde Ajustes (descartado: solo el N.º de inscripción, que ya existe, queda editable).
 
 ## Decisiones del implementador
-- Los logos son blancos: se usan sobre fondo oscuro (web, portal). En papel claro (PDF) van sobre una franja oscura.
+- Los logos son blancos: se usan sobre fondo oscuro (web, portal). En papel claro (PDF) se usan versiones en tinta oscura (`*-oscuro.png`, mismo logo en gris oscuro) sobre una franja clara.
 - Dispensa A: una sola genética. El servidor arma la cantidad (`plan.gramos`); el cliente solo manda `strainId`.

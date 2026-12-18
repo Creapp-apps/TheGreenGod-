@@ -4,7 +4,7 @@ export type LegalLogos = { reprocann: Uint8Array | null; salud: Uint8Array | nul
 
 const bytes = (b64: string) => new Uint8Array(Buffer.from(b64, "base64"));
 
-/** Logos oficiales (PNG blancos) para los PDF, embebidos en el código: no se leen del disco en producción. */
+/** Logos oficiales en tinta oscura (para papel claro) para los PDF, embebidos en el código: no se leen del disco en producción. */
 export async function loadLegalLogos(): Promise<LegalLogos> {
   return { reprocann: bytes(REPROCANN_PNG_B64), salud: bytes(SALUD_PNG_B64) };
 }
