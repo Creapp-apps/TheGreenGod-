@@ -109,6 +109,8 @@ const lead = (over: Record<string, unknown> = {}) => ({
   nombre: "Ana",
   telefono: "+5491155550000",
   email: "ana@x.com",
+  motivo: "otra",
+  mensaje: "Quiero saber los tiempos de envío a Rosario.",
   consentimiento: true,
   ...over,
 });
@@ -165,6 +167,13 @@ describe("submitLead", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  test("sin motivo, motivo asociarme o mensaje vacío/corto: datos_invalidos", async () => {
+    for (const over of [{ motivo: undefined }, { motivo: "asociarme" }, { motivo: "socio" }, { mensaje: undefined }, { mensaje: "hola" }]) {
+      expect(await submitLead(lead(over))).toEqual({ ok: false, error: "datos_invalidos" });
+    }
+    expect(writes()).toHaveLength(0);
+  });
+
   test("rate limited: demasiados_intentos, sin contact/lead/consent", async () => {
     state.tables.public_submissions = { data: Array.from({ length: 99 }, () => ({ created_at: new Date().toISOString() })) };
     const r = await submitLead(lead());
@@ -173,12 +182,12 @@ describe("submitLead", () => {
     expect(writes()).toHaveLength(0);
   });
 
-  test("ok: crea contact + lead web + consent", async () => {
+  test("ok: crea contact + lead de consulta + consent", async () => {
     state.tables.contacts = { data: [] };
     const r = await submitLead(lead());
     expect(r.ok).toBe(true);
     expect(writes("contacts")).toHaveLength(1);
-    expect(writes("leads")[0].payload).toMatchObject({ channel_source: "web" });
+    expect(writes("leads")[0].payload).toMatchObject({ channel_source: "consulta" });
     expect(writes("consents")[0].payload).toMatchObject({ kind: "lead_web" });
     const sub = writes("public_submissions")[0].payload as Record<string, string>;
     expect(JSON.stringify(sub)).not.toContain("1155550000");

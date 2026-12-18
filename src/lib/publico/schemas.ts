@@ -13,6 +13,9 @@ const optStr = z
   .optional()
   .transform((v) => (v ? v : undefined));
 
+export const LEAD_MOTIVOS = ["asociarme", "socio", "otra"] as const;
+export const LEAD_MENSAJE_MIN = 20;
+
 const strictPhoneMsg = "Revisá tu teléfono: código de área y número, sin 0 ni 15.";
 
 export const leadFormSchema = z
@@ -25,6 +28,7 @@ export const leadFormSchema = z
       .email("Ingresá un email válido.")
       .optional()
       .or(z.literal("").transform(() => undefined)),
+    motivo: z.enum(LEAD_MOTIVOS, { error: "Elegí qué necesitás." }),
     mensaje: optStr,
     consentimiento,
     website: honeypot,
@@ -32,6 +36,15 @@ export const leadFormSchema = z
   .refine((v) => Boolean(v.telefono) || Boolean(v.email), {
     message: "Dejanos un teléfono o un email para contactarte.",
     path: ["telefono"],
+  })
+  // Quien quiere asociarse tiene su propio formulario y quien ya es socio habla directo con el equipo: acá solo entran dudas concretas.
+  .refine((v) => v.motivo === "otra", {
+    message: "Para este motivo no hace falta enviar el formulario.",
+    path: ["motivo"],
+  })
+  .refine((v) => (v.mensaje ?? "").length >= LEAD_MENSAJE_MIN, {
+    message: `Contanos tu consulta en al menos ${LEAD_MENSAJE_MIN} caracteres.`,
+    path: ["mensaje"],
   });
 
 export const publicBookingSchema = z.object({

@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { submitLead } from "@/app/(public)/actions";
 import { leadFormSchema } from "@/lib/publico/schemas";
+import { ConsultaBot } from "@/components/publico/consulta-bot";
 import { PhoneField } from "@/components/publico/phone-field";
 import { LEAD_SUCCESS, leadErrorMessage } from "@/lib/publico/lead-messages";
 
@@ -19,19 +20,41 @@ const field =
 const labelCls = "mb-1 block max-md:px-1 max-md:text-left text-sm font-medium text-pub-on-night";
 const errCls = "mt-1 max-md:px-1 max-md:text-left text-sm text-red-400";
 
+const MOTIVOS = [
+  { value: "asociarme", label: "Quiero asociarme" },
+  { value: "socio", label: "Ya soy socio y tengo una consulta" },
+  { value: "otra", label: "Tengo otra consulta concreta" },
+] as const;
+
+/** Despliega/pliega su contenido con transición de alto y opacidad; cerrado queda inerte (sin foco ni lectores). */
+function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      inert={!open}
+      aria-hidden={!open}
+      className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+    >
+      <div className="min-h-0 overflow-hidden"><div className="pt-4">{children}</div></div>
+    </div>
+  );
+}
+
 export function LeadForm() {
   const brand = useBrandIdentity();
   const [done, setDone] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormIn, unknown, FormOut>({
     resolver: zodResolver(leadFormSchema),
     shouldFocusError: true,
     defaultValues: {
+      motivo: undefined,
       nombre: "",
       telefono: "",
       email: "",
@@ -51,6 +74,8 @@ export function LeadForm() {
     }
   }
 
+  const motivo = watch("motivo");
+
   if (done) {
     return (
       <p
@@ -63,7 +88,7 @@ export function LeadForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4 text-center max-md:text-left">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="text-center max-md:text-left">
       {/* Honeypot: fuera de pantalla pero presente, para que los bots lo completen. */}
       <div
         aria-hidden="true"
@@ -76,6 +101,42 @@ export function LeadForm() {
         </label>
       </div>
 
+      <fieldset>
+        <legend className={labelCls}>¿Qué necesitás?</legend>
+        <div className="grid gap-2 text-left">
+          {MOTIVOS.map((m) => (
+            <label key={m.value} className="flex cursor-pointer items-center gap-3 rounded-md border border-pub-line-dark px-3 py-2.5 text-base text-pub-on-night has-[:checked]:border-pub-lime has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-pub-lime">
+              <input type="radio" value={m.value} className="accent-pub-lime" {...register("motivo")} />
+              {m.label}
+            </label>
+          ))}
+        </div>
+        {errors.motivo && <p className={errCls}>{errors.motivo.message}</p>}
+      </fieldset>
+
+      <Reveal open={motivo === "asociarme"}>
+        <div className="rounded-md border border-pub-lime bg-pub-night-2 p-5 text-left">
+          <p className="text-base font-medium text-pub-on-night">
+            Para asociarte completá la solicitud: ahí cargás tus datos y documentos y avanzamos con tu trámite.
+          </p>
+          <a href="/asociarme" className="mt-4 inline-flex min-h-11 items-center rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime">
+            Completar la solicitud
+          </a>
+        </div>
+      </Reveal>
+
+      <Reveal open={motivo === "socio"}>
+        <p role="status" className="rounded-md border border-pub-lime bg-pub-night-2 p-5 text-left text-base font-medium text-pub-on-night">
+          ¡Perfecto! Comunicate con uno de nuestros miembros del equipo, que te estará respondiendo a la brevedad.
+        </p>
+      </Reveal>
+
+      <Reveal open={motivo === "otra"}>
+      <ConsultaBot onNoAnswer={() => setShowForm(true)} />
+      </Reveal>
+
+      <Reveal open={motivo === "otra" && showForm}>
+      <div className="space-y-4">
       <div>
         <label htmlFor="lead-nombre" className={labelCls}>
           Nombre y apellido
@@ -140,14 +201,22 @@ export function LeadForm() {
 
       <div>
         <label htmlFor="lead-mensaje" className={labelCls}>
-          Mensaje <span className="font-normal text-pub-muted">(opcional)</span>
+          Tu consulta
         </label>
         <textarea
           id="lead-mensaje"
           rows={4}
           className={field}
+          placeholder="Contanos con detalle qué querés saber."
+          aria-invalid={errors.mensaje ? true : undefined}
+          aria-describedby={errors.mensaje ? "lead-mensaje-err" : undefined}
           {...register("mensaje")}
         />
+        {errors.mensaje && (
+          <p id="lead-mensaje-err" className={errCls}>
+            {errors.mensaje.message}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col items-center gap-2">
@@ -195,6 +264,8 @@ export function LeadForm() {
           {isSubmitting ? "Enviando…" : "Enviar consulta"}
         </button>
       </div>
+      </div>
+      </Reveal>
     </form>
   );
 }

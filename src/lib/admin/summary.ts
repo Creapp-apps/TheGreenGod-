@@ -3,7 +3,7 @@ import type { createServerClient } from "@/lib/supabase/server";
 
 type Db = Awaited<ReturnType<typeof createServerClient>>;
 
-const WEB_SOURCES = ["web", "asociacion"];
+const WEB_SOURCES = ["web", "asociacion", "consulta"];
 
 export type NavCounts = {
   /** Formularios web nuevos + conversaciones con mensajes sin leer. */

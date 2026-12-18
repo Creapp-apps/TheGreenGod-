@@ -171,6 +171,8 @@ export function LeadDrawer({
       next = { title: "Ya es socio", hint: "La solicitud está cerrada.", action: <Link href={`/admin/socios/${cta.memberId}`} className={primary}>Ver socio</Link> };
     } else if (detail.status === "fuera") {
       next = { title: "Solicitud fuera del circuito", hint: "Cambiá el estado en «Notas» si la persona retoma el trámite." };
+    } else if (detail.channel_source === "consulta") {
+      next = { title: "Responder la consulta", hint: "Es una consulta suelta, no una solicitud de asociación. Respondela y, si quiere asociarse, pasale el enlace a /asociarme.", action: <WhatsappPlantillasButton phone={detail.contact?.phone} nombre={name} label="Escribirle por WhatsApp" /> };
     } else if (!signed) {
       next = { title: "Falta la declaración jurada", hint: "Escribile a la persona para que complete y firme su solicitud.", action: <WhatsappPlantillasButton phone={detail.contact?.phone} nombre={name} label="Escribirle por WhatsApp" /> };
     } else if (check && check.status !== "coincide") {

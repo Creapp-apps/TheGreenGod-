@@ -308,7 +308,7 @@ export async function markLeadsSeen(ids?: string[]): Promise<{ ok: boolean; coun
   const valid = (ids ?? []).filter((i) => UUID.test(i));
   if (ids && valid.length === 0) return { ok: false, count: 0 };
   let q = supabase.from("leads").update({ status: "en_seguimiento" }).eq("status", "nuevo").is("converted_member_id", null);
-  q = ids ? q.in("id", valid) : q.in("channel_source", ["web", "asociacion"]);
+  q = ids ? q.in("id", valid) : q.in("channel_source", ["web", "asociacion", "consulta"]);
   const { data, error } = await q.select("id");
   if (error) {
     console.error("[leads-lista] markLeadsSeen falló", error);

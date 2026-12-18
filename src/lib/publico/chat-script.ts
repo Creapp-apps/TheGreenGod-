@@ -109,9 +109,51 @@ export const NODES: ChatNode[] = [
     id: "envio",
     label: "¿Hacen envíos?",
     answer: [
-      "Sí. Una vez que estás dado de alta en la asociación, coordinamos el envío con una persona del equipo, de forma personalizada y privada.",
+      "Sí, la ONG hace envíos. Una vez que estás dado de alta en la asociación, coordinamos el envío con una persona del equipo, de forma personalizada y privada.",
+      "Los costos y la modalidad se acuerdan con cada paciente.",
     ],
     next: ["asociarme", "costo", "turno"],
+  },
+  {
+    id: "productos",
+    label: "¿Qué productos tienen?",
+    answer: ["Todo lo disponible lo ves en nuestro catálogo."],
+    next: ["asociarme", "costo", "pagos"],
+    action: { label: "Ver el catálogo", href: "/catalogo" },
+  },
+  {
+    id: "pagos",
+    label: "¿Cómo se paga?",
+    answer: ["Podés pagar en efectivo en la sede de la ONG, o por transferencia con pago adelantado."],
+    next: ["costo", "cuota", "asociarme"],
+  },
+  {
+    id: "horarios",
+    label: "¿Cuáles son los horarios de atención?",
+    answer: ["Atendemos de lunes a viernes, de 09:00 a 18:00 hs."],
+    next: ["turno", "ubicacion", "asociarme"],
+  },
+  {
+    id: "edad",
+    label: "¿Hay edad mínima para asociarme?",
+    answer: ["Sí: la edad mínima es de 18 años, sin excepción."],
+    next: ["asociarme", "reprocann", "costo"],
+  },
+  {
+    id: "medico",
+    label: "¿Necesito tener médico?",
+    answer: ["No hace falta que lo traigas: nuestro equipo profesional te provee una consulta médica con uno de nuestros médicos."],
+    next: ["turno", "costo", "asociarme"],
+    action: { label: "Reservar mi turno", href: "/turnos" },
+  },
+  {
+    id: "rechazo",
+    label: "Me rechazaron el REPROCANN, ¿qué hago?",
+    answer: [
+      "Solo atendemos a personas con el REPROCANN en estado VIGENTE/ACTIVO.",
+      "Si el tuyo fue rechazado, es un caso particular que se resuelve con una persona del equipo.",
+    ],
+    next: ["reprocann", "tiempo", "persona"],
   },
   {
     id: "no_venta",
@@ -183,6 +225,12 @@ export const NODES: ChatNode[] = [
 
 const BY_ID = new Map(NODES.map((n) => [n.id, n]));
 export const getNode = (id: string) => BY_ID.get(id);
+
+/** Temas que se ofrecen primero en el bot de la web (el resto aparece con «Ver más temas»). */
+export const BOT_ROOT: string[] = ["asociarme", "costo", "pagos", "productos", "horarios", "envio", "edad", "medico", "cultivo"];
+
+/** Todos los temas consultables (menos «hablar con una persona», que se ofrece aparte). */
+export const BOT_TOPICS: string[] = NODES.filter((n) => n.id !== "persona").map((n) => n.id);
 
 /** Milisegundos de "escribiendo…" según el largo de la respuesta (acotado). */
 export function typingDelay(text: string): number {

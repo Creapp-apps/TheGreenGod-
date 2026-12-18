@@ -73,6 +73,7 @@ export type LeadSource = "turno" | "asociacion" | "formulario";
 
 export function leadSource(channelSource: string | null, notes: string | null | undefined): LeadSource {
   if (channelSource === "asociacion") return "asociacion";
+  if (channelSource === "consulta") return "formulario";
   // Las reservas de turno guardan «Solicitud de turno · DNI: …» (las anteriores, solo «DNI: …»).
   if (/^(Solicitud de turno · )?DNI:\s*\S/.test(notes ?? "")) return "turno";
   return "formulario";

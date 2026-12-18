@@ -4,6 +4,7 @@ const CHANNELS: Record<string, string> = {
   messenger: "Messenger",
   whatsapp: "WhatsApp",
   asociacion: "Asociación",
+  consulta: "Consulta",
 };
 
 const STATUSES: Record<string, string> = {

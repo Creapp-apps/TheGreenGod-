@@ -105,7 +105,7 @@ export async function submitLead(input: unknown): Promise<{ ok: boolean; error?:
   if (ce) return { ok: false, error: "error" };
   const { error: le } = await db
     .from("leads")
-    .insert({ contact_id: c.contactId, channel_source: "web", notes: v.mensaje ?? null })
+    .insert({ contact_id: c.contactId, channel_source: "consulta", notes: v.mensaje ?? null })
     .select("id")
     .single();
   if (le) return { ok: false, error: "error" };

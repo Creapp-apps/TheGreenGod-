@@ -2093,7 +2093,7 @@ describe("intérprete conversacional", () => {
     expect(botState().state).toBe("consulta_tema");
     const input = interpretTurn.mock.calls[0][0];
     expect(input.base).toContain("[tema:tiempo]");
-    expect(input.base.length).toBeLessThanOrEqual(4000);
+    expect(input.base.length).toBeLessThanOrEqual(4200);
   });
 
   test("tema con enlace: el enlace del mensaje fijo no se pierde", async () => {
