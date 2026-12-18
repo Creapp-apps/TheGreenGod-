@@ -72,4 +72,16 @@ describe("anexos del PDF del legajo", () => {
     expect(con).toBe(sin + 1);
     expect(falta).toBe(sin + 1);
   });
+
+  it("la solicitud de membresía firmada se anexa a continuación de la declaración jurada", async () => {
+    const mk = async (n: number) => { const d = await PDFDocument.create(); for (let k = 0; k < n; k++) d.addPage([595, 842]); return d.save(); };
+    const base = {
+      brandName: "ONG Test", primary: "#2f5d46", logo: null, issuedOn: "01/01/2026",
+      member: { first_name: "Ana", last_name: "Paz", dni: "123", birth_date: null, joined_at: "2026-01-01", address: null, province: null, phone: null, email: null },
+      legajo: { numero: "0001" }, checklist: [],
+    };
+    const sin = await PDFDocument.load(await buildLegajoPdf({ ...base, docs: [{ kind: "dj", label: "DJ", mime: "application/pdf", bytes: await mk(1) }] }));
+    const con = await PDFDocument.load(await buildLegajoPdf({ ...base, docs: [{ kind: "dj", label: "DJ", mime: "application/pdf", bytes: await mk(1) }, { kind: "solicitud", label: "Solicitud", mime: "application/pdf", bytes: await mk(2) }] }));
+    expect(con.getPageCount()).toBe(sin.getPageCount() + 2);
+  });
 });

@@ -90,13 +90,15 @@ export const isDocKind = (v: unknown): v is LegajoDocKind => LEGAJO_DOCS.some((d
  * Con `opts` (el PDF), el consentimiento de la Ley 25.326 se da por prestado: quien firmó la declaración jurada y el consentimiento
  * REPROCANN ya aceptó que la asociación trate sus datos, y no existe un documento aparte que se le pida firmar.
  */
-export function legajoChecklist(files: Pick<MemberFile, "kind">[], opts?: { djFirmada: boolean }) {
+export function legajoChecklist(files: Pick<MemberFile, "kind">[], opts?: { djFirmada: boolean; solicitudFirmada?: boolean }) {
   const has = (k: string) => files.some((f) => f.kind === k);
-  return LEGAJO_DOCS.map((d) => ({
-    kind: d.kind,
-    label: d.label,
+  const docs = LEGAJO_DOCS.map((d) => ({
+    kind: d.kind as string,
+    label: d.label as string,
     done: has(d.kind) || (d.kind === "consent_ley25326" && !!opts && (opts.djFirmada || has("consent_reprocann"))),
   }));
+  // La solicitud de membresía firmada online (lead_firmas) no es un archivo subido: solo figura cuando el PDF informa si existe.
+  return opts?.solicitudFirmada === undefined ? docs : [{ kind: "solicitud", label: "Solicitud de membresía firmada", done: opts.solicitudFirmada }, ...docs];
 }
 
 // ------------------------------------------------------------------ secciones (ficha y PDF)

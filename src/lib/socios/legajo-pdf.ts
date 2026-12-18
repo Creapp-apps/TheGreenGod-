@@ -29,6 +29,7 @@ export type LegajoPdfDoc = { kind: string; label: string; mime: string; bytes: U
 /** Orden y agrupación de los anexos: el DNI y la credencial comparten hoja (frente y dorso). */
 const ANEXOS: { title: string; kinds: string[] }[] = [
   { title: "Declaración jurada firmada", kinds: ["dj"] },
+  { title: "Nota de solicitud de membresía firmada", kinds: ["solicitud"] },
   { title: "DNI del paciente", kinds: ["dni_frente", "dni_dorso"] },
   { title: "Credencial REPROCANN", kinds: ["credencial", "credencial_dorso"] },
   { title: "Consentimiento bilateral informado firmado", kinds: ["consent_reprocann"] },

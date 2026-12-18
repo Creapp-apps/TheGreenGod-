@@ -70,7 +70,20 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
       }
     }
   }
+  // Nota de solicitud de membresía firmada (lead_firmas): se anexa a continuación de la DJ. Sin la tabla (0099 sin aplicar) o sin firma, el legajo sale igual.
+  let solicitudPdf: Uint8Array | null = null;
+  if (m.leadId) {
+    const { data: sf } = await getTenantDb(tenantId).from("lead_firmas").select("texto,firma,firmada_at,version,hash").eq("lead_id", m.leadId).eq("kind", "solicitud_alta").maybeSingle();
+    if (sf?.firma && sf.texto) {
+      try {
+        solicitudPdf = await buildDeclaracionPdf({ orgName: (await getBrandingForDocument(tenantId)).displayName, texto: sf.texto, firma: sf.firma, firmadaAt: sf.firmada_at, version: sf.version, hash: sf.hash, pdfTitle: "Nota de solicitud de membresía" });
+      } catch (e) {
+        console.error("[legajo] solicitud de membresía no se pudo armar", { id, e: e instanceof Error ? e.message : "error" });
+      }
+    }
+  }
   if (djPdf) all.push({ kind: "dj", label: "Declaración jurada firmada", mime: "application/pdf", bytes: djPdf });
+  if (solicitudPdf) all.push({ kind: "solicitud", label: "Nota de solicitud de membresía firmada", mime: "application/pdf", bytes: solicitudPdf });
   const cultivoOng = (await loadOrg(getTenantDb(tenantId))).cultivo_address;
   const brand = await getBrandingForDocument(tenantId);
   const logo = await fetchLogoBytes(brand.logoMarkUrl, tenantId);
@@ -82,7 +95,7 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
     member: { first_name: m.first_name, last_name: m.last_name, dni: m.dni, birth_date: m.birth_date, joined_at: m.joined_at, address: m.address, province: m.province, phone: m.phone, email: m.email },
     legajo: m.legajo,
     cultivoOng,
-    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files, { djFirmada: Boolean(djPdf) })],
+    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files, { djFirmada: Boolean(djPdf), solicitudFirmada: Boolean(solicitudPdf) })],
     djPendiente: !djPdf,
     photo: all.find((d) => d.kind === "foto_legajo") ?? null,
     docs: all.filter((d) => d.kind !== "foto_legajo"),

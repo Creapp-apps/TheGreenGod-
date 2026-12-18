@@ -86,3 +86,11 @@ describe("fullName", () => {
     expect(fullName({ first_name: "Ana", last_name: "McDonald" })).toBe("Ana McDonald");
   });
 });
+
+describe("legajoChecklist · solicitud de membresía", () => {
+  test("sin la opción no agrega renglón; con ella figura firmada o faltante", () => {
+    expect(legajoChecklist([]).some((c) => c.kind === "solicitud")).toBe(false);
+    expect(legajoChecklist([], { djFirmada: true, solicitudFirmada: true }).find((c) => c.kind === "solicitud")).toMatchObject({ label: "Solicitud de membresía firmada", done: true });
+    expect(legajoChecklist([], { djFirmada: true, solicitudFirmada: false }).find((c) => c.kind === "solicitud")?.done).toBe(false);
+  });
+});
