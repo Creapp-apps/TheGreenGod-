@@ -8,8 +8,7 @@ const req = (f: string, ...needles: string[]) => {
 };
 
 describe("cobertura legal", () => {
-  test("layout público: banda del sello", () => req("src/app/(public)/layout.tsx", "<SelloBanda"));
-  test("footer público: aviso de uso medicinal", () => req("src/components/publico/site-footer.tsx", '<AvisoLegal nivel="pie"'));
+  test("footer público: sello, uso medicinal y aporte sin lucro", () => req("src/components/publico/site-footer.tsx", "<SelloReprocann", '<AvisoLegal nivel="pie"', '<AvisoLegal nivel="aporte"'));
   test("catálogo público: aviso", () => req("src/app/(public)/catalogo/page.tsx", '<AvisoLegal nivel="pie"'));
   test("portal del paciente (todas las pantallas, login incluido): sello y pie", () => req("src/app/paciente/layout.tsx", "<SelloReprocann", '<AvisoLegal nivel="pie"'));
   test("términos del servicio: sección de uso exclusivamente medicinal", () => req("src/app/(public)/terminos/page.tsx", "Uso exclusivamente medicinal", "LEGAL.dispensa", "LEGAL.aporte"));

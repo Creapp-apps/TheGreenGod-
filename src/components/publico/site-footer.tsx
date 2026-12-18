@@ -4,6 +4,7 @@ import { getSiteCopy } from "@/lib/site-copy/public";
 import { getBranding } from "@/lib/brand/branding";
 import { brandIdentity } from "@/lib/brand/identity";
 import { AvisoLegal } from "@/components/legal/aviso-legal";
+import { SelloReprocann } from "@/components/legal/sello-reprocann";
 
 const link =
   "rounded-sm underline-offset-4 hover:underline hover:text-pub-on-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime";
@@ -67,6 +68,16 @@ export async function SiteFooter() {
       </div>
 
       <div className="border-t border-pub-line-dark">
+        <section aria-label="Aviso legal" className="mx-auto max-w-6xl space-y-4 px-4 py-8 sm:px-6">
+          <SelloReprocann registro={contact.reprocann} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <AvisoLegal nivel="pie" destacado className="text-sm" />
+            <AvisoLegal nivel="aporte" className="text-sm" />
+          </div>
+        </section>
+      </div>
+
+      <div className="border-t border-pub-line-dark">
         <div className="mx-auto max-w-6xl space-y-2 px-4 py-4 text-center text-xs leading-relaxed text-pub-on-night-dim sm:px-6 md:text-left">
           <p>
             {[
@@ -78,7 +89,6 @@ export async function SiteFooter() {
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <AvisoLegal nivel="pie" className="text-center md:text-left" />
           <p>{c["footer.legal"]}</p>
         </div>
       </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { mmss } from "@/lib/publico/wait";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BadgeCheck, BookOpen, Camera, Check, Copy, Lock, MapPinHouse, FileSignature, IdCard, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { confirmCultivoByToken, unconfirmCultivoByToken, uploadDocByToken } from "@/app/(public)/asociarme/firmar/[token]/actions";
@@ -369,12 +369,14 @@ function SkipNotice({ faltan, onClose, onContinue }: { faltan: string[]; onClose
  */
 export type DocUploadResult = { ok: true; name: string; doc?: { file: string; name: string }; /** El mismo archivo trae también la otra cara (frente y dorso juntos). */ tambien?: DocKind; /** Advertencia sin bloqueo: el cultivo de la credencial no es el de la ONG. */ aviso?: { leido: string } } | { ok: false; error: string; /** Segundos hasta poder reintentar. */ retryAfter?: number };
 
-export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, kinds, upload, confirmCultivo: confirmCultivoFn, unconfirmCultivo: unconfirmCultivoFn, initialBoth, onUploaded }: {
+export function DocumentosStep({ token = "", code, initial, cultivo = null, onDone, extra, kinds, upload, confirmCultivo: confirmCultivoFn, unconfirmCultivo: unconfirmCultivoFn, initialBoth, onUploaded }: {
   token?: string;
   code?: string;
   initial: Partial<Record<DocKind, { name: string }>>;
   cultivo?: { address: string | null; confirmedAt: string | null } | null;
   onDone: () => void;
+  /** Un documento más que se firma en vez de subirse (la solicitud de membresía): va al final de la lista, cuenta en el avance y tiene que estar hecho para seguir. */
+  extra?: { node: ReactNode; done: boolean };
   /** Qué documentos se piden (por defecto los cinco). */
   kinds?: DocKind[];
   /** Cómo se sube cada archivo. Por defecto, al borrador del enlace de firma (`token`). */
@@ -439,11 +441,12 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
   useEffect(() => () => Object.values(previews.current).forEach((u) => u && URL.revokeObjectURL(u)), []);
 
   const patch = useCallback((kind: DocKind, p: Partial<Slot>) => setSlots((s) => ({ ...s, [kind]: { ...s[kind], ...p } })), []);
-  const doneCount = SLOTS.filter((s) => slots[s.kind].status === "done").length + (cultivoAddress && cultivoOk ? 1 : 0);
-  const total = SLOTS.length + (cultivoAddress ? 1 : 0);
+  const doneCount = SLOTS.filter((s) => slots[s.kind].status === "done").length + (cultivoAddress && cultivoOk ? 1 : 0) + (extra?.done ? 1 : 0);
+  const total = SLOTS.length + (cultivoAddress ? 1 : 0) + (extra ? 1 : 0);
   const faltan = [
     ...SLOTS.filter((x) => slots[x.kind].status !== "done").map((x) => x.label),
     ...(cultivoAddress && !cultivoOk ? ["Confirmar el cambio de lugar de cultivo en tu REPROCANN"] : []),
+    ...(extra && !extra.done ? ["Firmar la solicitud de membresía"] : []),
   ];
   const anyBusy = SLOTS.some((s) => slots[s.kind].status === "busy" || slots[s.kind].status === "queued");
 
@@ -532,6 +535,7 @@ export function DocumentosStep({ token = "", code, initial, cultivo = null, onDo
             <SlotCard key={s.kind} index={i} kind={s.kind} slot={slots[s.kind]} locked={gated && isCredencialKind(s.kind) && slots[s.kind].status !== "done"} onPick={(f) => pick(s.kind, f)} />
           ))}
         </AnimatePresence>
+        {extra?.node}
       </ul>
 
       <p className="mt-4 flex items-center gap-2 text-xs text-pub-on-night-dim">

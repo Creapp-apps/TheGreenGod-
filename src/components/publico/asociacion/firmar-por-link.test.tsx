@@ -23,16 +23,18 @@ describe("FirmarPorLink: la solicitud de membresía va en el paso de documentos"
     const html = render({ docs: todos });
     expect(html).toContain("Paso 1 de 2 · Documentos");
     expect(html).toContain("Solicitud de membresía");
-    expect(html).toContain("Leer y firmar");
+    expect(html).toContain("Ver y firmar");
     expect(html).not.toContain("Paso 2 de 2 · Firma");
   });
   test("con los archivos y la solicitud ya firmada va directo a firmar la declaración jurada", () => {
     expect(render({ docs: todos, solicitudFirmada: true })).toContain("Paso 2 de 2 · Firma");
   });
-  test("faltando archivos, la tarjeta de la solicitud igual se muestra arriba de los documentos", () => {
+  test("la solicitud es un paso más de la lista de documentos: va DEBAJO de la credencial, con el mismo orden y avance", () => {
     const html = render({ solicitudFirmada: true });
     expect(html).toContain("Paso 1 de 2 · Documentos");
     expect(html).toContain("Volver a leer");
-    expect(html.indexOf("Solicitud de membresía")).toBeLessThan(html.indexOf("Consentimiento informado"));
+    expect(html.indexOf("Solicitud de membresía")).toBeGreaterThan(html.indexOf("Credencial REPROCANN · dorso"));
+    // El avance la cuenta como un documento más: 5 archivos + la solicitud (ya firmada) = 1 de 6.
+    expect(html).toContain("1 de 6 documentos subidos");
   });
 });

@@ -158,7 +158,12 @@ export function FirmarPorLink({
     return (
       <div>
         <p className="mb-5 text-center text-xs font-semibold uppercase tracking-widest text-pub-lime">Paso 1 de 2 · Documentos</p>
-        {solicitud && (
+        <DocumentosStep
+          token={token}
+          code={needsCode ? code : undefined}
+          initial={docs}
+          cultivo={cultivo}
+          extra={solicitud ? { done: solFirmada, node: (
           <SolicitudAltaCard
             doc={solicitud}
             firmada={solFirmada}
@@ -179,8 +184,9 @@ export function FirmarPorLink({
               }
             }}
           />
-        )}
-        <DocumentosStep token={token} code={needsCode ? code : undefined} initial={docs} cultivo={cultivo} onDone={() => (!solicitud || solFirmada ? setStep("firma") : setTries((n) => n + 1))} />
+          ) } : undefined}
+          onDone={() => (!solicitud || solFirmada ? setStep("firma") : setTries((n) => n + 1))}
+        />
       </div>
     );
   }
