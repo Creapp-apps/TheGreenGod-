@@ -6,6 +6,8 @@ import { motion } from "motion/react";
 import { ArrowLeft } from "lucide-react";
 import { getCultivoWeb, uploadDocumentoWeb } from "@/app/(public)/actions";
 import { DocumentosStep } from "./documentos-step";
+import { SolicitudAltaCard } from "./solicitud-alta-card";
+import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import type { DocKind } from "@/lib/asociacion/documentos";
 
 const noopSubscribe = () => () => {};
@@ -18,15 +20,21 @@ export const WEB_DOC_KINDS: DocKind[] = ["consentimiento", "dni_frente", "dni_do
  * Paso entre los datos y la firma del formulario web: consentimiento informado, DNI y credencial REPROCANN (frente y dorso), con la misma pantalla del enlace de firma.
  * Los archivos se suben al instante; las referencias quedan en el navegador hasta firmar y recién ahí se enlazan a la solicitud.
  */
-export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCultivo }: {
+export function DocsStage({ initial, cultivoOk, solicitud, solicitudFirmada, onSignSolicitud, onBack, onDone, onUploaded, onCultivo }: {
   initial: Partial<Record<DocKind, { file: string; name: string }>>;
   cultivoOk: boolean;
+  /** Solicitud de membresía para leer y firmar acá (obligatoria para seguir). */
+  solicitud: DjDocument;
+  solicitudFirmada: boolean;
+  onSignSolicitud: (firma: string) => Promise<{ ok: boolean; error?: string }>;
   onBack: () => void;
   onDone: () => void;
   onUploaded: (kind: DocKind, doc: { file: string; name: string } | undefined) => void;
   onCultivo: (on: boolean) => void;
 }) {
   const isClient = useIsClient();
+  // Cuántas veces intentó continuar sin firmar la solicitud (para avisar y acercarle la tarjeta).
+  const [tries, setTries] = useState(0);
   // undefined = todavía cargando; null = la ONG no cargó su dirección de cultivo (no se exige).
   const [address, setAddress] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -59,6 +67,8 @@ export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCu
           {address === undefined ? (
             <p className="py-16 text-center text-pub-on-night-dim" role="status">Cargando…</p>
           ) : (
+            <>
+            <SolicitudAltaCard doc={solicitud} firmada={solicitudFirmada} pendiente={tries > 0} nudge={tries} onSign={onSignSolicitud} />
             <DocumentosStep
               initial={initial}
               kinds={WEB_DOC_KINDS}
@@ -74,8 +84,9 @@ export function DocsStage({ initial, cultivoOk, onBack, onDone, onUploaded, onCu
                 return { ok: true };
               }}
               onUploaded={onUploaded}
-              onDone={onDone}
+              onDone={() => (solicitudFirmada ? onDone() : setTries((n) => n + 1))}
             />
+            </>
           )}
         </div>
       </div>

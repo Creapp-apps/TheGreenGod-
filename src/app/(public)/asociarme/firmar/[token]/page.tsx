@@ -26,6 +26,8 @@ export default async function FirmarPage({ params }: { params: Promise<{ token: 
   const r = data.state === "ok" ? ({ ok: true, doc: data.doc } as const) : ({ ok: false } as const);
   const status = { needsCode: data.state === "ok" && data.needsCode };
   const initialDocs = data.state === "ok" ? data.docs : {};
+  const solicitud = data.state === "ok" ? data.solicitud : null;
+  const solicitudFirmada = data.state === "ok" ? data.solicitudFirmada : false;
   const cultivo = data.state === "ok" ? data.cultivo : null;
   // Número de chat de la ONG del pedido (nunca una variable de entorno compartida).
   const chatNumber = r.ok ? await getPublicChatNumber((await getTenant()).id).catch(() => null) : null;
@@ -39,7 +41,7 @@ export default async function FirmarPage({ params }: { params: Promise<{ token: 
               Completá tu solicitud
             </h1>
             <div className="mt-8 rounded-2xl border border-pub-line-dark bg-pub-night-2/40 p-6 sm:p-8">
-              <FirmarPorLink token={token} doc={r.doc} needsCode={status.needsCode} initialDocs={initialDocs} initialCultivo={cultivo} chatUrl={whatsappChatUrl(chatNumber)} />
+              <FirmarPorLink token={token} doc={r.doc} solicitud={solicitud} solicitudFirmada={solicitudFirmada} needsCode={status.needsCode} initialDocs={initialDocs} initialCultivo={cultivo} chatUrl={whatsappChatUrl(chatNumber)} />
             </div>
           </>
         ) : (

@@ -16,6 +16,8 @@ type Props = {
   onConfirm: (firmaPng: string) => void;
   /** La solicitud ya se envió: la hoja firmada se dispersa en hojas sueltas antes del cierre. */
   leaving?: boolean;
+  /** Textos de la hoja. Por defecto, los de la declaración jurada; otros documentos (p. ej. la solicitud de membresía) pasan los suyos. */
+  labels?: { aria?: string; submit?: string; submitting?: string; lastStep?: string; signHint?: string };
 };
 
 // Hojas sueltas que salen disparadas al enviar (determinista: el render tiene que ser puro).
@@ -56,7 +58,7 @@ const useIsClient = () => useSyncExternalStore(noopSubscribe, () => true, () => 
 // Paso de firma: la declaración jurada como una hoja de papel en 3D (se despliega al
 // entrar y se inclina suavemente con el mouse). Hay que leerla hasta el final y firmar a
 // mano; recién ahí se habilita "Enviar solicitud de asociación".
-export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving = false }: Props) {
+export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving = false, labels }: Props) {
   const isClient = useIsClient();
   const reduced = prefersReducedMotion();
   const [read, setRead] = useState(false);
@@ -119,7 +121,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
     <motion.div
       role="dialog"
       aria-modal="true"
-      aria-label="Declaración jurada: lectura y firma"
+      aria-label={labels?.aria ?? "Declaración jurada: lectura y firma"}
       className="fixed inset-0 z-[110] flex flex-col bg-pub-night/95 backdrop-blur-md"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -141,7 +143,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
           <span aria-hidden="true">›</span>
           <Step done={!!firma} n={2} label="Firmá" />
           <span aria-hidden="true">›</span>
-          <Step done={false} n={3} label="Enviá" />
+          <Step done={false} n={3} label={labels?.lastStep ?? "Enviá"} />
         </ol>
       </header>
 
@@ -176,7 +178,7 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
                 {doc.paragraphs.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
-                <p>{doc.closing}</p>
+                {doc.closing && <p>{doc.closing}</p>}
               </div>
 
               <div ref={endRef} aria-hidden="true" className="h-px" />
@@ -190,6 +192,11 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
                 <p className="text-sm">
                   <span className="font-semibold">DNI:</span> {doc.signature.dni}
                 </p>
+                {doc.signature.codigo && (
+                  <p className="text-sm">
+                    <span className="font-semibold">Código de vinculación REPROCANN:</span> {doc.signature.codigo}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -219,11 +226,11 @@ export function FirmaStage({ doc, submitting, error, onBack, onConfirm, leaving 
           className="inline-flex min-h-11 items-center gap-2 rounded-md bg-pub-lime px-6 text-base font-semibold text-pub-night transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pub-lime disabled:cursor-not-allowed disabled:opacity-45"
         >
           {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-          {submitting ? "Enviando…" : "Enviar solicitud de asociación"}
+          {submitting ? (labels?.submitting ?? "Enviando…") : (labels?.submit ?? "Enviar solicitud de asociación")}
         </button>
         {!canSend && !submitting && (
           <p className="text-xs text-pub-on-night-dim">
-            {!read ? "Leé el documento completo para habilitar la firma." : "Firmá en el recuadro para poder enviar."}
+            {!read ? "Leé el documento completo para habilitar la firma." : (labels?.signHint ?? "Firmá en el recuadro para poder enviar.")}
           </p>
         )}
       </footer>
