@@ -130,7 +130,7 @@ vi.mock("@/lib/publico/rate-limit", () => ({ rateLimitWait: async () => (st.limi
 import { createHash } from "node:crypto";
 import { assertAllScoped, instrumentedTenantDb } from "@/lib/tenant/testing/instrumented";
 import { reqCtx, resetReqCtx } from "@/lib/tenant/testing/request-ctx";
-import { docsByToken, previewByToken, submitByToken, uploadDocByToken } from "./actions";
+import { docsByToken, firmarPageData, previewByToken, signSolicitudByToken, submitByToken, uploadDocByToken } from "./actions";
 
 const TOKEN = "tok_valido_0123456789abcdefghij";
 const h = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -487,5 +487,74 @@ describe("docsByToken", () => {
     await uploadDocByToken(TOKEN, "dni_dorso", formWith(PNG, "dorso.png"));
     expect(await docsByToken(TOKEN)).toEqual({ dni_dorso: { name: "dorso.png" } });
     expect(await docsByToken("x")).toBeNull();
+  });
+});
+
+describe("signSolicitudByToken", () => {
+  const SIN = () => ({ ...DATA });
+
+  test("guarda la firma y el momento en que se firmó en el borrador del enlace", async () => {
+    st.rows = [row({ data: SIN() })];
+    const antes = Date.now();
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(st.rows[0].data.sa_firma).toBe(FIRMA);
+    expect(Date.parse(st.rows[0].data.sa_firmada_at)).toBeGreaterThanOrEqual(antes);
+  });
+
+  test("firmar de nuevo reemplaza la firma anterior", async () => {
+    st.rows = [row({ data: { ...SIN(), sa_firma: "data:image/png;base64,AAAA", sa_firmada_at: "2026-01-01T00:00:00.000Z" } })];
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(st.rows[0].data.sa_firma).toBe(FIRMA);
+  });
+
+  test.each([
+    ["inventado", () => {}, "tok_inventado_0123456789abcdef"],
+    ["usado", () => { st.rows = [row({ data: SIN(), used_at: new Date().toISOString() })]; }, TOKEN],
+    ["vencido", () => { st.rows = [row({ data: SIN(), expires_at: new Date(Date.now() - 1000).toISOString() })]; }, TOKEN],
+    ["de otra ONG", () => { st.rows = [row({ data: SIN(), tenant_id: B_ID })]; }, TOKEN],
+  ])("token %s: {ok:false} y no escribe en el borrador", async (_n, setup, tok) => {
+    st.rows = [row({ data: SIN() })];
+    setup();
+    expect(await signSolicitudByToken(tok, FIRMA)).toEqual({ ok: false });
+    expect(st.rows.every((r) => r.data.sa_firma === undefined)).toBe(true);
+  });
+
+  test("firma que no es un PNG: datos_invalidos y no se guarda", async () => {
+    st.rows = [row({ data: SIN() })];
+    expect(await signSolicitudByToken(TOKEN, "basura")).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(st.rows[0].data.sa_firma).toBeUndefined();
+  });
+
+  test("rate limited: espera y no guarda", async () => {
+    st.rows = [row({ data: SIN() })];
+    st.limited = true;
+    expect(await signSolicitudByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos", retryAfter: 30 });
+    expect(st.rows[0].data.sa_firma).toBeUndefined();
+  });
+});
+
+describe("la solicitud en la pantalla del enlace", () => {
+  test("previewByToken trae también el texto de la solicitud con el código de vinculación", async () => {
+    const r = await previewByToken(TOKEN);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.solicitud.title).toBe("NOTA DE SOLICITUD DE MEMBRESÍA.");
+      expect(r.solicitud.signature.codigo).toBe("geQaSJR596596");
+    }
+  });
+
+  test("firmarPageData: solicitudFirmada refleja lo que hay en el borrador", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    const sin = await firmarPageData(TOKEN);
+    expect(sin).toMatchObject({ state: "ok", solicitudFirmada: false });
+    st.rows = [row()];
+    const con = await firmarPageData(TOKEN);
+    expect(con).toMatchObject({ state: "ok", solicitudFirmada: true });
+    if (con.state === "ok") expect(con.solicitud?.title).toBe("NOTA DE SOLICITUD DE MEMBRESÍA.");
+  });
+
+  test("una firma guardada que no es un PNG no cuenta como firmada", async () => {
+    st.rows = [row({ data: { ...DATA, sa_firma: "basura", sa_firmada_at: "2026-12-18T15:00:00.000Z" } })];
+    expect(await firmarPageData(TOKEN)).toMatchObject({ state: "ok", solicitudFirmada: false });
   });
 });
