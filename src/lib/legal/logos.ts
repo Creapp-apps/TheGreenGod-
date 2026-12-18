@@ -1,12 +1,10 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { REPROCANN_PNG_B64, SALUD_PNG_B64 } from "./logos-data";
 
 export type LegalLogos = { reprocann: Uint8Array | null; salud: Uint8Array | null };
 
-const read = (name: string) => readFile(path.join(process.cwd(), "public", "reprocann", name)).then((b) => new Uint8Array(b), () => null);
+const bytes = (b64: string) => new Uint8Array(Buffer.from(b64, "base64"));
 
-/** Logos oficiales (PNG blancos) para los PDF. Si no se pueden leer, el PDF sale igual sin ellos. */
+/** Logos oficiales (PNG blancos) para los PDF, embebidos en el código: no se leen del disco en producción. */
 export async function loadLegalLogos(): Promise<LegalLogos> {
-  const [reprocann, salud] = await Promise.all([read("reprocann.png"), read("ministerio-salud.png")]);
-  return { reprocann, salud };
+  return { reprocann: bytes(REPROCANN_PNG_B64), salud: bytes(SALUD_PNG_B64) };
 }

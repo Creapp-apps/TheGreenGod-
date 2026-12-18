@@ -192,9 +192,9 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
   async function pickup() {
     setError(null);
     setShip(null);
+    if (!choice) return;
     setStage("creando");
     say({ who: "me", text: "Dale, paso a buscarlo" });
-    if (!choice) return;
     const r = await crearPedido(choice.id, "retiro", plan?.slug);
     const done = r.ok ? await confirmarRetiro(r.orderId) : null;
     if (!r.ok || !done?.ok) {
@@ -224,9 +224,9 @@ export function DispenseChat({ me, onExit }: { me: PatientView; onExit: () => vo
 
   async function confirmShipping() {
     setError(null);
+    if (!choice) return;
     setStage("creando");
     say({ who: "me", text: "Confirmar envío" });
-    if (!choice) return;
     const r = await crearPedido(choice.id, "envio", plan?.slug);
     if (!r.ok) {
       setError(ERR[r.error] ?? ERR.error);

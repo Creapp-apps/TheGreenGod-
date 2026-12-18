@@ -163,13 +163,13 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   const inner = W - MX * 2 - 24;
   const legalLines = [
     ...wrap(t(legal[0]), bold, 8.5, inner).map((x) => ({ x, f: bold, c: GREEN })),
-    ...wrap(t(legal[1]), bold, 9, inner).map((x) => ({ x, f: bold, c: INK })),
+    ...wrap(t(legal[1]), bold, 8.5, inner).map((x) => ({ x, f: bold, c: INK })),
     ...legal.slice(2).flatMap((s) => wrap(t(s), font, 8.5, inner)).map((x) => ({ x, f: font, c: INK })),
   ];
   const boxH = legalLines.length * 11 + 18;
   const boxY = 48 + 14;
   page.drawRectangle({ x: MX, y: boxY, width: W - MX * 2, height: boxH, color: MIST, borderColor: GREEN, borderWidth: 0.8 });
-  legalLines.forEach((l, n) => page.drawText(l.x, { x: MX + 12, y: boxY + boxH - 16 - n * 11, size: l.f === bold && n === 0 ? 8.5 : 8.5, font: l.f, color: l.c }));
+  legalLines.forEach((l, n) => page.drawText(l.x, { x: MX + 12, y: boxY + boxH - 16 - n * 11, size: 8.5, font: l.f, color: l.c }));
 
   page.drawRectangle({ x: 0, y: 0, width: W, height: 48, color: NIGHT });
   page.drawText(t("Orden generada desde el portal del paciente. Se entrega una vez verificado el pago."), { x: MX, y: 28, size: 8, font, color: hexRgb(p.onNightDim) });

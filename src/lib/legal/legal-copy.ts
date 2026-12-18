@@ -44,7 +44,7 @@ export function ticketLegalLines(firstName: string): string[] {
     "-",
     "^Tu aporte sostiene el",
     "^funcionamiento de la",
-    "^asociacion civil.",
+    "^asociación civil.",
     "^Sin fines de lucro.",
   ];
 }

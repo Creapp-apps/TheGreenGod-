@@ -25,7 +25,7 @@ Que el selector siga siendo posible llamando a la acción del servidor: la regla
 Ticket animado (líneas cortas): ver `ticketLegalLines`.
 
 ## Dónde
-Pública: barra de sello bajo el header + pie (nivel 2) en el footer, y en el catálogo. Portal: sello arriba y barra inferior (nivel 2) vía `paciente/layout.tsx`; login incluido. Dispensa: nivel 3 en las etapas con genética/resumen/envío, nivel 4 en resumen y pago. Ticket: logos+leyendas. PDF de la orden: encabezado oscuro con logos + nivel 5. Bot: nivel 2 en el saludo y en «¿Puedo comprar sin asociarme?». `footer.legal` de site-copy suma la frase medicinal.
+Pública: banda de sello antes del footer (el header es flotante) + pie (nivel 2) en el footer, y en el catálogo y /terminos. Portal: sello arriba y barra inferior (nivel 2) vía `paciente/layout.tsx`; login incluido. Dispensa: nivel 3 en las etapas con genética/resumen/envío, nivel 4 en resumen y pago. Ticket: logos+leyendas. PDF de la orden: encabezado oscuro con logos + nivel 5. Bot: nivel 2 en el saludo y en «¿Puedo comprar sin asociarme?». El pie legal va como `<AvisoLegal>` en el footer (el copy editable `footer.legal` no se toca: tiene tope de 360 caracteres).
 
 ## Approaches
 A) Módulo central + componentes (elegido). B) Textos sueltos por pantalla (descartado: no se ajusta en un lugar). C) A + todo editable desde Ajustes (descartado: solo el N.º de inscripción, que ya existe, queda editable).

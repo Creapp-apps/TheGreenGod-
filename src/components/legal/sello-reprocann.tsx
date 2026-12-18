@@ -16,7 +16,7 @@ export function SelloReprocann({ variant = "barra", registro, className = "" }: 
   const reg = registro?.trim();
   const compact = variant === "compacto";
   return (
-    <div role="group" aria-label={LEGAL.selloTitulo} className={`flex flex-wrap items-center justify-center gap-x-5 gap-y-2 ${className}`}>
+    <div className={`flex flex-wrap items-center justify-center gap-x-5 gap-y-2 ${className}`}>
       <div className="flex items-center gap-4">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/reprocann/reprocann.png" alt="REPROCANN, Registro del Programa Cannabis" className={compact ? "h-6 w-auto" : "h-9 w-auto sm:h-10"} />
