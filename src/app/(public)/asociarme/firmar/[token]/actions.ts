@@ -10,6 +10,7 @@ import { asociacionSchema, type AsociacionDatosInput } from "@/lib/publico/schem
 import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { claimDraft, consumeDraft, loadDraftByToken, releaseDraft, tokenAccess, verifyAccessCode } from "@/lib/asociacion/borrador";
+import { solicitudFromDraft } from "@/lib/asociacion/solicitud-borrador";
 import { enviarConfirmacionFirma } from "@/lib/asociacion/confirmacion";
 import { enviarCopiaFirmada } from "@/lib/asociacion/copia-email";
 import { createAsociacionLead, linkSignedLead, loadOrg, toPatient } from "@/lib/asociacion/submit";
@@ -236,7 +237,8 @@ export async function submitByToken(token: string, firma: string, code?: string)
   }
   let res: Awaited<ReturnType<typeof createAsociacionLead>>;
   try {
-    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data));
+    // La solicitud de membresía se firmó en Documentos y espera en el borrador; sin ella createAsociacionLead no crea nada.
+    res = await createAsociacionLead(db, datos, f.data, new Date(), docsFromDraft(claim.data), undefined, cultivoConfirmedAt(claim.data), solicitudFromDraft(claim.data));
   } catch {
     res = { ok: false, error: "error" };
   }

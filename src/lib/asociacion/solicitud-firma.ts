@@ -11,7 +11,7 @@ export function firmaHash(texto: string, firma: string): string {
  * Datos sensibles: nunca se loguea el texto ni la firma.
  */
 export async function insertSolicitudFirma(
-  db: TenantDb,
+  db: Pick<TenantDb, "from">,
   a: { leadId: string; texto: string; firma: string; version: string; firmadaAt: Date },
 ): Promise<{ ok: boolean }> {
   const { error } = await db.from("lead_firmas").insert({

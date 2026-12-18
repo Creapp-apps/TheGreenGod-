@@ -211,6 +211,7 @@ const asoc = (over: Record<string, unknown> = {}) => ({
   diagnostico: "Dolor crónico",
   consentimiento_doc: { file: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f.pdf", name: "consentimiento.pdf" },
   firma: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  firma_alta: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
   consentimiento: true,
   ...over,
 });
@@ -512,11 +513,37 @@ describe("submitAsociacion (delegado a createAsociacionLead)", () => {
   test("mismo orden de escrituras y mismo lead que antes: consent y luego lead", async () => {
     state.tables.business_settings = { data: { value: ORG } };
     await submitAsociacion(asoc());
-    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads", "member_onboarding"].filter((t) => writes().some((c) => c.table === t)));
+    expect(writes().map((c) => c.table)).toEqual(["public_submissions", "contacts", "consents", "leads", "lead_firmas", "member_onboarding"].filter((t) => writes().some((c) => c.table === t)));
     const l = writes("leads")[0].payload as Record<string, unknown>;
     expect(l.channel_source).toBe("asociacion");
     expect(l.dj_firma).toBe(asoc().firma);
     expect(l.dj_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("guarda la solicitud de membresía firmada con el texto oficial y el hash", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    await submitAsociacion(asoc());
+    const f = writes("lead_firmas")[0]?.payload as Record<string, unknown> | undefined;
+    expect(f?.kind).toBe("solicitud_alta");
+    expect(String(f?.texto)).toContain("NOTA DE SOLICITUD DE MEMBRESÍA.");
+    expect(String(f?.texto)).toContain("Código de vinculación REPROCANN: geQaSJR596596");
+    expect(f?.firma).toBe(asoc().firma_alta);
+    expect(f?.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("sin firma de la solicitud: solicitud_pendiente y no escribe ningún lead", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const r = await submitAsociacion(asoc({ firma_alta: undefined }));
+    expect(r).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(writes("leads")).toHaveLength(0);
+    expect(writes("lead_firmas")).toHaveLength(0);
+  });
+
+  test("firma de la solicitud que no es un PNG: datos_invalidos y no escribe nada", async () => {
+    state.tables.business_settings = { data: { value: ORG } };
+    const r = await submitAsociacion(asoc({ firma_alta: "basura" }));
+    expect(r).toEqual({ ok: false, error: "datos_invalidos" });
+    expect(writes("leads")).toHaveLength(0);
   });
 
   test("la solicitud firmada entra sola a Incorporación en «En proceso»", async () => {

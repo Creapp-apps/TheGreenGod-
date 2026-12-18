@@ -176,7 +176,7 @@ export async function submitAsociacion(input: unknown): Promise<{ ok: boolean; e
     }
   }
   const cultivoAt = (raw as { cultivo_ok?: unknown }).cultivo_ok === true ? new Date().toISOString() : null;
-  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt);
+  const res = await createAsociacionLead(db, v, v.firma, new Date(), docs, consentCheck, cultivoAt, v.firma_alta ? { firma: v.firma_alta, firmadaAt: new Date() } : null);
   if (res.copia) await enviarCopiaFirmada(db.tenantId, res.copia);
   // Los documentos que subió la persona pasan por el lector de IA del equipo, después de responder (no demora la firma).
   if (res.ok && res.leadId && db.tenantId) {

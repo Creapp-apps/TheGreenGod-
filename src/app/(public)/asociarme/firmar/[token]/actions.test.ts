@@ -16,6 +16,8 @@ const st = vi.hoisted(() => ({
   limited: false,
   consumeThrows: false,
   createFails: false,
+  firmaFails: false,
+  deletes: [] as { table: string; filters: Record<string, unknown> }[],
   convUpdates: [] as { patch: Record<string, unknown>; filters: Record<string, unknown> }[],
   convUpdateFails: false,
   org: { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" } as Record<string, unknown>,
@@ -43,6 +45,10 @@ function makeClient(tenantId: string = A_ID) {
       b.update = (p: Record<string, unknown>) => {
         op = "update";
         patch = p;
+        return b;
+      };
+      b.delete = () => {
+        op = "delete";
         return b;
       };
       const preds: ((r: Row) => boolean)[] = [(r) => (r.tenant_id ?? A_ID) === tenantId];
@@ -78,7 +84,14 @@ function makeClient(tenantId: string = A_ID) {
         }
         if (table === "business_settings") return { data: { value: st.org }, error: null };
         if (table === "public_submissions") return { data: null, count: 0, error: null };
-        if (op === "insert") return { data: table === "leads" && st.createFails ? null : { id: `${table}-new` }, error: table === "leads" && st.createFails ? { code: "x" } : null };
+        if (op === "delete") {
+          st.deletes.push({ table, filters: { ...filters } });
+          return { data: null, error: null };
+        }
+        if (op === "insert") {
+          const fails = (table === "leads" && st.createFails) || (table === "lead_firmas" && st.firmaFails);
+          return { data: fails ? null : { id: `${table}-new` }, error: fails ? { code: "x" } : null };
+        }
         return { data: table === "contacts" ? [{ id: "c1" }] : null, error: null };
       };
       b.single = async () => settle();
@@ -135,7 +148,8 @@ const row = (over: Partial<Row> = {}): Row => ({
   token_hash: h(TOKEN),
   used_at: null,
   expires_at: new Date(Date.now() + 3600_000).toISOString(),
-  data: { ...DATA },
+  // La solicitud de membresía ya firmada en Documentos (la DJ la exige para crear el lead).
+  data: { ...DATA, sa_firma: FIRMA, sa_firmada_at: "2026-12-18T15:00:00.000Z" },
   ...over,
 });
 const leads = () => st.inserts.filter((i) => i.table === "leads");
@@ -151,6 +165,8 @@ beforeEach(() => {
   st.limited = false;
   st.consumeThrows = false;
   st.createFails = false;
+  st.firmaFails = false;
+  st.deletes = [];
   st.convUpdates = [];
   st.convUpdateFails = false;
   st.org = { legal_name: "Asociación de Prueba", cuit: "20-12345678-6" };
@@ -201,7 +217,7 @@ describe("submitByToken", () => {
 
   test("los documentos subidos antes de firmar pasan al lead (consentimiento en su columna, el resto en `documentos`)", async () => {
     const F = (n: number) => `0b7e1c1e-8a53-4f0e-9a43-2f5f6a1d7c0${n}`;
-    st.rows = [row({ data: { ...DATA, doc_consentimiento: `${F(1)}.pdf|consent.pdf`, doc_dni_frente: `${F(2)}.jpg|frente.jpg`, doc_credencial_dorso: `${F(3)}.png|dorso.png` } })];
+    st.rows = [row({ data: { ...DATA, sa_firma: FIRMA, sa_firmada_at: "2026-12-18T15:00:00.000Z", doc_consentimiento: `${F(1)}.pdf|consent.pdf`, doc_dni_frente: `${F(2)}.jpg|frente.jpg`, doc_credencial_dorso: `${F(3)}.png|dorso.png` } })];
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
     expect(leads()[0].payload).toMatchObject({
       consentimiento_doc: { file: `${F(1)}.pdf`, name: "consent.pdf" },
@@ -307,6 +323,57 @@ describe("submitByToken", () => {
     st.limited = true;
     expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "demasiados_intentos", retryAfter: 30 });
     expect(leads()).toHaveLength(0);
+  });
+});
+
+describe("solicitud de membresía firmada en Documentos", () => {
+  const firmas = () => st.inserts.filter((i) => i.table === "lead_firmas");
+
+  test("al firmar la DJ guarda la solicitud: texto oficial, versión, hash y la fecha en que la firmó", async () => {
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+    expect(firmas()).toHaveLength(1);
+    const p = firmas()[0].payload as Record<string, unknown>;
+    expect(p.kind).toBe("solicitud_alta");
+    expect(p.lead_id).toBe("leads-new");
+    expect(String(p.texto)).toMatch(/^NOTA DE SOLICITUD DE MEMBRESÍA\. DECLARACIÓN JURADA Y COMPROMISO DE INDEMNIDAD\./);
+    expect(String(p.texto)).toContain("Código de vinculación REPROCANN: geQaSJR596596");
+    expect(p.firma).toBe(FIRMA);
+    expect(p.version).toBe("2026-12-18");
+    expect(p.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(p.firmada_at).toBe("2026-12-18T15:00:00.000Z");
+  });
+
+  test("sin la solicitud firmada: solicitud_pendiente, no crea el lead y libera el link", async () => {
+    st.rows = [row({ data: { ...DATA } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(leads()).toHaveLength(0);
+    expect(firmas()).toHaveLength(0);
+    expect(st.rows[0].used_at).toBeNull();
+    expect(st.rows[0].token_hash).toBe(h(TOKEN));
+  });
+
+  test("firma de la solicitud guardada como basura: también solicitud_pendiente", async () => {
+    st.rows = [row({ data: { ...DATA, sa_firma: "basura", sa_firmada_at: "2026-12-18T15:00:00.000Z" } })];
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: false, error: "solicitud_pendiente" });
+    expect(leads()).toHaveLength(0);
+  });
+
+  test("falla guardar la solicitud: borra el lead recién creado, libera el link y el reintento funciona", async () => {
+    st.firmaFails = true;
+    expect((await submitByToken(TOKEN, FIRMA)).ok).toBe(false);
+    expect(st.deletes).toEqual([{ table: "leads", filters: { id: "leads-new" } }]);
+    expect(st.rows[0].used_at).toBeNull();
+    expect(conf.fn).not.toHaveBeenCalled();
+    st.firmaFails = false;
+    expect(await submitByToken(TOKEN, FIRMA)).toEqual({ ok: true });
+  });
+
+  test("ONG sin razón social o CUIT: no firma nada (documento_no_disponible) y libera el link", async () => {
+    st.org = {};
+    const r = await submitByToken(TOKEN, FIRMA);
+    expect(r.ok).toBe(false);
+    expect(firmas()).toHaveLength(0);
+    expect(st.rows[0].used_at).toBeNull();
   });
 });
 
