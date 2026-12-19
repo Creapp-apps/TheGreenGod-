@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildOrderIncome, buildReversal, channelFor, methodsFor, proofAmountDiff, type OrderIncomeInput } from "./ledger";
+import { buildOrderIncome, buildReversal, channelFor, classifyOrigin, methodsFor, proofAmountDiff, type OrderIncomeInput } from "./ledger";
 
 const base: OrderIncomeInput = {
   orderId: "11111111-1111-4111-8111-111111111111",
@@ -88,5 +88,27 @@ describe("buildReversal", () => {
     );
     expect(row).toMatchObject({ kind: "egreso", amount: 220000, source_type: "reversa", source_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", account_id: base.accountId, occurred_on: "2026-12-19" });
     expect(row.description).toBe("Devolución — Pedido P-000005 — X");
+  });
+});
+
+describe("classifyOrigin", () => {
+  const ctx = { cuotaMovementIds: new Set(["mov-cuota"]), compraMovementIds: new Set(["mov-compra"]) };
+  const m = (o: Record<string, unknown>) => ({ id: "x", source_type: null, transfer_group_id: null, category_name: null, ...o });
+  test("lo que ya trae origen lo conserva", () => {
+    expect(classifyOrigin(m({ source_type: "pedido" }), ctx)).toBe("pedido");
+    expect(classifyOrigin(m({ source_type: "donacion" }), ctx)).toBe("donacion");
+  });
+  test("las cuotas y compras de antes se reconocen por su tabla", () => {
+    expect(classifyOrigin(m({ id: "mov-cuota" }), ctx)).toBe("cuota");
+    expect(classifyOrigin(m({ id: "mov-compra" }), ctx)).toBe("compra");
+  });
+  test("el canon de alta se reconoce por su categoría", () => {
+    expect(classifyOrigin(m({ category_name: "Alta de socio" }), ctx)).toBe("canon");
+  });
+  test("una transferencia entre cajas no es ingreso ni egreso", () => {
+    expect(classifyOrigin(m({ transfer_group_id: "g1", source_type: "manual" }), ctx)).toBe("transferencia");
+  });
+  test("lo demás es carga manual", () => {
+    expect(classifyOrigin(m({}), ctx)).toBe("manual");
   });
 });

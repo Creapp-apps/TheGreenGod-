@@ -178,6 +178,9 @@ async function registrarCanon(cardId: string, pago: CanonInput): Promise<{ ok: b
     occurred_on: pago.paid_on,
     description: nombre ? `Canon de ONG — ${nombre}` : "Canon de ONG",
     member_id: card.member_id,
+    // Origen del movimiento: un canon por socio (el índice único evita cobrarlo dos veces).
+    source_type: "canon",
+    source_id: card.member_id,
     created_by: userId,
   } as never);
   if (error) {

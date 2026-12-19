@@ -121,8 +121,9 @@ export async function createMovement(input: MovementInput): Promise<Result> {
   if (!isIsoDate(input.occurred_on)) return { ok: false, error: "Elegí una fecha." };
 
   // La categoría tiene que ser del mismo tipo que el movimiento.
-  const { data: cat } = await supabase.from("finance_categories").select("kind,active").eq("id", input.category_id).maybeSingle();
+  const { data: cat } = await supabase.from("finance_categories").select("kind,active,accounting_account_id").eq("id", input.category_id).maybeSingle();
   if (!cat || cat.kind !== input.kind || !cat.active) return { ok: false, error: "La categoría no corresponde." };
+  const { data: acc } = await supabase.from("finance_accounts").select("channel").eq("id", input.account_id).maybeSingle();
 
   const { error } = await supabase.from("finance_movements").insert({
     account_id: input.account_id,
@@ -132,6 +133,10 @@ export async function createMovement(input: MovementInput): Promise<Result> {
     occurred_on: input.occurred_on,
     description: input.description?.trim().slice(0, 300) || null,
     created_by: userId,
+    // Libro contable: carga manual, con el canal de la caja y la imputación por defecto de la categoría.
+    source_type: "manual",
+    channel: (acc?.channel as "digital" | "sede" | null | undefined) ?? null,
+    accounting_account_id: cat.accounting_account_id ?? null,
   });
   if (error) {
     console.error("[finanzas] createMovement falló", error.code);

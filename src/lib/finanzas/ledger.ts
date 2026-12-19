@@ -129,3 +129,22 @@ export function buildReversal(
     accounting_account_id: null,
   };
 }
+
+export type OriginContext = { cuotaMovementIds: ReadonlySet<string>; compraMovementIds: ReadonlySet<string> };
+
+/**
+ * Origen de un movimiento para los reportes. Los movimientos nuevos traen `source_type`; los de antes del módulo
+ * (cuotas y compras por RPC, canon de alta) se reconocen por la tabla que los enlaza o por su categoría.
+ * «transferencia» = pasaje entre cajas propias: no cuenta como ingreso ni egreso.
+ */
+export function classifyOrigin(
+  m: { id: string; source_type: SourceType | null; transfer_group_id: string | null; category_name: string | null },
+  ctx: OriginContext,
+): SourceType | "transferencia" {
+  if (m.transfer_group_id) return "transferencia";
+  if (m.source_type) return m.source_type;
+  if (ctx.cuotaMovementIds.has(m.id)) return "cuota";
+  if (ctx.compraMovementIds.has(m.id)) return "compra";
+  if (m.category_name === "Alta de socio") return "canon";
+  return "manual";
+}

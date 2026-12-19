@@ -109,7 +109,7 @@ describe("registrarCanonPagado", () => {
     results["finance_categories.select"] = { data: { id: "33333333-3333-4333-8333-333333333333" } };
     expect(await registrarCanonPagado(CARD, pago)).toEqual({ ok: true });
     const mov = ops("finance_movements", "insert")[0].payload as Record<string, unknown>;
-    expect(mov).toMatchObject({ kind: "ingreso", amount: 40000, account_id: ACC, member_id: "M1" });
+    expect(mov).toMatchObject({ kind: "ingreso", amount: 40000, account_id: ACC, member_id: "M1", source_type: "canon", source_id: "M1" });
     expect(convert.finalizeConversion).toHaveBeenCalledWith("L1", "M1");
   });
   test("sin registrar el pago: da de alta sin ingreso en Caja (el canon se cobra después)", async () => {
