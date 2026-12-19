@@ -111,10 +111,14 @@ begin
     execute format(
       'create policy tenant_isolation on public.%I as restrictive for all to public using (tenant_id = (select public.current_tenant_id())) with check (tenant_id = (select public.current_tenant_id()))', t);
     execute format('create trigger %I before update of tenant_id on public.%I for each row execute function public.forbid_tenant_change()', t || '_tenant_immutable', t);
-    execute format('revoke all on public.%I from anon, authenticated, tenant_service, public', t);
+    execute format('revoke all on public.%I from anon, authenticated, public', t);
     execute format('grant all on public.%I to service_role', t);
   end loop;
 end
 $$;
+
+-- tenant_service no recibe nada acá: sus privilegios los da la migración generada (scripts/gen-tenant-service-trim.ts)
+-- cuando el código use cada tabla.
+revoke all on public.accounting_accounts, public.donations, public.statement_imports, public.statement_lines, public.reconciliations from tenant_service;
 
 commit;
