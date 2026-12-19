@@ -27,17 +27,17 @@ export function HeatMap({ counts }: { counts: ProvinceCount[] }) {
           return (
             <div
               key={code}
-              title={`${provinceName(code)}: ${c?.hidden ? "pocos casos" : n}`}
+              title={`${provinceName(code)}: ${n}`}
               className="flex aspect-square flex-col items-center justify-center rounded-md border border-neutral-200 text-[11px] leading-tight"
-              style={{ gridColumn: col + 1, gridRow: row + 1, backgroundColor: n > 0 ? `rgba(21, 128, 61, ${alpha})` : c?.hidden ? "rgb(245, 245, 244)" : "white", color: alpha > 0.55 ? "white" : undefined }}
+              style={{ gridColumn: col + 1, gridRow: row + 1, backgroundColor: n > 0 ? `rgba(21, 128, 61, ${alpha})` : "white", color: alpha > 0.55 ? "white" : undefined }}
             >
               <span className="font-semibold">{code}</span>
-              <span>{c?.hidden ? "<3" : n > 0 ? n : "·"}</span>
+              <span>{n > 0 ? n : "·"}</span>
             </div>
           );
         })}
       </div>
-      <p className="text-xs text-neutral-500">Cada casillero es una provincia; el verde más intenso son más pedidos. Las zonas con menos de 3 casos se agrupan como «&lt;3» para no identificar personas. Sin provincia: {sinDato}.</p>
+      <p className="text-xs text-neutral-500">Cada casillero es una provincia; el verde más intenso son más pedidos. Las zonas con menos de 3 casos no se muestran y se suman a «sin provincia / otras» ({sinDato}) para no identificar personas.</p>
     </div>
   );
 }

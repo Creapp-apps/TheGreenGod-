@@ -23,7 +23,7 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Mapa de pedidos</h1>
-          <p className="text-sm text-neutral-500">De dónde vienen los pedidos cobrados · {fmt(range.from)} al {fmt(range.to)} · {rows.length} pedidos</p>
+          <p className="text-sm text-neutral-500">De dónde vienen los pedidos cobrados · {fmt(range.from)} al {fmt(range.to)}</p>
         </div>
         <form className="flex flex-wrap items-end gap-2" action="/admin/contable/mapa">
           <label className="text-xs text-neutral-600">Desde<input type="date" name="from" defaultValue={range.from} className="mt-1 block h-9 rounded-md border border-neutral-300 px-2 text-sm" /></label>

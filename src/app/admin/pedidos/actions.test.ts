@@ -72,6 +72,16 @@ describe("cambiarEstado → pago_verificado", () => {
     expect(movements()).toHaveLength(1);
   });
 
+  test("si el cobro anterior ya fue devuelto, un reintento no lo da por cobrado", async () => {
+    await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_BBVA, method: "transferencia" });
+    const ingreso = movements()[0];
+    movements().push({ id: "rev-1", kind: "egreso", amount: 220000, account_id: ACC_BBVA, source_type: "reversa", source_id: ingreso.id });
+    fake.tables.patient_orders[0].status = "pago_por_verificar";
+    const r = await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_BBVA, method: "transferencia" });
+    expect(r).toEqual({ ok: false, error: "error" });
+    expect(fake.tables.patient_orders[0].status).toBe("pago_por_verificar");
+  });
+
   test("el envío toma la jurisdicción de la dirección de entrega, no la del socio", async () => {
     seed({ delivery_address: "Thomás Quiroga · DNI 46982196 · 2804018898 · t@x.com · Belgrano 55, Cipolletti, Río Negro" });
     await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_BBVA, method: "transferencia" });

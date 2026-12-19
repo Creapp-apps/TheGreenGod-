@@ -96,7 +96,11 @@ export function lastOperations(rows: readonly LedgerRow[], n: number): LedgerRow
   return [...rows].sort((a, b) => (a.occurredOn < b.occurredOn ? 1 : a.occurredOn > b.occurredOn ? -1 : 0)).slice(0, n);
 }
 
-const esc = (v: string) => (/[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+/** Celda de CSV: comillas si hace falta y, si empieza con = + - @ (o tab/CR), un apóstrofo para que Excel no la ejecute como fórmula. */
+export const esc = (raw: string) => {
+  const v = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+};
 const money = (n: number) => n.toFixed(2).replace(".", ",");
 const fmtDate = (iso: string) => iso.split("-").reverse().join("/");
 

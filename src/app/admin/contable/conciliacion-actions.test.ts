@@ -127,6 +127,15 @@ describe("createMovementFromLine", () => {
     expect((await createMovementFromLine(lineId("PAGO LUZ"), "cat-in")).ok).toBe(false);
     expect(fake.tables.finance_movements ?? []).toHaveLength(0);
   });
+  test("una línea ya conciliada no genera otro movimiento", async () => {
+    await importStatement(ACC, "bbva", "e.csv", CSV);
+    fake.tables.finance_movements = [{ id: M1, account_id: ACC, kind: "egreso", amount: 35400.25, occurred_on: "2026-12-16" }];
+    const id = lineId("PAGO LUZ");
+    expect((await reconcile(id, M1)).ok).toBe(true);
+    const r = await createMovementFromLine(id, "cat-out");
+    expect(r.ok).toBe(false);
+    expect(fake.tables.finance_movements).toHaveLength(1);
+  });
   test("reintentar no duplica el movimiento", async () => {
     await importStatement(ACC, "bbva", "e.csv", CSV);
     const id = lineId("PAGO LUZ");

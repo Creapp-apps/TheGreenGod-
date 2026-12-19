@@ -154,7 +154,16 @@ async function registrarCobro(db: LedgerDb, o: CobroOrder, userId: string, cobro
   const { error } = await db.from("finance_movements").insert(row as never).select("id");
   // 23505: el pedido ya tiene su ingreso (reintento o doble clic): es lo que se quería.
   if (error) {
-    if (error.code === "23505") return { ok: true, createdNow: false };
+    if (error.code === "23505") {
+      // Salvo que ese ingreso ya haya sido devuelto: entonces no está cobrado y no se puede dar por bueno.
+      const { data: prev } = await db.from("finance_movements").select("id").eq("source_type", "pedido").eq("source_id", o.id).maybeSingle();
+      const prevId = (prev as { id: string } | null)?.id;
+      if (prevId) {
+        const { data: rev } = await db.from("finance_movements").select("id").eq("source_type", "reversa").eq("source_id", prevId).maybeSingle();
+        if (rev) return { ok: false, error: "error" };
+      }
+      return { ok: true, createdNow: false };
+    }
     console.error("[pedidos] no se pudo registrar el cobro en caja", error.code);
     return { ok: false, error: "error" };
   }
@@ -207,7 +216,12 @@ export async function cambiarEstado(orderId: string, to: OrderStatus, reason?: s
     .select("id");
   if (error || !changed?.length) {
     // Otro usuario movió el pedido mientras tanto: lo cobrado recién queda devuelto para no dejar plata sin pedido.
-    if (cobradoAhora) await reversarCobro(db, orderId, userId);
+    // Solo si el pedido no quedó verificado por el otro usuario (si no, el cobro es válido y se conserva).
+    if (cobradoAhora) {
+      const { data: now } = await db.from("patient_orders").select("status").eq("id", orderId).maybeSingle();
+      const st = (now as { status: OrderStatus } | null)?.status;
+      if (st !== "pago_verificado" && st !== "preparado" && st !== "en_camino" && st !== "entregado") await reversarCobro(db, orderId, userId);
+    }
     return { ok: false, error: "error" };
   }
 

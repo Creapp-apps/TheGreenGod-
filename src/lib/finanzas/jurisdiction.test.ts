@@ -38,12 +38,16 @@ describe("aggregateByProvince", () => {
     const rows = [{ province: "Neuquén" }, { province: "neuquen" }, { province: "NEUQUÉN" }, { province: "bs as" }, { province: null }, { province: "Narnia" }];
     const r = aggregateByProvince(rows, 3);
     expect(r.find((x) => x.code === "NQ")).toMatchObject({ count: 3, hidden: false });
-    expect(r.find((x) => x.code === "sin_dato")).toMatchObject({ count: 2, hidden: false });
+    expect(r.find((x) => x.code === "sin_dato")).toMatchObject({ count: 3, hidden: false });
     expect(r).toHaveLength(25);
   });
   test("las celdas con pocos casos se ocultan (no se revela dónde vive cada socio)", () => {
     const r = aggregateByProvince([{ province: "Chubut" }, { province: "Chubut" }], 3);
     expect(r.find((x) => x.code === "CH")).toEqual({ code: "CH", count: 0, hidden: true });
+  });
+  test("lo ocultado se suma a «sin dato»: no se puede restar para saber cuántos eran", () => {
+    const r = aggregateByProvince([{ province: "Chubut" }, { province: "Chubut" }, { province: null }], 3);
+    expect(r.find((x) => x.code === "sin_dato")!.count).toBe(3);
   });
   test("lista vacía: todo en cero y nada oculto", () => {
     const r = aggregateByProvince([], 3);

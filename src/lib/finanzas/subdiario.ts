@@ -1,4 +1,4 @@
-import type { LedgerRow } from "./metrics";
+import { esc, type LedgerRow } from "./metrics";
 
 // Subdiario de ventas interno: ingresos cobrados del período con su imputación. Es la salida que en la fase fiscal
 // pasará a leer facturas en lugar de movimientos, sin cambiar de forma.
@@ -39,11 +39,9 @@ export function buildSubdiario(rows: readonly LedgerRow[], range: { from: string
   return { rows: out, totals: { total: r2(total), porImputacion } };
 }
 
-const esc = (v: string) => (/[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-
 /** CSV para Excel en español (separador «;», coma decimal, UTF-8 con BOM). */
 export function subdiarioCsv(s: Subdiario): string {
   const head = ["Fecha", "Comprobante", "Concepto", "Cliente", "Imputación", "Canal", "Total"];
-  const lines = s.rows.map((r) => [r.date.split("-").reverse().join("/"), r.number, r.concept, r.customer, r.accounting, r.channel, r.total.toFixed(2).replace(".", ",")].map(esc).join(";"));
+  const lines = s.rows.map((r) => [r.date.split("-").reverse().join("/"), r.number, r.concept, r.customer, r.accounting, r.channel].map(esc).concat(r.total.toFixed(2).replace(".", ",")).join(";"));
   return `﻿${[head.join(";"), ...lines, ["", "", "", "", "TOTAL", "", s.totals.total.toFixed(2).replace(".", ",")].join(";")].join("\r\n")}`;
 }

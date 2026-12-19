@@ -31,22 +31,36 @@ export async function importStatement(accountId: string, kind: StatementKind, fi
   if (lines.length === 0) return { ok: false, error: errors[0]?.reason ?? "No encontramos movimientos en el archivo." };
   if (lines.length > MAX_LINES) return { ok: false, error: `El archivo tiene más de ${MAX_LINES} movimientos: dividilo por períodos.` };
 
-  const { data: have } = await db.from("statement_lines").select("line_hash").eq("account_id", accountId);
-  const known = new Set(((have ?? []) as unknown as { line_hash: string }[]).map((r) => r.line_hash));
+  // Hashes ya cargados, consultados por tandas (sin traer toda la tabla: PostgREST corta en 1000 filas).
+  const known = new Set<string>();
+  for (let i = 0; i < lines.length; i += 300) {
+    const { data: have } = await db.from("statement_lines").select("line_hash").eq("account_id", accountId).in("line_hash", lines.slice(i, i + 300).map((l) => l.lineHash));
+    for (const r of (have ?? []) as unknown as { line_hash: string }[]) known.add(r.line_hash);
+  }
   const fresh = lines.filter((l) => !known.has(l.lineHash));
+  let saved = 0;
   if (fresh.length > 0) {
     const { data: imp, error: impErr } = await db.from("statement_imports").insert({ account_id: accountId, filename: String(filename ?? "").slice(0, 160) || "extracto.csv", imported_by: me.id } as never).select("id");
     const importId = (imp as { id: string }[] | null)?.[0]?.id;
     if (impErr || !importId) return { ok: false, error: "No se pudo guardar la importación." };
+    const toRow = (l: (typeof fresh)[number]) => ({ import_id: importId, account_id: accountId, occurred_on: l.occurredOn, description: l.description, amount: l.amount, reference: l.reference, line_hash: l.lineHash });
     for (let i = 0; i < fresh.length; i += 500) {
-      const chunk = fresh.slice(i, i + 500).map((l) => ({ import_id: importId, account_id: accountId, occurred_on: l.occurredOn, description: l.description, amount: l.amount, reference: l.reference, line_hash: l.lineHash }));
-      const { error } = await db.from("statement_lines").insert(chunk as never);
-      // 23505: otra importación simultánea ya cargó alguna de estas líneas: lo importante es que queden todas.
-      if (error && error.code !== "23505") return { ok: false, error: "No se pudieron guardar los movimientos del extracto." };
+      const part = fresh.slice(i, i + 500);
+      const { error } = await db.from("statement_lines").insert(part.map(toRow) as never);
+      if (!error) {
+        saved += part.length;
+      } else if (error.code === "23505") {
+        // Otra importación simultánea cargó alguna: se guardan una por una las que faltan (una repetida no tira la tanda).
+        for (const l of part) {
+          const { error: e1 } = await db.from("statement_lines").insert(toRow(l) as never);
+          if (!e1) saved++;
+          else if (e1.code !== "23505") return { ok: false, error: "No se pudieron guardar los movimientos del extracto." };
+        }
+      } else return { ok: false, error: "No se pudieron guardar los movimientos del extracto." };
     }
   }
   revalidatePath(PAGE);
-  return { ok: true, nuevas: fresh.length, repetidas: lines.length - fresh.length, errores: errors.length };
+  return { ok: true, nuevas: saved, repetidas: lines.length - saved, errores: errors.length };
 }
 
 /** Líneas del extracto sin conciliar, movimientos de la caja sin conciliar y los pares sugeridos. */
@@ -107,6 +121,8 @@ export async function createMovementFromLine(lineId: string, categoryId: string)
   const { data: l } = await db.from("statement_lines").select("id,account_id,occurred_on,description,amount").eq("id", lineId).maybeSingle();
   const line = l as { id: string; account_id: string; occurred_on: string; description: string; amount: number | string } | null;
   if (!line) return { ok: false, error: "No encontramos la línea." };
+  const { data: done } = await db.from("reconciliations").select("movement_id").eq("line_id", lineId).maybeSingle();
+  if (done) return { ok: false, error: "Esa línea ya está conciliada." };
   const kind = Number(line.amount) > 0 ? "ingreso" : "egreso";
   const { data: c } = await db.from("finance_categories").select("id,kind,active,accounting_account_id").eq("id", categoryId).maybeSingle();
   const cat = c as { id: string; kind: string; active: boolean; accounting_account_id: string | null } | null;

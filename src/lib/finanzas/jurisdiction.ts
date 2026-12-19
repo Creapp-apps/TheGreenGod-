@@ -39,10 +39,13 @@ const clean = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const INDEX = new Map<string, ProvinceCode>();
-for (const p of PROVINCES) {
-  INDEX.set(clean(p.name), p.code);
-  for (const a of p.aliases ?? []) INDEX.set(clean(a), p.code);
+function buildIndex(): Map<string, ProvinceCode> {
+  const index = new Map<string, ProvinceCode>();
+  for (const p of PROVINCES) {
+    index.set(clean(p.name), p.code);
+    for (const a of p.aliases ?? []) index.set(clean(a), p.code);
+  }
+  return index;
 }
 
 export const provinceName = (code: ProvinceCode): string => PROVINCES.find((p) => p.code === code)!.name;
@@ -52,7 +55,8 @@ export function normalizeProvince(raw: string | null | undefined): ProvinceCode 
   if (!raw) return null;
   const k = clean(raw);
   if (!k) return null;
-  return INDEX.get(k) ?? INDEX.get(k.replace(/\bde\b/g, "").replace(/\s+/g, " ").trim()) ?? null;
+  const index = buildIndex();
+  return index.get(k) ?? index.get(k.replace(/\bde\b/g, "").replace(/\s+/g, " ").trim()) ?? null;
 }
 
 /**
@@ -82,9 +86,13 @@ export function aggregateByProvince(rows: readonly { province: string | null }[]
     const code = normalizeProvince(r.province) ?? "sin_dato";
     counts.set(code, (counts.get(code) ?? 0) + 1);
   }
-  return [...PROVINCES.map((p) => p.code), "sin_dato" as const].map((code) => {
-    const n = counts.get(code) ?? 0;
-    const hidden = code !== "sin_dato" && n > 0 && n < minCount;
-    return { code, count: hidden ? 0 : n, hidden };
+  let hiddenTotal = 0;
+  const out: ProvinceCount[] = PROVINCES.map((p) => {
+    const n = counts.get(p.code) ?? 0;
+    const hidden = n > 0 && n < minCount;
+    if (hidden) hiddenTotal += n;
+    return { code: p.code, count: hidden ? 0 : n, hidden };
   });
+  out.push({ code: "sin_dato", count: (counts.get("sin_dato") ?? 0) + hiddenTotal, hidden: false });
+  return out;
 }

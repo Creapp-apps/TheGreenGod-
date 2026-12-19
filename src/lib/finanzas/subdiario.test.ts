@@ -45,4 +45,13 @@ describe("buildSubdiario", () => {
     expect(csv).toContain("1500,50");
     expect(csv).toContain("4.1.03 Dispensa (pedidos)");
   });
+  test("el CSV neutraliza fórmulas en cliente y concepto", () => {
+    const csv = subdiarioCsv(buildSubdiario([row({ id: "1", memberName: "=1+1", description: "@x" })], range));
+    expect(csv).toContain(";'=1+1;");
+    expect(csv).toContain(";'@x;");
+  });
+  test("una devolución lleva el total negativo sin apóstrofo", () => {
+    const rows = [row({ id: "mov-1", amount: 1000 }), row({ id: "rev", kind: "egreso", origin: "reversa", amount: 1000, sourceId: "mov-1" })];
+    expect(subdiarioCsv(buildSubdiario(rows, range))).toContain(";-1000,00");
+  });
 });

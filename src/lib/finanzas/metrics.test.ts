@@ -61,6 +61,18 @@ describe("toCsv", () => {
   });
 });
 
+describe("toCsv · fórmulas", () => {
+  test("una celda de texto que empieza con = + - @ se neutraliza con un apóstrofo", () => {
+    const csv = toCsv([row({ memberName: "=HYPERLINK(1)", description: "+cmd", categoryName: "@x" })]);
+    expect(csv).toContain(";'=HYPERLINK(1);");
+    expect(csv).toContain(";'+cmd");
+    expect(csv).toContain(";'@x;");
+  });
+  test("los montos del propio sistema no se tocan", () => {
+    expect(toCsv([row({ amount: 5 })])).toContain(";5,00;");
+  });
+});
+
 describe("parseRange", () => {
   test("sin parámetros: desde el 1.º del mes hasta hoy", () => {
     expect(parseRange({}, "2026-12-19")).toEqual({ from: "2026-12-01", to: "2026-12-19" });
