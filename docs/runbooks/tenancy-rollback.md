@@ -1676,7 +1676,7 @@ drop table if exists public.statement_lines;
 drop table if exists public.statement_imports;
 drop table if exists public.donations;
 drop index if exists public.finance_movements_source_uidx;
-drop index if exists public.finance_movements_date_idx;
+drop index if exists public.finance_movements_tenant_date_idx;
 alter table public.finance_movements
   drop column if exists source_type, drop column if exists source_id, drop column if exists payment_method,
   drop column if exists delivery_mode, drop column if exists received_by, drop column if exists channel,

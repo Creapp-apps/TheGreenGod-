@@ -48,7 +48,7 @@ alter table public.finance_movements
 -- en source_id y son una por original.
 create unique index finance_movements_source_uidx on public.finance_movements (tenant_id, source_type, source_id)
   where source_id is not null;
-create index finance_movements_date_idx on public.finance_movements (tenant_id, occurred_on desc);
+create index finance_movements_tenant_date_idx on public.finance_movements (tenant_id, occurred_on desc);
 
 -- ── Donaciones ───────────────────────────────────────────────────────────────
 create table public.donations (
