@@ -21,6 +21,7 @@ describe("matriz de permisos", () => {
     pedidos: [P, A],
     catalogo: [P, A],
     finanzas: [P, T],
+    contabilidad: [P, A, T],
     eliminar: [P],
     "medicos.ver": [P, A],
     "medicos.gestionar": [P],
@@ -40,6 +41,9 @@ describe("can / canAny", () => {
   test("separaciones clave", () => {
     expect(can("tesoreria", "expedientes.todos")).toBe(false);
     expect(can("administracion", "finanzas")).toBe(false);
+    expect(can("administracion", "contabilidad")).toBe(true);
+    expect(can("tesoreria", "contabilidad")).toBe(true);
+    expect(can("medico", "contabilidad")).toBe(false);
     expect(can("medico", "turnos.todos")).toBe(false);
     expect(can("medico", "turnos.propios")).toBe(true);
   });
