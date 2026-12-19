@@ -6,6 +6,8 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import type { ProofFlag } from "@/lib/paciente/proof-flag";
 import { PROOF_BUCKET } from "@/lib/turnos/payment-proof";
+import { buildOrderIncome, buildReversal, methodsFor, todayAR, type PaymentMethod } from "@/lib/finanzas/ledger";
+import { ensureCategory, listActiveAccounts, type AccountOption, type LedgerDb } from "@/lib/finanzas/ledger-db";
 import { canTransition, formatOrderNumber, ORDER_STATUSES, type OrderStatus } from "@/lib/paciente/orders";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,6 +84,17 @@ export async function listPedidos(): Promise<AdminOrder[]> {
   }));
 }
 
+/** Cajas donde se puede cobrar un pedido y la última que se usó (para proponerla). Lo piden quienes atienden pedidos, no solo Tesorería. */
+export async function cuentasParaCobro(): Promise<{ accounts: AccountOption[]; lastAccountId: string | null }> {
+  const { tenantId } = await requirePermission("pedidos");
+  const db = getTenantDb(tenantId);
+  const [accounts, last] = await Promise.all([
+    listActiveAccounts(db),
+    db.from("finance_movements").select("account_id").eq("source_type", "pedido").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  return { accounts, lastAccountId: (last.data as { account_id: string } | null)?.account_id ?? null };
+}
+
 /** Enlace de corta vida al comprobante de pago del pedido. */
 export async function comprobanteUrl(orderId: string): Promise<{ ok: true; url: string } | { ok: false }> {
   const { tenantId } = await requirePermission("pedidos");
@@ -97,15 +110,85 @@ export async function comprobanteUrl(orderId: string): Promise<{ ok: true; url: 
 }
 
 /** Cambia el estado respetando el orden permitido. Al entregar, registra la dispensa real de cada genética (con su comprobante). */
-export async function cambiarEstado(orderId: string, to: OrderStatus, reason?: string): Promise<{ ok: boolean; error?: "no_permitido" | "motivo" | "error" }> {
+export type CobroInput = { accountId: string; method: PaymentMethod };
+
+type CobroOrder = { id: string; status: OrderStatus; order_number: number; member_id: string; total: number | string; delivery?: string | null; proof_file?: string | null };
+
+/**
+ * Registra el ingreso de caja del pedido (idempotente: un pedido = un movimiento). El envío se paga por transferencia adelantada;
+ * el retiro con comprobante también; el retiro sin comprobante se cobra en la sede (efectivo, QR u otro).
+ */
+async function registrarCobro(db: LedgerDb, o: CobroOrder, userId: string, cobro: CobroInput | undefined): Promise<{ ok: true; createdNow: boolean } | { ok: false; error: "cobro" | "error" }> {
+  if (!cobro || !UUID.test(String(cobro.accountId))) return { ok: false, error: "cobro" };
+  const delivery = o.delivery === "envio" ? "envio" : "retiro";
+  if (!methodsFor(delivery, !!o.proof_file).includes(cobro.method)) return { ok: false, error: "cobro" };
+  const [{ data: acc }, { data: m }, cat] = await Promise.all([
+    db.from("finance_accounts").select("id,active").eq("id", cobro.accountId).maybeSingle(),
+    db.from("members").select("first_name,last_name,province").eq("id", o.member_id).maybeSingle(),
+    ensureCategory(db, "ingreso", "Pedidos (dispensa)"),
+  ]);
+  if (!acc || (acc as { active?: boolean }).active === false) return { ok: false, error: "cobro" };
+  if (!cat) return { ok: false, error: "error" };
+  const mem = m as { first_name: string; last_name: string; province: string | null } | null;
+  const row = buildOrderIncome({
+    orderId: o.id,
+    orderNumber: formatOrderNumber(o.order_number),
+    memberId: o.member_id,
+    memberName: mem ? `${mem.first_name} ${mem.last_name}`.trim() : "",
+    total: Number(o.total),
+    accountId: cobro.accountId,
+    method: cobro.method,
+    delivery,
+    occurredOn: todayAR(),
+    receivedBy: userId,
+    province: mem?.province ?? null,
+    locality: null,
+    categoryId: cat.id,
+    accountingAccountId: cat.accountingAccountId,
+  });
+  const { error } = await db.from("finance_movements").insert(row as never).select("id");
+  // 23505: el pedido ya tiene su ingreso (reintento o doble clic): es lo que se quería.
+  if (error) {
+    if (error.code === "23505") return { ok: true, createdNow: false };
+    console.error("[pedidos] no se pudo registrar el cobro en caja", error.code);
+    return { ok: false, error: "error" };
+  }
+  return { ok: true, createdNow: true };
+}
+
+/** Devuelve el cobro de un pedido con un egreso que apunta al ingreso original (los movimientos no se borran). */
+async function reversarCobro(db: LedgerDb, orderId: string, userId: string): Promise<boolean> {
+  const { data } = await db.from("finance_movements").select("id,account_id,amount,member_id,description,source_id").eq("source_type", "pedido").eq("source_id", orderId).maybeSingle();
+  const orig = data as { id: string; account_id: string; amount: number | string; member_id: string | null; description: string | null; source_id: string | null } | null;
+  if (!orig) return true;
+  const cat = await ensureCategory(db, "egreso", "Devoluciones");
+  if (!cat) return false;
+  const row = { ...buildReversal({ ...orig, amount: Number(orig.amount) }, todayAR(), cat.id, userId), accounting_account_id: cat.accountingAccountId };
+  const { error } = await db.from("finance_movements").insert(row as never);
+  if (error && error.code !== "23505") {
+    console.error("[pedidos] no se pudo registrar la devolución en caja", error.code);
+    return false;
+  }
+  return true;
+}
+
+export async function cambiarEstado(orderId: string, to: OrderStatus, reason?: string, cobro?: CobroInput): Promise<{ ok: boolean; error?: "no_permitido" | "motivo" | "cobro" | "error" }> {
   const { tenantId, id: userId } = await requirePermission("pedidos");
   if (!UUID.test(orderId) || !(ORDER_STATUSES as readonly string[]).includes(to)) return { ok: false, error: "no_permitido" };
   const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
   if (to === "rechazado" && !cleanReason) return { ok: false, error: "motivo" };
   const db = getTenantDb(tenantId);
-  const { data } = await db.from("patient_orders").select("id,status,order_number,member_id").eq("id", orderId).maybeSingle();
-  const o = data as { id: string; status: OrderStatus; order_number: number; member_id: string } | null;
+  const { data } = await db.from("patient_orders").select("id,status,order_number,member_id,total,delivery,proof_file").eq("id", orderId).maybeSingle();
+  const o = data as CobroOrder | null;
   if (!o || !canTransition(o.status, to)) return { ok: false, error: "no_permitido" };
+
+  // El cobro va ANTES del cambio de estado: si el estado falla, el reintento encuentra el ingreso ya hecho (idempotente).
+  let cobradoAhora = false;
+  if (to === "pago_verificado") {
+    const c = await registrarCobro(db, o, userId, cobro);
+    if (!c.ok) return { ok: false, error: c.error };
+    cobradoAhora = c.createdNow;
+  }
 
   // El cambio de estado va primero y condicionado al estado leído: dos clics juntos no entregan dos veces.
   const { data: changed, error } = await db
@@ -114,7 +197,18 @@ export async function cambiarEstado(orderId: string, to: OrderStatus, reason?: s
     .eq("id", orderId)
     .eq("status", o.status)
     .select("id");
-  if (error || !changed?.length) return { ok: false, error: "error" };
+  if (error || !changed?.length) {
+    // Otro usuario movió el pedido mientras tanto: lo cobrado recién queda devuelto para no dejar plata sin pedido.
+    if (cobradoAhora) await reversarCobro(db, orderId, userId);
+    return { ok: false, error: "error" };
+  }
+
+  if (to === "rechazado" && (o.status === "pago_verificado" || o.status === "preparado")) {
+    if (!(await reversarCobro(db, orderId, userId))) {
+      await db.from("patient_orders").update({ status: o.status }).eq("id", orderId).eq("status", to);
+      return { ok: false, error: "error" };
+    }
+  }
 
   if (to === "entregado") {
     const [{ data: items }, { data: m }] = await Promise.all([

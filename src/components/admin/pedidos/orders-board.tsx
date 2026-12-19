@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, ExternalLink, FileText, Loader2 } from "lucide-react";
 import { cambiarEstado, comprobanteUrl, type AdminOrder } from "@/app/admin/pedidos/actions";
 import { PROOF_FLAG_LABEL } from "@/lib/paciente/proof-flag";
+import { channelFor, METHOD_LABEL, methodsFor, type PaymentMethod } from "@/lib/finanzas/ledger";
+import type { AccountOption } from "@/lib/finanzas/ledger-db";
 import { formatGrams, formatMoney, nextStatuses, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
 
 const TONE: Record<OrderStatus, string> = {
@@ -18,26 +20,40 @@ const TONE: Record<OrderStatus, string> = {
   rechazado: "bg-red-100 text-red-700",
 };
 const ACTION: Partial<Record<OrderStatus, string>> = { pago_verificado: "Pago verificado", preparado: "Marcar preparado", en_camino: "Marcar en camino", entregado: "Marcar entregado", rechazado: "Rechazar" };
-const ERRORS: Record<string, string> = { no_permitido: "Ese cambio ya no se puede hacer: actualizá la lista.", motivo: "Escribí el motivo del rechazo.", error: "No se pudo guardar. Probá de nuevo." };
+const ERRORS: Record<string, string> = { no_permitido: "Ese cambio ya no se puede hacer: actualizá la lista.", motivo: "Escribí el motivo del rechazo.", cobro: "Elegí la caja y el medio de pago: no coinciden con la forma de entrega del pedido.", error: "No se pudo guardar. Probá de nuevo." };
 
 const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso)) : "—");
 
 const whenDay = (iso: string) => new Intl.DateTimeFormat("es-AR", { dateStyle: "short" }).format(new Date(iso));
 
-export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
+/** Cajas que corresponden al medio: lo que entra por transferencia va a una caja digital; lo cobrado en la sede, a una de sede. */
+const accountsFor = (accounts: AccountOption[], method: PaymentMethod) => accounts.filter((a) => a.channel === null || a.channel === channelFor(method));
+
+export function OrdersBoard({ orders, accounts, lastAccountId }: { orders: AdminOrder[]; accounts: AccountOption[]; lastAccountId: string | null }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(orders.find((o) => o.status === "pago_por_verificar")?.id ?? null);
   const [filter, setFilter] = useState<"activos" | "todos">("activos");
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [cobros, setCobros] = useState<Record<string, { accountId?: string; method?: PaymentMethod }>>({});
+
+  /** Medio y caja efectivos de un pedido: lo elegido, o el primero permitido y la última caja usada si corresponde. */
+  const cobroOf = (o: AdminOrder): { method: PaymentMethod; accountId: string } => {
+    const methods = methodsFor(o.delivery, o.hasProof);
+    const method = cobros[o.id]?.method && methods.includes(cobros[o.id]!.method!) ? cobros[o.id]!.method! : methods[0];
+    const options = accountsFor(accounts, method);
+    const chosen = cobros[o.id]?.accountId;
+    const accountId = options.find((a) => a.id === chosen)?.id ?? options.find((a) => a.id === lastAccountId)?.id ?? options[0]?.id ?? "";
+    return { method, accountId };
+  };
 
   const shown = filter === "todos" ? orders : orders.filter((o) => o.status !== "entregado" && o.status !== "rechazado");
 
-  const change = (id: string, to: OrderStatus) =>
+  const change = (o: AdminOrder, to: OrderStatus) =>
     start(async () => {
       setError(null);
-      const r = await cambiarEstado(id, to, to === "rechazado" ? reason : undefined);
+      const r = await cambiarEstado(o.id, to, to === "rechazado" ? reason : undefined, to === "pago_verificado" ? cobroOf(o) : undefined);
       if (r.ok) { setReason(""); router.refresh(); } else setError(ERRORS[r.error ?? "error"]);
     });
 
@@ -117,10 +133,27 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
                     {o.rejectReason && <p className="text-sm text-red-700">Motivo del rechazo: {o.rejectReason}</p>}
                     {nextStatuses(o.status).length > 0 && (
                       <div className="space-y-2">
+                        {nextStatuses(o.status).includes("pago_verificado") && (
+                          <div className="grid gap-2 rounded-md border border-neutral-200 bg-white p-3 sm:grid-cols-2">
+                            <label className="text-xs font-medium text-neutral-600">
+                              Cómo se cobró
+                              <select value={cobroOf(o).method} onChange={(e) => setCobros((c) => ({ ...c, [o.id]: { method: e.target.value as PaymentMethod } }))} className="mt-1 h-10 w-full rounded-md border border-neutral-300 px-2 text-sm font-normal">
+                                {methodsFor(o.delivery, o.hasProof).map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
+                              </select>
+                            </label>
+                            <label className="text-xs font-medium text-neutral-600">
+                              Caja donde entró
+                              <select value={cobroOf(o).accountId} onChange={(e) => setCobros((c) => ({ ...c, [o.id]: { ...c[o.id], accountId: e.target.value } }))} className="mt-1 h-10 w-full rounded-md border border-neutral-300 px-2 text-sm font-normal">
+                                {accountsFor(accounts, cobroOf(o).method).length === 0 && <option value="">No hay cajas para este medio (creá una en Contable → Cuentas)</option>}
+                                {accountsFor(accounts, cobroOf(o).method).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                              </select>
+                            </label>
+                          </div>
+                        )}
                         {nextStatuses(o.status).includes("rechazado") && <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motivo (solo si lo rechazás)" className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />}
                         <div className="flex flex-wrap gap-2">
                           {nextStatuses(o.status).map((to) => (
-                            <button key={to} type="button" disabled={pending} onClick={() => change(o.id, to)} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium ${to === "rechazado" ? "border border-red-300 text-red-700 hover:bg-red-50" : "bg-neutral-900 text-white hover:bg-neutral-800"} disabled:opacity-50`}>
+                            <button key={to} type="button" disabled={pending} onClick={() => change(o, to)} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium ${to === "rechazado" ? "border border-red-300 text-red-700 hover:bg-red-50" : "bg-neutral-900 text-white hover:bg-neutral-800"} disabled:opacity-50`}>
                               {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}{ACTION[to]}
                             </button>
                           ))}

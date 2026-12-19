@@ -36,6 +36,9 @@ export type MovementRow = {
   accounting_account_id: string | null;
 };
 
+/** Fecha de hoy (yyyy-mm-dd) en Argentina: el día contable no depende de la hora del servidor. */
+export const todayAR = (now: Date = new Date()): string => now.toLocaleDateString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" });
+
 /** Lo que entra por transferencia anticipada es «digital»; lo cobrado presencialmente es «sede». */
 export const channelFor = (method: PaymentMethod): Channel => (method === "transferencia" ? "digital" : "sede");
 

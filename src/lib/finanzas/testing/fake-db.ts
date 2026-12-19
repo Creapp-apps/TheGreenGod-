@@ -46,20 +46,21 @@ export function makeFakeDb(seed: Record<string, Row[]> = {}, uniques: Record<str
           done.push(row);
         }
         writes.push({ op, table, rows: done.map((r) => ({ ...r })) });
-        return { data: returning ? done : null, error: null };
+        return { data: returning ? done.map((r) => ({ ...r })) : null, error: null };
       }
       const hit = rowsOf(table).filter((r) => filters.every((f) => f(r)));
       if (op === "update") {
         for (const r of hit) Object.assign(r, patch);
         writes.push({ op, table, rows: hit.map((r) => ({ ...r })) });
-        return { data: returning ? hit : null, error: null };
+        return { data: returning ? hit.map((r) => ({ ...r })) : null, error: null };
       }
       if (op === "delete") {
         tables[table] = rowsOf(table).filter((r) => !hit.includes(r));
         writes.push({ op, table, rows: hit });
         return { data: returning ? hit : null, error: null };
       }
-      let out = [...hit];
+      // Copias, como una base real: leer una fila no la deja atada a lo que se escriba después.
+      let out = hit.map((r) => ({ ...r }));
       if (orderBy) {
         const { col, asc } = orderBy;
         out.sort((a, b) => (a[col]! < b[col]! ? -1 : a[col]! > b[col]! ? 1 : 0) * (asc ? 1 : -1));
