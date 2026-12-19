@@ -48,7 +48,10 @@ const SECTIONS: Section[] = [
   },
   {
     label: "Contable",
-    entries: [{ rule: "contabilidad", item: { href: "/admin/contable/cuentas", label: "Cuentas", icon: "caja" } }],
+    entries: [
+      { rule: "contabilidad", item: { href: "/admin/contable/donaciones", label: "Donaciones", icon: "pedidos" } },
+      { rule: "contabilidad", item: { href: "/admin/contable/cuentas", label: "Cuentas", icon: "caja" } },
+    ],
   },
   {
     label: "Contable",
