@@ -32,7 +32,7 @@ function seed(order: Record<string, unknown> = {}) {
         { id: ACC_CASH, name: "Efectivo", kind: "efectivo", channel: "sede", active: true },
       ],
       finance_categories: [
-        { id: "cat-ped", kind: "ingreso", name: "Pedidos (dispensa)", accounting_account_id: null },
+        { id: "cat-ped", kind: "ingreso", name: "Pedidos (dispensa)", accounting_account_id: "imp-ped" },
         { id: "cat-dev", kind: "egreso", name: "Devoluciones", accounting_account_id: null },
       ],
     },
@@ -111,7 +111,7 @@ describe("cambiarEstado → rechazado", () => {
     const r = await cambiarEstado(ORDER, "rechazado", "Comprobante falso");
     expect(r.ok).toBe(true);
     expect(movements()).toHaveLength(2);
-    expect(movements()[1]).toMatchObject({ kind: "egreso", amount: 220000, source_type: "reversa", source_id: movements()[0].id, account_id: ACC_BBVA, category_id: "cat-dev" });
+    expect(movements()[1]).toMatchObject({ kind: "egreso", amount: 220000, source_type: "reversa", source_id: movements()[0].id, account_id: ACC_BBVA, category_id: "cat-dev", accounting_account_id: "imp-ped" });
   });
 
   test("rechazar un pedido que nunca se cobró no crea movimientos", async () => {

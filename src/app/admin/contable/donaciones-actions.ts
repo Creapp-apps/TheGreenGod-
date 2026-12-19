@@ -111,7 +111,7 @@ export async function createDonation(input: DonationInput): Promise<DonationResu
   // La ficha no se pudo crear: el ingreso ya está en caja y no se borra, se devuelve con una reversa.
   console.error("[donaciones] no se pudo guardar la ficha; se revierte el ingreso");
   const rev = await ensureCategory(db, "egreso", "Devoluciones");
-  await db.from("finance_movements").insert({ ...row, kind: "egreso", category_id: rev?.id ?? null, source_type: "reversa", source_id: movementId, description: `Devolución — ${row.description}`, accounting_account_id: rev?.accountingAccountId ?? null } as never);
+  await db.from("finance_movements").insert({ ...row, kind: "egreso", category_id: rev?.id ?? null, source_type: "reversa", source_id: movementId, description: `Devolución — ${row.description}` } as never);
   return { ok: false, error: "No se pudo registrar la donación." };
 }
 

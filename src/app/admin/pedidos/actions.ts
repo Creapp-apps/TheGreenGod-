@@ -163,12 +163,13 @@ async function registrarCobro(db: LedgerDb, o: CobroOrder, userId: string, cobro
 
 /** Devuelve el cobro de un pedido con un egreso que apunta al ingreso original (los movimientos no se borran). */
 async function reversarCobro(db: LedgerDb, orderId: string, userId: string): Promise<boolean> {
-  const { data } = await db.from("finance_movements").select("id,account_id,amount,member_id,description,source_id").eq("source_type", "pedido").eq("source_id", orderId).maybeSingle();
-  const orig = data as { id: string; account_id: string; amount: number | string; member_id: string | null; description: string | null; source_id: string | null } | null;
+  const { data } = await db.from("finance_movements").select("id,account_id,amount,member_id,description,source_id,accounting_account_id").eq("source_type", "pedido").eq("source_id", orderId).maybeSingle();
+  const orig = data as { id: string; account_id: string; amount: number | string; member_id: string | null; description: string | null; source_id: string | null; accounting_account_id: string | null } | null;
   if (!orig) return true;
   const cat = await ensureCategory(db, "egreso", "Devoluciones");
   if (!cat) return false;
-  const row = { ...buildReversal({ ...orig, amount: Number(orig.amount) }, todayAR(), cat.id, userId), accounting_account_id: cat.accountingAccountId };
+  // La devolución se imputa donde se imputó el cobro (así el subdiario la resta del mismo rubro).
+  const row = { ...buildReversal({ ...orig, amount: Number(orig.amount) }, todayAR(), cat.id, userId), accounting_account_id: orig.accounting_account_id ?? cat.accountingAccountId };
   const { error } = await db.from("finance_movements").insert(row as never);
   if (error && error.code !== "23505") {
     console.error("[pedidos] no se pudo registrar la devolución en caja", error.code);
