@@ -20,6 +20,7 @@ export type Permission =
   | "pedidos"
   | "catalogo"
   | "finanzas"
+  | "contabilidad"
   | "eliminar"
   | "medicos.ver"
   | "medicos.gestionar"
@@ -53,6 +54,7 @@ export const PERMISSIONS: Record<Permission, readonly Role[]> = {
   pedidos: [P, A], // pedidos de dispensa que hacen los pacientes desde su portal
   catalogo: [P, A],
   finanzas: [P, T],
+  contabilidad: [P, A, T], // módulo contable: libro, conciliación, donaciones, métricas (Administración lo usa para cobrar en sede)
   eliminar: [P],
   "medicos.ver": [P, A],
   "medicos.gestionar": [P],

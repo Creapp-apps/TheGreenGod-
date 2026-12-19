@@ -50,6 +50,7 @@ export type TenantTable = Exclude<WithTenantId, NotTenantDb>;
 // Record: TypeScript exige que estén TODAS las de TenantTable y ninguna más. Si se agrega una tabla con
 // tenant_id y no se suma acá (o a NotTenantDb), `tsc` falla.
 const TENANT_TABLE_RECORD: Record<TenantTable, true> = {
+  accounting_accounts: true,
   appointments: true,
   asociacion_borradores: true,
   business_settings: true,
@@ -65,6 +66,7 @@ const TENANT_TABLE_RECORD: Record<TenantTable, true> = {
   doctor_availability: true,
   doctor_time_off: true,
   doctors: true,
+  donations: true,
   finance_accounts: true,
   finance_categories: true,
   finance_movements: true,
@@ -88,7 +90,10 @@ const TENANT_TABLE_RECORD: Record<TenantTable, true> = {
   public_submissions: true,
   purchase_items: true,
   purchases: true,
+  reconciliations: true,
   reprocann_cases: true,
+  statement_imports: true,
+  statement_lines: true,
   stock_movements: true,
   strains: true,
   suppliers: true,

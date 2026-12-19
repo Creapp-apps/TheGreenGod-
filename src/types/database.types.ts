@@ -495,16 +495,81 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"finance_accounts": {
+                },"accounting_accounts": {
                   Row: {
-                    "created_at": string,"id": string,"kind": string,"name": string,"opening_balance": number,"tenant_id": string
+                    "active": boolean,"code": string,"created_at": string,"id": string,"kind": string,"name": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"kind": string,"name": string,"opening_balance"?: number,"tenant_id"?: string
+                    "active"?: boolean,"code": string,"created_at"?: string,"id"?: string,"kind": string,"name": string,"tenant_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"opening_balance"?: number,"tenant_id"?: string
+                    "active"?: boolean,"code"?: string,"created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"tenant_id"?: string
+                  }
+                  Relationships: []
+                },
+                "donations": {
+                  Row: {
+                    "amount": number,"campaign": string | null,"created_at": string,"created_by": string | null,"donor_dni_cuit": string | null,"donor_member_id": string | null,"donor_name": string,"id": string,"movement_id": string,"receipt_number": number,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"campaign"?: string | null,"created_at"?: string,"created_by"?: string | null,"donor_dni_cuit"?: string | null,"donor_member_id"?: string | null,"donor_name": string,"id"?: string,"movement_id": string,"receipt_number": number,"tenant_id"?: string
+                  }
+                  Update: {
+                    "amount"?: number,"campaign"?: string | null,"created_at"?: string,"created_by"?: string | null,"donor_dni_cuit"?: string | null,"donor_member_id"?: string | null,"donor_name"?: string,"id"?: string,"movement_id"?: string,"receipt_number"?: number,"tenant_id"?: string
+                  }
+                  Relationships: []
+                },
+                "reconciliations": {
+                  Row: {
+                    "id": string,"line_id": string,"movement_id": string,"reconciled_at": string,"reconciled_by": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"line_id": string,"movement_id": string,"reconciled_at"?: string,"reconciled_by"?: string | null,"tenant_id"?: string
+                  }
+                  Update: {
+                    "id"?: string,"line_id"?: string,"movement_id"?: string,"reconciled_at"?: string,"reconciled_by"?: string | null,"tenant_id"?: string
+                  }
+                  Relationships: []
+                },
+                "statement_imports": {
+                  Row: {
+                    "account_id": string,"created_at": string,"filename": string,"id": string,"imported_by": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"created_at"?: string,"filename": string,"id"?: string,"imported_by"?: string | null,"tenant_id"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"created_at"?: string,"filename"?: string,"id"?: string,"imported_by"?: string | null,"tenant_id"?: string
+                  }
+                  Relationships: []
+                },
+                "statement_lines": {
+                  Row: {
+                    "account_id": string,"amount": number,"description": string,"id": string,"import_id": string,"line_hash": string,"occurred_on": string,"reference": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"amount": number,"description"?: string,"id"?: string,"import_id": string,"line_hash": string,"occurred_on": string,"reference"?: string | null,"tenant_id"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"amount"?: number,"description"?: string,"id"?: string,"import_id"?: string,"line_hash"?: string,"occurred_on"?: string,"reference"?: string | null,"tenant_id"?: string
+                  }
+                  Relationships: []
+                },
+                "finance_accounts": {
+                  Row: {
+                    "created_at": string,"id": string,"kind": string,"name": string,"opening_balance": number,"tenant_id": string,"active": boolean,"channel": string | null,"institution": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"kind": string,"name": string,"opening_balance"?: number,"tenant_id"?: string,"active"?: boolean,"channel"?: string | null,"institution"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"opening_balance"?: number,"tenant_id"?: string,"active"?: boolean,"channel"?: string | null,"institution"?: string | null
                   }
                   Relationships: [
                     {
@@ -517,14 +582,14 @@ isOneToOne: false
                   ]
                 },"finance_categories": {
                   Row: {
-                    "active": boolean,"created_at": string,"id": string,"kind": string,"name": string,"system": boolean,"tenant_id": string
+                    "active": boolean,"created_at": string,"id": string,"kind": string,"name": string,"system": boolean,"tenant_id": string,"accounting_account_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind": string,"name": string,"system"?: boolean,"tenant_id"?: string
+                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind": string,"name": string,"system"?: boolean,"tenant_id"?: string,"accounting_account_id"?: string | null
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"system"?: boolean,"tenant_id"?: string
+                    "active"?: boolean,"created_at"?: string,"id"?: string,"kind"?: string,"name"?: string,"system"?: boolean,"tenant_id"?: string,"accounting_account_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -537,14 +602,14 @@ isOneToOne: false
                   ]
                 },"finance_movements": {
                   Row: {
-                    "account_id": string,"amount": number,"category_id": string | null,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"kind": string,"member_id": string | null,"occurred_on": string,"tenant_id": string,"transfer_group_id": string | null
+                    "account_id": string,"amount": number,"category_id": string | null,"created_at": string,"created_by": string | null,"description": string | null,"id": string,"kind": string,"member_id": string | null,"occurred_on": string,"tenant_id": string,"transfer_group_id": string | null,"accounting_account_id": string | null,"channel": string | null,"delivery_mode": string | null,"locality": string | null,"payment_method": string | null,"province": string | null,"received_by": string | null,"source_id": string | null,"source_type": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"amount": number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind": string,"member_id"?: string | null,"occurred_on"?: string,"tenant_id"?: string,"transfer_group_id"?: string | null
+                    "account_id": string,"amount": number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind": string,"member_id"?: string | null,"occurred_on"?: string,"tenant_id"?: string,"transfer_group_id"?: string | null,"accounting_account_id"?: string | null,"channel"?: string | null,"delivery_mode"?: string | null,"locality"?: string | null,"payment_method"?: string | null,"province"?: string | null,"received_by"?: string | null,"source_id"?: string | null,"source_type"?: string | null
                   }
                   Update: {
-                    "account_id"?: string,"amount"?: number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind"?: string,"member_id"?: string | null,"occurred_on"?: string,"tenant_id"?: string,"transfer_group_id"?: string | null
+                    "account_id"?: string,"amount"?: number,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"id"?: string,"kind"?: string,"member_id"?: string | null,"occurred_on"?: string,"tenant_id"?: string,"transfer_group_id"?: string | null,"accounting_account_id"?: string | null,"channel"?: string | null,"delivery_mode"?: string | null,"locality"?: string | null,"payment_method"?: string | null,"province"?: string | null,"received_by"?: string | null,"source_id"?: string | null,"source_type"?: string | null
                   }
                   Relationships: [
                     {
