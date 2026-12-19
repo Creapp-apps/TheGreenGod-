@@ -7,6 +7,7 @@ import { getTenantStorage } from "@/lib/tenant/storage";
 import type { ProofFlag } from "@/lib/paciente/proof-flag";
 import { PROOF_BUCKET } from "@/lib/turnos/payment-proof";
 import { buildOrderIncome, buildReversal, methodsFor, todayAR, type PaymentMethod } from "@/lib/finanzas/ledger";
+import { normalizeProvince, parseAddressJurisdiction, provinceName } from "@/lib/finanzas/jurisdiction";
 import { ensureCategory, listActiveAccounts, type AccountOption, type LedgerDb } from "@/lib/finanzas/ledger-db";
 import { canTransition, formatOrderNumber, ORDER_STATUSES, type OrderStatus } from "@/lib/paciente/orders";
 
@@ -112,7 +113,7 @@ export async function comprobanteUrl(orderId: string): Promise<{ ok: true; url: 
 /** Cambia el estado respetando el orden permitido. Al entregar, registra la dispensa real de cada genética (con su comprobante). */
 export type CobroInput = { accountId: string; method: PaymentMethod };
 
-type CobroOrder = { id: string; status: OrderStatus; order_number: number; member_id: string; total: number | string; delivery?: string | null; proof_file?: string | null };
+type CobroOrder = { id: string; status: OrderStatus; order_number: number; member_id: string; total: number | string; delivery?: string | null; delivery_address?: string | null; proof_file?: string | null };
 
 /**
  * Registra el ingreso de caja del pedido (idempotente: un pedido = un movimiento). El envío se paga por transferencia adelantada;
@@ -130,6 +131,10 @@ async function registrarCobro(db: LedgerDb, o: CobroOrder, userId: string, cobro
   if (!acc || (acc as { active?: boolean }).active === false) return { ok: false, error: "cobro" };
   if (!cat) return { ok: false, error: "error" };
   const mem = m as { first_name: string; last_name: string; province: string | null } | null;
+  // Jurisdicción: la dirección de entrega si es envío; si no (o si no se entiende), la provincia del socio.
+  const jur = delivery === "envio" ? parseAddressJurisdiction(o.delivery_address) : { province: null, locality: null };
+  const memberCode = normalizeProvince(mem?.province);
+  const memberProvince = memberCode ? provinceName(memberCode) : (mem?.province ?? null);
   const row = buildOrderIncome({
     orderId: o.id,
     orderNumber: formatOrderNumber(o.order_number),
@@ -141,8 +146,8 @@ async function registrarCobro(db: LedgerDb, o: CobroOrder, userId: string, cobro
     delivery,
     occurredOn: todayAR(),
     receivedBy: userId,
-    province: mem?.province ?? null,
-    locality: null,
+    province: jur.province ? provinceName(jur.province) : (memberProvince ?? null),
+    locality: jur.locality,
     categoryId: cat.id,
     accountingAccountId: cat.accountingAccountId,
   });
@@ -178,7 +183,9 @@ export async function cambiarEstado(orderId: string, to: OrderStatus, reason?: s
   const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
   if (to === "rechazado" && !cleanReason) return { ok: false, error: "motivo" };
   const db = getTenantDb(tenantId);
-  const { data } = await db.from("patient_orders").select("id,status,order_number,member_id,total,delivery,proof_file").eq("id", orderId).maybeSingle();
+  let { data } = await db.from("patient_orders").select("id,status,order_number,member_id,total,delivery,delivery_address,proof_file").eq("id", orderId).maybeSingle();
+  // Sin las columnas de entrega (migración 0095 sin aplicar) se lee igual: todos figuran como retiro.
+  if (!data) ({ data } = await db.from("patient_orders").select("id,status,order_number,member_id,total,proof_file").eq("id", orderId).maybeSingle());
   const o = data as CobroOrder | null;
   if (!o || !canTransition(o.status, to)) return { ok: false, error: "no_permitido" };
 

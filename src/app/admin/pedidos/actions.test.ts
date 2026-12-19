@@ -72,6 +72,12 @@ describe("cambiarEstado → pago_verificado", () => {
     expect(movements()).toHaveLength(1);
   });
 
+  test("el envío toma la jurisdicción de la dirección de entrega, no la del socio", async () => {
+    seed({ delivery_address: "Thomás Quiroga · DNI 46982196 · 2804018898 · t@x.com · Belgrano 55, Cipolletti, Río Negro" });
+    await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_BBVA, method: "transferencia" });
+    expect(movements()[0]).toMatchObject({ province: "Río Negro", locality: "Cipolletti" });
+  });
+
   test("un envío no se puede cobrar en efectivo", async () => {
     const r = await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_CASH, method: "efectivo" });
     expect(r).toEqual({ ok: false, error: "cobro" });
