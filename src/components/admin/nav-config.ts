@@ -47,6 +47,14 @@ const SECTIONS: Section[] = [
     ],
   },
   {
+    label: "Contable",
+    entries: [{ rule: "contabilidad", item: { href: "/admin/contable/cuentas", label: "Cuentas", icon: "caja" } }],
+  },
+  {
+    label: "Contable",
+    entries: [{ rule: "contabilidad", item: { href: "/admin/contable/cuentas", label: "Cuentas", icon: "caja" } }],
+  },
+  {
     label: "Sistema",
     entries: [
       { rule: "ajustes", item: { href: "/admin/ajustes", label: "Ajustes", icon: "ajustes", badge: "ajustes" } },
