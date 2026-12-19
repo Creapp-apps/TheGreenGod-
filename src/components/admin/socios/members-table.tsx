@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { MemberRow } from "@/app/admin/socios/actions";
 import { cn } from "@/lib/utils";
+import { formatDispensa } from "@/lib/socios/last-order";
 import { NavVeil } from "@/components/admin/ui/nav-veil";
 import { Mail, Phone } from "lucide-react";
 import { WhatsappPlantillasButton } from "@/components/admin/whatsapp-plantillas";
@@ -101,6 +102,11 @@ export function MembersTable({
               <p className="text-sm text-neutral-500">
                 DNI {m.dni}
                 {transfer && <> · {transfer.doctors.find((d) => d.id === transfer.treating[m.id])?.full_name ?? "Sin médico"}</>}
+                {m.last_order_at && (
+                  <span className="ml-2 inline-flex items-center rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800">
+                    Última dispensa: {formatDispensa(m.last_order_at)}
+                  </span>
+                )}
               </p>
             </div>
             <div className="hidden min-w-0 items-center gap-4 text-sm text-neutral-600 md:flex">

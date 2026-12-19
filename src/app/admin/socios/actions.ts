@@ -8,6 +8,7 @@ import { requireAnyPermission, requirePermission } from "@/lib/auth/roles";
 import { scopeDoctorId } from "@/lib/auth/scope";
 import { patientContactIds } from "@/lib/auth/patients";
 import { normalizeDni } from "@/lib/socios/rules";
+import { lastOrderByMember } from "@/lib/socios/last-order";
 import {
   memberErrorCode,
   pickMemberInput,
@@ -55,6 +56,8 @@ export type MemberRow = {
   display_name: string | null;
   phone: string | null;
   email: string | null;
+  /** Fecha de su último pedido (la «última dispensa»); null si nunca pidió. */
+  last_order_at: string | null;
 };
 
 export type MemberDetail = {
@@ -208,7 +211,7 @@ export async function setMemberStatus(
   return null;
 }
 
-type RawRow = Omit<MemberRow, "display_name" | "phone" | "email"> & {
+type RawRow = Omit<MemberRow, "display_name" | "phone" | "email" | "last_order_at"> & {
   contact: { display_name: string | null; phone: string | null; email: string | null } | null;
 };
 
@@ -249,9 +252,16 @@ export async function listMembers(filter?: {
     data = (await build(false)).data;
   }
 
-  const rows = ((data ?? []) as unknown as RawRow[]).map(
+  const raw = (data ?? []) as unknown as RawRow[];
+  // Última dispensa: si esta lectura falla, la lista sale igual, solo sin la fecha.
+  const orders = raw.length
+    ? await Promise.resolve(supabase.from("patient_orders").select("member_id,submitted_at,status").in("member_id", raw.map((m) => m.id)).not("submitted_at", "is", null)).then((r) => r.data ?? []).catch(() => [])
+    : [];
+  const lastOrder = lastOrderByMember(orders as { member_id: string | null; submitted_at: string | null; status: string }[]);
+  const rows = raw.map(
     ({ contact, ...m }): MemberRow => ({
       ...m,
+      last_order_at: lastOrder.get(m.id) ?? null,
       display_name: contact?.display_name ?? null,
       phone: contact?.phone ?? null,
       email: contact?.email ?? null,
