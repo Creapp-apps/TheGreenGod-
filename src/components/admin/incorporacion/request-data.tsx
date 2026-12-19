@@ -6,9 +6,10 @@ import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { getCardRequestData, type CardRequestData } from "@/app/admin/incorporacion/actions";
 import { subirDocumentoSolicitud } from "@/app/admin/incorporacion/doc-actions";
+import { SolicitudDocRow } from "@/components/admin/incorporacion/solicitud-doc-row";
 import { DOC_SLOTS } from "@/lib/asociacion/documentos";
 import type { DocAnalisis } from "@/lib/incorporacion/doc-analysis";
-import type { RequestDoc } from "@/lib/incorporacion/request-data";
+import { SOLICITUD_KIND, type RequestDoc } from "@/lib/incorporacion/request-data";
 import { compressForUpload, UploadCompressError } from "@/lib/files/compress-upload";
 import { PROOF_ACCEPT, PROOF_MAX_BYTES, PROOF_PICK_MAX_BYTES } from "@/lib/turnos/payment-proof";
 import { matchesAccept } from "@/components/ui/file-upload-card";
@@ -48,7 +49,7 @@ function RequestSkeleton() {
  * El tablero ya los trae precargados (`initial`): se ven al instante. Sin `initial` se piden al servidor con esqueleto
  * animado y, si falla, con un botón para reintentar (antes quedaba en blanco sin avisar).
  */
-export function RequestData({ cardId, initial, part = "datos", onUploaded }: { cardId: string; initial?: CardRequestData | null; part?: "datos" | "docs"; onUploaded?: () => void }) {
+export function RequestData({ cardId, initial, part = "datos", onUploaded, phone = null }: { cardId: string; initial?: CardRequestData | null; part?: "datos" | "docs"; onUploaded?: () => void; phone?: string | null }) {
   const reduce = useReducedMotion();
   const preloaded = initial !== undefined;
   const [data, setData] = useState<CardRequestData | null>(initial ?? null);
@@ -92,7 +93,7 @@ export function RequestData({ cardId, initial, part = "datos", onUploaded }: { c
         </button>
       </section>
     );
-  if (part === "docs") return <DocsPanel cardId={cardId} data={data} preloaded={preloaded} onUploaded={onUploaded} />;
+  if (part === "docs") return <DocsPanel cardId={cardId} data={data} preloaded={preloaded} onUploaded={onUploaded} phone={phone} />;
   if (!data) return null;
 
   async function copy() {
@@ -162,7 +163,7 @@ const ESTADO_STYLE: Record<DocAnalisis["estado"], { box: string; Icon: typeof Ch
 type Local = { name: string; analisis: DocAnalisis; completados: string[] };
 
 /** Documentos de la persona: los que subió ella y, si nos los mandó por otro lado (WhatsApp), los subimos nosotros acá. */
-function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; data: CardRequestData | null; preloaded: boolean; onUploaded?: () => void }) {
+function DocsPanel({ cardId, data, preloaded, onUploaded, phone }: { cardId: string; data: CardRequestData | null; preloaded: boolean; onUploaded?: () => void; phone: string | null }) {
   const reduce = useReducedMotion();
   const docs: RequestDoc[] = data?.docs ?? DOC_SLOTS.map((s) => ({ kind: s.kind, label: s.label, ok: false }));
   const [local, setLocal] = useState<Record<string, Local>>({});
@@ -217,6 +218,7 @@ function DocsPanel({ cardId, data, preloaded, onUploaded }: { cardId: string; da
       <p className="text-xs text-neutral-500">Si la persona te los mandó por WhatsApp, arrastralos acá o tocá «Subir»: cuentan como completados y la IA los lee y completa los datos que falten.</p>
       <ul className="space-y-2">
         {docs.filter((d) => !(d.kind.endsWith("_dorso") && bothFor(d.kind))).map((d) => {
+          if (d.kind === SOLICITUD_KIND) return data ? <SolicitudDocRow key={d.kind} cardId={cardId} leadId={data.leadId} firmada={d.ok} phone={phone} onChanged={onUploaded} /> : null;
           const l = local[d.kind];
           const juntas = d.kind.endsWith("_frente") && bothFor(d.kind);
           const label = juntas ? d.label.replace("· frente", "· frente y dorso") : d.label;

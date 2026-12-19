@@ -43,3 +43,16 @@ describe("documentos subidos en el enlace de firma", () => {
     expect(buildRequestData("L1", base)!.docs.every((d) => !d.ok)).toBe(true);
   });
 });
+
+describe("solicitud de asociación a la ONG en la lista de documentos", () => {
+  test("sin dato de firma (tabla sin migrar) no figura", () => {
+    expect(buildRequestData("L1", lead)!.docs.some((d) => d.kind === "solicitud_alta")).toBe(false);
+  });
+  test("figura como último documento, pendiente o firmada, y cuenta en la lista", () => {
+    const pend = buildRequestData("L1", lead, { solicitudFirmada: false })!;
+    expect(pend.docs.at(-1)).toEqual({ kind: "solicitud_alta", label: "Solicitud de asociación a la ONG", ok: false });
+    expect(pend.solicitudFirmada).toBe(false);
+    const ok = buildRequestData("L1", lead, { solicitudFirmada: true })!;
+    expect(ok.docs.at(-1)).toMatchObject({ kind: "solicitud_alta", ok: true });
+  });
+});

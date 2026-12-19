@@ -77,6 +77,14 @@ type MoveResult = { ok: boolean; error?: string; needs?: "convertir" };
  * el tablero y «Datos de la solicitud» siguen andando, solo sin la lista de documentos.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/** Leads con la nota de solicitud firmada online (lead_firmas). null si no se pudo consultar (p. ej. migración 0099 sin aplicar). */
+async function solicitudesFirmadas(db: TenantDb, leadIds: string[]): Promise<Set<string> | null> {
+  if (!leadIds.length) return new Set();
+  const { data, error } = await db.from("lead_firmas").select("lead_id").eq("kind", "solicitud_alta").in("lead_id", leadIds);
+  if (error) return null;
+  return new Set(((data ?? []) as unknown as { lead_id: string }[]).map((r) => r.lead_id));
+}
+
 async function selectLeads(db: TenantDb, apply: (q: any) => PromiseLike<any>) {
   const r = await apply(db.from("leads").select(REQUEST_LEAD_COLUMNS));
   return r.error ? apply(db.from("leads").select(REQUEST_LEAD_COLUMNS_BASE)) : r;
@@ -132,9 +140,10 @@ export async function listBoard(): Promise<BoardCard[]> {
     ]);
     for (const c of (convs.data ?? []) as unknown as Conv[]) if (!convByLead.has(c.lead_id)) convByLead.set(c.lead_id, c);
     if (leads.error) console.error("[incorporacion] listBoard (solicitudes) falló", leads.error);
+    const firmadas = await solicitudesFirmadas(db, leadIds);
     for (const l of (leads.data ?? []) as unknown as (RequestLeadRow & { id: string })[]) {
       leadInfo.set(l.id, { dj: !!l.dj_firmada_at, djAt: l.dj_firmada_at, email: l.contacts?.email ?? null });
-      requestByLead.set(l.id, buildRequestData(l.id, l));
+      requestByLead.set(l.id, buildRequestData(l.id, l, firmadas ? { solicitudFirmada: firmadas.has(l.id) } : {}));
     }
     const convIds = [...convByLead.values()].map((c) => c.id);
     if (convIds.length) {
@@ -480,7 +489,8 @@ export async function getCardRequestData(cardId: string): Promise<CardRequestDat
   const leadId = (card as { lead_id: string } | null)?.lead_id;
   if (!leadId) return null;
   const { data } = await selectLeads(db, (q) => q.eq("id", leadId).maybeSingle());
-  return data ? buildRequestData(leadId, data as unknown as RequestLeadRow) : null;
+  const firmadas = await solicitudesFirmadas(db, [leadId]);
+  return data ? buildRequestData(leadId, data as unknown as RequestLeadRow, firmadas ? { solicitudFirmada: firmadas.has(leadId) } : {}) : null;
 }
 
 export type CardTwin = { djFirmadaAt: string | null } | null;

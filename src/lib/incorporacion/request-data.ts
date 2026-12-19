@@ -2,10 +2,12 @@
 import type { DocAnalisis } from "@/lib/incorporacion/doc-analysis";
 import { DOC_SLOTS, leadDocEntries } from "@/lib/asociacion/documentos";
 
+/** `kind` del documento «Solicitud de asociación a la ONG» en la lista de documentos (no se sube: se firma online). */
+export const SOLICITUD_KIND = "solicitud_alta";
 export type RequestRow = { label: string; value: string | null };
 /** Documento que la persona subió (o falta) en el enlace de firma: consentimiento, DNI y credencial. */
 export type RequestDoc = { kind: string; label: string; ok: boolean; /** Lectura con IA del documento (si lo subió el equipo). */ analisis?: DocAnalisis };
-export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string; docs: RequestDoc[] };
+export type CardRequestData = { leadId: string; rows: RequestRow[]; hasConsent: boolean; djFirmada: boolean; texto: string; docs: RequestDoc[]; /** La nota de solicitud de asociación se firmó online (lead_firmas). Ausente si no se pudo consultar. */ solicitudFirmada?: boolean };
 
 /** Columnas de `leads` (más el contacto) que arman la ficha de la solicitud. */
 export const REQUEST_LEAD_COLUMNS_BASE =
@@ -39,7 +41,7 @@ function consentCheckText(doc: unknown): string | null {
 }
 
 /** Null si la solicitud no trae datos (más allá del nombre) ni consentimiento. */
-export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequestData | null {
+export function buildRequestData(leadId: string, l: RequestLeadRow, opts: { solicitudFirmada?: boolean } = {}): CardRequestData | null {
   const hasConsent = Boolean(l.consentimiento_doc);
   const subidos = new Set(leadDocEntries(l).map((d) => d.kind));
   const analisis = (l.documentos && typeof l.documentos === "object" ? (l.documentos as { analisis?: Record<string, unknown> }).analisis : null) ?? {};
@@ -48,6 +50,8 @@ export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequest
     const valid = subidos.has(s.kind) && a && typeof a.estado === "string" && ["ok", "aviso", "no_corresponde", "sin_revisar"].includes(a.estado) && Array.isArray(a.mensajes);
     return { kind: s.kind, label: s.label, ok: subidos.has(s.kind), ...(valid ? { analisis: { estado: a!.estado!, mensajes: a!.mensajes!.filter((m): m is string => typeof m === "string").slice(0, 4), at: String(a!.at ?? ""), ...(a!.ambasCaras === true ? { ambasCaras: true } : {}) } } : {}) };
   });
+  // La solicitud de asociación es un documento obligatorio más del legajo, pero se firma online (no se sube un archivo).
+  if (opts.solicitudFirmada !== undefined) docs.push({ kind: SOLICITUD_KIND, label: "Solicitud de asociación a la ONG", ok: opts.solicitudFirmada });
   const nac = l.fecha_nacimiento;
   const nacFmt = nac && /^\d{4}-\d{2}-\d{2}$/.test(nac) ? nac.split("-").reverse().join("/") : null;
   const rows: RequestRow[] = [
@@ -67,5 +71,5 @@ export function buildRequestData(leadId: string, l: RequestLeadRow): CardRequest
     { label: "Consentimiento vs. formulario", value: consentCheckText(l.consentimiento_doc) },
   ];
   if (!rows.slice(1).some((r) => r.value) && !hasConsent && !subidos.size) return null;
-  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n"), docs };
+  return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n"), docs, ...(opts.solicitudFirmada !== undefined ? { solicitudFirmada: opts.solicitudFirmada } : {}) };
 }

@@ -199,7 +199,8 @@ export function DetailDrawer({
   const faltan = card.faltan;
   const docs = card.request?.docs ?? null;
   const docsOk = docs ? docs.filter((d) => d.ok).length : 0;
-  const missingDocs = docs ? docs.filter((d) => !d.ok).map((d) => d.label) : [];
+  // La solicitud de asociación no se pide como archivo: se firma online (botón «Generarla online» en Documentos).
+  const missingDocs = docs ? docs.filter((d) => !d.ok && d.kind !== "solicitud_alta").map((d) => d.label) : [];
   const docsMsg = mensajePedirDocumentos(firstName, missingDocs);
   const confirmed = card.legajo?.confirmedAt ?? null;
   const sent = card.legajo?.sentAt ?? null;
@@ -445,7 +446,7 @@ export function DetailDrawer({
                 </>
               )}
 
-              {tab === "docs" && <RequestData key={card.id} cardId={card.id} initial={card.request} part="docs" onUploaded={onChanged} />}
+              {tab === "docs" && <RequestData key={card.id} cardId={card.id} initial={card.request} part="docs" onUploaded={onChanged} phone={card.phone} />}
 
               {tab === "notas" && (
                 <>

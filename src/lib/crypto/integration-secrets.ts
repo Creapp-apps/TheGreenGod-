@@ -10,7 +10,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 export type IntegrationProvider = "meta" | "mercadopago" | "whatsapp" | "instagram";
 /** Además de los proveedores, el cifrado se usa para guardar el enlace de firma de la declaración jurada. */
-export type SecretScope = IntegrationProvider | "dj_link";
+export type SecretScope = IntegrationProvider | "dj_link" | "solicitud_link";
 export type SecretPayload = Record<string, string>;
 
 const IV_LEN = 12;
