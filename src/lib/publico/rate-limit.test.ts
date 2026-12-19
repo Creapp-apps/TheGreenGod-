@@ -108,9 +108,17 @@ describe("rateLimitWait: cuánto hay que esperar", () => {
   });
 
   test("la espera máxima de cualquier acción pública es de minutos, no de horas", () => {
-    for (const cfg of Object.values(RATE) as { ip?: { windowMs: number }; identity?: { windowMs: number } }[]) {
+    // Única excepción: el tope diario de códigos por WhatsApp (cuesta plata), que es de un día a propósito.
+    for (const [kind, cfg] of Object.entries(RATE) as [string, { ip?: { windowMs: number }; identity?: { windowMs: number } }][]) {
+      if (kind === "paciente_codigo_dia") continue;
       for (const w of [cfg.ip, cfg.identity]) if (w) expect(w.windowMs).toBeLessThanOrEqual(10 * 60_000);
     }
+  });
+
+  test("tope diario de códigos: el 6.º pedido del mismo DNI se frena con espera de horas", async () => {
+    resetReqCtx(tenantDb(TENANT_A) as never, TENANT_A);
+    for (let i = 0; i < RATE.paciente_codigo_dia.identity.limit; i++) expect(await rateLimitWait("paciente_codigo_dia", `ip${i}`, "dni")).toBe(0);
+    expect(await rateLimitWait("paciente_codigo_dia", "ipX", "dni")).toBeGreaterThan(3600);
   });
 
   test("otra IP no se ve afectada", async () => {

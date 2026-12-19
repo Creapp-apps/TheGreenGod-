@@ -6,6 +6,7 @@ export type RateWindow = { limit: number; windowMs: number };
 export type RateConfig = { ip?: RateWindow; identity?: RateWindow };
 
 const MIN = 60 * 1000;
+const DAY = 24 * 60 * MIN;
 /**
  * Topes por tipo de acción. Criterio: ventanas CORTAS (la espera nunca pasa de unos minutos) y topes holgados para una persona real,
  * porque muchas personas comparten IP (redes móviles, familia, oficina). La protección fuerte contra abuso está en otras capas
@@ -32,6 +33,8 @@ export const RATE = {
   asociacion_firma: { ip: { limit: 60, windowMs: 10 * MIN } },
   /** Portal del paciente: pedir código (por DNI) e ingresar. */
   paciente_codigo: { ip: { limit: 10, windowMs: 10 * MIN }, identity: { limit: 3, windowMs: 10 * MIN } },
+  /** Tope diario: cada código sale por WhatsApp (Meta cobra por mensaje). Cuenta pedidos por DNI y por IP, exista o no el socio. */
+  paciente_codigo_dia: { ip: { limit: 30, windowMs: DAY }, identity: { limit: 5, windowMs: DAY } },
   paciente_ingreso: { ip: { limit: 20, windowMs: 10 * MIN } },
 } satisfies Record<string, RateConfig>;
 export type RateKind = keyof typeof RATE;

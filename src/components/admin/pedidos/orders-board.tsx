@@ -22,6 +22,8 @@ const ERRORS: Record<string, string> = { no_permitido: "Ese cambio ya no se pued
 
 const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso)) : "—");
 
+const whenDay = (iso: string) => new Intl.DateTimeFormat("es-AR", { dateStyle: "short" }).format(new Date(iso));
+
 export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(orders.find((o) => o.status === "pago_por_verificar")?.id ?? null);
@@ -71,7 +73,7 @@ export function OrdersBoard({ orders }: { orders: AdminOrder[] }) {
               <li key={o.id}>
                 <button type="button" onClick={() => setOpen(isOpen ? null : o.id)} aria-expanded={isOpen} className="flex w-full flex-wrap items-center gap-3 p-4 text-left">
                   <span className="font-mono text-sm text-neutral-500">{o.number}</span>
-                  <span className="min-w-0 flex-1 font-medium">{o.patient}<span className="ml-2 text-sm font-normal text-neutral-500">DNI {o.dni}</span></span>
+                  <span className="min-w-0 flex-1 font-medium">{o.patient}<span className="ml-2 text-sm font-normal text-neutral-500">DNI {o.dni}</span><span className="mt-0.5 block text-xs font-normal text-neutral-500">Último pago: {o.lastPaidAt ? whenDay(o.lastPaidAt) : "primer pedido"}</span></span>
                   <span className="font-semibold">{formatMoney(o.total)}</span>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${TONE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
                   <span className="text-sm text-neutral-500">{when(o.submittedAt)}</span>

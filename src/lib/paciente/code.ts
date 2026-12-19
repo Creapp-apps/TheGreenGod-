@@ -6,6 +6,9 @@ export const CODE_MAX_ATTEMPTS = 5;
 /** Un nuevo código por paciente como mucho cada tanto: corta el spam de mensajes a un teléfono. */
 export const CODE_RESEND_MS = 5 * 60 * 1000;
 
+/** Tope de códigos que salen por día en toda la ONG (cada uno es un mensaje pago de WhatsApp): frena el spam contra muchos DNI. */
+export const CODE_DAILY_CAP_TENANT = 150;
+
 export const normalizeDni = (raw: string): string => String(raw ?? "").replace(/\D/g, "");
 export const isValidDni = (dni: string): boolean => /^\d{7,8}$/.test(dni);
 export const normalizeCode = (raw: string): string => String(raw ?? "").replace(/\D/g, "");

@@ -6,7 +6,7 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { tenantHeaderSecret } from "@/lib/tenant/signed-header";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimitWait } from "@/lib/publico/rate-limit";
-import { CODE_RESEND_MS, CODE_TTL_MS, checkCode, generateCode, hashCode, isValidCode, isValidDni, normalizeCode, normalizeDni } from "@/lib/paciente/code";
+import { CODE_DAILY_CAP_TENANT, CODE_RESEND_MS, CODE_TTL_MS, checkCode, generateCode, hashCode, isValidCode, isValidDni, normalizeCode, normalizeDni } from "@/lib/paciente/code";
 import { codeChannels, deliverPatientCode, type CodeChannel } from "@/lib/paciente/deliver";
 import { endPatientSession, startPatientSession } from "@/lib/paciente/session";
 
@@ -24,7 +24,15 @@ export async function solicitarCodigo(rawDni: string): Promise<CodeRequestResult
     const tenant = await getOngTenant();
     const codeWait = await rateLimitWait("paciente_codigo", await clientIpHash(), dniKey(tenant.id, dni));
     if (codeWait > 0) return { ok: false, error: "limite", retryAfter: codeWait };
+    const dayWait = await rateLimitWait("paciente_codigo_dia", await clientIpHash(), dniKey(tenant.id, dni));
+    if (dayWait > 0) return { ok: false, error: "limite", retryAfter: dayWait };
     const db = getTenantDb(tenant.id);
+    // Tope global de la ONG, antes de mirar si el DNI existe: así la respuesta no revela quién es socio.
+    const { count: sentToday } = await db.from("patient_login_codes").select("id", { count: "exact", head: true }).gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+    if ((sentToday ?? 0) >= CODE_DAILY_CAP_TENANT) {
+      console.error("[paciente] tope diario de códigos de la ONG alcanzado");
+      return { ok: false, error: "limite", retryAfter: 60 * 60 };
+    }
     const { data } = await db.from("members").select("id,status,contact:contacts(phone,email)").eq("dni", dni).eq("status", "activo").maybeSingle();
     const m = data as unknown as { id: string; contact: { phone: string | null; email: string | null } | null } | null;
     // Si no es socio activo, se responde igual que si el código hubiera salido.

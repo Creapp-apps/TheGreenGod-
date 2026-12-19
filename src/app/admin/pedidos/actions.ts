@@ -26,6 +26,8 @@ export type AdminOrder = {
   /** «envio» = a domicilio (pago por adelantado); «retiro» = lo busca en la sede. */
   delivery: "retiro" | "envio";
   deliveryAddress: string | null;
+  /** Fecha del último pedido con pago verificado que hizo este socio ANTES de este (null si es el primero). */
+  lastPaidAt: string | null;
   /** Plan contratado (null en pedidos libres anteriores a los planes). */
   plan: { nombre: string; gramos: number } | null;
   items: { name: string; quantity: number; unitPrice: number }[];
@@ -36,20 +38,33 @@ export async function listPedidos(): Promise<AdminOrder[]> {
   const { tenantId } = await requirePermission("pedidos");
   const db = getTenantDb(tenantId);
   const query = (cols: string) => db.from("patient_orders").select(cols).neq("status", "borrador").order("submitted_at", { ascending: false }).limit(200);
-  const base = "id,order_number,status,total,proof_file,proof_name,proof_check,submitted_at,reject_reason,member:members(first_name,last_name,dni)";
+  const base = "id,member_id,order_number,status,total,proof_file,proof_name,proof_check,submitted_at,reject_reason,member:members(first_name,last_name,dni)";
   // Sin las columnas de entrega (migración 0095 sin aplicar) se lee igual: todos figuran como retiro.
   let { data } = await query(`${base},delivery,delivery_address,plan_name,plan_gramos`);
   if (!data) ({ data } = await query(`${base},delivery,delivery_address`));
   if (!data) ({ data } = await query(base));
-  const orders = (data ?? []) as unknown as { id: string; order_number: number; status: string; total: number; proof_file: string | null; proof_name: string | null; proof_check: ProofFlag | null; submitted_at: string | null; reject_reason: string | null; delivery?: string; delivery_address?: string | null; plan_name?: string | null; plan_gramos?: number | null; member: { first_name: string; last_name: string; dni: string } | null }[];
+  const orders = (data ?? []) as unknown as { id: string; member_id: string | null; order_number: number; status: string; total: number; proof_file: string | null; proof_name: string | null; proof_check: ProofFlag | null; submitted_at: string | null; reject_reason: string | null; delivery?: string; delivery_address?: string | null; plan_name?: string | null; plan_gramos?: number | null; member: { first_name: string; last_name: string; dni: string } | null }[];
   if (orders.length === 0) return [];
   const { data: items } = await db.from("patient_order_items").select("order_id,strain_name,unit_price,quantity").in("order_id", orders.map((o) => o.id));
   const by = new Map<string, AdminOrder["items"]>();
   for (const i of (items ?? []) as { order_id: string; strain_name: string; unit_price: number; quantity: number }[]) {
     by.set(i.order_id, [...(by.get(i.order_id) ?? []), { name: i.strain_name, quantity: Number(i.quantity), unitPrice: Number(i.unit_price) }]);
   }
+  // Último pago de cada socio: se cruza por member_id con sus otros pedidos ya pagados (verificados en adelante).
+  const memberIds = [...new Set(orders.map((o) => o.member_id).filter((x): x is string => !!x))];
+  const paid = new Map<string, { id: string; at: string }[]>();
+  if (memberIds.length) {
+    const { data: rows } = await db.from("patient_orders").select("id,member_id,submitted_at").in("member_id", memberIds).in("status", ["pago_verificado", "preparado", "en_camino", "entregado"]).not("submitted_at", "is", null);
+    for (const r of (rows ?? []) as { id: string; member_id: string; submitted_at: string }[]) paid.set(r.member_id, [...(paid.get(r.member_id) ?? []), { id: r.id, at: r.submitted_at }]);
+  }
+  const lastPaidBefore = (o: { id: string; member_id: string | null; submitted_at: string | null }): string | null => {
+    if (!o.member_id || !o.submitted_at) return null;
+    const prev = (paid.get(o.member_id) ?? []).filter((p) => p.id !== o.id && p.at < o.submitted_at!).map((p) => p.at).sort();
+    return prev.length ? prev[prev.length - 1] : null;
+  };
   return orders.map((o) => ({
     id: o.id,
+    lastPaidAt: lastPaidBefore(o),
     number: formatOrderNumber(o.order_number),
     status: (ORDER_STATUSES as readonly string[]).includes(o.status) ? (o.status as OrderStatus) : "pago_por_verificar",
     total: Number(o.total),
