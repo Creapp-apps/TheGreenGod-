@@ -56,6 +56,10 @@ describe("importStatement", () => {
     expect(r).toMatchObject({ ok: true, nuevas: 0, repetidas: 2 });
     expect(fake.tables.statement_lines).toHaveLength(2);
   });
+  test("una caja de efectivo no recibe extractos", async () => {
+    expect((await importStatement(OTHER, "bbva", "x.csv", CSV)).ok).toBe(false);
+    expect(fake.tables.statement_lines ?? []).toHaveLength(0);
+  });
   test("caja inexistente o archivo sin columnas reconocibles → error", async () => {
     expect((await importStatement("33333333-3333-4333-8333-333333333333", "bbva", "x.csv", CSV)).ok).toBe(false);
     expect((await importStatement(ACC, "bbva", "x.csv", "a;b\n1;2\n")).ok).toBe(false);

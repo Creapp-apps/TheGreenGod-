@@ -17,6 +17,27 @@ const SYN = {
   ref: ["referencia", "id de operacion", "numero de operacion", "nro de operacion", "nro. de operacion", "reference", "source_id", "id", "comprobante"],
 } as const;
 
+/** Parte el texto en registros respetando comillas: un salto de línea dentro de un campo entre comillas no corta el registro. */
+function splitRecords(csv: string): { text: string; n: number }[] {
+  const out: { text: string; n: number }[] = [];
+  let cur = "";
+  let q = false;
+  let n = 1;
+  let start = 1;
+  for (let i = 0; i < csv.length; i++) {
+    const c = csv[i];
+    if (c === '"') q = !q;
+    if (c === "\n" && !q) {
+      out.push({ text: cur.replace(/\r$/, ""), n: start });
+      cur = "";
+      start = n + 1;
+    } else cur += c;
+    if (c === "\n") n++;
+  }
+  out.push({ text: cur.replace(/\r$/, ""), n: start });
+  return out;
+}
+
 /** Parte una línea de CSV respetando comillas; el separador (`;` o `,`) se detecta en el encabezado. */
 function splitLine(line: string, sep: string): string[] {
   const out: string[] = [];
@@ -50,7 +71,7 @@ function parseSigned(raw: string | undefined): number | null {
   if (!raw) return null;
   let s = raw.replace(/[^\d.,()-]/g, "");
   if (!s) return null;
-  const neg = s.startsWith("-") || (s.startsWith("(") && s.endsWith(")"));
+  const neg = s.startsWith("-") || s.endsWith("-") || (s.startsWith("(") && s.endsWith(")"));
   s = s.replace(/[()-]/g, "");
   const lastComma = s.lastIndexOf(",");
   const lastDot = s.lastIndexOf(".");
@@ -65,7 +86,7 @@ function parseSigned(raw: string | undefined): number | null {
 const idx = (header: string[], names: readonly string[]) => header.findIndex((h) => names.includes(h));
 
 export function parseStatement(_kind: StatementKind, csv: string): StatementParse {
-  const rows = csv.replace(/^﻿/, "").split(/\r?\n/).map((l, i) => ({ text: l, n: i + 1 })).filter((r) => r.text.trim() !== "");
+  const rows = splitRecords(csv.replace(/^﻿/, "")).filter((r) => r.text.trim() !== "");
   if (rows.length === 0) return { lines: [], errors: [] };
   const sep = (rows[0].text.match(/;/g)?.length ?? 0) >= (rows[0].text.match(/,/g)?.length ?? 0) && rows[0].text.includes(";") ? ";" : ",";
   const header = splitLine(rows[0].text, sep).map(norm);

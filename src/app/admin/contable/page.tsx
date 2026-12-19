@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
-import { loadLedger } from "@/lib/finanzas/ledger-data";
+import { LEDGER_LIMIT, loadLedger } from "@/lib/finanzas/ledger-data";
 import { todayAR } from "@/lib/finanzas/ledger";
 import { lastOperations, parseRange, summarize, type LedgerRow } from "@/lib/finanzas/metrics";
 import { formatMoney } from "@/lib/finanzas/rules";
@@ -64,6 +64,7 @@ export default async function ContablePage({ searchParams }: { searchParams: Pro
         </form>
       </div>
 
+      {rows.length >= LEDGER_LIMIT && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">Este período tiene más de {LEDGER_LIMIT} movimientos y se muestran solo los más recientes: acortá las fechas para ver todo.</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card label="Ingresos (netos de devoluciones)" value={formatMoney(s.ingresos)} tone="text-green-700" />
         <Card label="Egresos" value={formatMoney(s.egresos)} tone="text-red-700" />

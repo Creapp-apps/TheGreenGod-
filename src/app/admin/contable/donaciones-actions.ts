@@ -54,8 +54,10 @@ export async function createDonation(input: DonationInput): Promise<DonationResu
   }
   if (donorName.length < 2) return { ok: false, error: "Indicá quién hizo la donación." };
 
-  const { data: acc } = await db.from("finance_accounts").select("id,active").eq("id", input.accountId).maybeSingle();
+  const { data: acc } = await db.from("finance_accounts").select("id,active,channel").eq("id", input.accountId).maybeSingle();
   if (!acc || (acc as { active?: boolean }).active === false) return { ok: false, error: "Esa caja no está disponible." };
+  const accChannel = (acc as { channel?: string | null }).channel;
+  if (accChannel && accChannel !== channelFor(input.method)) return { ok: false, error: "El medio de pago no corresponde a esa caja." };
   const cat = await ensureCategory(db, "ingreso", "Donaciones");
   if (!cat) return { ok: false, error: "No se pudo preparar la categoría de donaciones." };
 
@@ -108,11 +110,17 @@ export async function createDonation(input: DonationInput): Promise<DonationResu
     }
     if (error.code !== "23505") break;
   }
-  // La ficha no se pudo crear: el ingreso ya está en caja y no se borra, se devuelve con una reversa.
+  // La ficha no se pudo crear: el ingreso ya está en caja y no se borra, se devuelve con una reversa (con un reintento).
   console.error("[donaciones] no se pudo guardar la ficha; se revierte el ingreso");
   const rev = await ensureCategory(db, "egreso", "Devoluciones");
-  await db.from("finance_movements").insert({ ...row, kind: "egreso", category_id: rev?.id ?? null, source_type: "reversa", source_id: movementId, description: `Devolución — ${row.description}` } as never);
-  return { ok: false, error: "No se pudo registrar la donación." };
+  const reversal = { ...row, kind: "egreso", category_id: rev?.id ?? null, source_type: "reversa", source_id: movementId, description: `Devolución — ${row.description}` };
+  let reversed = false;
+  for (let attempt = 0; attempt < 2 && !reversed; attempt++) {
+    const { error } = await db.from("finance_movements").insert(reversal as never);
+    reversed = !error || error.code === "23505";
+  }
+  if (!reversed) console.error("[donaciones] NO se pudo registrar la devolución del ingreso huérfano", movementId);
+  return { ok: false, error: reversed ? "No se pudo registrar la donación." : "No se pudo registrar la donación y quedó un ingreso sin ficha en la caja: avisá a Tesorería." };
 }
 
 export async function listDonations(limit = 100): Promise<DonationRow[]> {

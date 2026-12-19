@@ -45,6 +45,12 @@ describe("createDonation", () => {
     expect(fake.tables.finance_movements ?? []).toHaveLength(0);
   });
 
+  test("el medio de pago tiene que coincidir con el canal de la caja", async () => {
+    const r = await createDonation({ ...base, method: "efectivo", donorName: "Ana" });
+    expect(r.ok).toBe(false);
+    expect(fake.tables.finance_movements ?? []).toHaveLength(0);
+  });
+
   test("de un socio: toma nombre y DNI del socio y enlaza donación y movimiento", async () => {
     const r = await createDonation({ ...base, donorMemberId: MEMBER, campaign: "Obra sede" });
     expect(r).toMatchObject({ ok: true, receiptNumber: 1 });

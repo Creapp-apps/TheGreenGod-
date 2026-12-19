@@ -3,7 +3,8 @@ import { classifyOrigin, type Channel, type DeliveryMode, type PaymentMethod, ty
 import type { LedgerDb } from "./ledger-db";
 import type { LedgerRow } from "./metrics";
 
-const LIMIT = 5000;
+/** Tope de movimientos por consulta: si se alcanza, las pantallas avisan que el período está incompleto. */
+export const LEDGER_LIMIT = 5000;
 const CHUNK = 300;
 
 type MovRow = {
@@ -22,7 +23,7 @@ export async function loadLedger(db: LedgerDb, range: { from: string; to: string
     .gte("occurred_on", range.from)
     .lte("occurred_on", range.to)
     .order("occurred_on", { ascending: false })
-    .limit(LIMIT);
+    .limit(LEDGER_LIMIT);
   const movs = (data ?? []) as unknown as MovRow[];
   if (movs.length === 0) return [];
 

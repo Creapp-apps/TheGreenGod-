@@ -94,6 +94,13 @@ describe("cambiarEstado → pago_verificado", () => {
     expect(movements()).toHaveLength(0);
   });
 
+  test("el medio de pago tiene que coincidir con el canal de la caja (transferencia no entra en la caja de efectivo)", async () => {
+    const r = await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_CASH, method: "transferencia" });
+    expect(r).toEqual({ ok: false, error: "cobro" });
+    expect(movements()).toHaveLength(0);
+    expect(fake.tables.patient_orders[0].status).toBe("pago_por_verificar");
+  });
+
   test("retiro sin comprobante: pago en sede en efectivo, canal sede", async () => {
     seed({ delivery: "retiro", proof_file: null });
     const r = await cambiarEstado(ORDER, "pago_verificado", undefined, { accountId: ACC_CASH, method: "efectivo" });

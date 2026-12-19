@@ -1,6 +1,6 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
-import { loadLedger } from "@/lib/finanzas/ledger-data";
+import { LEDGER_LIMIT, loadLedger } from "@/lib/finanzas/ledger-data";
 import { todayAR } from "@/lib/finanzas/ledger";
 import { parseRange } from "@/lib/finanzas/metrics";
 import { formatMoney } from "@/lib/finanzas/rules";
@@ -12,7 +12,8 @@ const fmt = (iso: string) => iso.split("-").reverse().join("/");
 export default async function SubdiarioPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const me = await requirePermission("contabilidad");
   const range = parseRange(await searchParams, todayAR());
-  const s = buildSubdiario(await loadLedger(getTenantDb(me.tenantId), range), range);
+  const ledger = await loadLedger(getTenantDb(me.tenantId), range);
+  const s = buildSubdiario(ledger, range);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -27,6 +28,7 @@ export default async function SubdiarioPage({ searchParams }: { searchParams: Pr
           <a href={`/admin/contable/subdiario/export?from=${range.from}&to=${range.to}`} className="inline-flex h-9 items-center rounded-md bg-neutral-900 px-3 text-sm font-medium text-white hover:bg-neutral-800">Descargar CSV</a>
         </form>
       </div>
+      {ledger.length >= LEDGER_LIMIT && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">Este período tiene más de {LEDGER_LIMIT} movimientos y se muestran solo los más recientes: acortá las fechas para ver todo.</p>}
       {s.rows.length === 0 ? <p className="rounded-xl border border-dashed border-neutral-300 p-10 text-center text-sm text-neutral-500">No hay ventas cobradas en este período.</p> : (
         <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
           <table className="w-full text-sm">

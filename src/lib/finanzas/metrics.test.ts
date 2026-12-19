@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { lastOperations, parseRange, summarize, toCsv, type LedgerRow } from "./metrics";
+import { excludeReversed, lastOperations, parseRange, summarize, toCsv, type LedgerRow } from "./metrics";
 
 const row = (o: Partial<LedgerRow>): LedgerRow => ({
   id: "x", occurredOn: "2026-12-10", kind: "ingreso", amount: 100, accountId: "a1", accountName: "BBVA", categoryName: "Pedidos (dispensa)",
@@ -40,6 +40,20 @@ describe("summarize", () => {
     const s = summarize([row({ amount: 100 }), row({ kind: "egreso", amount: 40, origin: "manual", categoryName: "Servicios", accountName: "Efectivo", accountId: "a2" })], range);
     expect(s.porCategoria).toEqual(expect.arrayContaining([{ name: "Pedidos (dispensa)", kind: "ingreso", total: 100 }, { name: "Servicios", kind: "egreso", total: 40 }]));
     expect(s.porCuenta).toEqual({ BBVA: 100, Efectivo: -40 });
+  });
+});
+
+describe("devoluciones en los desgloses", () => {
+  const rev = row({ id: "rev", kind: "egreso", origin: "reversa", amount: 100, sourceId: "ped", channel: null, deliveryMode: null });
+  test("restan del canal y del modo de entrega del cobro original, y el ticket no cuenta el pedido devuelto", () => {
+    const s = summarize([row({ id: "ped", amount: 100 }), row({ id: "ped2", amount: 300 }), rev], range);
+    expect(s.porCanal.digital).toBe(300);
+    expect(s.porModoEntrega.envio).toBe(300);
+    expect(s.ticketPromedioPedidos).toBe(300);
+    expect(s.ingresos).toBe(300);
+  });
+  test("excludeReversed saca los movimientos que fueron devueltos y las propias devoluciones", () => {
+    expect(excludeReversed([row({ id: "ped" }), row({ id: "ok" }), rev]).map((r) => r.id)).toEqual(["ok"]);
   });
 });
 

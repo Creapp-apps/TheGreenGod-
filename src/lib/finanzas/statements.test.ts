@@ -57,4 +57,17 @@ describe("parseStatement", () => {
   test("archivo vacío no rompe", () => {
     expect(parseStatement("mercadopago", "").lines).toEqual([]);
   });
+
+  test("un campo entre comillas con salto de línea no rompe la fila", () => {
+    const csv = 'Fecha;Concepto;Importe\n15/12/2026;"TRANSF\nQUIROGA";1.500,00\n16/12/2026;LUZ;-200,00\n';
+    const { lines, errors } = parseStatement("bbva", csv);
+    expect(errors).toEqual([]);
+    expect(lines.map((l) => l.amount)).toEqual([1500, -200]);
+    expect(lines[0].description).toContain("QUIROGA");
+  });
+
+  test("un importe con el signo al final es negativo", () => {
+    const { lines } = parseStatement("bbva", "Fecha;Concepto;Importe\n15/12/2026;LUZ;1.500,00-\n");
+    expect(lines[0].amount).toBe(-1500);
+  });
 });

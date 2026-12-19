@@ -2,9 +2,9 @@ import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { HeatMap } from "@/components/admin/contable/heat-map";
 import { aggregateByProvince, PROVINCES } from "@/lib/finanzas/jurisdiction";
-import { loadLedger } from "@/lib/finanzas/ledger-data";
+import { LEDGER_LIMIT, loadLedger } from "@/lib/finanzas/ledger-data";
 import { todayAR } from "@/lib/finanzas/ledger";
-import { parseRange } from "@/lib/finanzas/metrics";
+import { excludeReversed, parseRange } from "@/lib/finanzas/metrics";
 
 export const dynamic = "force-dynamic";
 const fmt = (iso: string) => iso.split("-").reverse().join("/");
@@ -14,7 +14,8 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
   const q = await searchParams;
   const range = parseRange(q, todayAR());
   const modo = q.modo === "envio" || q.modo === "retiro" ? q.modo : "";
-  const rows = (await loadLedger(getTenantDb(me.tenantId), range)).filter((r) => r.origin === "pedido" && r.kind === "ingreso" && (!modo || r.deliveryMode === modo));
+  const ledger = await loadLedger(getTenantDb(me.tenantId), range);
+  const rows = excludeReversed(ledger).filter((r) => r.origin === "pedido" && r.kind === "ingreso" && (!modo || r.deliveryMode === modo));
   const counts = aggregateByProvince(rows, 3);
   const names = new Map(PROVINCES.map((p) => [p.code as string, p.name]));
   const ranking = counts.filter((c) => c.code !== "sin_dato" && c.count > 0).sort((a, b) => b.count - a.count);
@@ -34,6 +35,7 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
           <button type="submit" className="h-9 rounded-md border border-neutral-300 px-3 text-sm hover:bg-neutral-100">Ver</button>
         </form>
       </div>
+      {ledger.length >= LEDGER_LIMIT && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">Este período tiene más de {LEDGER_LIMIT} movimientos y se muestran solo los más recientes: acortá las fechas para ver todo.</p>}
       <div className="grid gap-6 md:grid-cols-[minmax(0,28rem)_1fr]">
         <HeatMap counts={counts} />
         <section className="rounded-xl border border-neutral-200 bg-white p-4">

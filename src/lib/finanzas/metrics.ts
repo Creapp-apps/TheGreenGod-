@@ -46,6 +46,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * ingresos y no se suma a los egresos: «ingresos» es lo que quedó cobrado.
  */
 export function summarize(rows: readonly LedgerRow[], range: { from: string; to: string }): Summary {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const reversedIds = new Set(rows.filter((r) => r.origin === "reversa" && r.sourceId).map((r) => r.sourceId as string));
   const inRange = rows.filter((r) => r.occurredOn >= range.from && r.occurredOn <= range.to && r.origin !== "transferencia");
   let ingresos = 0;
   let egresos = 0;
@@ -61,7 +63,11 @@ export function summarize(rows: readonly LedgerRow[], range: { from: string; to:
     porCuenta[r.accountName] = (porCuenta[r.accountName] ?? 0) + signed;
     porOrigen[r.origin] = (porOrigen[r.origin] ?? 0) + signed;
     if (r.origin === "reversa") {
+      // La devolución resta donde sumó el cobro original (su canal y su modo de entrega).
+      const orig = r.sourceId ? byId.get(r.sourceId) : undefined;
       ingresos -= r.amount;
+      porCanal[orig?.channel ?? r.channel ?? "sin_dato"] -= r.amount;
+      if (orig?.origin === "pedido") porModoEntrega[orig.deliveryMode ?? "sin_dato"] -= r.amount;
       continue;
     }
     if (r.kind === "ingreso") {
@@ -69,7 +75,7 @@ export function summarize(rows: readonly LedgerRow[], range: { from: string; to:
       porCanal[r.channel ?? "sin_dato"] += r.amount;
       if (r.origin === "pedido") {
         porModoEntrega[r.deliveryMode ?? "sin_dato"] += r.amount;
-        pedidos.push(r.amount);
+        if (!reversedIds.has(r.id)) pedidos.push(r.amount);
       }
     } else egresos += r.amount;
     const key = `${r.kind}|${r.categoryName ?? "Sin categoría"}`;
@@ -89,6 +95,12 @@ export function summarize(rows: readonly LedgerRow[], range: { from: string; to:
     porOrigen: round(porOrigen),
     ticketPromedioPedidos: pedidos.length ? r2(pedidos.reduce((s, n) => s + n, 0) / pedidos.length) : 0,
   };
+}
+
+/** Saca las devoluciones y los movimientos que ya fueron devueltos (para contar solo lo que sigue cobrado). */
+export function excludeReversed(rows: readonly LedgerRow[]): LedgerRow[] {
+  const reversed = new Set(rows.filter((r) => r.origin === "reversa" && r.sourceId).map((r) => r.sourceId as string));
+  return rows.filter((r) => r.origin !== "reversa" && !reversed.has(r.id));
 }
 
 /** Las n operaciones más recientes (sin transferencias internas), la más nueva primero. */

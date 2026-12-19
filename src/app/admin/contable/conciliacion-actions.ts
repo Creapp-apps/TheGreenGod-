@@ -24,8 +24,9 @@ export async function importStatement(accountId: string, kind: StatementKind, fi
   if (!UUID.test(accountId) || (kind !== "bbva" && kind !== "mercadopago")) return { ok: false, error: "Elegí la caja y el tipo de extracto." };
   if (typeof csv !== "string" || csv.length === 0) return { ok: false, error: "El archivo está vacío." };
   if (csv.length > MAX_CSV_BYTES) return { ok: false, error: "El archivo es demasiado grande (máximo 2 MB)." };
-  const { data: acc } = await db.from("finance_accounts").select("id").eq("id", accountId).maybeSingle();
+  const { data: acc } = await db.from("finance_accounts").select("id,kind").eq("id", accountId).maybeSingle();
   if (!acc) return { ok: false, error: "No encontramos esa caja." };
+  if ((acc as { kind: string }).kind === "efectivo") return { ok: false, error: "Los extractos se importan en cajas de banco o MercadoPago." };
 
   const { lines, errors } = parseStatement(kind, csv);
   if (lines.length === 0) return { ok: false, error: errors[0]?.reason ?? "No encontramos movimientos en el archivo." };
@@ -63,23 +64,29 @@ export async function importStatement(accountId: string, kind: StatementKind, fi
   return { ok: true, nuevas: saved, repetidas: lines.length - saved, errores: errors.length };
 }
 
+/** Ids ya conciliados, consultados por tandas para no armar URLs enormes. */
+async function reconciledSet(db: ReturnType<typeof getTenantDb>, col: "line_id" | "movement_id", ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data } = await db.from("reconciliations").select(col).in(col, ids.slice(i, i + 300));
+    for (const r of (data ?? []) as unknown as Record<string, string>[]) out.add(r[col]);
+  }
+  return out;
+}
+
 /** Líneas del extracto sin conciliar, movimientos de la caja sin conciliar y los pares sugeridos. */
 export async function getConciliacion(accountId: string): Promise<{ lines: PendingLine[]; movements: PendingMovement[]; suggestions: Suggestion[] }> {
   const me = await requirePermission("finanzas");
   if (!UUID.test(accountId)) return { lines: [], movements: [], suggestions: [] };
   const db = getTenantDb(me.tenantId);
   const [{ data: ls }, { data: ms }] = await Promise.all([
-    db.from("statement_lines").select("id,occurred_on,description,amount,reference").eq("account_id", accountId).order("occurred_on", { ascending: false }).limit(500),
-    db.from("finance_movements").select("id,occurred_on,description,amount,kind").eq("account_id", accountId).order("occurred_on", { ascending: false }).limit(500),
+    db.from("statement_lines").select("id,occurred_on,description,amount,reference").eq("account_id", accountId).order("occurred_on", { ascending: false }).limit(2000),
+    db.from("finance_movements").select("id,occurred_on,description,amount,kind").eq("account_id", accountId).order("occurred_on", { ascending: false }).limit(2000),
   ]);
   const allLines = (ls ?? []) as unknown as { id: string; occurred_on: string; description: string; amount: number | string; reference: string | null }[];
   const allMovs = (ms ?? []) as unknown as { id: string; occurred_on: string; description: string | null; amount: number | string; kind: string }[];
-  const [{ data: rl }, { data: rm }] = await Promise.all([
-    allLines.length ? db.from("reconciliations").select("line_id").in("line_id", allLines.map((l) => l.id)) : Promise.resolve({ data: [] }),
-    allMovs.length ? db.from("reconciliations").select("movement_id").in("movement_id", allMovs.map((m) => m.id)) : Promise.resolve({ data: [] }),
-  ]);
-  const doneL = new Set(((rl ?? []) as unknown as { line_id: string }[]).map((r) => r.line_id));
-  const doneM = new Set(((rm ?? []) as unknown as { movement_id: string }[]).map((r) => r.movement_id));
+  const doneL = await reconciledSet(db, "line_id", allLines.map((l) => l.id));
+  const doneM = await reconciledSet(db, "movement_id", allMovs.map((m) => m.id));
   const lines: PendingLine[] = allLines.filter((l) => !doneL.has(l.id)).map((l) => ({ id: l.id, occurredOn: l.occurred_on, description: l.description, amount: Number(l.amount), reference: l.reference }));
   const movements: PendingMovement[] = allMovs.filter((m) => !doneM.has(m.id)).map((m) => ({ id: m.id, occurredOn: m.occurred_on, description: m.description, signedAmount: (m.kind === "egreso" ? -1 : 1) * Number(m.amount) }));
   return { lines, movements, suggestions: suggestMatches(lines.map((l) => ({ id: l.id, occurredOn: l.occurredOn, amount: l.amount })), movements) };

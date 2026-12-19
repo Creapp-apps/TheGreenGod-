@@ -6,7 +6,7 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import type { ProofFlag } from "@/lib/paciente/proof-flag";
 import { PROOF_BUCKET } from "@/lib/turnos/payment-proof";
-import { buildOrderIncome, buildReversal, methodsFor, todayAR, type PaymentMethod } from "@/lib/finanzas/ledger";
+import { buildOrderIncome, buildReversal, channelFor, methodsFor, todayAR, type PaymentMethod } from "@/lib/finanzas/ledger";
 import { normalizeProvince, parseAddressJurisdiction, provinceName } from "@/lib/finanzas/jurisdiction";
 import { ensureCategory, listActiveAccounts, type AccountOption, type LedgerDb } from "@/lib/finanzas/ledger-db";
 import { canTransition, formatOrderNumber, ORDER_STATUSES, type OrderStatus } from "@/lib/paciente/orders";
@@ -124,11 +124,14 @@ async function registrarCobro(db: LedgerDb, o: CobroOrder, userId: string, cobro
   const delivery = o.delivery === "envio" ? "envio" : "retiro";
   if (!methodsFor(delivery, !!o.proof_file).includes(cobro.method)) return { ok: false, error: "cobro" };
   const [{ data: acc }, { data: m }, cat] = await Promise.all([
-    db.from("finance_accounts").select("id,active").eq("id", cobro.accountId).maybeSingle(),
+    db.from("finance_accounts").select("id,active,channel").eq("id", cobro.accountId).maybeSingle(),
     db.from("members").select("first_name,last_name,province").eq("id", o.member_id).maybeSingle(),
     ensureCategory(db, "ingreso", "Pedidos (dispensa)"),
   ]);
   if (!acc || (acc as { active?: boolean }).active === false) return { ok: false, error: "cobro" };
+  // El medio de pago tiene que ser el de la caja (una transferencia no entra en la caja de efectivo).
+  const accChannel = (acc as { channel?: string | null }).channel;
+  if (accChannel && accChannel !== channelFor(cobro.method)) return { ok: false, error: "cobro" };
   if (!cat) return { ok: false, error: "error" };
   const mem = m as { first_name: string; last_name: string; province: string | null } | null;
   // Jurisdicción: la dirección de entrega si es envío; si no (o si no se entiende), la provincia del socio.
