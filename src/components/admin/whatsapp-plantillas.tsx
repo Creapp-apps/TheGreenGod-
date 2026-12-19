@@ -20,10 +20,12 @@ type Props = {
   /** Mensaje ya sugerido por la pantalla (por ejemplo el del legajo): va primero, antes de las plantillas de la ONG. */
   sugerido?: { titulo: string; texto: string };
   label?: string;
+  /** Solo el ícono (filas apretadas); el rótulo queda como `aria-label` y tooltip. */
+  compact?: boolean;
   className?: string;
 };
 
-export function WhatsappPlantillasButton({ phone, nombre, sugerido, label = "Escribirle por WhatsApp", className }: Props) {
+export function WhatsappPlantillasButton({ phone, nombre, sugerido, label = "Escribirle por WhatsApp", compact = false, className }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Plantilla[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,10 +68,12 @@ export function WhatsappPlantillasButton({ phone, nombre, sugerido, label = "Esc
         type="button"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        className={cn("relative z-10 inline-flex items-center gap-1.5 rounded-md border border-green-600/30 bg-green-50 px-2 py-1 text-xs font-medium text-green-800 hover:bg-green-100", className)}
+        title={compact ? label : undefined}
+        aria-label={compact ? label : undefined}
+        className={cn("relative z-10 inline-flex items-center gap-1.5 rounded-md border border-green-600/30 bg-green-50 text-green-800 hover:bg-green-100", compact ? "p-1" : "px-2 py-1 text-xs font-medium", className)}
       >
         <MessageCircle className="size-3.5" aria-hidden="true" />
-        {label}
+        {compact ? null : label}
       </button>
       {typeof document !== "undefined" &&
         createPortal(

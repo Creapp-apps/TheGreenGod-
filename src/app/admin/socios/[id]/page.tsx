@@ -19,7 +19,7 @@ import { MemberNotesPanel } from "@/components/admin/socios/member-notes-panel";
 import { getMemberExtras } from "../extras-actions";
 import { Bar } from "@/components/admin/ui/skeleton";
 import { initialsOf } from "@/components/admin/socios/members-table";
-import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { WhatsappPlantillasButton } from "@/components/admin/whatsapp-plantillas";
 import { TreatingDoctor } from "@/components/admin/socios/treating-doctor";
 import { listDoctors } from "../../medicos/actions";
 import { MemberActions } from "@/components/admin/socios/member-actions";
@@ -118,7 +118,7 @@ export default async function SocioDetallePage({
               <Row k="Alta" v={formatDate(m.joined_at)} />
             </div>
             <div className="py-1.5">
-              <Row k={<span className="inline-flex items-center gap-1.5"><Phone className="size-3.5" />Teléfono</span>} v={<span className="inline-flex items-center gap-2">{m.contact?.phone ?? "—"}<WhatsappButton phone={m.contact?.phone} compact label="Escribir por WhatsApp" /></span>} />
+              <Row k={<span className="inline-flex items-center gap-1.5"><Phone className="size-3.5" />Teléfono</span>} v={<span className="inline-flex items-center gap-2">{m.contact?.phone ?? "—"}<WhatsappPlantillasButton phone={m.contact?.phone} nombre={m.first_name} compact label="Escribir por WhatsApp" /></span>} />
               <Row k={<span className="inline-flex items-center gap-1.5"><Mail className="size-3.5" />Email</span>} v={<span className="break-all">{m.contact?.email ?? "—"}</span>} />
               <Row k={<span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5" />Dirección</span>} v={[m.address, m.province].filter(Boolean).join(", ") || "—"} />
             </div>
