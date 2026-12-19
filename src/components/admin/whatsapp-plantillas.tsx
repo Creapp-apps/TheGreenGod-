@@ -59,7 +59,7 @@ export function WhatsappPlantillasButton({ phone, nombre, sugerido, label = "Esc
   };
   const lista: Plantilla[] = [
     ...(sugerido ? [{ id: "sugerido", categoria: "Seguimiento", ...sugerido }] : []),
-    ...(items ?? []).map((p) => ({ id: p.id, titulo: p.titulo, texto: p.texto })),
+    ...(items ?? []),
   ];
 
   return (

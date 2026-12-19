@@ -6,14 +6,30 @@ export const WA_PLANTILLAS_KEY = "whatsapp_plantillas";
 export type Plantilla = { id: string; titulo: string; texto: string; /** Tema: ordena el modal en pestañas. Sin categoría va en «Otros». */ categoria?: string };
 
 /** Orden de las pestañas del modal; una categoría que no esté acá se agrega al final. */
-export const CATEGORIAS = ["Asociación", "Membresías y pagos", "Trámite", "Seguimiento", "Otros"] as const;
+export const CATEGORIAS = ["Asociación", "Membresías y pagos", "Trámite", "Dispensa", "Seguimiento", "Otros"] as const;
 export const CATEGORIA_DEFAULT = "Otros";
 
+/** Palabras del título que ubican una plantilla sin categoría; la primera regla que coincide gana. */
+const REGLAS: [string, RegExp][] = [
+  ["Membresías y pagos", /membres|pago|cuota|canon|transferencia|abono|precio|comprobante/i],
+  ["Trámite", /legajo|document|dni|reprocann|m[eé]dic|consentimiento|tr[aá]mite|firma|declaraci|datos/i],
+  ["Dispensa", /dispens|pedido|retiro|entrega|env[ií]o/i],
+  ["Asociación", /asociaci|asociarte|solicitud|bienvenid|c[oó]mo funciona|alta/i],
+  ["Seguimiento", /seguimiento|recordatorio|novedad|consulta|turno|gracias/i],
+];
+
+/** Tema de una plantilla: el que tiene cargado o, si no, el que sugiere su título. */
+export function categoriaDe(p: { titulo?: string; categoria?: string }): string {
+  const c = p.categoria?.trim();
+  if (c) return c;
+  return REGLAS.find(([, re]) => re.test(p.titulo ?? ""))?.[0] ?? CATEGORIA_DEFAULT;
+}
+
 /** Agrupa por categoría en el orden de CATEGORIAS (las desconocidas, después); solo las que tienen mensajes. */
-export function agruparPlantillas<T extends { categoria?: string }>(items: readonly T[]): { categoria: string; items: T[] }[] {
+export function agruparPlantillas<T extends { titulo?: string; categoria?: string }>(items: readonly T[]): { categoria: string; items: T[] }[] {
   const map = new Map<string, T[]>();
   for (const it of items) {
-    const c = it.categoria?.trim() || CATEGORIA_DEFAULT;
+    const c = categoriaDe(it);
     map.set(c, [...(map.get(c) ?? []), it]);
   }
   const known: string[] = [...CATEGORIAS];

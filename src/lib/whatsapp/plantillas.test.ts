@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePlantillas, primerNombre, renderPlantilla } from "./plantillas";
+import { agruparPlantillas, parsePlantillas, primerNombre, renderPlantilla } from "./plantillas";
 
 describe("parsePlantillas", () => {
   it("sin nada guardado: lista vacía", () => {
@@ -33,5 +33,24 @@ describe("renderPlantilla", () => {
   });
   it("un texto sin marcadores queda igual", () => {
     expect(renderPlantilla("Mensaje fijo 💚", "Ana")).toBe("Mensaje fijo 💚");
+  });
+});
+
+describe("agruparPlantillas: categoría inferida", () => {
+  const t = (titulo: string, texto = "x", categoria?: string) => ({ id: titulo, titulo, texto, ...(categoria ? { categoria } : {}) });
+  const cat = (titulo: string, texto?: string) => agruparPlantillas([t(titulo, texto)])[0].categoria;
+
+  it("respeta la categoría cargada", () => {
+    expect(agruparPlantillas([t("Instructivo de Dispensa", "x", "Trámite")])[0].categoria).toBe("Trámite");
+  });
+  it("sin categoría, la deduce del título", () => {
+    expect(cat("Estamos armando tu legajo")).toBe("Trámite");
+    expect(cat("Pedido de datos: médico y consentimiento")).toBe("Trámite");
+    expect(cat("Instructivo de Dispensa")).toBe("Dispensa");
+    expect(cat("Cómo funciona la asociación")).toBe("Asociación");
+    expect(cat("Datos para la transferencia")).toBe("Membresías y pagos");
+  });
+  it("lo que no reconoce va a Otros", () => {
+    expect(cat("Hola", "buen día")).toBe("Otros");
   });
 });
