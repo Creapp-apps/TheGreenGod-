@@ -10,6 +10,8 @@ const supabaseHost = (() => {
 })();
 
 const nextConfig: NextConfig = {
+  // No anunciar el framework en cada respuesta (x-powered-by): una pista menos para el reconocimiento.
+  poweredByHeader: false,
   // Solo para scripts/verify-cache-headers.sh: compila en otra carpeta y no pisa el .next del `next dev` del usuario.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Probar desde el celular en la red local (dev): sin esto Next bloquea los recursos de desarrollo.
@@ -41,7 +43,34 @@ const nextConfig: NextConfig = {
     ];
     // Panel de plataforma (superadmin, spec §21 P3): no se indexa ni se guarda en caché.
     const platform = [...noLeak, { key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    // Cabeceras de seguridad para todo el sitio. Las rutas de abajo pueden pisar alguna (p. ej. Referrer-Policy).
+    const baseSecurity = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      // Cámara y micrófono solo del propio sitio; el resto de capacidades sensibles, apagadas.
+      { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()" },
+      // SOLO REPORTE: no bloquea nada. Mirar la consola del navegador (violaciones) y ajustar antes de pasar a Content-Security-Policy.
+      {
+        key: "Content-Security-Policy-Report-Only",
+        value: [
+          "default-src 'self'",
+          "script-src 'self' 'unsafe-inline'",
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data: blob: https://*.supabase.co",
+          "font-src 'self' data:",
+          "media-src 'self' blob: https://*.supabase.co",
+          "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+          "worker-src 'self' blob:",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+          "frame-ancestors 'self'",
+        ].join("; "),
+      },
+    ];
     return [
+      { source: "/:path*", headers: baseSecurity },
       // El service worker no se guarda en caché (se actualiza apenas se publica) y puede controlar todo el sitio.
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] },
       // El panel no se puede incrustar en otro sitio (clickjacking), en especial la pantalla «MCP Conexión».
