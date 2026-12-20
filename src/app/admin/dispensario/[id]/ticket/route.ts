@@ -5,6 +5,9 @@ import { ORG_SETTINGS_KEY, parseOrg } from "@/lib/org/settings";
 import { formatTicketNumber, sumByUnit, type Dispensation } from "@/lib/dispensario/dispensation";
 import { getBrandingForDocument } from "@/lib/brand/branding";
 import { fetchLogoBytes } from "@/lib/brand/logo-bytes";
+import { leerMembresia } from "@/lib/paciente/membresia";
+import { loadPlans } from "@/lib/paciente/plans-store";
+import { membresiaVigente } from "@/lib/paciente/plans";
 import { buildTicketPdf } from "@/lib/dispensario/ticket-pdf";
 
 // Comprobante de dispensa en PDF.
@@ -45,7 +48,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Marca de la ONG de la sesión (tenantId verificado): nombre, paleta y logo propio; sin logo si falla la descarga.
   const brand = await getBrandingForDocument(tenantId);
   const logo = await fetchLogoBytes(brand.logoMarkUrl, tenantId);
+  // Membresía vigente del socio (solo el nombre del plan). Si la lectura falla, el comprobante sale igual, sin plan.
+  const membershipName = await (async () => {
+    try {
+      const m = await leerMembresia(db, d.member_id);
+      return m.slug ? (membresiaVigente(m.slug, await loadPlans(db))?.nombre ?? null) : null;
+    } catch {
+      return null;
+    }
+  })();
   const bytes = await buildTicketPdf({
+    membershipName,
     brand,
     logo,
     dispensation: d,

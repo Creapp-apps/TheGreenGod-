@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { PDFDocument } from "pdf-lib";
 import { buildOrderPdf } from "./order-pdf";
+import { extractPdfText } from "@/lib/testing/pdf-text";
 import { EMPTY_ORG } from "@/lib/org/settings";
 import type { Branding } from "@/lib/brand/branding";
 
@@ -39,5 +40,27 @@ describe("buildOrderPdf · marco legal REPROCANN", () => {
   it("titular sin DNI o logos que no se pueden leer: no rompe", async () => {
     const bytes = await buildOrderPdf({ ...base, patient: { name: "Ana", dni: "" }, legalLogos: { reprocann: new Uint8Array([1, 2, 3]), salud: null } });
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+});
+
+describe("buildOrderPdf · aporte de membresía (no venta de genética)", () => {
+  const input = {
+    number: 9, createdAt: "2026-12-15T15:00:00Z", tz: "America/Argentina/Buenos_Aires",
+    patient: { name: "Ana Pérez", dni: "30111222" },
+    lines: [{ name: "Kritikal Bilbo", quantity: 20, unitPrice: 0, subtotal: 0 }], total: 90000, plan: { nombre: "Plata", gramos: 20 },
+    org: { ...EMPTY_ORG, legal_name: "Asociación" }, brand, logo: null,
+  };
+  it("habla de membresía y aporte; no muestra la genética ni precio por gramo", async () => {
+    const txt = await extractPdfText(await buildOrderPdf(input));
+    expect(txt).toContain("APORTE DE MEMBRES");
+    expect(txt).toContain("Membres");
+    expect(txt).toContain("Plata");
+    expect(txt).not.toMatch(/Kritikal|Bilbo/);
+    expect(txt).not.toMatch(/PRECIO POR G|SUBTOTAL|TOTAL A PAGAR|GEN.TICA/);
+  });
+  it("pedido viejo sin plan: mismo documento, cobertura deducida de las líneas", async () => {
+    const txt = await extractPdfText(await buildOrderPdf({ ...input, plan: null }));
+    expect(txt).not.toMatch(/Kritikal|Bilbo|PRECIO POR G/);
+    expect(txt).toContain("APORTE DE MEMBRES");
   });
 });

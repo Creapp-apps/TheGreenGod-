@@ -85,4 +85,17 @@ describe("buildTicketPdf", () => {
     expect(txt).toContain("Asociaci");
     expect(txt).toContain("CLUB SOCIAL DE CULTIVO");
   });
+
+  it("dispensa de membresía: sin genética en el documento, con el plan y el aviso legal", async () => {
+    const txt = await extractPdfText(await buildTicketPdf({ dispensation: base, org, tz, monthTotal: {}, brand: A, logo: null, membershipName: "Plata" }));
+    expect(txt).not.toContain("Blue Dream");
+    expect(txt).toContain("Membres");
+    expect(txt).toContain("Plata");
+    expect(txt).toContain("EXCLUSIVAMENTE");
+  });
+  it("sin plan conocido: igual sale como membresía, sin genética", async () => {
+    const txt = await extractPdfText(await buildTicketPdf({ dispensation: base, org, tz, monthTotal: {}, brand: A, logo: null }));
+    expect(txt).not.toContain("Blue Dream");
+    expect(txt).toContain("Membres");
+  });
 });

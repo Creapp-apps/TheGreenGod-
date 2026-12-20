@@ -5,6 +5,7 @@ import type { Branding } from "@/lib/brand/branding";
 import { sniffImageType } from "@/lib/brand/assets";
 import { isHex } from "@/lib/brand/palette";
 import { sanitizeMetaText } from "@/lib/brand/sanitize";
+import { LEGAL } from "@/lib/legal/legal-copy";
 import { formatQuantity, formatTicketNumber, formatTotals, type Dispensation, type Unit } from "./dispensation";
 
 export type TicketInput = {
@@ -17,6 +18,8 @@ export type TicketInput = {
   brand: Branding;
   /** Bytes PNG o JPEG del logo (fetchLogoBytes) o null: sin logo el PDF sale solo con el nombre. WebP no se incrusta. */
   logo: Uint8Array | null;
+  /** Nombre de la membresía vigente del socio, si se conoce. La genética nunca figura en el comprobante. */
+  membershipName?: string | null;
 };
 
 // A5 vertical. Los colores salen de la paleta de la ONG (Branding.palette, ya validada con isHex).
@@ -47,7 +50,7 @@ function wrap(text: string, font: PDFFont, size: number, maxW: number): string[]
 }
 
 /** Comprobante de dispensa con la identidad visual (nombre, logo y paleta) de la ONG dueña. */
-export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, brand, logo: logoBytes }: TicketInput): Promise<Uint8Array> {
+export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, brand, logo: logoBytes, membershipName }: TicketInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const number = formatTicketNumber(d.ticket_number);
   const brandName = sanitizeMetaText(brand.displayName, 80) || "MiONG";
@@ -125,9 +128,9 @@ export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, bra
   const boxH = 86;
   page.drawRectangle({ x: MX, y: y - boxH + 14, width: W - MX * 2, height: boxH, color: MIST, borderColor: LINE, borderWidth: 0.8 });
   page.drawRectangle({ x: MX, y: y - boxH + 14, width: 4, height: boxH, color: LIME });
-  page.drawText("DETALLE DE LA ENTREGA", { x: MX + 16, y: y - 6, size: 6, font: bold, color: GREEN });
-  page.drawText(t(d.strain_name), { x: MX + 16, y: y - 26, size: 13, font: bold, color: INK, maxWidth: W - MX * 2 - 150 });
-  page.drawText(t(d.product), { x: MX + 16, y: y - 40, size: 9, font, color: MUTED });
+  page.drawText("DISPENSA DE TU MEMBRESÍA", { x: MX + 16, y: y - 6, size: 6, font: bold, color: GREEN });
+  page.drawText(t(membershipName?.trim() ? `Membresía ${membershipName.trim()}` : "Membresía"), { x: MX + 16, y: y - 26, size: 13, font: bold, color: INK, maxWidth: W - MX * 2 - 150 });
+  page.drawText("Cantidad que corresponde a tu membresía", { x: MX + 16, y: y - 40, size: 9, font, color: MUTED });
   const q = formatQuantity(Number(d.quantity), d.unit);
   page.drawText(t(q), { x: W - MX - 14 - serif.widthOfTextAtSize(q, 24), y: y - 36, size: 24, font: serif, color: GREEN });
   page.drawLine({ start: { x: MX + 16, y: y - 52 }, end: { x: W - MX - 14, y: y - 52 }, thickness: 0.6, color: LINE });
@@ -153,7 +156,7 @@ export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, bra
   }
 
   // --- Firmas ---
-  const sigY = 96;
+  const sigY = 128;
   const half = (W - MX * 2 - 24) / 2;
   for (const [i, who] of ["Firma del socio", "Firma y aclaración — ONG"].entries()) {
     const x = MX + i * (half + 24);
@@ -161,9 +164,14 @@ export async function buildTicketPdf({ dispensation: d, org, tz, monthTotal, bra
     page.drawText(t(who), { x: x + (half - font.widthOfTextAtSize(who, 7.5)) / 2, y: sigY - 11, size: 7.5, font, color: MUTED });
   }
 
+  // --- Aviso legal de la dispensa (misma fuente que el portal y la orden) ---
+  wrap(t(LEGAL.dispensa), font, 6.5, W - MX * 2)
+    .slice(0, 5)
+    .forEach((l, i) => page.drawText(l, { x: MX, y: sigY - 28 - i * 8, size: 6.5, font, color: MUTED }));
+
   // --- Pie ---
   page.drawRectangle({ x: 0, y: 0, width: W, height: 44, color: NIGHT });
-  page.drawText("Comprobante interno de entrega · Conservar junto al registro de la organización.", { x: MX, y: 26, size: 6.8, font, color: ON_NIGHT_DIM });
+  page.drawText("Comprobante interno de dispensa de membresía · Conservar junto al registro de la organización.", { x: MX, y: 26, size: 6.8, font, color: ON_NIGHT_DIM });
   page.drawText(t(`${orgName} · Comprobante ${number}`), { x: MX, y: 14, size: 6.8, font: bold, color: LIME });
 
   // --- Anulado ---
