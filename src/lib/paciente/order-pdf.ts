@@ -14,9 +14,10 @@ export type OrderPdfInput = {
   createdAt: string;
   tz: string;
   patient: { name: string; dni: string };
+  /** Solo se usa para deducir la cobertura si el pedido no trae el plan (pedidos viejos). Nunca se imprime la genética ni un precio por gramo. */
   lines: { name: string; quantity: number; unitPrice: number; subtotal: number }[];
   total: number;
-  /** Pedido por plan: no se muestra precio por gramo; el total es la cuota del plan. */
+  /** Membresía contratada: el documento es un aporte de membresía, nunca la venta de un producto. */
   plan?: { nombre: string; gramos: number } | null;
   org: OrgSettings;
   brand: Branding;
@@ -41,12 +42,12 @@ function fit(text: string, font: PDFFont, size: number, maxW: number): string {
   return t;
 }
 
-/** Orden de dispensa: lo que el paciente pidió, con precios del catálogo al momento. Es el «talonario» que se presenta al retirar. */
+/** Comprobante de aporte de membresía: el socio aporta la cuota de su membresía y recibe la cobertura que le corresponde. No detalla genéticas ni precio por gramo. Se presenta al retirar. */
 export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const number = formatOrderNumber(i.number);
   const name = sanitizeMetaText(i.brand.displayName, 80) || "MiONG";
-  pdf.setTitle(`Orden de dispensa ${number} - ${name}`);
+  pdf.setTitle(`Comprobante de aporte de membresía ${number} - ${name}`);
   pdf.setAuthor(name);
   pdf.setProducer("MiONG");
   const p = i.brand.palette;
@@ -75,7 +76,7 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
     tx = MX + 76;
   }
   page.drawText(fit(t(name), serif, 18, 270), { x: tx, y: H - 52, size: 18, font: serif, color: ON });
-  page.drawText("ORDEN DE DISPENSA", { x: tx, y: H - 70, size: 8, font: bold, color: LIME });
+  page.drawText("APORTE DE MEMBRESÍA", { x: tx, y: H - 70, size: 8, font: bold, color: LIME });
   const nTxt = `N° ${number}`;
   page.drawText(nTxt, { x: W - MX - serif.widthOfTextAtSize(nTxt, 24), y: H - 62, size: 24, font: serif, color: ON });
 
@@ -106,43 +107,38 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   label("Fecha", y);
   page.drawText(t(when), { x: MX, y: y - 14, size: 11, font: bold, color: INK });
   y -= 44;
-  label("Paciente", y);
+  label("Socio", y);
   page.drawText(t(i.patient.name), { x: MX, y: y - 15, size: 14, font: bold, color: INK, maxWidth: W - MX * 2 });
   page.drawText(t(`DNI ${i.patient.dni}`), { x: MX, y: y - 30, size: 10, font, color: MUTED });
   y -= 62;
 
-  // Tabla de ítems
-  const cols = { q: W - MX - 250, u: W - MX - 150, s: W - MX };
+  // Un solo concepto: la membresía y su cobertura mensual. La genética no figura (no se compra un producto).
+  const gramos = i.plan?.gramos && i.plan.gramos > 0 ? i.plan.gramos : Math.round(i.lines.reduce((a, l) => a + l.quantity, 0) * 100) / 100;
+  const concepto = i.plan?.nombre ? `Membresía ${i.plan.nombre}` : "Membresía";
+  const cols = { q: W - MX - 250, s: W - MX };
   page.drawRectangle({ x: MX, y: y - 6, width: W - MX * 2, height: 22, color: MIST, borderColor: LINE, borderWidth: 0.6 });
-  page.drawText("GENÉTICA", { x: MX + 8, y: y + 1, size: 7, font: bold, color: GREEN });
-  page.drawText("CANTIDAD", { x: cols.q, y: y + 1, size: 7, font: bold, color: GREEN });
-  if (!i.plan) {
-    page.drawText("PRECIO POR G", { x: cols.u, y: y + 1, size: 7, font: bold, color: GREEN });
-    page.drawText("SUBTOTAL", { x: cols.s - bold.widthOfTextAtSize("SUBTOTAL", 7) - 8, y: y + 1, size: 7, font: bold, color: GREEN });
-  }
+  page.drawText("CONCEPTO", { x: MX + 8, y: y + 1, size: 7, font: bold, color: GREEN });
+  page.drawText("COBERTURA MENSUAL", { x: cols.q, y: y + 1, size: 7, font: bold, color: GREEN });
+  page.drawText("APORTE", { x: cols.s - bold.widthOfTextAtSize("APORTE", 7) - 8, y: y + 1, size: 7, font: bold, color: GREEN });
   y -= 26;
-  for (const l of i.lines.slice(0, 18)) {
-    page.drawText(fit(t(l.name), bold, 11, cols.q - MX - 20), { x: MX + 8, y, size: 11, font: bold, color: INK });
-    page.drawText(t(formatGrams(l.quantity)), { x: cols.q, y, size: 11, font, color: INK });
-    if (!i.plan) {
-      page.drawText(t(formatMoney(l.unitPrice)), { x: cols.u, y, size: 11, font, color: INK });
-      const sub = t(formatMoney(l.subtotal));
-      page.drawText(sub, { x: cols.s - font.widthOfTextAtSize(sub, 11) - 8, y, size: 11, font: bold, color: INK });
-    }
-    page.drawLine({ start: { x: MX, y: y - 8 }, end: { x: W - MX, y: y - 8 }, thickness: 0.4, color: LINE });
-    y -= 26;
-  }
-  y -= 6;
+  page.drawText(fit(t(concepto), bold, 11, cols.q - MX - 20), { x: MX + 8, y, size: 11, font: bold, color: INK });
+  page.drawText(t(`${formatGrams(gramos)} por mes`), { x: cols.q, y, size: 11, font, color: INK });
+  const cuota = t(formatMoney(i.total));
+  page.drawText(cuota, { x: cols.s - font.widthOfTextAtSize(cuota, 11) - 8, y, size: 11, font: bold, color: INK });
+  page.drawLine({ start: { x: MX, y: y - 8 }, end: { x: W - MX, y: y - 8 }, thickness: 0.4, color: LINE });
+  y -= 26;
+  page.drawText(t("Aporte de socio a la asociación civil por su membresía. No corresponde a la compra de un producto."), { x: MX + 8, y, size: 8, font, color: MUTED, maxWidth: W - MX * 2 - 16 });
+  y -= 48;
   const total = t(formatMoney(i.total));
   page.drawRectangle({ x: W - MX - 230, y: y - 18, width: 230, height: 42, color: MIST, borderColor: LINE, borderWidth: 0.6 });
   page.drawRectangle({ x: W - MX - 230, y: y - 18, width: 4, height: 42, color: LIME });
-  page.drawText(i.plan ? t(`CUOTA DEL PLAN ${i.plan.nombre}`.toUpperCase()) : "TOTAL A PAGAR", { x: W - MX - 214, y: y + 8, size: 7, font: bold, color: GREEN });
+  page.drawText(t(i.plan?.nombre ? `APORTE DE MEMBRESÍA ${i.plan.nombre}`.toUpperCase() : "APORTE DE MEMBRESÍA"), { x: W - MX - 214, y: y + 8, size: 7, font: bold, color: GREEN });
   page.drawText(total, { x: W - MX - 12 - serif.widthOfTextAtSize(total, 20), y: y - 10, size: 20, font: serif, color: GREEN });
   y -= 56;
 
   const pay = [i.org.pago_alias && `Alias: ${i.org.pago_alias}`, i.org.pago_cbu && `CBU/CVU: ${i.org.pago_cbu}`, i.org.pago_titular && `Titular: ${i.org.pago_titular}`].filter(Boolean) as string[];
   if (pay.length) {
-    label("Datos para el pago", y);
+    label("Datos para el aporte", y);
     pay.forEach((l, n) => page.drawText(t(l), { x: MX, y: y - 15 - n * 13, size: 10, font, color: INK }));
     y -= 20 + pay.length * 13;
   }
@@ -173,7 +169,7 @@ export async function buildOrderPdf(i: OrderPdfInput): Promise<Uint8Array> {
   legalLines.forEach((l, n) => page.drawText(l.x, { x: MX + 12, y: boxY + boxH - 16 - n * 11, size: 8.5, font: l.f, color: l.c }));
 
   page.drawRectangle({ x: 0, y: 0, width: W, height: 48, color: NIGHT });
-  page.drawText(t("Orden generada desde el portal del paciente. Se entrega una vez verificado el pago."), { x: MX, y: 28, size: 8, font, color: hexRgb(p.onNightDim) });
-  page.drawText(t(`${name} · Orden ${number}`), { x: MX, y: 15, size: 8, font: bold, color: LIME });
+  page.drawText(t("Generado desde el portal del socio. La dispensa de tu membresía se entrega una vez acreditado el aporte."), { x: MX, y: 28, size: 8, font, color: hexRgb(p.onNightDim) });
+  page.drawText(t(`${name} · Aporte ${number}`), { x: MX, y: 15, size: 8, font: bold, color: LIME });
   return pdf.save();
 }
