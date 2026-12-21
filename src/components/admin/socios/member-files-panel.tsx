@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { ExternalLink, FileText, Trash2 } from "lucide-react";
 import { confirmMemberFileUpload, deleteMemberFile, getMemberFileUrl, prepareMemberFileUpload } from "@/app/admin/socios/extras-actions";
@@ -17,7 +18,7 @@ const ACCEPT = Object.keys(MEMBER_FILE_LIMITS.types).join(",");
 const MAX_MB = MEMBER_FILE_LIMITS.maxBytes / 1024 / 1024;
 
 /** Archivos adjuntos de la ficha: zona de arrastrar y soltar con compresión automática y lista con ver / eliminar. */
-export function MemberFilesPanel({ memberId, files, canWrite }: { memberId: string; files: MemberFile[]; canWrite: boolean }) {
+export function MemberFilesPanel({ memberId, files, canWrite, legajoHref }: { memberId: string; files: MemberFile[]; canWrite: boolean; legajoHref?: string }) {
   const router = useRouter();
   const up = useUploadItems();
   const [pending, start] = useTransition();
@@ -87,6 +88,12 @@ export function MemberFilesPanel({ memberId, files, canWrite }: { memberId: stri
         <div>
           <h2 className="text-base font-semibold">Archivos adjuntos</h2>
           <p className="text-sm text-neutral-500">Estudios, constancias, fotos del DNI… Solo los ve el equipo con acceso a esta ficha.</p>
+          {legajoHref ? (
+            <p className="mt-1 text-sm text-neutral-500">
+              Lo que subís acá no se lee con IA ni cuenta para el legajo. DNI, credencial REPROCANN y consentimiento se cargan en{" "}
+              <Link href={legajoHref} className="font-medium text-neutral-900 underline">Editar</Link>.
+            </p>
+          ) : null}
         </div>
 
         {canWrite ? (

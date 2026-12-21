@@ -239,7 +239,7 @@ async function TabBody({
     if (!file) {
       return (
         <div className="tgg-tab-in space-y-6">
-          {tab === "documentos" && extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} />}
+          {tab === "documentos" && extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} />}
           <p className="text-sm italic text-neutral-500">Esta persona todavía no figura entre tus pacientes. Se vincula al asignarle un turno o un trámite con vos.</p>
         </div>
       );
@@ -255,7 +255,7 @@ async function TabBody({
     const vars = file.canWrite ? await getDocumentVars(id) : null;
     return (
       <div className="tgg-tab-in space-y-8">
-        {extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} />}
+        {extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} />}
         <DocumentsTab memberId={id} file={file} vars={vars} />
       </div>
     );
@@ -263,7 +263,7 @@ async function TabBody({
 
   if (tab === "documentos") {
     return (
-      <div className="tgg-tab-in">{extras ? <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} /> : null}</div>
+      <div className="tgg-tab-in">{extras ? <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} /> : null}</div>
     );
   }
 
