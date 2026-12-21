@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { authorizeConnectionAction } from "@/app/admin/mcp/actions";
 import { canAccept, canAuthorize } from "./connect-gate";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 
 type Item = { id: string; titulo: string; texto: string };
 export type ConnectScreenProps = {
@@ -76,10 +77,7 @@ export function ConnectScreen(p: ConnectScreenProps) {
           <p className="text-sm text-neutral-500">Abrí y leé las consideraciones para poder aceptar.</p>
         )}
       </section>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={accepted} disabled={!canAccept({ opened })} onChange={(e) => setAccepted(e.target.checked)} className="mt-1" />
-        <span>Leí las consideraciones y acepto que los datos que consulte el asistente salen de la plataforma hacia su proveedor.</span>
-      </label>
+      <Checkbox checked={accepted} disabled={!canAccept({ opened })} onChange={(e) => setAccepted(e.target.checked)} label="Leí las consideraciones y acepto que los datos que consulte el asistente salen de la plataforma hacia su proveedor." labelClassName="text-sm" />
       {error ? (
         <p role="alert" className="text-sm text-red-700">
           {error}

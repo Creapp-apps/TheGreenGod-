@@ -8,6 +8,7 @@ import { CuitInput } from "@/components/admin/ui/cuit-input";
 import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { ACCOUNT_TYPES, type PaymentInfo } from "@/lib/clinica/payment-info";
 import { clinicaError, inputCls, labelCls, primaryBtn } from "./messages";
+import { Select } from "@/components/admin/ui/select";
 
 type F = { holder: string; cuit: string; bank: string; account_type: string; account_number: string; cbu: string; alias: string; note: string };
 
@@ -69,17 +70,10 @@ export function PaymentForm({ initial }: { initial: PaymentInfo | null }) {
             <CuitInput value={f.cuit} onChange={(v) => set("cuit", v)} />
           </div>
           {text("bank", "Banco o billetera", { maxLength: 80, placeholder: "Ej.: Banco Nación, Mercado Pago" })}
-          <label className="block">
+          <div className="block">
             <span className={labelCls}>Tipo de cuenta</span>
-            <select value={f.account_type} onChange={(e) => set("account_type", e.target.value)} className={inputCls}>
-              <option value="">—</option>
-              {ACCOUNT_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
+            <Select value={f.account_type} onChange={(v) => set("account_type", v)} aria-label="Tipo de cuenta" placeholder="—" options={[{ value: "", label: "—" }, ...ACCOUNT_TYPES.map((t) => ({ value: t, label: t }))]} className="h-10" />
+          </div>
           {text("account_number", "Número de cuenta", { maxLength: 40 })}
           {text("cbu", "CBU / CVU (22 dígitos)", { inputMode: "numeric", maxLength: 30 })}
           {text("alias", "Alias", { maxLength: 20, placeholder: "mi.alias.mp" })}

@@ -782,3 +782,38 @@ html[data-age="out"] .tgg-age-card {
   .portal-msg { animation: none; }
   .portal-bar { animation: none; width: 100%; opacity: 0.6; }
 }
+
+/* Pulido global del panel (escritorio y celular). Va en @layer base: cualquier utilidad
+   (transition-*, hover:*) de un componente le gana, así que solo cubre lo que quedó sin tratar. */
+@layer base {
+  /* Botones, enlaces y campos: los cambios de color, borde y sombra se funden en vez de saltar. */
+  .admin-theme :is(button, a, summary, select, input, textarea, [role="button"], [role="tab"], [role="menuitem"]) {
+    transition-property: color, background-color, border-color, box-shadow, text-decoration-color;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  /* Tablas: la fila bajo el cursor se resalta suave. */
+  .admin-theme table tbody > tr {
+    transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  @media (hover: hover) {
+    .admin-theme table tbody > tr:hover {
+      background-color: var(--color-neutral-50);
+    }
+  }
+  /* Presionado: los botones con forma de botón se hunden apenas (propiedad `scale`, no pisa el transform de motion). */
+  .admin-theme :is(button, [role="button"]):is([class*="rounded-md"], [class*="rounded-full"], [class*="rounded-lg"]):not(:disabled):active {
+    scale: 0.97;
+  }
+  .admin-theme :is(button, [role="button"]):is([class*="rounded-md"], [class*="rounded-full"], [class*="rounded-lg"]) {
+    transition-property: color, background-color, border-color, box-shadow, text-decoration-color, scale;
+  }
+  /* Foco visible y consistente para teclado. */
+  .admin-theme :is(button, a, [role="button"], [role="tab"]):focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--color-neutral-900) 55%, transparent);
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-theme :is(button, [role="button"]):active { scale: 1; }
+}

@@ -31,6 +31,7 @@ import { Card, STEP_LABEL } from "@/components/admin/incorporacion/card";
 import { DetailDrawer } from "@/components/admin/incorporacion/detail-drawer";
 import { DragGhost, type Grab } from "@/components/admin/incorporacion/drag-ghost";
 import type { IncorporacionPlan } from "@/lib/incorporacion/plan";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 
 type Assignee = { id: string; full_name: string | null };
 
@@ -333,10 +334,7 @@ export function Board({
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} />
-          Solo vencidas
-        </label>
+        <Checkbox checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} label="Solo vencidas" />
       </div>
 
       {/* Aviso bloqueante: el motivo por el que no se pudo mover la tarjeta tiene que verse y leerse, no pasar desapercibido. */}

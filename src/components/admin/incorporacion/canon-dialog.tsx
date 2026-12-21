@@ -6,6 +6,9 @@ import { AnimatedModal } from "@/components/admin/ui/animated-modal";
 import { listAccounts } from "@/app/admin/finanzas/actions";
 import { registrarCanonPagado } from "@/app/admin/incorporacion/legajo-actions";
 import type { BoardCard } from "@/app/admin/incorporacion/actions";
+import { Checkbox } from "@/components/admin/ui/checkbox";
+import { DatePicker } from "@/components/admin/ui/date-picker";
+import { Select } from "@/components/admin/ui/select";
 
 const input = "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -68,30 +71,24 @@ export function CanonDialog({
             </button>
           </div>
           <p className="text-sm text-neutral-600">{card.name} pasa a ser {tipo === "paciente" ? "paciente" : "socia"}. El canon se puede registrar ahora o más adelante.</p>
-          <label className="flex items-start gap-2 rounded-lg border border-neutral-200 p-3 text-sm text-neutral-800">
-            <input type="checkbox" checked={registrar} onChange={(e) => setRegistrar(e.target.checked)} className="mt-0.5" />
-            <span>Registrar ahora el pago del canon en Caja</span>
-          </label>
+          <div className="rounded-lg border border-neutral-200 p-3 text-sm text-neutral-800 transition-colors hover:bg-neutral-50">
+            <Checkbox checked={registrar} onChange={(e) => setRegistrar(e.target.checked)} label="Registrar ahora el pago del canon en Caja" />
+          </div>
           {registrar && (
             <>
-          <label className="block space-y-1 text-sm">
+          <div className="block space-y-1 text-sm">
             <span className="text-neutral-600">Caja</span>
-            <select className={input} value={account} onChange={(e) => setAccount(e.target.value)} disabled={!accounts}>
-              <option value="">{accounts ? "Elegí una caja" : "Cargando…"}</option>
-              {(accounts ?? []).map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-          </label>
+            <Select value={account} onChange={setAccount} disabled={!accounts} placeholder={accounts ? "Elegí una caja" : "Cargando…"} options={(accounts ?? []).map((a) => ({ value: a.id, label: a.name }))} aria-label="Caja" className="h-10" />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1 text-sm">
               <span className="text-neutral-600">Monto</span>
               <input className={input} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
-            <label className="block space-y-1 text-sm">
+            <div className="block space-y-1 text-sm">
               <span className="text-neutral-600">Fecha de pago</span>
-              <input className={input} type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-            </label>
+              <DatePicker value={paidOn} onChange={setPaidOn} clearable={false} aria-label="Fecha de pago" />
+            </div>
           </div>
             </>
           )}

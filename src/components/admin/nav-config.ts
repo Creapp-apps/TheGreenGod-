@@ -32,8 +32,9 @@ const SECTIONS: Section[] = [
   {
     label: "Club",
     entries: [
-      { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/socios", label: "Socios", icon: "socios" } },
-      { rule: ["socios.todos", "socios.propios"], item: { href: "/admin/pacientes", label: "Pacientes", icon: "pacientes" } },
+      // Tesorería no usa fichas de socios: su espacio es Finanzas y Contable (no sumar opciones al menú).
+      { rule: (r) => r !== "tesoreria" && canAny(r, ["socios.todos", "socios.propios"]), item: { href: "/admin/socios", label: "Socios", icon: "socios" } },
+      { rule: (r) => r !== "tesoreria" && canAny(r, ["socios.todos", "socios.propios"]), item: { href: "/admin/pacientes", label: "Pacientes", icon: "pacientes" } },
       { rule: "socios.editar", item: { href: "/admin/incorporacion", label: "Incorporación", icon: "incorporacion", badge: "incorporacion" } },
       { rule: "pedidos", item: { href: "/admin/pedidos", label: "Pedidos", icon: "pedidos", badge: "pedidos" } },
       { rule: "catalogo", item: { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo" } },
@@ -56,10 +57,6 @@ const SECTIONS: Section[] = [
       { rule: "finanzas", item: { href: "/admin/contable/conciliacion", label: "Conciliación", icon: "cuotas" } },
       { rule: "contabilidad", item: { href: "/admin/contable/cuentas", label: "Cuentas", icon: "caja" } },
     ],
-  },
-  {
-    label: "Contable",
-    entries: [{ rule: "contabilidad", item: { href: "/admin/contable/cuentas", label: "Cuentas", icon: "caja" } }],
   },
   {
     label: "Sistema",

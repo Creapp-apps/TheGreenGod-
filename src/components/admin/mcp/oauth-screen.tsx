@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { approveOAuthAction } from "@/app/admin/mcp/actions";
 import { canAccept, canAuthorize } from "./connect-gate";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 
 type Item = { id: string; titulo: string; texto: string };
 export type OAuthScreenProps = {
@@ -157,10 +158,7 @@ export function OAuthScreen(p: OAuthScreenProps) {
           <p className={`text-sm text-pub-muted transition-all duration-300 ${opened ? "mt-0 h-0 overflow-hidden opacity-0" : "mt-2 opacity-100"}`}>Abrilas y leelas para poder aceptar.</p>
         </section>
 
-        <label className="mt-4 flex items-start gap-3 text-sm text-pub-ink">
-          <input type="checkbox" checked={accepted} disabled={!canAccept({ opened: read })} onChange={(e) => setAccepted(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-pub-green-800)]" />
-          <span>Leí las consideraciones y acepto que los datos que consulte el asistente salen de la plataforma hacia su proveedor.</span>
-        </label>
+        <div className="mt-4"><Checkbox checked={accepted} disabled={!canAccept({ opened: read })} onChange={(e) => setAccepted(e.target.checked)} label="Leí las consideraciones y acepto que los datos que consulte el asistente salen de la plataforma hacia su proveedor." labelClassName="text-sm text-pub-ink" /></div>
 
         {error ? (
           <p role="alert" className="mt-3 text-sm text-red-700">

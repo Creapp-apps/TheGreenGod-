@@ -23,6 +23,7 @@ import { LegajoSection } from "@/components/admin/incorporacion/legajo-section";
 import { AlertModal } from "@/components/admin/ui/alert-modal";
 import { RequestData } from "@/components/admin/incorporacion/request-data";
 import { DjHistorial, DjResumen, RevealLink, RevokeButton } from "@/components/admin/incorporacion/dj-estado-ui";
+import { Select } from "@/components/admin/ui/select";
 
 type Tab = "tramite" | "datos" | "docs" | "notas";
 const TAB_LABEL: Record<Tab, string> = { tramite: "Trámite", datos: "Datos", docs: "Documentos", notas: "Notas" };
@@ -451,15 +452,10 @@ export function DetailDrawer({
               {tab === "notas" && (
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="block space-y-1 sm:col-span-2">
+                    <div className="block space-y-1 sm:col-span-2">
                       <span className="text-xs font-medium text-neutral-600">Responsable</span>
-                      <select className={input} value={assigned} disabled={pending} onChange={(e) => changeAssignee(e.target.value)}>
-                        <option value="">Sin responsable</option>
-                        {assignees.map((a) => (
-                          <option key={a.id} value={a.id}>{a.full_name?.trim() || "Sin nombre"}</option>
-                        ))}
-                      </select>
-                    </label>
+                      <Select value={assigned} disabled={pending} onChange={changeAssignee} aria-label="Responsable" options={[{ value: "", label: "Sin responsable" }, ...assignees.map((a) => ({ value: a.id, label: a.full_name?.trim() || "Sin nombre" }))]} className="h-10" />
+                    </div>
                     <label className="block space-y-1 sm:col-span-2">
                       <span className="text-xs font-medium text-neutral-600">Notas (se guardan al salir del campo)</span>
                       <textarea className={input} rows={4} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes.trim() !== (card.notes ?? "").trim() && saveNotes()} />
