@@ -60,7 +60,7 @@ function summaryText(s: AiSummary): string {
     .join("\n");
 }
 
-/** Alta y edición de una evolución, en panel lateral. El borrador del alta se guarda solo en este navegador. */
+/** Alta y edición de una evolución, en modal central. El borrador del alta se guarda solo en este navegador. */
 export function EvolutionDialog({
   memberId,
   today,
