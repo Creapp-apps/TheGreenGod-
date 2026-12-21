@@ -223,7 +223,7 @@ export function RolesTable({ users, currentUserId }: { users: OrgUser[]; current
 
 const inputCls = "w-full rounded-md border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900";
 
-/** Panel lateral (criterio global). Se monta dentro de AnimatePresence para animar también la salida. */
+/** Modal central flotante (criterio global). Se monta dentro de AnimatePresence para animar también la salida. */
 function Modal({ title, titleId, onClose, busy, children }: { title: string; titleId: string; onClose: () => void; busy?: boolean; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();

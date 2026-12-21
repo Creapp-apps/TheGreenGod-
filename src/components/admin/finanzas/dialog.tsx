@@ -4,7 +4,7 @@ import { MotionConfig } from "motion/react";
 import { X } from "lucide-react";
 import { SlideOverPanel } from "@/components/admin/ui/animated-modal";
 
-// Panel lateral (criterio global). Los diálogos se montan dentro de <AnimatePresence> para que la salida también se anime.
+// Modal central flotante (criterio global). Los diálogos se montan dentro de <AnimatePresence> para que la salida también se anime.
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
