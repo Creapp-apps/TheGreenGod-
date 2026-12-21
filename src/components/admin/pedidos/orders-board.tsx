@@ -9,6 +9,7 @@ import { PROOF_FLAG_LABEL } from "@/lib/paciente/proof-flag";
 import { channelFor, METHOD_LABEL, methodsFor, type PaymentMethod } from "@/lib/finanzas/ledger";
 import type { AccountOption } from "@/lib/finanzas/ledger-db";
 import { formatGrams, formatMoney, nextStatuses, STATUS_LABEL, type OrderStatus } from "@/lib/paciente/orders";
+import { Select } from "@/components/admin/ui/select";
 
 const TONE: Record<OrderStatus, string> = {
   borrador: "bg-neutral-100 text-neutral-700",
@@ -135,19 +136,14 @@ export function OrdersBoard({ orders, accounts, lastAccountId }: { orders: Admin
                       <div className="space-y-2">
                         {nextStatuses(o.status).includes("pago_verificado") && (
                           <div className="grid gap-2 rounded-md border border-neutral-200 bg-white p-3 sm:grid-cols-2">
-                            <label className="text-xs font-medium text-neutral-600">
-                              Cómo se cobró
-                              <select value={cobroOf(o).method} onChange={(e) => setCobros((c) => ({ ...c, [o.id]: { method: e.target.value as PaymentMethod } }))} className="mt-1 h-10 w-full rounded-md border border-neutral-300 px-2 text-sm font-normal">
-                                {methodsFor(o.delivery, o.hasProof).map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
-                              </select>
-                            </label>
-                            <label className="text-xs font-medium text-neutral-600">
-                              Caja donde entró
-                              <select value={cobroOf(o).accountId} onChange={(e) => setCobros((c) => ({ ...c, [o.id]: { ...c[o.id], accountId: e.target.value } }))} className="mt-1 h-10 w-full rounded-md border border-neutral-300 px-2 text-sm font-normal">
-                                {accountsFor(accounts, cobroOf(o).method).length === 0 && <option value="">No hay cajas para este medio (creá una en Contable → Cuentas)</option>}
-                                {accountsFor(accounts, cobroOf(o).method).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                              </select>
-                            </label>
+                            <div className="text-xs font-medium text-neutral-600">
+                              <span className="mb-1 block">Cómo se cobró</span>
+                              <Select value={cobroOf(o).method} onChange={(v) => setCobros((c) => ({ ...c, [o.id]: { method: v as PaymentMethod } }))} options={methodsFor(o.delivery, o.hasProof).map((m) => ({ value: m, label: METHOD_LABEL[m] }))} aria-label="Cómo se cobró" className="h-10" />
+                            </div>
+                            <div className="text-xs font-medium text-neutral-600">
+                              <span className="mb-1 block">Caja donde entró</span>
+                              <Select value={cobroOf(o).accountId} onChange={(v) => setCobros((c) => ({ ...c, [o.id]: { ...c[o.id], accountId: v } }))} placeholder="No hay cajas para este medio (creá una en Contable → Cuentas)" options={accountsFor(accounts, cobroOf(o).method).map((a) => ({ value: a.id, label: a.name }))} aria-label="Caja donde entró" className="h-10" />
+                            </div>
                           </div>
                         )}
                         {nextStatuses(o.status).includes("rechazado") && <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Motivo (solo si lo rechazás)" className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm" />}

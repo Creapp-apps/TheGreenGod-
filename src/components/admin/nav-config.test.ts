@@ -14,9 +14,11 @@ describe("navHrefs", () => {
     expect(h.some((x) => x.startsWith("/admin/finanzas"))).toBe(false);
     expect(h).not.toContain("/admin/ajustes");
   });
-  test("tesorería: solo Socios y Finanzas", () => {
+  test("tesorería: solo Finanzas y Contable, sin Socios/Pacientes ni ítems repetidos", () => {
     const h = navHrefs("tesoreria");
-    expect(h).toContain("/admin/socios");
+    expect(h).not.toContain("/admin/socios");
+    expect(h).not.toContain("/admin/pacientes");
+    expect(new Set(h).size).toBe(h.length);
     expect(h).toContain("/admin/finanzas/cuotas");
     expect(h).not.toContain("/admin");
     for (const no of ["/admin/leads", "/admin/turnos", "/admin/expedientes", "/admin/dispensario", "/admin/catalogo", "/admin/medicos", "/admin/ajustes"]) {

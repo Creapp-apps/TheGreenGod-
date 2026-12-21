@@ -6,6 +6,7 @@ import { AuditTable } from "./audit-table";
 import { ConnectionTable } from "./connection-table";
 import { ProposalsPanel, type ProposalView } from "./proposals-panel";
 import type { AuditView, ConnView } from "./labels";
+import { Checkbox } from "@/components/admin/ui/checkbox";
 
 export type McpPanelProps = {
   isPresident: boolean;
@@ -39,10 +40,7 @@ function EnableCard({ isPresident, orgNotice }: { isPresident: boolean; orgNotic
       {isPresident ? (
         <>
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{orgNotice}</p>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} className="mt-1" />
-            <span>Leí el aviso y acepto activar la conexión MCP para esta organización.</span>
-          </label>
+          <Checkbox checked={accept} onChange={(e) => setAccept(e.target.checked)} label="Leí el aviso y acepto activar la conexión MCP para esta organización." labelClassName="text-sm" />
           {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
           <button
             type="button"
