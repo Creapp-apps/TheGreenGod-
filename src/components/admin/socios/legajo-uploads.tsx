@@ -37,10 +37,11 @@ const isLeadFile = (f: MemberFile) => f.id.startsWith("lead:");
 
 type Common = { memberId?: string; files: MemberFile[]; queued: QueuedDocs; onQueue: (kind: LegajoDocKind, file: File | null) => void };
 
-/** Guarda el archivo: en cola si el socio todavía no existe, o directo a su ficha si ya existe y ese documento falta. */
+/** Guarda el archivo: en cola si el socio todavía no existe, o directo a su ficha (reemplaza al anterior del mismo tipo). */
 async function keep(c: Common, kind: LegajoDocKind, file: File): Promise<string | null> {
   if (!c.memberId) return c.onQueue(kind, file), null;
-  if (c.files.some((f) => f.kind === kind)) return null;
+  // Un documento que viene de la solicitud todavía no es del socio: pasa al legajo al guardarlo.
+  if (c.files.some((f) => f.kind === kind && isLeadFile(f))) return null;
   const res = await uploadMemberFile(c.memberId, file, kind);
   return res.ok ? null : res.error;
 }
@@ -137,10 +138,10 @@ function MultiDocUpload({
               </li>
             ))}
           </ul>
-          <p className="text-xs text-neutral-500">{c.files.some(isLeadFile) ? "Ya está cargado en la solicitud y pasa al legajo al guardarlo. Subir otro solo vuelve a leer los datos." : "Ya está en los documentos de este socio. Subir otro solo vuelve a leer los datos."}</p>
+          <p className="text-xs text-neutral-500">{c.files.some(isLeadFile) ? "Ya está cargado en la solicitud y pasa al legajo al guardarlo. Subir otro solo vuelve a leer los datos." : "Ya está en los documentos de este socio. Si subís otro, lo reemplaza. Si subís uno solo, el dorso anterior queda: eliminalo en el paso Documentos si ya no vale."}</p>
         </>
       ) : null}
-      {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> {doneText} Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación.</p> : null}
+      {loaded.length > 0 ? <p className="flex items-start gap-1.5 text-sm text-emerald-700"><Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden /> {doneText} Se completó: {loaded.join(", ")}. Revisá los datos y los avisos de verificación{c.memberId ? " y guardá el formulario para que queden en el legajo" : ""}.</p> : null}
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       {preview.node}
     </div>
