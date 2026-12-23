@@ -1,6 +1,7 @@
 "use client";
 
 import { SuccessFlash } from "@/components/admin/ui/success-flash";
+import { SuccessModal } from "@/components/admin/ui/success-modal";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -368,8 +369,28 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
     });
   }
 
+  // Invitación enviada: el formulario se retira y entra el toast central de éxito. Al cerrarlo se espera su salida antes de desmontar.
+  const invited = created?.kind === "invited" ? created : null;
+  const [toastOpen, setToastOpen] = useState(true);
+  const closeToast = () => {
+    setToastOpen(false);
+    window.setTimeout(onClose, 300);
+  };
+
   return (
-    <Modal title="Crear usuario" titleId="cu-title" onClose={onClose} busy={pending}>
+    <>
+    {invited && (
+      <SuccessModal
+        open={toastOpen}
+        onClose={closeToast}
+        title="¡Enviamos la invitación!"
+        message={`Le mandamos la invitación a ${invited.email}. Tiene 24 horas para elegir su contraseña desde el enlace. Si no la ve en su bandeja de entrada, que revise las carpetas SPAM o PROMOCIONES.`}
+        duration={0}
+      />
+    )}
+    <AnimatePresence>
+    {!invited && (
+    <Modal key="form" title="Crear usuario" titleId="cu-title" onClose={onClose} busy={pending}>
       {created ? (
         <div className="space-y-3">
           {created.kind === "password" && (
@@ -381,11 +402,6 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
               </dl>
               <p className="text-xs text-neutral-500">Anotala ahora: por seguridad no se vuelve a mostrar. Si hace falta, podés definir una nueva desde “Editar”.</p>
             </>
-          )}
-          {created.kind === "invited" && (
-            <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
-              Listo: le mandamos la invitación a <span className="font-medium">{created.email}</span>. Tiene 24 horas para elegir su contraseña desde el enlace. Si no lo ve en su bandeja de entrada, que revise las carpetas SPAM o PROMOCIONES.
-            </p>
           )}
           {created.kind === "link" && (
             <div className="space-y-2">
@@ -470,6 +486,9 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
         </form>
       )}
     </Modal>
+    )}
+    </AnimatePresence>
+    </>
   );
 }
 
