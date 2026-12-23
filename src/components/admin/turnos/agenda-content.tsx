@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getContactNames, getDoctorAgenda, getLinkCodes } from "@/app/admin/turnos/actions";
 import { CalendarShell } from "./calendar-shell";
 import type { View } from "./calendar-math";
@@ -47,6 +48,14 @@ export async function AgendaContent({
       <p className="mb-2 text-sm text-neutral-600">
         Agenda de <strong className="text-neutral-900">{doctor.full_name}</strong> ·{" "}
         {agenda.appointments.filter((a) => a.status !== "cancelado" && a.status !== "ausente").length} en este período
+        {canManage && (
+          <>
+            {" · "}
+            <Link href={`/admin/medicos/${doctor.id}`} className="underline hover:text-neutral-900">
+              Ver horarios habilitados
+            </Link>
+          </>
+        )}
       </p>
       <CalendarShell
         doctor={doctor}
