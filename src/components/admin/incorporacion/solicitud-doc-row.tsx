@@ -28,7 +28,7 @@ export function SolicitudDocRow({ cardId, leadId, firmada, phone, onChanged }: {
       if (r.ok) setLink(r);
       else {
         setLink(null);
-        setError(ERRORES[r.error] ?? "No pudimos generar el enlace.");
+        setError(r.error === "datos_incompletos" && r.faltan?.length ? `Faltan: ${r.faltan.join(", ")}. Cargalos en la pestaña Datos y probá de nuevo.` : (ERRORES[r.error] ?? "No pudimos generar el enlace."));
         if (r.error === "ya_firmada") onChanged?.();
       }
     });

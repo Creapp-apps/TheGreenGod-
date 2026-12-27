@@ -6,11 +6,10 @@ import type { TenantDb } from "@/lib/tenant/db";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimitWait } from "@/lib/publico/rate-limit";
 import { asociacionSchema } from "@/lib/publico/schemas";
-import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada, djPlainText, type DjDocument } from "@/lib/asociacion/declaracion-jurada";
 import { openSolicitudLink } from "@/lib/asociacion/solicitud-link";
 import { loadOrg, toPatient } from "@/lib/asociacion/submit";
-import { draftFromLead } from "@/lib/incorporacion/lead-draft";
+import { datosParaDocumento } from "@/lib/incorporacion/lead-draft";
 import { REQUEST_LEAD_COLUMNS_BASE, type RequestLeadRow } from "@/lib/incorporacion/request-data";
 import { notifyPush } from "@/lib/push/send";
 
@@ -41,8 +40,9 @@ async function load(db: Db, token: string) {
 }
 
 async function buildDoc(db: Db, lead: RequestLeadRow, at: Date): Promise<DjDocument | null> {
-  const datos = draftToAsociacionDatos(draftFromLead({}, lead));
-  if (!datos) return null;
+  const r = datosParaDocumento(lead);
+  if (!r.ok) return null;
+  const datos = r.datos;
   const built = buildDeclaracionJurada(toPatient(datos), await loadOrg(db), at);
   return built.ok ? built.doc : null;
 }

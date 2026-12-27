@@ -13,7 +13,7 @@ vi.mock("@/lib/asociacion/submit", () => ({
   loadOrg: async () => ({ legal_name: "ONG Test", cuit: "30-12345678-9" }),
   toPatient: (d: Record<string, unknown>) => d,
 }));
-vi.mock("@/lib/asociacion/datos", () => ({ draftToAsociacionDatos: (d: Record<string, string>) => (d.dni ? { ...d, nombre: d.nombre } : null) }));
+vi.mock("@/lib/incorporacion/lead-draft", () => ({ datosParaDocumento: (l: { dni?: string | null; contacts?: { display_name?: string } }) => (l.dni ? { ok: true, datos: { dni: l.dni, nombre: (l.contacts?.display_name ?? "").split(" ")[0] } } : { ok: false, faltan: ["DNI"] }) }));
 vi.mock("@/lib/asociacion/solicitud-alta", () => ({
   buildSolicitudAlta: () => ({ ok: true, doc: { title: "NOTA", version: "v1", paragraphs: ["a", "b"], signature: "x" } }),
   saPlainText: () => "TEXTO",

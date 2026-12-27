@@ -6,13 +6,12 @@ import type { TenantDb } from "@/lib/tenant/db";
 import { clientIpHash } from "@/lib/publico/client-ip";
 import { rateLimitWait } from "@/lib/publico/rate-limit";
 import { asociacionSchema } from "@/lib/publico/schemas";
-import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildSolicitudAlta, saPlainText } from "@/lib/asociacion/solicitud-alta";
 import { insertSolicitudFirma } from "@/lib/asociacion/solicitud-firma";
 import { openSolicitudLink } from "@/lib/asociacion/solicitud-link";
 import { loadOrg, toPatient } from "@/lib/asociacion/submit";
 import type { DjDocument } from "@/lib/asociacion/declaracion-jurada";
-import { draftFromLead } from "@/lib/incorporacion/lead-draft";
+import { datosParaDocumento } from "@/lib/incorporacion/lead-draft";
 import { REQUEST_LEAD_COLUMNS_BASE, type RequestLeadRow } from "@/lib/incorporacion/request-data";
 
 // Firma de la nota de solicitud de membresía de un lead que ya existe, desde un enlace privado con código de ingreso
@@ -42,8 +41,9 @@ async function load(db: Db, token: string) {
 }
 
 async function buildDoc(db: Db, lead: RequestLeadRow): Promise<DjDocument | null> {
-  const datos = draftToAsociacionDatos(draftFromLead({}, lead));
-  if (!datos) return null;
+  const r = datosParaDocumento(lead);
+  if (!r.ok) return null;
+  const datos = r.datos;
   const built = buildSolicitudAlta(toPatient(datos), await loadOrg(db), new Date());
   return built.ok ? built.doc : null;
 }

@@ -3,13 +3,12 @@
 import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantSiteBase } from "@/lib/platform/tenants";
-import { draftToAsociacionDatos } from "@/lib/asociacion/datos";
 import { buildDeclaracionJurada } from "@/lib/asociacion/declaracion-jurada";
 import { djMensaje } from "@/lib/asociacion/dj-mensaje";
 import { buildSolicitudAlta } from "@/lib/asociacion/solicitud-alta";
 import { createSolicitudLink, solicitudMensaje } from "@/lib/asociacion/solicitud-link";
 import { loadOrg, toPatient } from "@/lib/asociacion/submit";
-import { draftFromLead } from "@/lib/incorporacion/lead-draft";
+import { datosParaDocumento } from "@/lib/incorporacion/lead-draft";
 import { REQUEST_LEAD_COLUMNS_BASE, type RequestLeadRow } from "@/lib/incorporacion/request-data";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,7 +16,7 @@ const HORAS = 48;
 
 export type SolicitudLinkResult =
   | { ok: true; url: string; code: string; expiresAt: string; mensaje: string }
-  | { ok: false; error: "no_encontrada" | "ya_firmada" | "datos_incompletos" | "org_incompleta" | "sin_enlace" };
+  | { ok: false; error: "no_encontrada" | "ya_firmada" | "datos_incompletos" | "org_incompleta" | "sin_enlace"; faltan?: string[] };
 
 /**
  * «Generarla online»: enlace privado, con código de ingreso, para que una persona que ya tiene trámite firme la nota de solicitud de
@@ -36,8 +35,9 @@ export async function generarSolicitudOnline(cardId: string): Promise<SolicitudL
   const { data: firmada } = await db.from("lead_firmas").select("id").eq("lead_id", leadId).eq("kind", "solicitud_alta").maybeSingle();
   if (firmada) return { ok: false, error: "ya_firmada" };
 
-  const datos = draftToAsociacionDatos(draftFromLead({}, lead as unknown as RequestLeadRow));
-  if (!datos) return { ok: false, error: "datos_incompletos" };
+  const r = datosParaDocumento(lead as unknown as RequestLeadRow);
+  if (!r.ok) return { ok: false, error: "datos_incompletos", faltan: r.faltan };
+  const datos = r.datos;
   if (!buildSolicitudAlta(toPatient(datos), await loadOrg(db), new Date()).ok) return { ok: false, error: "org_incompleta" };
   const siteBase = await getTenantSiteBase(tenantId);
   if (!siteBase) return { ok: false, error: "sin_enlace" };
@@ -67,20 +67,9 @@ export async function generarDeclaracionOnline(cardId: string): Promise<DjLeadLi
   const lead = data as unknown as RequestLeadRow;
   if (lead.dj_firmada_at) return { ok: false, error: "ya_firmada" };
 
-  const datos = draftToAsociacionDatos(draftFromLead({}, lead));
-  if (!datos) {
-    const has = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
-    const faltan = [
-      !has(lead.contacts?.display_name) && "nombre y apellido",
-      !has(lead.dni) && "DNI",
-      !has(lead.edad) && !has(lead.fecha_nacimiento) && "fecha de nacimiento",
-      !has(lead.domicilio) && "domicilio",
-      !has(lead.localidad) && "localidad",
-      !has(lead.provincia) && "provincia",
-      !has(lead.diagnostico) && !lead.consentimiento_doc && "diagnóstico (o el consentimiento)",
-    ].filter((x): x is string => !!x);
-    return { ok: false, error: "datos_incompletos", faltan };
-  }
+  const r = datosParaDocumento(lead);
+  if (!r.ok) return { ok: false, error: "datos_incompletos", faltan: r.faltan };
+  const datos = r.datos;
   if (!buildDeclaracionJurada(toPatient(datos), await loadOrg(db), new Date()).ok) return { ok: false, error: "org_incompleta" };
   const siteBase = await getTenantSiteBase(tenantId);
   if (!siteBase) return { ok: false, error: "sin_enlace" };

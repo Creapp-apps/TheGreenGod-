@@ -15,3 +15,16 @@ describe("draftFromLead", () => {
     expect(d.nombre).toBeUndefined();
   });
 });
+
+import { datosParaDocumento } from "./lead-draft";
+
+describe("datosParaDocumento", () => {
+  const base: RequestLeadRow = { dni: "30111222", edad: null, fecha_nacimiento: "1990-05-10", domicilio: "Calle 1 23", localidad: "Lomas", provincia: "Buenos Aires", codigo_vinculacion: null, medico_tratante: null, medico_matricula: null, diagnostico: null, dj_firmada_at: null, consentimiento_doc: null, contacts: { display_name: "Ana Pérez", phone: null, email: null } };
+  it("alcanza sin teléfono, email ni código, y con la edad sacada de la fecha de nacimiento", () => {
+    expect(datosParaDocumento(base)).toMatchObject({ ok: true, datos: { nombre: "Ana", apellido: "Pérez" } });
+  });
+  it("lista lo que falta", () => {
+    const r = datosParaDocumento({ ...base, dni: null, localidad: null, contacts: { display_name: "Sin nombre", phone: null, email: null } });
+    expect(r).toEqual({ ok: false, faltan: ["nombre y apellido", "DNI", "localidad"] });
+  });
+});

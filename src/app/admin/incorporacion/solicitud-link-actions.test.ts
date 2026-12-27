@@ -9,7 +9,7 @@ vi.mock("@/lib/auth/roles", () => ({ requirePermission: vi.fn(async (p: string) 
 let fake: FakeDb;
 vi.mock("@/lib/tenant/db", () => ({ getTenantDb: () => fake.db }));
 vi.mock("@/lib/platform/tenants", () => ({ getTenantSiteBase: async () => "https://ong.test" }));
-vi.mock("@/lib/asociacion/datos", () => ({ draftToAsociacionDatos: (d: Record<string, string>) => (d.dni ? { nombre: d.nombre ?? "Sebastian" } : null) }));
+vi.mock("@/lib/incorporacion/lead-draft", () => ({ datosParaDocumento: (l: { dni?: string | null }) => (l.dni ? { ok: true, datos: { nombre: "Sebastian" } } : { ok: false, faltan: ["DNI"] }) }));
 const org = vi.hoisted(() => ({ ok: true }));
 vi.mock("@/lib/asociacion/solicitud-alta", () => ({ buildSolicitudAlta: () => (org.ok ? { ok: true, doc: {} } : { ok: false, error: "org_incompleta" }) }));
 vi.mock("@/lib/asociacion/submit", () => ({ loadOrg: async () => ({}), toPatient: (d: unknown) => d }));
@@ -53,6 +53,6 @@ describe("generarSolicitudOnline", () => {
     expect(await generarSolicitudOnline(CARD)).toEqual({ ok: false, error: "org_incompleta" });
     org.ok = true;
     fake.tables.leads[0].dni = null;
-    expect(await generarSolicitudOnline(CARD)).toEqual({ ok: false, error: "datos_incompletos" });
+    expect(await generarSolicitudOnline(CARD)).toEqual({ ok: false, error: "datos_incompletos", faltan: ["DNI"] });
   });
 });
