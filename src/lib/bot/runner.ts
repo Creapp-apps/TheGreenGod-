@@ -27,7 +27,7 @@ import { extraerDatos } from "./datos-extractor";
 import { isBotStateId, type BotOption, type BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, declaraReprocannActivo, preguntaDispensa, quiereAsociarse, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -602,7 +602,7 @@ async function runBotUnlocked(
       enEstado = outcome;
       previos = outcome.out.slice(0, -1); // la última es la pregunta de estado
       efectosPrevios = outcome.effects;
-    } else if (desdeMenu && quiereAsociarse(text)) {
+    } else if (desdeMenu && (quiereAsociarse(text) || preguntaDispensa(text))) {
       const s1 = advance({ ...prev, state: "menu" }, { kind: "option", optionId: "asociarme" }, ctxA);
       if (s1.session.state === "asoc_estado") {
         enEstado = s1;

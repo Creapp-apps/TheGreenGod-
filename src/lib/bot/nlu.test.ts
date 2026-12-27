@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -353,6 +353,10 @@ describe("declaraReprocannActivo / quiereAsociarse", () => {
     ["quiero hacer el reprocann"],
     ["todavía no tengo el repro"],
   ])("«%s» NO lo declara", (t) => expect(declaraReprocannActivo(t)).toBe(false));
+  it("«dispensan? tengo reprocann vigente» no se deriva a una persona", () => {
+    expect(classifyDeterministic("Hola buenas tardes una consulta, ustedes dispensan? Yo tengo el reprocann vigente")).toBeNull();
+    expect(classifyDeterministic("hacen dispensa?")).toEqual({ kind: "intent", intent: "humano" });
+  });
   it("quiereAsociarse: pedido de alta", () => {
     expect(quiereAsociarse("Hola Fede quiero asociarme")).toBe(true);
     expect(quiereAsociarse("cuánto cuesta asociarme")).toBe(false);

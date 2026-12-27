@@ -64,7 +64,10 @@ function matchesMenu(norm: string): boolean {
 }
 
 function matchesHumano(norm: string): boolean {
-  return HUMANO_PATTERNS.some((re) => re.test(norm)) || PRODUCTO_PATTERNS.some((re) => re.test(norm));
+  if (HUMANO_PATTERNS.some((re) => re.test(norm))) return true;
+  // «¿Ustedes dispensan? Tengo el REPROCANN vigente»: quien ya declara su REPROCANN activo está preguntando por el alta, no por un producto.
+  if (declaraReprocannActivo(norm)) return false;
+  return PRODUCTO_PATTERNS.some((re) => re.test(norm));
 }
 
 /**
@@ -259,6 +262,11 @@ export function declaraReprocannActivo(text: string): boolean {
   if (/\bsi (ya )?(tengo|cuento|poseo)\b/.test(n)) return false;
   // Solo si lo dice explícito (vigente/activo/al día): «tengo reprocann» a secas puede ser uno vencido y por eso se pregunta.
   return /\brepro\w*( \w+){0,2} (vigente|vigencia|activo|activa|al dia|actualizado|renovado)\b/.test(n) || /\b(vigente|activo|al dia)\b.{0,20}\brepro\w*/.test(n);
+}
+
+/** «¿Ustedes dispensan?»: con el REPROCANN ya declarado activo equivale a pedir el alta. */
+export function preguntaDispensa(text: string): boolean {
+  return /\b(dispens\w*|retirar|acceder)\b/.test(normalize(text));
 }
 
 /** «Quiero asociarme»: pedido explícito de alta (no una pregunta suelta sobre el tema). */
