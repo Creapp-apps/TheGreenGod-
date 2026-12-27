@@ -14,7 +14,10 @@ const LEAVE_MS = 1250;
  * método que la declaración jurada. Es obligatoria para continuar: `pendiente` marca que la persona intentó seguir sin firmarla.
  * Es un `<li>`: va dentro de la lista de documentos.
  */
-export function SolicitudAltaCard({ doc, firmada, pendiente = false, nudge = 0, onSign }: {
+export function SolicitudAltaCard({ doc, firmada, pendiente = false, nudge = 0, onSign, title = "Solicitud de membresía", submitLabel = "Firmar solicitud" }: {
+  /** Documento que se firma (por defecto la solicitud; también sirve para la declaración jurada). */
+  title?: string;
+  submitLabel?: string;
   doc: DjDocument;
   firmada: boolean;
   /** Intentó continuar sin firmar. */
@@ -77,13 +80,13 @@ export function SolicitudAltaCard({ doc, firmada, pendiente = false, nudge = 0, 
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="font-semibold text-pub-on-night">Solicitud de membresía</p>
+          <p className="font-semibold text-pub-on-night">{title}</p>
           <p className={`text-sm leading-snug ${signed ? "text-pub-lime" : "text-pub-on-night-dim"}`}>
             {signed ? "Firmada" : "Leela completa y firmala acá mismo. Es obligatoria para seguir."}
           </p>
           {pendiente && !signed && (
             <p role="alert" className="mt-1 text-sm font-medium text-red-300">
-              Firmá la solicitud de membresía para continuar.
+              {title === "Solicitud de membresía" ? "Firmá la solicitud de membresía para continuar." : "Firmá el documento para continuar."}
             </p>
           )}
         </div>
@@ -108,7 +111,7 @@ export function SolicitudAltaCard({ doc, firmada, pendiente = false, nudge = 0, 
           error={error}
           onBack={() => setOpen(false)}
           onConfirm={confirm}
-          labels={{ aria: "Solicitud de membresía: lectura y firma", submit: "Firmar solicitud", submitting: "Guardando…", lastStep: "Confirmá", signHint: "Firmá en el recuadro para poder confirmar." }}
+          labels={{ aria: `${title}: lectura y firma`, submit: submitLabel, submitting: "Guardando…", lastStep: "Confirmá", signHint: "Firmá en el recuadro para poder confirmar." }}
         />
       )}
     </li>

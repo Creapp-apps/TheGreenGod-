@@ -447,7 +447,7 @@ export function DetailDrawer({
                 </>
               )}
 
-              {tab === "docs" && <RequestData key={card.id} cardId={card.id} initial={card.request} part="docs" onUploaded={onChanged} phone={card.phone} />}
+              {tab === "docs" && <RequestData key={card.id} cardId={card.id} initial={card.request} part="docs" onUploaded={onChanged} phone={card.phone} sinChat={!card.conversation_id} />}
 
               {tab === "notas" && (
                 <>

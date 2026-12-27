@@ -6,8 +6,9 @@ import { getBoardPlan, listAssignees, listBoard } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function IncorporacionPage() {
+export default async function IncorporacionPage({ searchParams }: { searchParams: Promise<{ abrir?: string }> }) {
   await requirePermission("socios.editar");
+  const { abrir } = await searchParams;
   const [cards, plan, assignees] = await Promise.all([listBoard(), getBoardPlan(), listAssignees()]);
 
   return (
@@ -21,7 +22,7 @@ export default async function IncorporacionPage() {
 
       <LiveRefresh />
       <DjOverview cards={cards} />
-      <Board initialCards={cards} assignees={assignees} plan={plan} />
+      <Board initialCards={cards} assignees={assignees} plan={plan} initialOpenId={abrir && cards.some((c) => c.id === abrir) ? abrir : null} />
     </div>
   );
 }

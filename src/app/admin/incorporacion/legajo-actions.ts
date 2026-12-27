@@ -8,6 +8,7 @@ import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { convertLeadToMember, finalizeConversion } from "@/app/admin/socios/convert-actions";
 import type { MemberInput } from "@/app/admin/socios/actions";
 import { parseLegajo } from "@/lib/socios/legajo";
+import { edadDesdeIso } from "@/lib/publico/schemas";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { legajoRequisitos } from "@/lib/socios/legajo-estado";
 import { isIsoDate, parseAmount } from "@/lib/finanzas/rules";
@@ -37,8 +38,43 @@ export async function armarLegajo(cardId: string, input: MemberInput): Promise<A
   if (!card) return { ok: false, error: "tarjeta_inexistente" };
   if (card.member_id) return { ok: true, memberId: card.member_id, alreadyConverted: true };
   const res = await convertLeadToMember(card.lead_id, input, "legajo");
+  if (res.ok) await completarSolicitud(getTenantDb(tenantId), card.lead_id, input);
   revalidatePath(PAGE);
   return res;
+}
+
+/**
+ * Lo que el equipo cargó al armar el legajo (o leyó la IA del DNI) vuelve a la solicitud, solo donde estaba vacío: así las firmas
+ * online (declaración jurada, solicitud) se arman con esos datos aun sin formulario web ni chat. Mejor esfuerzo.
+ */
+async function completarSolicitud(db: TenantDb, leadId: string, input: MemberInput): Promise<void> {
+  try {
+    const { data } = await db.from("leads").select("dni,edad,fecha_nacimiento,domicilio,localidad,provincia,medico_tratante,medico_matricula,diagnostico").eq("id", leadId).maybeSingle();
+    if (!data) return;
+    const cur = data as unknown as Record<string, unknown>;
+    const l = parseLegajo(input.legajo);
+    const t = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const birth = t(input.birth_date);
+    const want: Record<string, string | number> = {
+      dni: t(input.dni),
+      fecha_nacimiento: birth,
+      edad: birth && isIsoDate(birth) ? edadDesdeIso(birth) : "",
+      domicilio: [t(l.calle), t(l.altura)].filter(Boolean).join(" "),
+      localidad: t(l.localidad),
+      provincia: t(input.province),
+      medico_tratante: t(l.medico),
+      medico_matricula: t(l.matricula),
+      diagnostico: t(l.diagnostico),
+    };
+    const patch: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(want)) {
+      const empty = cur[k] === null || cur[k] === undefined || String(cur[k]).trim() === "";
+      if (empty && v !== "") patch[k] = v;
+    }
+    if (Object.keys(patch).length) await db.from("leads").update(patch as never).eq("id", leadId);
+  } catch {
+    console.error("[incorporacion] no se pudo completar la solicitud con los datos del legajo");
+  }
 }
 
 export type LegajoEstado = {

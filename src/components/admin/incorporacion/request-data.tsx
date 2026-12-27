@@ -6,6 +6,7 @@ import { useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { getCardRequestData, type CardRequestData } from "@/app/admin/incorporacion/actions";
 import { subirDocumentoSolicitud } from "@/app/admin/incorporacion/doc-actions";
+import { DjDocRow } from "@/components/admin/incorporacion/dj-doc-row";
 import { SolicitudDocRow } from "@/components/admin/incorporacion/solicitud-doc-row";
 import { DOC_SLOTS } from "@/lib/asociacion/documentos";
 import type { DocAnalisis } from "@/lib/incorporacion/doc-analysis";
@@ -49,7 +50,7 @@ function RequestSkeleton() {
  * El tablero ya los trae precargados (`initial`): se ven al instante. Sin `initial` se piden al servidor con esqueleto
  * animado y, si falla, con un botón para reintentar (antes quedaba en blanco sin avisar).
  */
-export function RequestData({ cardId, initial, part = "datos", onUploaded, phone = null }: { cardId: string; initial?: CardRequestData | null; part?: "datos" | "docs"; onUploaded?: () => void; phone?: string | null }) {
+export function RequestData({ cardId, initial, part = "datos", onUploaded, phone = null, sinChat = false }: { cardId: string; initial?: CardRequestData | null; part?: "datos" | "docs"; onUploaded?: () => void; phone?: string | null; /** Cargada a mano, sin chat: la declaración jurada se firma con un enlace propio. */ sinChat?: boolean }) {
   const reduce = useReducedMotion();
   const preloaded = initial !== undefined;
   const [data, setData] = useState<CardRequestData | null>(initial ?? null);
@@ -93,7 +94,7 @@ export function RequestData({ cardId, initial, part = "datos", onUploaded, phone
         </button>
       </section>
     );
-  if (part === "docs") return <DocsPanel cardId={cardId} data={data} preloaded={preloaded} onUploaded={onUploaded} phone={phone} />;
+  if (part === "docs") return <DocsPanel cardId={cardId} data={data} preloaded={preloaded} onUploaded={onUploaded} phone={phone} sinChat={sinChat} />;
   if (!data) return null;
 
   async function copy() {
@@ -163,7 +164,7 @@ const ESTADO_STYLE: Record<DocAnalisis["estado"], { box: string; Icon: typeof Ch
 type Local = { name: string; analisis: DocAnalisis; completados: string[] };
 
 /** Documentos de la persona: los que subió ella y, si nos los mandó por otro lado (WhatsApp), los subimos nosotros acá. */
-function DocsPanel({ cardId, data, preloaded, onUploaded, phone }: { cardId: string; data: CardRequestData | null; preloaded: boolean; onUploaded?: () => void; phone: string | null }) {
+function DocsPanel({ cardId, data, preloaded, onUploaded, phone, sinChat }: { cardId: string; data: CardRequestData | null; preloaded: boolean; onUploaded?: () => void; phone: string | null; sinChat: boolean }) {
   const reduce = useReducedMotion();
   const docs: RequestDoc[] = data?.docs ?? DOC_SLOTS.map((s) => ({ kind: s.kind, label: s.label, ok: false }));
   const [local, setLocal] = useState<Record<string, Local>>({});
@@ -259,6 +260,7 @@ function DocsPanel({ cardId, data, preloaded, onUploaded, phone }: { cardId: str
             </li>
           );
         })}
+        {sinChat && data && <DjDocRow cardId={cardId} leadId={data.leadId} firmada={data.djFirmada} phone={phone} onChanged={onUploaded} />}
       </ul>
     </motion.section>
   );

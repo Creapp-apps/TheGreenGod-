@@ -191,6 +191,13 @@ export function MemberForm({ defaultValues, mode, onSubmit, memberId, files = []
     if (d.nacimiento && !getValues("birth_date")) setValue("birth_date", d.nacimiento, { shouldDirty: true });
     if (d.sexo && !getValues("legajo.sexo")) setValue("legajo.sexo", d.sexo, { shouldDirty: true });
     if (d.nacionalidad && !getValues("legajo.nacionalidad")) setValue("legajo.nacionalidad", d.nacionalidad, { shouldDirty: true });
+    // Domicilio del dorso: mismo criterio (solo campos vacíos). «Partido / localidad» se queda con la localidad.
+    const dom = o.datos;
+    const loc = dom.localidad?.split("/").pop()?.trim();
+    if (dom.calle && !getValues("legajo.calle")) setValue("legajo.calle", dom.calle, { shouldDirty: true });
+    if (dom.altura && !getValues("legajo.altura")) setValue("legajo.altura", dom.altura, { shouldDirty: true });
+    if (loc && !getValues("legajo.localidad")) setValue("legajo.localidad", loc, { shouldDirty: true });
+    if (dom.provincia && !getValues("province")) setValue("province", dom.provincia, { shouldDirty: true });
   }
   function applyCred(d: CredentialData, observado: Observed, alertas?: Conflict[]) {
     for (const [k, v] of Object.entries(d)) setValue(`legajo.${k as LegajoKey}`, v as string, { shouldDirty: true });

@@ -9,19 +9,22 @@ const TTL_MS = 48 * 3600_000;
 
 export type SolicitudLink = { token: string; code: string; expiresAt: Date };
 
-export function createSolicitudLink(tenantId: string, leadId: string, now: Date = new Date()): SolicitudLink {
+/** Qué documento se firma con el enlace: la nota de solicitud o la declaración jurada de un lead existente (cada uno con su propia clave de cifrado). */
+export type LeadLinkScope = "solicitud_link" | "dj_lead_link";
+
+export function createSolicitudLink(tenantId: string, leadId: string, now: Date = new Date(), scope: LeadLinkScope = "solicitud_link"): SolicitudLink {
   const expiresAt = new Date(now.getTime() + TTL_MS);
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const { bytes, keyVersion } = encryptSecrets(tenantId, "solicitud_link", { l: leadId, e: String(expiresAt.getTime()), c: code, n: randomBytes(8).toString("hex") });
+  const { bytes, keyVersion } = encryptSecrets(tenantId, scope, { l: leadId, e: String(expiresAt.getTime()), c: code, n: randomBytes(8).toString("hex") });
   return { token: `${keyVersion}.${bytes.toString("base64url")}`, code, expiresAt };
 }
 
 /** El lead y el código de un enlace válido y vigente de esta ONG; null si es de otra ONG, está alterado, malformado o venció. */
-export function openSolicitudLink(tenantId: string, token: string, now: Date = new Date()): { leadId: string; code: string; expiresAt: Date } | null {
+export function openSolicitudLink(tenantId: string, token: string, now: Date = new Date(), scope: LeadLinkScope = "solicitud_link"): { leadId: string; code: string; expiresAt: Date } | null {
   const m = /^(\d{1,4})\.([A-Za-z0-9_-]{20,400})$/.exec(typeof token === "string" ? token : "");
   if (!m) return null;
   try {
-    const s = decryptSecrets(tenantId, "solicitud_link", Buffer.from(m[2], "base64url"), Number(m[1]));
+    const s = decryptSecrets(tenantId, scope, Buffer.from(m[2], "base64url"), Number(m[1]));
     const exp = Number(s.e);
     if (!s.l || !s.c || !Number.isFinite(exp) || exp <= now.getTime()) return null;
     return { leadId: s.l, code: s.c, expiresAt: new Date(exp) };

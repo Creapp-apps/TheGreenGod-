@@ -22,6 +22,13 @@ describe("enlace de la solicitud de membresía", () => {
     expect(openSolicitudLink(T1, l.token, NOW)).toEqual({ leadId: LEAD, code: l.code, expiresAt: l.expiresAt });
     expect(openSolicitudLink(T1, l.token, new Date(NOW.getTime() + 48 * 3600_000 + 1))).toBeNull();
   });
+  test("el enlace de la declaración jurada y el de la solicitud no se intercambian", () => {
+    const dj = createSolicitudLink(T1, LEAD, NOW, "dj_lead_link");
+    const sa = createSolicitudLink(T1, LEAD, NOW);
+    expect(openSolicitudLink(T1, dj.token, NOW, "dj_lead_link")?.leadId).toBe(LEAD);
+    expect(openSolicitudLink(T1, dj.token, NOW)).toBeNull();
+    expect(openSolicitudLink(T1, sa.token, NOW, "dj_lead_link")).toBeNull();
+  });
   test("no sirve en otra ONG ni con el token alterado o basura", () => {
     const l = createSolicitudLink(T1, LEAD, NOW);
     expect(openSolicitudLink(T2, l.token, NOW)).toBeNull();

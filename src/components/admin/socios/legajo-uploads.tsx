@@ -227,7 +227,7 @@ export function DniUpload({ onResult, ...c }: Common & { onResult: (d: DniData, 
               /* sin foto de legajo automática */
             }
           }
-          return { loaded: Object.keys(res.datos).map((k) => DNI_LABELS[k] ?? k) };
+          return { loaded: [...Object.keys(res.datos).map((k) => DNI_LABELS[k] ?? k), ...(res.observado.calle ? ["domicilio"] : [])] };
         }}
       />
       {foto ? <FotoLegajo file={foto} onRemove={() => c.onQueue("foto_legajo", null)} onReplace={(f) => c.onQueue("foto_legajo", f)} /> : null}

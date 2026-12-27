@@ -181,10 +181,13 @@ export function Board({
   initialCards,
   assignees,
   plan,
+  initialOpenId = null,
 }: {
   initialCards: BoardCard[];
   assignees: Assignee[];
   plan: IncorporacionPlan;
+  /** Ficha que se abre al entrar (p. ej. recién cargada desde «Nuevo socio»). */
+  initialOpenId?: string | null;
 }) {
   const router = useRouter();
   const [cards, setCards] = useState(initialCards);
@@ -198,7 +201,7 @@ export function Board({
   const [armarFor, setArmarFor] = useState<BoardCard | null>(null);
   const [canonFor, setCanonFor] = useState<{ card: BoardCard; tipo: "socio" | "paciente" } | null>(null);
   const [fly, setFly] = useState<{ name: string; tipo: "socio" | "paciente" } | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
   // Tarjeta recién descartada: es la única que sale del tablero con animación (las que se arrastran no).
   const [flushId, setFlushId] = useState<string | null>(null);
   // Aviso central de lo que pasa al soltar en un buzón (el servidor tarda unos segundos: la persona tiene que ver que está en curso).
