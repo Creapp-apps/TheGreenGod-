@@ -8,6 +8,7 @@ import { checkDniFiles } from "@/lib/socios/dni-check";
 import { checkCredentialFile, cultivoAlert } from "@/lib/socios/credential-check";
 import { extractConsent } from "@/lib/socios/consent-extract";
 import { detectSides } from "@/lib/incorporacion/doc-sides";
+import { esNombrePendiente, nombreDesdeDni } from "@/lib/incorporacion/manual";
 import { crossWarnings, fillFromObserved, summarize, type DocAnalisis, type LeadPatch, type LeadSnapshot } from "@/lib/incorporacion/doc-analysis";
 
 // Lectura con IA (detector + extractor) de un documento de la solicitud. La usan la subida del equipo y la revisión de lo que sube la persona.
@@ -30,16 +31,16 @@ export async function loadLeadRow(db: Db, id: string): Promise<LeadRow | null> {
   let r = await db.from("leads").select(`${cols},documentos`).eq("id", id).maybeSingle();
   if (r.error) r = await db.from("leads").select(cols).eq("id", id).maybeSingle();
   const l = r.data as unknown as Raw | null;
-  return l ? { ...l, nombre: l.contacts?.display_name ?? "", documentos: l.documentos ?? null } : null;
+  return l ? { ...l, nombre: esNombrePendiente(l.contacts?.display_name) ? "" : (l.contacts?.display_name ?? ""), documentos: l.documentos ?? null } : null;
 }
 
-async function analyze(tenantId: string, kind: DocKind, bytes: Uint8Array, mime: string, lead: LeadRow): Promise<{ analisis: DocAnalisis; patch: LeadPatch }> {
+async function analyze(tenantId: string, kind: DocKind, bytes: Uint8Array, mime: string, lead: LeadRow): Promise<{ analisis: DocAnalisis; patch: LeadPatch; nombre?: string }> {
   const [first, ...rest] = lead.nombre.trim().split(/\s+/);
   const expected = { nombre: first ?? "", apellido: rest.join(" "), dni: lead.dni ?? "" };
   if (kind === "dni_frente" || kind === "dni_dorso") {
     const r = await checkDniFiles([{ bytes, mime }]);
     if (!r.ok) return { analisis: summarize(r, []), patch: {} };
-    return { analisis: summarize(r, crossWarnings(r.observado, lead)), patch: fillFromObserved(r.observado, lead) };
+    return { analisis: summarize(r, crossWarnings(r.observado, lead)), patch: fillFromObserved(r.observado, lead), nombre: nombreDesdeDni(r.observado.nombres, r.observado.apellido) ?? undefined };
   }
   if (kind === "credencial_frente" || kind === "credencial_dorso") {
     const r = await checkCredentialFile(bytes, mime, expected);
@@ -53,9 +54,10 @@ async function analyze(tenantId: string, kind: DocKind, bytes: Uint8Array, mime:
 }
 
 /** Detector + extractor de un documento: qué avisar, qué datos vacíos completar y si trae las dos caras juntas. */
-export async function reviewDoc(tenantId: string, kind: DocKind, bytes: Uint8Array, mime: string, lead: LeadRow): Promise<{ analisis: DocAnalisis; patch: LeadPatch; tambien?: DocKind }> {
+export async function reviewDoc(tenantId: string, kind: DocKind, bytes: Uint8Array, mime: string, lead: LeadRow): Promise<{ analisis: DocAnalisis; patch: LeadPatch; tambien?: DocKind; /** Nombre completo leído del DNI (para quien se cargó sin nombre). */ nombre?: string }> {
   let analisis: DocAnalisis = summarize({ ok: false, error: "fallo" }, []);
   let patch: LeadPatch = {};
+  let nombre: string | undefined;
   const pair = PAIR[kind];
   const [out, sides] = await Promise.all([
     analyze(tenantId, kind, bytes, mime, lead).catch(() => null),
@@ -64,6 +66,7 @@ export async function reviewDoc(tenantId: string, kind: DocKind, bytes: Uint8Arr
   if (out) {
     analisis = out.analisis;
     patch = out.patch;
+    nombre = out.nombre;
   }
   let tambien: DocKind | undefined;
   if (pair && sides?.ambas) {
@@ -72,7 +75,7 @@ export async function reviewDoc(tenantId: string, kind: DocKind, bytes: Uint8Arr
   } else if (pair && sides?.cara) {
     analisis = { ...analisis, estado: analisis.estado === "ok" ? "aviso" : analisis.estado, mensajes: [...analisis.mensajes, `Esto parece el ${sides.cara}, no el ${pair.slot}.`] };
   }
-  return { analisis, patch, tambien };
+  return { analisis, patch, tambien, nombre };
 }
 
 /**

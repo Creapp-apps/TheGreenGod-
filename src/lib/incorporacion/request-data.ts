@@ -41,7 +41,7 @@ function consentCheckText(doc: unknown): string | null {
 }
 
 /** Null si la solicitud no trae datos (más allá del nombre) ni consentimiento. */
-export function buildRequestData(leadId: string, l: RequestLeadRow, opts: { solicitudFirmada?: boolean } = {}): CardRequestData | null {
+export function buildRequestData(leadId: string, l: RequestLeadRow, opts: { solicitudFirmada?: boolean; /** Devuelve la ficha aunque todavía no tenga datos (persona cargada a mano: se llena subiendo documentos). */ forzar?: boolean } = {}): CardRequestData | null {
   const hasConsent = Boolean(l.consentimiento_doc);
   const subidos = new Set(leadDocEntries(l).map((d) => d.kind));
   const analisis = (l.documentos && typeof l.documentos === "object" ? (l.documentos as { analisis?: Record<string, unknown> }).analisis : null) ?? {};
@@ -70,6 +70,6 @@ export function buildRequestData(leadId: string, l: RequestLeadRow, opts: { soli
     { label: "Diagnóstico", value: v(l.diagnostico) },
     { label: "Consentimiento vs. formulario", value: consentCheckText(l.consentimiento_doc) },
   ];
-  if (!rows.slice(1).some((r) => r.value) && !hasConsent && !subidos.size) return null;
+  if (!opts.forzar && !rows.slice(1).some((r) => r.value) && !hasConsent && !subidos.size) return null;
   return { leadId, rows, hasConsent, djFirmada: Boolean(l.dj_firmada_at), texto: rows.map((r) => `${r.label}: ${r.value ?? "—"}`).join("\n"), docs, ...(opts.solicitudFirmada !== undefined ? { solicitudFirmada: opts.solicitudFirmada } : {}) };
 }

@@ -24,6 +24,7 @@ import { importIntakeToAdmission } from "@/lib/turnos/import-intake";
 import { importConsultationToAdmission } from "@/lib/turnos/import-consultation";
 import { assignTreatingDoctor } from "@/lib/turnos/treating-doctor";
 import type { MemberInput } from "./actions";
+import { esNombrePendiente } from "@/lib/incorporacion/manual";
 
 type Tables = Database["public"]["Tables"];
 
@@ -292,7 +293,7 @@ export async function getConvertPrefill(leadId: string): Promise<{
     province: r?.provincia ?? null,
     legajo,
     docs: await leadDocsForForm(tenantId, leadId),
-    display_name: row.contact?.display_name ?? null,
+    display_name: esNombrePendiente(row.contact?.display_name) ? null : (row.contact?.display_name ?? null),
     phone: row.contact?.phone ?? null,
     email: row.contact?.email ?? null,
     contact_id: row.contact_id,

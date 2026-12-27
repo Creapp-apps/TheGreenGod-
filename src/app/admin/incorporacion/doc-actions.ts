@@ -6,6 +6,7 @@ import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
 import { docDir, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
+import { esNombrePendiente } from "@/lib/incorporacion/manual";
 import { loadLeadRow, reviewDoc } from "@/lib/incorporacion/doc-review";
 import { FIELD_LABEL, type DocAnalisis, type LeadPatch } from "@/lib/incorporacion/doc-analysis";
 
@@ -48,7 +49,7 @@ export async function subirDocumentoSolicitud(cardId: string, kind: string, form
   }
 
   // Lectura con IA (detector + extractor): cualquier falla queda como «sin revisar», el documento se guarda igual.
-  const { analisis, patch, tambien } = await reviewDoc(tenantId, kind, bytes, sniffed.mime, lead);
+  const { analisis, patch, tambien, nombre } = await reviewDoc(tenantId, kind, bytes, sniffed.mime, lead);
 
   const ref = { file: stored, name };
   const cur = lead.documentos && typeof lead.documentos === "object" ? (lead.documentos as Record<string, unknown>) : {};
@@ -60,6 +61,12 @@ export async function subirDocumentoSolicitud(cardId: string, kind: string, form
   // Sin la columna `documentos` (migración 0089) solo se puede guardar el consentimiento.
   if (error && kind === "consentimiento") ({ error } = await db.from("leads").update({ consentimiento_doc: ref, ...patch } as never).eq("id", leadId));
   if (error) return { ok: false, error: "error" };
+  // Persona cargada a mano sin nombre: el DNI se lo da (nunca pisa un nombre ya cargado).
+  if (nombre && esNombrePendiente(lead.nombre)) {
+    const { data: l } = await db.from("leads").select("contact_id").eq("id", leadId).maybeSingle();
+    const contactId = (l as { contact_id: string | null } | null)?.contact_id;
+    if (contactId) await db.from("contacts").update({ display_name: nombre } as never).eq("id", contactId);
+  }
   revalidatePath(PAGE);
   return { ok: true, name, analisis, completados: (Object.keys(patch) as (keyof LeadPatch)[]).map((k) => FIELD_LABEL[k]), tambien };
 }

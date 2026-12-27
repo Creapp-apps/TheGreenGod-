@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { NuevoSocioForm } from "@/components/admin/socios/nuevo-socio-form";
+import { NuevoSocioDocs } from "@/components/admin/socios/nuevo-socio-docs";
 import { requirePermission } from "@/lib/auth/roles";
 
 export default async function NuevoSocioPage() {
@@ -10,7 +10,7 @@ export default async function NuevoSocioPage() {
         ← Socios
       </Link>
       <h1 className="text-lg font-semibold">Nuevo socio</h1>
-      <NuevoSocioForm />
+      <NuevoSocioDocs />
     </div>
   );
 }
