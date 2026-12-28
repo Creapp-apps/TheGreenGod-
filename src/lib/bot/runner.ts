@@ -21,13 +21,13 @@ import { buildKnowledgeBase } from "./knowledge-base";
 import { mergeTemaRespuesta, planInterpretation, respuestaConEnlace, withBridge, type InterpretPlan } from "./interpreter-flow";
 import { confirmMessage, isStalePending, resolvePending } from "./pending";
 import { loadBotFaq } from "./faq-data";
-import { ASOCIARME_ID, asocStep, asocStepsFor, CONSULTA_PREFIX, nodeMessage, nodeOptions, temaMessage } from "./flow";
+import { ASOCIARME_ID, asocStep, asocStepsFor, CONSULTA_PREFIX, guideMessage, nodeMessage, nodeOptions, temaMessage } from "./flow";
 import { aTextoConRotulos, plantilla, tieneRotulos } from "./datos-lista";
 import { extraerDatos } from "./datos-extractor";
 import { isBotStateId, type BotOption, type BotStateId } from "./flow.types";
 import { buildResumen } from "./flows/asociacion";
 import { describeBusinessHours, isWithinBusinessHours, type BusinessHours } from "./hours";
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, declaraReprocannActivo, preguntaDispensa, quiereAsociarse, matchTopic, matchQuestionTopic, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, matchAyudaDato, declaraReprocannActivo, preguntaDispensa, quiereAsociarse, matchTopic, matchQuestionTopic, dificultadCultivo, normalize, splitQuestion, matchTopics, type TopicId } from "./nlu";
 import { fillOutMessage, renderPlainText, type OutMessage } from "./out-message";
 import {
   advance,
@@ -53,6 +53,8 @@ export type RunnerDeps = {
   siteBase: string | null;
   /** Cuándo llegó el mensaje al webhook (antes de esperar ráfaga o lock). Sin él no se detectan números viejos. */
   receivedAt: Date;
+  /** Llegó un adjunto (foto, documento...) junto al texto que se procesa: se reconoce una vez, sin tapar la respuesta al texto. */
+  adjuntoAck?: boolean;
 };
 
 /** Un número suelto a menos de esto de mostrar el consentimiento se confirma antes de registrar la decisión. */
@@ -316,7 +318,16 @@ async function runBotUnlocked(
   const getFaq = () => (faqP ??= loadBotFaq(db));
 
   /** Mensaje del estado actual. */
-  const renderCurrent = async (): Promise<OutMessage[]> => [nodeMessage(prev.state, conv.channel)];
+  // En a_firma el enlace ya está en la conversación: ante una pregunta no se reenvía el aviso («Ya te enviamos el enlace…») pegado a cada respuesta.
+  const renderCurrent = async (): Promise<OutMessage[]> => {
+    if (prev.state === "a_firma" && text && !optionId) return [];
+    // Lista de datos a medias: se repite solo lo que falta, no la plantilla entera (que parece pedir todo de nuevo).
+    if (prev.state === "a_datos" && prev.answers.faltan) {
+      const pend = pasosPendientes(prev, conv.channel);
+      if (pend.length) return [{ body: COPY.asoc.datos.faltan + plantilla(pend) }];
+    }
+    return [nodeMessage(prev.state, conv.channel)];
+  };
 
   // Números sueltos en pasos con botones: «2» solo vale para la pregunta que el paciente tenía a la vista.
   // - Si llegó ANTES de que el bot mostrara la pregunta actual (touchedAt), respondía a la anterior: no se toma.
@@ -465,6 +476,13 @@ async function runBotUnlocked(
     const topic = matchQuestionTopic(text, prev.state)!;
     const answer = temaMessage(topic, siteBase, await getFaq());
     outcome = { session: prev, out: [{ body: answer.body }, ...(await renderCurrent())], effects: [] };
+  } else if (
+    !optionId && text && prev.state === "a_datos" && /[?¿]/.test(text) && !detectGlobalIntent(text) &&
+    !tieneRotulos(text, asocStepsFor(conv.channel)) && text.split(/\r?\n/).filter((l) => l.trim()).length < 3
+  ) {
+    // Pregunta que no es un dato ni un tema del FAQ («¿tienen otro teléfono?»): se dice que no se resuelve acá, sin leerla como
+    // dato ni sumar reintento, y se vuelve a pedir lo que falta.
+    outcome = { session: prev, out: [{ body: COPY.asoc.sinRespuesta }, ...(await renderCurrent())], effects: [] };
   } else if (!optionId && !text) {
     // Audio, foto, documento, sticker...: se repite la pregunta sin avanzar ni sumar reintento (Review Focus 2).
     outcome = { session: prev, out: [{ body: COPY.soloTexto }, ...(await renderCurrent())], effects: [] };
@@ -527,7 +545,7 @@ async function runBotUnlocked(
       const global = detectGlobalIntent(text!);
       event = global ?? { kind: "text", text: text! };
       // Lista de datos en texto libre (sin «Campo: valor»): el extractor la ordena; después pasa por los mismos validadores.
-      if (!global && prev.state === "a_datos" && !tieneRotulos(text!, asocStepsFor(conv.channel)) && (await interpOn())) {
+      if (!global && prev.state === "a_datos" && !/[?¿]/.test(text!) && !tieneRotulos(text!, asocStepsFor(conv.channel)) && (await interpOn())) {
         const pend = pasosPendientes(prev, conv.channel);
         const lineas = text!.split(/\r?\n/).filter((l) => l.trim()).length;
         // Un dato suelto («2kWK…») o tantas líneas como pendientes se leen por orden sin IA.
@@ -612,7 +630,10 @@ async function runBotUnlocked(
     if (enEstado) {
       const s2 = advance(enEstado.session, { kind: "option", optionId: "activo" }, ctxA);
       if (!s2.handoff && s2.session.state !== "asoc_estado") {
-        outcome = { ...s2, out: [...previos, { body: COPY.estadoYaDicho }, ...s2.out], effects: [...efectosPrevios, ...s2.effects] };
+        // Si en el mismo mensaje preguntó algo («¿de dónde son?»), se responde primero: no se pierde detrás del avance.
+        const q = matchQuestionTopic(text);
+        const respuestaQ: OutMessage[] = q ? [{ body: temaMessage(q, siteBase, await getFaq()).body }] : [];
+        outcome = { ...s2, out: [...respuestaQ, ...previos, { body: COPY.estadoYaDicho }, ...s2.out], effects: [...efectosPrevios, ...s2.effects] };
       }
     }
   }
@@ -641,6 +662,9 @@ async function runBotUnlocked(
     const otro = matchTopics(text).find((t) => t !== respondido && t !== "datos" && t !== "web");
     if (otro) out.unshift({ body: temaMessage(otro, siteBase, await getFaq()).body });
   }
+  // «No me deja cambiar el lugar de cultivo»: antes de pasar con una persona, la guía que explica cómo se hace en el REPROCANN.
+  if (text && outcome.handoff && dificultadCultivo(text)) out.unshift(guideMessage("domicilio-cultivo", siteBase));
+  if (deps.adjuntoAck && text && out.length) out.push({ body: COPY.adjuntoRecibido });
   let session = outcome.session;
   let handoff = !!outcome.handoff;
   let leadUpdate: { status?: LeadStatus } = { ...outcome.leadUpdate };
@@ -903,7 +927,7 @@ export async function maybeRunBot(
   optionId?: string | null,
   inboundMessageId?: string | null,
   // burstWaitMs 0: no espera (los mensajes de la ráfaga ya están guardados, p. ej. sondeo de Instagram) pero igual los junta.
-  opts?: { burstWaitMs?: number },
+  opts?: { burstWaitMs?: number; adjuntoAck?: boolean },
 ): Promise<void> {
   const receivedAt = new Date();
   const db = getTenantDb(tenantId);
@@ -916,20 +940,21 @@ export async function maybeRunBot(
   if (!data) return;
   const conv = data as { id: string; bot_state: string | null };
   let text = inboundText;
-  // Ráfagas: solo texto libre, y solo sin sesión o en estados de contexto (en pasos de datos cada mensaje es una respuesta).
+  // Ráfagas: solo texto libre, y solo sin sesión, en estados de contexto o en la lista de datos (un dato por mensaje, que se
+  // juntan en líneas: si no, solo se leía el último y el resto se perdía). En los pasos de un solo dato cada mensaje es una respuesta.
   if (!optionId && inboundText?.trim() && inboundMessageId) {
     const state = parseSession(conv.bot_state)?.state;
-    if (!state || CONTEXT_STATES.has(state)) {
+    if (!state || CONTEXT_STATES.has(state) || state === "a_datos") {
       const r = await coalesceBurst(
         db,
         conv.id,
         inboundMessageId,
         inboundText,
-        opts?.burstWaitMs === 0 ? { noWait: true } : opts?.burstWaitMs ? { waitMs: opts.burstWaitMs } : {},
+        { ...(opts?.burstWaitMs === 0 ? { noWait: true } : opts?.burstWaitMs ? { waitMs: opts.burstWaitMs } : {}), ...(state === "a_datos" ? { sep: "\n" } : {}) },
       );
       if (r.action === "skip") return;
       text = r.text;
     }
   }
-  await runBot(tenantId, conv.id, text, optionId, { receivedAt }, inboundMessageId ?? null);
+  await runBot(tenantId, conv.id, text, optionId, { receivedAt, ...(opts?.adjuntoAck ? { adjuntoAck: true } : {}) }, inboundMessageId ?? null);
 }

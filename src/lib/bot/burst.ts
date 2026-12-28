@@ -19,11 +19,11 @@ const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 type Row = { id: string; external_id: string | null; text: string | null; created_at: string };
 
 /** Une los textos pendientes: sin vacíos, sin «,»/«.» finales (evita «,.»), tope de largo. */
-export function joinBurst(texts: string[]): string {
+export function joinBurst(texts: string[], sep = ". "): string {
   const parts = texts
     .map((t) => t.trim().replace(/[,.\s]+$/u, "").trim())
     .filter(Boolean);
-  return Array.from(parts.join(". ")).slice(0, MAX_TEXT).join("");
+  return Array.from(parts.join(sep)).slice(0, MAX_TEXT).join("");
 }
 
 /**
@@ -37,7 +37,7 @@ export async function coalesceBurst(
   inboundMessageId: string,
   originalText: string,
   // noWait: no duerme pero sigue juntando (sondeo: los mensajes de la ráfaga ya están guardados). BOT_BURST_MS=0 sigue apagando todo.
-  opts: { waitMs?: number; noWait?: boolean; sleep?: (ms: number) => Promise<void> } = {},
+  opts: { waitMs?: number; noWait?: boolean; /** separador de los textos juntados: «\n» en la lista de datos (una línea por mensaje) */ sep?: string; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<BurstResult> {
   const waitMs = opts.waitMs ?? configuredWaitMs();
   if (!(waitMs > 0)) return { action: "run", text: originalText };
@@ -72,7 +72,7 @@ export async function coalesceBurst(
         return { action: "skip" };
       }
     }
-    const text = rows.length > 1 && mine ? joinBurst(rows.map((r) => r.text as string)) : originalText;
+    const text = rows.length > 1 && mine ? joinBurst(rows.map((r) => r.text as string), opts.sep) : originalText;
     console.info("[bot-burst]", { action: "run", pending: rows.length });
     return { action: "run", text: text || originalText };
   } catch (e) {

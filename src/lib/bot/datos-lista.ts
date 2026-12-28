@@ -146,19 +146,53 @@ function porRotulos(text: string, steps: AsocStep[]): { valores: Map<AsocTextSte
  * Lectura por la FORMA del dato, para lo que la persona escribió sin rótulo y que todavía falta: una fecha dd/mm/aaaa,
  * un email, 7-8 dígitos (DNI), 10-13 dígitos (teléfono), 13 letras/números mezclados (código). Cada valor igual pasa por su validador.
  */
+const MESES: Record<string, number> = {
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+};
+
+/** «25 de junio de 1985» → «25/06/1985» (null si no es una fecha escrita con el mes en palabras). */
+function fechaEnPalabras(t: string): string | null {
+  const m = /^(\d{1,2})\s+de\s+(\p{L}+)\s+(?:de|del)?\s*(\d{4})$/iu.exec(t.trim());
+  if (!m) return null;
+  const mes = MESES[m[2].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")];
+  return mes ? `${m[1]}/${String(mes).padStart(2, "0")}/${m[3]}` : null;
+}
+
 export function porForma(lineas: string[], pendientes: AsocStep[], ya: Map<AsocTextStepId, string>): Map<AsocTextStepId, string> {
   const falta = new Set(pendientes.map((s) => s.state).filter((p) => !ya.has(p)));
   const out = new Map<AsocTextStepId, string>();
   for (const l of lineas) {
-    const t = l.trim();
+    const t = fechaEnPalabras(l) ?? l.trim();
     const dig = t.replace(/[\s.\-+()]/g, "");
     let paso: AsocTextStepId | null = null;
     if (/^\d{1,2}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{2,4}$/.test(t)) paso = "a_nacimiento";
     else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) paso = "a_email";
     else if (/^[\d\s.\-+()]+$/.test(t) && /^\d{7,8}$/.test(dig) && !/[+\-()]/.test(t)) paso = "a_dni";
-    else if (/^[\d\s.\-+()]+$/.test(t) && /^\d{10,13}$/.test(dig)) paso = "a_telefono";
+    else if (/^[\d\s.\-+()]+$/.test(t) && /^\d{9,13}$/.test(dig)) paso = "a_telefono";
     else if (/^[A-Za-z0-9]{13}$/.test(t) && /\d/.test(t) && /[A-Za-z]/.test(t)) paso = "a_codigo";
     if (paso && falta.has(paso) && !out.has(paso)) out.set(paso, paso === "a_telefono" || paso === "a_dni" ? dig : t);
+  }
+  return out;
+}
+
+/**
+ * Líneas que quedaron sin leer en una carga de VARIOS mensajes/líneas: un nombre (2+ palabras sin números), un domicilio
+ * (letras y números) y, por orden, localidad y provincia. Solo con 2+ líneas (un mensaje suelto puede ser una pregunta) y sin
+ * signos de pregunta. Cada valor igual pasa por su validador.
+ */
+function porContenido(lineas: string[], pendientes: AsocStep[], ya: Map<AsocTextStepId, string>, total: number): Map<AsocTextStepId, string> {
+  const out = new Map<AsocTextStepId, string>();
+  if (total < 2) return out;
+  const libre = (p: AsocTextStepId) => pendientes.some((s) => s.state === p) && !ya.has(p) && !out.has(p);
+  for (const l of lineas) {
+    const t = l.trim();
+    if (!t || /[?¿]/.test(t)) continue;
+    const soloLetras = /^[\p{L}][\p{L}\s.'’-]*$/u.test(t);
+    const palabras = t.split(/\s+/).length;
+    if (soloLetras && palabras >= 2 && palabras <= 5 && libre("a_nombre")) out.set("a_nombre", t);
+    else if (soloLetras && palabras <= 4 && libre("a_localidad")) out.set("a_localidad", t);
+    else if (soloLetras && palabras <= 4 && libre("a_provincia")) out.set("a_provincia", t);
+    else if (!soloLetras && /\p{L}/u.test(t) && /\d/.test(t) && !/@/.test(t) && libre("a_domicilio")) out.set("a_domicilio", t);
   }
   return out;
 }
@@ -175,6 +209,12 @@ export function parseLista(text: string, steps: AsocStep[], pendientes: AsocStep
     const extra = porForma(leido.sueltas, pendientes, valores);
     if (extra.size) valores = new Map([...valores, ...extra]);
   }
+  const restantes = (lineas: string[], v: Map<AsocTextStepId, string>) =>
+    lineas.filter((l) => !Array.from(v.values()).some((x) => x === l.trim() || x === l.trim().replace(/[\s.\-+()]/g, "")) && fechaEnPalabras(l) === null);
+  if (leido.rotulos > 0 && leido.sueltas.length >= 2) {
+    const extra = porContenido(restantes(leido.sueltas, valores), pendientes, valores, leido.sueltas.length);
+    if (extra.size) valores = new Map([...valores, ...extra]);
+  }
   // Sin ningún rótulo (ni vacío): un dato suelto o líneas en orden. Con la plantilla devuelta sin completar no se adivina.
   if (leido.rotulos === 0) {
     const lineas = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -184,7 +224,11 @@ export function parseLista(text: string, steps: AsocStep[], pendientes: AsocStep
     else if (pendientes.length > 1 && (lineas.length === pendientes.length || (lineas.length >= 4 && lineas.length === pendientes.length - 1)))
       valores = new Map(lineas.map((l, i) => [pendientes[i].state, l]));
     // Datos sueltos sin rótulo y fuera de orden («47797611» / «2302576416» / «03/07/2007»): se leen por su forma.
-    if (valores.size === 0) valores = porForma(lineas, pendientes, new Map());
+    if (valores.size === 0) {
+      valores = porForma(lineas, pendientes, new Map());
+      const extra = porContenido(restantes(lineas, valores), pendientes, valores, lineas.length);
+      if (extra.size) valores = new Map([...valores, ...extra]);
+    }
   }
   const ok: ListaLeida["ok"] = {};
   const errores: ListaLeida["errores"] = {};

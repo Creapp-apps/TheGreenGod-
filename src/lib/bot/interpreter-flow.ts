@@ -42,7 +42,9 @@ export async function planInterpretation(r: InterpretResult, a: PlanInput): Prom
     // El consentimiento de datos de salud nunca se registra por inferencia del modelo: «alta» se trata como «media».
     const confianza = a.prev.state === "consentimiento" ? "media" : r.confianza;
     // Con respuesta conversacional válida, ella es el mensaje de apertura (en lugar de la puente).
-    if (confianza === "alta") return { event: { kind: "option", optionId: opt.id }, bridge: r.respuesta ?? r.puente };
+    // Sin la puente de relleno («Entiendo perfecto lo que buscás, avancemos») antes de la misma pregunta de menú: dos burbujas por turno.
+    // La respuesta conversacional (contenido real) sí se conserva.
+    if (confianza === "alta") return { event: { kind: "option", optionId: opt.id }, ...(r.respuesta ? { bridge: r.respuesta } : {}) };
     // Media: se pregunta «¿quisiste decir…?» y la candidata queda en la sesión (estado menu si es nueva).
     const base = a.isNew ? welcomeOutcome(a.channel) : { session: a.prev, out: [], effects: [] };
     return {

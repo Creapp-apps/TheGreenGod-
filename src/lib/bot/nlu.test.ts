@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/usage/usage", () => ({ bumpUsage, peekUsage }));
 vi.mock("ai", async (orig) => ({ ...(await orig<object>()), generateText }));
 
-import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchQuestionTopic, matchTopic, matchTopics, splitQuestion } from "./nlu";
+import { classifyDeterministic, classifyReply, detectGlobalIntent, isPing, mapLlmResult, matchAyudaDato, declaraReprocannActivo, quiereAsociarse, matchQuestionTopic, matchTopic, matchTopics, splitQuestion, esDificultad, dificultadCultivo } from "./nlu";
 import type { BotOption } from "./flow.types";
 
 const OPTIONS: BotOption[] = [
@@ -360,5 +360,35 @@ describe("declaraReprocannActivo / quiereAsociarse", () => {
   it("quiereAsociarse: pedido de alta", () => {
     expect(quiereAsociarse("Hola Fede quiero asociarme")).toBe(true);
     expect(quiereAsociarse("cuánto cuesta asociarme")).toBe(false);
+  });
+});
+
+describe("blindaje: pedido de contacto, dificultad y ubicación", () => {
+  it.each([
+    "Algun teléfono para comunicarme??",
+    "no tenes algun telefono para comunicarme mañana",
+    "me pueden llamar?",
+    "que me llamen por favor",
+    "hay alguien por ahí?",
+  ])("«%s» es un pedido de persona", (t) => {
+    expect(detectGlobalIntent(t)).toEqual({ kind: "intent", intent: "humano" });
+  });
+
+  it("«no me deja cambiar el lugar de cultivo» es una dificultad y deriva; «no puedo cultivar» no", () => {
+    expect(esDificultad("Buenas no me deja cambia el lugar de cultivo")).toBe(true);
+    expect(dificultadCultivo("no me deja cambiar la dirección de cultivo desde el celular")).toBe(true);
+    expect(esDificultad("no puedo subir el consentimiento")).toBe(true);
+    expect(detectGlobalIntent("no puedo cultivar porque vivo en un dpto")).toBeNull();
+    expect(detectGlobalIntent("Brickman 41")).toBeNull();
+  });
+
+  it("«¿de qué localidad son?» es la pregunta de ubicación", () => {
+    expect(matchQuestionTopic("De que localidad son ?", "a_datos")).toBe("ubicacion");
+    expect(matchQuestionTopic("de donde son ustedes ?", "a_datos")).toBe("ubicacion");
+  });
+
+  it("«¿cómo subo el consentimiento?» es una duda sobre los documentos", () => {
+    expect(matchAyudaDato("Como subo concentimiento informado?", "a_datos")).toBe("a_docs");
+    expect(matchAyudaDato("dónde mando el dni", "a_datos")).toBe("a_docs");
   });
 });

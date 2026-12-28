@@ -191,12 +191,17 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
     );
   }
   const lastByConv = new Map<string, DeferredBot>();
+  const conAdjunto = new Set<string>(); // conversaciones con un adjunto que no tapa al texto: se reconoce en la respuesta
   // El último con texto pisa a los anteriores. Un adjunto (foto, sticker, «me gusta») que llega después NO tapa al texto: si
   // el bot corriera sobre el adjunto respondería «solo leo texto» y los datos escritos antes quedarían sin procesar.
   for (const d of deferred) {
     const key = `${d.channel}:${d.externalId}`;
     const prev = lastByConv.get(key);
-    if (prev?.text?.trim() && !d.text?.trim() && !d.interactiveId) continue;
+    if (prev?.text?.trim() && !d.text?.trim() && !d.interactiveId) {
+      conAdjunto.add(key);
+      continue;
+    }
+    if (prev && !prev.text?.trim() && !prev.interactiveId) conAdjunto.add(key); // el adjunto llegó antes y el texto lo pisa
     lastByConv.set(key, d);
   }
   let sinCorrer = 0;
@@ -207,7 +212,7 @@ export async function pollInstagram(tenantId: string, creds: MetaCreds, now = Da
       continue;
     }
     try {
-      await maybeRunBot(tenantId, d.channel, d.externalId, d.text, d.interactiveId, d.messageExternalId, { burstWaitMs: 0 });
+      await maybeRunBot(tenantId, d.channel, d.externalId, d.text, d.interactiveId, d.messageExternalId, { burstWaitMs: 0, ...(conAdjunto.has(`${d.channel}:${d.externalId}`) ? { adjuntoAck: true } : {}) });
     } catch (e) {
       console.error("[bot] error en runner", e);
     }

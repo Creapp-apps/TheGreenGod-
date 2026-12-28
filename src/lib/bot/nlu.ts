@@ -41,7 +41,26 @@ const HUMANO_PATTERNS: RegExp[] = [
   // La palabra sola como mensaje completo ("persona", "humano"). Anclado: dentro de una frase más
   // larga (un domicilio, un diagnóstico) no dispara.
   /^(una |un )?(persona|humano|asesora?|operadora?|agente)$/,
+  // Pedido de un contacto directo: «¿algún teléfono para comunicarme?», «¿hay alguien?», «que me llamen».
+  /\b(telefono|numero|celular|whatsapp|contacto) (para|y) (comunicar\w*|llamar\w*|hablar|contactar\w*)\b/,
+  /\bcomunicarme\b/,
+  /\b(me )?(pueden|podes|podrian|podrias|quiero que me|prefiero que me) (llamar|llamen|llames|contactar|contacten|contactes)( me)?\b/,
+  /\bque me (llamen|llames|llamen|contacten|contactes)\b/,
+  /\bhay alguien (ahi|por ahi|que)\b/,
 ];
+
+/**
+ * Algo «no me deja» / «no puedo» sobre un trámite fuera del chat (REPROCANN, Mi Argentina, la web): el bot no lo resuelve
+ * con su respuesta fija y es una derivación segura. Pide un objeto de trámite para no pescar «no puedo cultivar».
+ */
+const DIFICULTAD_VERBO = /\bno (me )?(deja|dejo|permite|puedo|logro|anda|funciona|carga|sale|aparece|abre|toma|acepta)\b/;
+const DIFICULTAD_OBJETO = /\b(cambiar|cambio|subir|subo|cargar|cargo|editar|modificar|actualizar|ingresar|entrar|enviar|firmar|descargar|bajar|adjuntar|completar|mandar)\b|\b(lugar|domicilio|direccion) de cultivo\b|\b(app|aplicacion|pagina|link|enlace|mi argentina|reprocann|credencial|consentimiento)\b/;
+export function esDificultad(text: string): boolean {
+  const n = normalize(text);
+  return DIFICULTAD_VERBO.test(n) && DIFICULTAD_OBJETO.test(n);
+}
+/** La dificultad es con el lugar/domicilio de cultivo del REPROCANN: se acompaña con la guía correspondiente. */
+export const dificultadCultivo = (text: string): boolean => esDificultad(text) && /\b(lugar|domicilio|direccion|ubicacion) (de )?cultivo\b|\bcultivo\b/.test(normalize(text));
 
 /**
  * El bot es solo informativo sobre trámites (REPROCANN / asociación a la ONG). Todo lo relativo a
@@ -64,7 +83,7 @@ function matchesMenu(norm: string): boolean {
 }
 
 function matchesHumano(norm: string): boolean {
-  if (HUMANO_PATTERNS.some((re) => re.test(norm))) return true;
+  if (HUMANO_PATTERNS.some((re) => re.test(norm)) || esDificultad(norm)) return true;
   // «¿Ustedes dispensan? Tengo el REPROCANN vigente»: quien ya declara su REPROCANN activo está preguntando por el alta, no por un producto.
   if (declaraReprocannActivo(norm)) return false;
   return PRODUCTO_PATTERNS.some((re) => re.test(norm));
@@ -79,6 +98,7 @@ export function detectGlobalIntent(text: string): BotEvent | null {
   const norm = normalize(text);
   if (matchesMenu(norm)) return MENU;
   if (HUMANO_PATTERNS.some((re) => re.test(norm))) return HUMANO;
+  if (esDificultad(text)) return HUMANO;
   return null;
 }
 
@@ -110,7 +130,7 @@ const TOPIC_PATTERNS: [TopicId, RegExp][] = [
   [
     // «¿De dónde son?», «¿dónde atienden?»: no se inventa una dirección; se orienta y se ofrece hablar con el equipo.
     "ubicacion",
-    /\b(de donde (son|estan|vienen|atienden)( (uds|ustedes))?|donde (estan|quedan|queda|se encuentran|atienden|funcionan|ubicados)|ubicacion|ubicados|direccion (de|del)( la)? (ong|asociacion|sede|local)|sede|sucursal\w*|en que (ciudad|provincia|localidad) (estan|son|atienden)|(tienen|hay) (local|sede|oficina)\w*)\b/,
+    /\b(de donde (son|estan|vienen|atienden)( (uds|ustedes))?|donde (estan|quedan|queda|se encuentran|atienden|funcionan|ubicados)|ubicacion|ubicados|direccion (de|del)( la)? (ong|asociacion|sede|local)|sede|sucursal\w*|(de|en) que (ciudad|provincia|localidad|zona|lugar|barrio) (estan|son|atienden|quedan)|(tienen|hay) (local|sede|oficina)\w*)\b/,
   ],
   [
     // «¿Qué beneficios tiene asociarme?». Angosto: «beneficio» solo o con asociarse/socio.
@@ -238,10 +258,12 @@ export function splitQuestion(text: string): { datos: string; topic: TopicId } |
  * Hoy solo el código de vinculación: es el dato que la gente no sabe de dónde sacar. Se responde la duda y se repite lo pendiente.
  * Sin rótulos «Campo: valor» (eso es un dato, no una duda); el que llama ya lo descartó.
  */
-export function matchAyudaDato(text: string, state?: string): "a_codigo" | null {
+export function matchAyudaDato(text: string, state?: string): "a_codigo" | "a_docs" | null {
   const n = normalize(text);
   // En un paso de dato suelto (p. ej. el domicilio) «código postal» no es una duda: exige forma de pregunta. En la lista de datos alcanza con tocar el tema.
   if (state !== "a_datos" && !(/[?¿]/.test(text) || QUESTION_START.test(n) || /^no /.test(n))) return null;
+  // «¿Cómo subo el consentimiento / el DNI / la credencial?»: los documentos van en el enlace de firma, no por el chat.
+  if (/\b(como|donde|cuando|puedo|se)\b.*\b(subo|subir|sube|cargo|cargar|mando|mandar|envio|enviar|adjunto|adjuntar|presento|presentar)\b.*\b(con[sc]entimiento|documentos?|dni|credencial|fotos?|papeles|archivos?|constancia)\b/.test(n)) return "a_docs";
   if (!/\b(codigo|vinculacion|13 caracteres|trece caracteres)\b/.test(n)) return null;
   const duda =
     /\b(cual|cuales|que|donde|como|de donde|cuando)\b.*\b(codigo|vinculacion|13 caracteres|trece caracteres)\b/.test(n) ||

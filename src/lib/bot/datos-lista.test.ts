@@ -61,10 +61,13 @@ describe("parseLista", () => {
     expect(r.ok.a_provincia).toEqual({ provincia: "Buenos Aires" });
   });
 
-  it("con menos líneas que eso no se adivina por orden: solo se leen los datos de forma inequívoca (DNI, email); el nombre no", () => {
+  it("con menos líneas que eso no se adivina por orden: DNI y email por su forma; un nombre de 2+ palabras en varias líneas también (el resumen lo confirma)", () => {
     const r = read(["Ana Pérez", "30123456", "ana@mail.com"].join("\n"));
-    expect(r.reconocidos).toBe(2);
-    expect(r.ok.a_nombre).toBeUndefined();
+    expect(r.reconocidos).toBe(3);
+    expect(r.ok.a_nombre).toEqual({ nombre: "Ana", apellido: "Pérez" });
+  });
+  it("una sola línea con letras no se toma por nombre (puede ser una pregunta o una frase)", () => {
+    expect(read("Ana Pérez").reconocidos).toBe(0);
   });
 
   it("sin rótulos: tantas líneas como pendientes se leen en orden", () => {
@@ -123,5 +126,22 @@ Provincia:La pampa`;
   });
   it("«nombre completo» no se confunde con «nombre»: gana el rótulo más largo", () => {
     expect(parseLista("Nombre y apellido Ana Pérez", ig, ig).ok.a_nombre).toBeDefined();
+  });
+});
+
+describe("parseLista: datos en varios mensajes sueltos (ráfaga unida)", () => {
+  const ig2 = (t: string) => parseLista(t, ig, ig);
+  it("nombre, fecha en palabras, DNI, teléfono, domicilio, localidad y provincia sin rótulos", () => {
+    const r = ig2("Leonardo Ceccarelli\n25 de junio de 1985\n31611816\n2914371092\nBrickman 41\nBahia Blanca\nBuenos Aires");
+    expect(r.errores).toEqual({});
+    expect(Object.keys(r.ok).sort()).toEqual(["a_dni", "a_domicilio", "a_localidad", "a_nacimiento", "a_nombre", "a_provincia", "a_telefono"].sort());
+  });
+  it("un teléfono de 9 dígitos se reconoce como teléfono (y su validador decide)", () => {
+    const r = ig2("291437092\nLeonardo Ceccarelli");
+    expect(r.reconocidos).toBe(2);
+  });
+  it("un solo mensaje con una pregunta no se lee como nombre", () => {
+    const r = ig2("¿Cómo subo el consentimiento informado?");
+    expect(r.reconocidos).toBe(0);
   });
 });

@@ -1542,23 +1542,23 @@ describe("intérprete", () => {
     classifyReply.mockResolvedValue({ kind: "intent", intent: "no_entendido" });
   });
 
-  test("captura 1: «Tengo reprocann» en el menú => puente + paso asoc_estado con sus botones", async () => {
+  test("captura 1: «Tengo reprocann» en el menú => directo al paso asoc_estado, sin puente de relleno", async () => {
     seedConv({ bot_state: session() });
     interpretTurn.mockResolvedValue(opcion("asociarme"));
     await runBot(TID, "c1", "Tengo reprocann", null, deps());
-    expect(sentMsgs()[0].body).toBe(PUENTE);
-    expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+    expect(sentMsgs()).toHaveLength(1);
+    expect(sentMsgs()[0].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
     expect(botState().state).toBe("asoc_estado");
     expect(interpretTurn.mock.calls[0][0]).toMatchObject({ text: "Tengo reprocann", state: "menu", topics: true, dataStep: false });
     expect(interpretTurn.mock.calls[0][0].options.map((o: { id: string }) => o.id)).toContain("asociarme");
   });
 
-  test("el puente es su propio mensaje y no incluye el texto de la persona", async () => {
+  test("opción de alta confianza: el relleno del modelo no sale ni repite el texto de la persona", async () => {
     seedConv({ bot_state: session() });
     interpretTurn.mockResolvedValue(opcion("asociarme"));
     await runBot(TID, "c1", "Tengo reprocann", null, deps());
     expect(sentMsgs().map((m) => m.body)).not.toContain("Tengo reprocann");
-    expect(sentMsgs()[0]).toEqual({ body: PUENTE });
+    expect(sentMsgs().map((m) => m.body)).not.toContain(PUENTE);
   });
 
   describe("confianza media: candidata pendiente", () => {
@@ -1687,12 +1687,12 @@ describe("intérprete", () => {
   });
 
   describe("sesión nueva", () => {
-    test("opción con confianza alta => puente + ese paso (sin bienvenida)", async () => {
+    test("opción con confianza alta => directo a ese paso (sin bienvenida ni relleno)", async () => {
       seedConv({ bot_state: null });
       interpretTurn.mockResolvedValue(opcion("asociarme"));
       await runBot(TID, "c1", "Tengo reprocann", null, deps());
-      expect(sentMsgs()[0]).toEqual({ body: PUENTE });
-      expect(sentMsgs()[1].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
+      expect(sentMsgs()).toHaveLength(1);
+      expect(sentMsgs()[0].buttons?.map((b) => b.id)).toEqual(["activo", "inactivo"]);
       expect(botState().state).toBe("asoc_estado");
       expect(botState().ctxSince).toBe(NOW.toISOString());
     });
@@ -2519,5 +2519,55 @@ describe("preguntas de costo en cualquier paso", () => {
     expect(sentText()).toContain("La cuota mensual es de $40.000");
     expect(sentText()).toContain("Nombre y apellido: "); // se vuelve a mostrar la lista
     expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
+  });
+});
+
+describe("blindaje de conversaciones reales (2026-12-28)", () => {
+  const NOW = new Date("2026-12-10T15:00:00.000Z");
+  const deps = () => ({ now: () => NOW, siteBase: "https://ong.test" });
+  const aDatos = (over: Record<string, unknown> = {}) => session({ state: "a_datos", consent: true, answers: { flujo: "asociacion" }, ...over });
+
+  beforeEach(() => {
+    loadInterpreterEnabled.mockResolvedValue(false);
+  });
+
+  test("pedido de teléfono con la sesión vencida: deriva a una persona, no reinicia con la bienvenida", async () => {
+    seedConv({ bot_state: aDatos({ touchedAt: new Date(NOW.getTime() - 10 * 3600_000).toISOString() }) });
+    await runBot(TID, "c1", "Algun teléfono para comunicarme??", null, deps());
+    expect(botState().state).toBe("handoff");
+    expect(sentText()).not.toContain("empezamos de nuevo");
+  });
+
+  test("«no me deja cambiar el lugar de cultivo»: guía del domicilio de cultivo + derivación", async () => {
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "Buenas no me deja cambia el lugar de cultivo", null, deps());
+    expect(botState().state).toBe("handoff");
+    expect(sentMsgs()[0].link?.url).toBe("https://ong.test/guias/domicilio-cultivo");
+  });
+
+  test("«¿cómo subo el consentimiento?» en la lista de datos: se explica el enlace de firma y no se lee como dato", async () => {
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "Como subo concentimiento informado? soy de Bahia Blanca", null, deps());
+    expect(sentText()).toContain("enlace de firma");
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
+  });
+
+  test("pregunta que el bot no sabe responder en la lista de datos: lo dice, indica «persona» y no suma reintento", async () => {
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "¿Tienen otro número de whatsapp?", null, deps());
+    expect(sentText()).toContain("persona");
+    expect(botState()).toMatchObject({ state: "a_datos", retries: 0 });
+  });
+
+  test("en a_firma una pregunta del FAQ no reenvía el aviso «Ya te enviamos el enlace»", async () => {
+    seedConv({ bot_state: session({ state: "a_firma", consent: true, answers: { flujo: "asociacion" } }) });
+    await runBot(TID, "c1", "hacen envíos a Bahía Blanca?", null, deps());
+    expect(sentText()).not.toContain("Ya te enviamos el enlace");
+  });
+
+  test("adjunto junto al texto: la respuesta al texto sale y se reconoce el archivo una vez", async () => {
+    seedConv({ bot_state: aDatos() });
+    await runBot(TID, "c1", "Mi DNI es 30123456", null, { ...deps(), adjuntoAck: true });
+    expect(sentText()).toContain("Recibimos tu archivo");
   });
 });

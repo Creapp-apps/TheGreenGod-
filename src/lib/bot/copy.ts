@@ -119,7 +119,11 @@ export const COPY = {
       a_codigo:
         "🔑 El *código de vinculación* es un código de 13 caracteres (letras y números) que te da el REPROCANN. Lo encontrás en tu constancia o en tu perfil de REPROCANN.\n\n" +
         "Si no lo encontrás o no lo tenés a mano, no pasa nada: seguí con el resto de los datos y escribí «persona» para que alguien del equipo te ayude con ese paso.",
+      a_docs:
+        "📎 Los documentos (consentimiento informado, DNI y credencial) *no se mandan por este chat*: los subís desde el enlace de firma que te enviamos cuando terminás de cargar tus datos. Ahí mismo firmás y adjuntás todo.\n\nSeguí con los datos que faltan; si tenés algún problema, escribí «persona» y te ayuda alguien del equipo.",
     },
+    /** Pregunta en la carga de datos que el bot no sabe responder: no se pierde el paso y se indica cómo llegar a una persona. */
+    sinRespuesta: "Esa consulta no la puedo resolver por acá 🙈 Seguí con tus datos y, si preferís hablar con alguien, escribí «persona» y te atiende el equipo.",
     prompts: {
       a_nombre: "✍️ Por favor, indicanos tu *nombre completo* 👤",
       a_nacimiento: "🎂 ¿Cuál es tu *fecha de nacimiento*? Escribila como DD/MM/AAAA.",
@@ -204,6 +208,8 @@ export const COPY = {
   estadoYaDicho: "Perfecto, tomo nota de que ya tenés tu REPROCANN activo ✅",
   noEntendido: "🤔 Disculpá, no te entendimos. Por favor, elegí una de las opciones 👇",
   /** Mensaje entrante sin texto (audio, foto, documento, sticker...). */
+  /** Adjunto que llegó junto a texto (IG/WA): el texto manda, el archivo se reconoce una vez. */
+  adjuntoRecibido: "📎 Recibimos tu archivo. Por este chat solo leemos texto: los documentos (DNI, credencial, consentimiento) los subís en el enlace de firma al final del trámite.",
   soloTexto:
     "📎 Recibí tu archivo, pero por este chat solo puedo leer texto (no abro fotos, audios ni documentos). Los documentos (DNI, credencial) los subís en el enlace de firma al final del trámite. Escribime tu respuesta o tocá una de las opciones 😊",
   /** Sesión a medias de más de 4 h: se reinicia y sigue la bienvenida. */
@@ -222,9 +228,9 @@ export const COPY = {
   /** Saludo o charla suelta cuando el menú se mostró hace un instante: no se repite el menú entero. */
   menuVisible: "¡Todo bien, gracias! 😊 Elegí una de las opciones de arriba 👆",
   /** Aviso a los 30 min sin respuesta, en cualquier estado del bot. */
-  inactividadAviso: "¿Estás por ahí? 😊 Dejaste la conversación colgada y sin respuesta. Si no respondés en los próximos 5 minutos, vamos a cerrar este chat.",
+  inactividadAviso: "¿Seguís por ahí? 😊 Si querés continuar, respondé este mensaje. Si no, dentro de 5 minutos cerramos el chat (podés escribirnos cuando quieras y retomamos).",
   /** Cierre 5 min después del aviso, si no hubo respuesta. */
-  inactividadCierre: "Cerramos el chat por inactividad: quedó sin respuesta. Cuando quieras, escribinos de nuevo y empezamos desde el principio 🌿",
+  inactividadCierre: "Cerramos el chat por inactividad. Cuando quieras, escribinos de nuevo y retomamos desde el principio 🌿",
   /** Intérprete contextual: respaldos cuando el modelo no está seguro. */
   interprete: {
     puenteFijo: "Te entiendo 🙂 Te ayudo con tu REPROCANN y tu asociación. Mirá las opciones 👇",

@@ -120,6 +120,7 @@ describe("coalesceBurst", () => {
 describe("joinBurst", () => {
   test("recorta, descarta vacíos y topea a 1000", () => {
     expect(joinBurst([" a, ", "", "b."])).toBe("a. b");
+    expect(joinBurst(["Leonardo", "25/06/1985"], "\n")).toBe("Leonardo\n25/06/1985");
     expect(joinBurst(["x".repeat(800), "y".repeat(800)]).length).toBe(1000);
   });
 
