@@ -44,7 +44,10 @@ export async function notifyPush(tenantId: string, kind: PushKind, payload: Push
     const subs = await loadSubs(db);
     const only = opts?.userIds ? new Set(opts.userIds) : null;
     const wanted = subs.filter((s) => s.prefs[kind] && (!only || only.has(s.userId)));
-    if (wanted.length === 0) return;
+    if (wanted.length === 0) {
+      console.warn(`[push] ${kind}: sin dispositivos con este aviso activado (registrados: ${subs.length})`);
+      return;
+    }
     const ids = [...new Set(wanted.map((s) => s.userId))];
     const { data: profiles } = await db.from("profiles").select("id,role,active,doctor_id").in("id", ids);
     const byId = new Map((profiles ?? []).map((p) => [p.id, p]));
@@ -56,6 +59,8 @@ export async function notifyPush(tenantId: string, kind: PushKind, payload: Push
       return (kind !== "turno" && kind !== "control") || role !== "medico" || (!!opts?.doctorId && p.doctor_id === opts.doctorId);
     });
     const results = await Promise.all(targets.map(async (s) => [s, await sendToSub(s, payload)] as const));
+    // Diagnóstico sin datos de nadie: cuántos lo pedían, cuántos pasaron el filtro de rol/ficha y cuántos se enviaron.
+    console.info(`[push] ${kind}: pedido por ${wanted.length}, destinatarios ${targets.length}, enviados ${results.filter(([, r]) => r === "ok").length}`);
     const gone = new Set(results.filter(([, r]) => r === "gone").map(([s]) => s.endpoint));
     if (gone.size > 0) await saveSubs(db, subs.filter((s) => !gone.has(s.endpoint)));
   } catch (e) {
