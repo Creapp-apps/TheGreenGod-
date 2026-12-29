@@ -73,9 +73,12 @@ describe("classifyReply (determinista)", () => {
     }
   });
 
-  test("consultas de catálogo o dispensa se derivan a una persona", async () => {
-    for (const text of ["¿tienen catálogo de genéticas?", "hacen dispensa?"]) {
-      expect(await cr({ text })).toEqual({ kind: "intent", intent: "humano" });
+  test("consultas de dispensa se derivan a una persona", async () => {
+    expect(await cr({ text: "hacen dispensa?" })).toEqual({ kind: "intent", intent: "humano" });
+  });
+  test("pedir el catálogo no deriva: es el tema «catalogo» (link a la web)", async () => {
+    for (const text of ["Me pasas catálogo", "¿tienen catálogo de genéticas?", "que cepas tienen"]) {
+      expect(await classifyReply({ text, tenantId: "t", ongName: "ONG", topics: true })).toEqual({ kind: "topic", topic: "catalogo" });
     }
   });
   test("consultas de venta (flores, gramos) no derivan: se aclara que no hay nada a la venta (tema no_venta)", async () => {

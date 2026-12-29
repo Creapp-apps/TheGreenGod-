@@ -64,11 +64,12 @@ export const dificultadCultivo = (text: string): boolean => esDificultad(text) &
 
 /**
  * El bot es solo informativo sobre trámites (REPROCANN / asociación a la ONG). Todo lo relativo a
- * comprar, productos, genéticas, catálogo o dispensas se deriva a una persona: no se gestiona por
- * WhatsApp (política de WhatsApp Business sobre productos restringidos).
+ * comprar, productos o dispensas se deriva a una persona: no se gestiona por
+ * WhatsApp (política de WhatsApp Business sobre productos restringidos). El catálogo/genéticas NO deriva: es el tema
+ * «catalogo», que responde con el link a la web (los pacientes lo piden seguido).
  */
 const PRODUCTO_PATTERNS: RegExp[] = [
-  /\b(catalogo|dispensario|dispensa|dispensar|dispensan|geneticas?|cepas?|strain|stock)\b/,
+  /\b(dispensario|dispensa|dispensar|dispensan|stock)\b/,
 ];
 
 /**
