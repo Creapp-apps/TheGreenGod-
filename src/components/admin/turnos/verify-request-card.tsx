@@ -97,7 +97,7 @@ export function VerifyDialog({ item, onClose }: { item: VerifyItem; onClose: () 
         <div className="max-h-[90vh] space-y-4 overflow-y-auto p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-amber-700">Solicitud de turno a verificar</p>
+              <p className={`text-xs font-bold uppercase tracking-wide ${a.status === "confirmado" ? "text-emerald-700" : "text-amber-700"}`}>{a.status === "confirmado" ? "Turno confirmado" : "Solicitud de turno a verificar"}</p>
               <h2 className="text-xl font-semibold">{item.patient}</h2>
               <p className="text-sm capitalize text-neutral-600">{item.whenLabel}</p>
             </div>
@@ -109,6 +109,7 @@ export function VerifyDialog({ item, onClose }: { item: VerifyItem; onClose: () 
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">1. Comprobante de pago</h3>
             <ProofPreview appointment={a} />
+            {a.status === "pendiente_pago" && (
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
@@ -127,6 +128,7 @@ export function VerifyDialog({ item, onClose }: { item: VerifyItem; onClose: () 
                 <XCircle className="size-4" aria-hidden="true" /> Rechazar
               </button>
             </div>
+            )}
             {error && (
               <p role="alert" className="text-sm text-red-600">
                 {error}

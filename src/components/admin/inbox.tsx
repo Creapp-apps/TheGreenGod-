@@ -37,6 +37,7 @@ import { CenterModal } from "@/components/admin/ui/center-modal";
 import { SignerButton } from "@/components/admin/signer-button";
 import { PlantillasPicker } from "@/components/admin/plantillas-picker";
 import { LeadDrawer, prefetchLeadDrawer } from "@/components/admin/leads/lead-drawer";
+import { TurnoLeadModal } from "@/components/admin/leads/turno-lead-modal";
 import { assignTo, claimConversation } from "@/app/admin/leads/assign-actions";
 import { markLeadsSeen } from "@/app/admin/leads-lista/actions";
 import { devolverAlBot, previewDevolverAlBot, setConversationStar, tieneDatosTramite } from "@/app/admin/conversation-actions";
@@ -628,15 +629,28 @@ export function Inbox({
         </div>
 
         {selectedLead ? (
-          <LeadDrawer
-            leadId={selectedLead.id}
-            onClose={() => setSelectedId(null)}
-            onDeleted={(id) => {
-              setSelectedId(null);
-              removeWithAnimation(id);
-            }}
-            isAdmin={isAdmin}
-          />
+          selectedLead.source === "turno" ? (
+            <TurnoLeadModal
+              key={selectedLead.id}
+              leadId={selectedLead.id}
+              onClose={() => setSelectedId(null)}
+              onDeleted={(id) => {
+                setSelectedId(null);
+                removeWithAnimation(id);
+              }}
+              isAdmin={isAdmin}
+            />
+          ) : (
+            <LeadDrawer
+              leadId={selectedLead.id}
+              onClose={() => setSelectedId(null)}
+              onDeleted={(id) => {
+                setSelectedId(null);
+                removeWithAnimation(id);
+              }}
+              isAdmin={isAdmin}
+            />
+          )
         ) : null}
       </div>
     </MotionConfig>

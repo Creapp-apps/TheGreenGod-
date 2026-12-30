@@ -7,6 +7,7 @@ import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { canSetLeadStatus } from "@/lib/leads/status";
 import { leadEditSchema, type LeadEditInput } from "@/lib/leads/edit";
 import type { LeadFilters } from "@/lib/leads/filters";
+import { getClubTz } from "@/lib/time/zone";
 
 const PAGE_SIZE = 25 as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -238,6 +239,28 @@ export async function getLeadDrawerData(
     fetchAssignableUsers(db),
   ]);
   return { detail, users };
+}
+
+/**
+ * Turno web de un lead de la bandeja: lo que necesita el panel de verificación (comprobante, datos y ficha).
+ * Null si la persona no tiene turno vigente o quien consulta no ve ese turno (mismo alcance que la agenda).
+ */
+export async function getLeadTurno(leadId: string): Promise<{ appointment: import("@/app/admin/turnos/actions").AppointmentRow; patient: string; whenLabel: string; code?: string } | null> {
+  const { tenantId } = await requirePermission("bandeja");
+  if (!UUID.test(leadId)) return null;
+  const db = getTenantDb(tenantId);
+  const { data: lead } = await db.from("leads").select("contact_id,contacts(display_name)").eq("id", leadId).maybeSingle();
+  const l = lead as unknown as { contact_id: string | null; contacts: { display_name: string | null } | null } | null;
+  if (!l?.contact_id) return null;
+  const { data: appt } = await db.from("appointments").select("id").eq("contact_id", l.contact_id).in("status", ["pendiente_pago", "confirmado"]).order("starts_at", { ascending: false }).limit(1).maybeSingle();
+  const id = (appt as { id: string } | null)?.id;
+  if (!id) return null;
+  const { getAppointment, getLinkCodes } = await import("@/app/admin/turnos/actions");
+  const appointment = await getAppointment(id).catch(() => null);
+  if (!appointment) return null;
+  const [tz, codes] = await Promise.all([getClubTz(db), getLinkCodes([l.contact_id]).catch(() => ({}) as Record<string, string>)]);
+  const whenLabel = new Intl.DateTimeFormat("es-AR", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(appointment.starts_at));
+  return { appointment, patient: l.contacts?.display_name?.trim() || "Paciente", whenLabel, code: codes[l.contact_id] };
 }
 
 type MutationResult = { ok: boolean; error?: string };
