@@ -8,6 +8,7 @@ import { buildLegajoPdf, legajoFileBase, type LegajoPdfDoc } from "@/lib/socios/
 import { loadOrg } from "@/lib/asociacion/submit";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { buildDeclaracionPdf } from "@/lib/asociacion/declaracion-pdf";
+import { solicitudPapelRef } from "@/lib/asociacion/documentos";
 
 export type LegajoMember = {
   id: string;
@@ -82,6 +83,15 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
       }
     }
   }
+  // Hoja «Solicitud / Declaración jurada» firmada en papel (foto o PDF que subió el equipo): cubre las dos si no hay firma online.
+  let papel: { bytes: Uint8Array; mime: string } | null = null;
+  if (m.leadId && !(djPdf && solicitudPdf)) {
+    const { data: l } = await getTenantDb(tenantId).from("leads").select("documentos").eq("id", m.leadId).maybeSingle();
+    const ref = solicitudPapelRef((l as { documentos?: unknown } | null)?.documentos);
+    const bytes = ref ? await fetchFile(`${tenantId}/documentos/${ref.file}`) : null;
+    if (bytes) papel = { bytes, mime: { pdf: "application/pdf", png: "image/png", webp: "image/webp" }[ref!.file.split(".").pop()!.toLowerCase()] ?? "image/jpeg" };
+  }
+  if (papel && !djPdf && !solicitudPdf) all.push({ kind: "solicitud", label: "Nota de solicitud de membresía / Declaración jurada firmada", mime: papel.mime, bytes: papel.bytes });
   if (djPdf) all.push({ kind: "dj", label: "Declaración jurada firmada", mime: "application/pdf", bytes: djPdf });
   if (solicitudPdf) all.push({ kind: "solicitud", label: "Nota de solicitud de membresía firmada", mime: "application/pdf", bytes: solicitudPdf });
   const cultivoOng = (await loadOrg(getTenantDb(tenantId))).cultivo_address;
@@ -95,8 +105,8 @@ export async function renderLegajoPdf(tenantId: string, m: LegajoMember): Promis
     member: { first_name: m.first_name, last_name: m.last_name, dni: m.dni, birth_date: m.birth_date, joined_at: m.joined_at, address: m.address, province: m.province, phone: m.phone, email: m.email },
     legajo: m.legajo,
     cultivoOng,
-    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files, { djFirmada: Boolean(djPdf), solicitudFirmada: Boolean(solicitudPdf) })],
-    djPendiente: !djPdf,
+    checklist: [{ label: "Declaración jurada firmada", done: Boolean(djPdf) || Boolean(papel) }, { label: "Cultivo actualizado a la ONG en REPROCANN", done: cultivoActualizado(parseLegajo(m.legajo), cultivoOng) !== null }, ...legajoChecklist(files, { djFirmada: Boolean(djPdf) || Boolean(papel), solicitudFirmada: Boolean(solicitudPdf) || Boolean(papel) })],
+    djPendiente: !djPdf && !papel,
     photo: all.find((d) => d.kind === "foto_legajo") ?? null,
     docs: all.filter((d) => d.kind !== "foto_legajo"),
   });

@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/auth/roles";
 import { getTenantDb } from "@/lib/tenant/db";
 import { getTenantStorage } from "@/lib/tenant/storage";
 import { cleanProofName, pdfHasActiveContent, PROOF_BUCKET, PROOF_MAX_BYTES, sniffProof } from "@/lib/turnos/payment-proof";
-import { docDir, isDocKind, type DocKind } from "@/lib/asociacion/documentos";
+import { docDir, isDocKind, SOLICITUD_PAPEL_KEY, type DocKind } from "@/lib/asociacion/documentos";
 import { esNombrePendiente } from "@/lib/incorporacion/manual";
 import { loadLeadRow, reviewDoc } from "@/lib/incorporacion/doc-review";
 import { FIELD_LABEL, type DocAnalisis, type LeadPatch } from "@/lib/incorporacion/doc-analysis";
@@ -69,4 +69,43 @@ export async function subirDocumentoSolicitud(cardId: string, kind: string, form
   }
   revalidatePath(PAGE);
   return { ok: true, name, analisis, completados: (Object.keys(patch) as (keyof LeadPatch)[]).map((k) => FIELD_LABEL[k]), tambien };
+}
+
+export type UploadPapelResult = { ok: true; name: string } | { ok: false; error: "no_permitido" | "archivo_invalido" | "archivo_grande" | "tipo_no_permitido" | "solicitud" | "error" };
+
+/**
+ * El equipo sube la foto o el PDF de la «Nota de solicitud de membresía / Declaración jurada» firmada en papel que mandó la persona.
+ * Es una sola hoja: cubre la solicitud de asociación y la declaración jurada en el legajo. No se lee con IA (es manuscrita) y reemplaza
+ * a la anterior si ya había una.
+ */
+export async function subirSolicitudPapel(cardId: string, form: FormData): Promise<UploadPapelResult> {
+  const { tenantId } = await requirePermission("socios.editar");
+  if (!UUID.test(cardId)) return { ok: false, error: "no_permitido" };
+  const file = form.get("file");
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, error: "archivo_invalido" };
+  if (file.size > PROOF_MAX_BYTES) return { ok: false, error: "archivo_grande" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const sniffed = sniffProof(bytes);
+  if (!sniffed || (sniffed.mime === "application/pdf" && pdfHasActiveContent(bytes))) return { ok: false, error: "tipo_no_permitido" };
+
+  const db = getTenantDb(tenantId);
+  const { data: card } = await db.from("member_onboarding").select("lead_id").eq("id", cardId).maybeSingle();
+  const leadId = (card as { lead_id: string | null } | null)?.lead_id;
+  if (!leadId) return { ok: false, error: "solicitud" };
+  const lead = await loadLeadRow(db, leadId);
+  if (!lead) return { ok: false, error: "solicitud" };
+
+  const stored = `${crypto.randomUUID()}.${sniffed.ext}`;
+  const name = cleanProofName(file instanceof File ? file.name : "") || "Solicitud firmada en papel";
+  try {
+    await getTenantStorage(tenantId).upload(PROOF_BUCKET, `documentos/${stored}`, new Blob([bytes as BlobPart], { type: sniffed.mime }), { contentType: sniffed.mime, upsert: false });
+  } catch (e) {
+    console.error("[incorporacion] subirSolicitudPapel falló", e instanceof Error ? e.message : e);
+    return { ok: false, error: "error" };
+  }
+  const cur = lead.documentos && typeof lead.documentos === "object" ? (lead.documentos as Record<string, unknown>) : {};
+  const { error } = await db.from("leads").update({ documentos: { ...cur, [SOLICITUD_PAPEL_KEY]: { file: stored, name } } } as never).eq("id", leadId);
+  if (error) return { ok: false, error: "error" };
+  revalidatePath(PAGE);
+  return { ok: true, name };
 }

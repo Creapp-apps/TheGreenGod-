@@ -8,6 +8,7 @@ import { getTenantDb, type TenantDb } from "@/lib/tenant/db";
 import { convertLeadToMember, finalizeConversion } from "@/app/admin/socios/convert-actions";
 import type { MemberInput } from "@/app/admin/socios/actions";
 import { parseLegajo } from "@/lib/socios/legajo";
+import { solicitudPapelRef } from "@/lib/asociacion/documentos";
 import { edadDesdeIso } from "@/lib/publico/schemas";
 import { parseFiles } from "@/lib/socios/member-extras";
 import { legajoRequisitos } from "@/lib/socios/legajo-estado";
@@ -93,18 +94,20 @@ export async function getLegajoEstado(cardId: string): Promise<LegajoEstado> {
   if (!card.member_id) return { ...empty, sentAt: card.legajo_sent_at, confirmedAt: card.legajo_confirmed_at };
   const [{ data: m }, { data: lead }, { data: solicitud }] = await Promise.all([
     db.from("members").select("first_name,last_name,dni,birth_date,address,legajo,files").eq("id", card.member_id).maybeSingle(),
-    db.from("leads").select("dj_firmada_at").eq("id", card.lead_id).maybeSingle(),
+    db.from("leads").select("dj_firmada_at,documentos").eq("id", card.lead_id).maybeSingle(),
     db.from("lead_firmas").select("firmada_at").eq("lead_id", card.lead_id).eq("kind", "solicitud_alta").maybeSingle(),
   ]);
   const mem = m as { first_name: string; last_name: string; dni: string | null; birth_date: string | null; address: string | null; legajo: unknown; files: unknown } | null;
   if (!mem) return { ...empty, memberId: card.member_id };
+  const papel = solicitudPapelRef((lead as { documentos?: unknown } | null)?.documentos) !== null;
   const org = await loadOrg(db);
   const checklist = legajoRequisitos({
     legajo: parseLegajo(mem.legajo),
     files: parseFiles(mem.files),
     member: { dni: mem.dni, first_name: mem.first_name, last_name: mem.last_name, birth_date: mem.birth_date, address: mem.address },
-    djFirmada: !!(lead as { dj_firmada_at: string | null } | null)?.dj_firmada_at,
-    solicitudFirmada: !!solicitud,
+    // La hoja firmada en papel (foto/PDF) cubre la declaración jurada y la solicitud.
+    djFirmada: !!(lead as { dj_firmada_at: string | null } | null)?.dj_firmada_at || papel,
+    solicitudFirmada: !!solicitud || papel,
     cultivoOng: org.cultivo_address,
   });
   return { memberId: card.member_id, checklist, sentAt: card.legajo_sent_at, confirmedAt: card.legajo_confirmed_at };

@@ -59,6 +59,19 @@ export function documentosForLead(docs: Partial<Record<DocKind, DocRef>>, cultiv
 /** Carpeta del almacenamiento donde queda cada tipo (el consentimiento conserva la de siempre). */
 export const docDir = (k: DocKind) => (k === "consentimiento" ? "consentimientos" : "documentos");
 
+/**
+ * Clave (dentro de `leads.documentos`) de la hoja «Nota de solicitud de membresía / Declaración jurada» firmada en papel y mandada
+ * como foto o PDF. No es un DocKind (no la pide el enlace público): la carga el equipo y cubre la solicitud y la declaración jurada.
+ */
+export const SOLICITUD_PAPEL_KEY = "solicitud_papel";
+
+/** Referencia al archivo de la hoja firmada en papel, o null si no hay (o no tiene forma válida). */
+export function solicitudPapelRef(documentos: unknown): DocRef | null {
+  const r = (documentos && typeof documentos === "object" ? (documentos as Record<string, unknown>)[SOLICITUD_PAPEL_KEY] : null) as { file?: unknown; name?: unknown } | null | undefined;
+  if (!r || typeof r.file !== "string" || !PROOF_FILE_RE.test(r.file)) return null;
+  return { file: r.file, name: typeof r.name === "string" && r.name ? r.name.slice(0, 120) : "Solicitud firmada en papel" };
+}
+
 export type LeadDocEntry = { kind: DocKind; legajoKind: string; dir: string; file: string; name: string };
 
 /** Documentos de un lead (columnas `consentimiento_doc` y `documentos`) listos para pasar al legajo. Ignora lo que no tenga forma válida. */

@@ -219,7 +219,7 @@ function DocsPanel({ cardId, data, preloaded, onUploaded, phone, sinChat }: { ca
       <p className="text-xs text-neutral-500">Si la persona te los mandó por WhatsApp, arrastralos acá o tocá «Subir»: cuentan como completados y la IA los lee y completa los datos que falten.</p>
       <ul className="space-y-2">
         {docs.filter((d) => !(d.kind.endsWith("_dorso") && bothFor(d.kind))).map((d) => {
-          if (d.kind === SOLICITUD_KIND) return data ? <SolicitudDocRow key={d.kind} cardId={cardId} leadId={data.leadId} firmada={d.ok} phone={phone} onChanged={onUploaded} /> : null;
+          if (d.kind === SOLICITUD_KIND) return data ? <SolicitudDocRow key={d.kind} cardId={cardId} leadId={data.leadId} firmada={!!data.solicitudFirmada} papel={data.papel} phone={phone} onChanged={onUploaded} /> : null;
           const l = local[d.kind];
           const juntas = d.kind.endsWith("_frente") && bothFor(d.kind);
           const label = juntas ? d.label.replace("· frente", "· frente y dorso") : d.label;
@@ -260,7 +260,7 @@ function DocsPanel({ cardId, data, preloaded, onUploaded, phone, sinChat }: { ca
             </li>
           );
         })}
-        {sinChat && data && <DjDocRow cardId={cardId} leadId={data.leadId} firmada={data.djFirmada} phone={phone} onChanged={onUploaded} />}
+        {sinChat && data && <DjDocRow cardId={cardId} leadId={data.leadId} firmada={data.djFirmada} papel={data.papel} phone={phone} onChanged={onUploaded} />}
       </ul>
     </motion.section>
   );

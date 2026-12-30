@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Check, Circle, Copy, FileSignature, Loader2 } from "lucide-react";
 import { generarSolicitudOnline, type SolicitudLinkResult } from "@/app/admin/incorporacion/solicitud-link-actions";
 import { WhatsappButton } from "@/components/admin/whatsapp-button";
+import { PapelUpload } from "@/components/admin/incorporacion/papel-upload";
 import { cn } from "@/lib/utils";
 
 const ERRORES: Record<string, string> = {
@@ -15,7 +16,8 @@ const ERRORES: Record<string, string> = {
 };
 
 /** Fila «Solicitud de asociación a la ONG» de la lista de documentos: no se sube, se firma online; acá se genera el enlace para mandárselo. */
-export function SolicitudDocRow({ cardId, leadId, firmada, phone, onChanged }: { cardId: string; leadId: string; firmada: boolean; phone: string | null; onChanged?: () => void }) {
+export function SolicitudDocRow({ cardId, leadId, firmada: firmadaOnline, papel, phone, onChanged }: { cardId: string; leadId: string; firmada: boolean; /** Hay una foto/PDF de la hoja firmada en papel: la da por cumplida. */ papel: boolean; phone: string | null; onChanged?: () => void }) {
+  const firmada = firmadaOnline || papel;
   const [pending, start] = useTransition();
   const [link, setLink] = useState<Extract<SolicitudLinkResult, { ok: true }> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,15 +52,22 @@ export function SolicitudDocRow({ cardId, leadId, firmada, phone, onChanged }: {
         {pending ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : firmada ? <Check className="size-4 shrink-0 text-emerald-700" aria-hidden /> : <Circle className="size-4 shrink-0 text-neutral-400" aria-hidden />}
         <span className={cn("min-w-0 flex-1 truncate font-medium", !firmada && "text-neutral-500")}>Solicitud de asociación a la ONG</span>
         <span className="flex shrink-0 items-center gap-1.5">
-          {firmada ? (
+          {firmadaOnline ? (
             <a href={`/admin/leads/${leadId}/solicitud`} target="_blank" rel="noopener noreferrer" className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs hover:bg-neutral-50">Ver</a>
           ) : (
-            <button type="button" disabled={pending} onClick={generar} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs hover:bg-neutral-50 disabled:opacity-50">
-              <FileSignature className="size-3.5" aria-hidden /> {link ? "Generar otra" : "Generarla online"}
-            </button>
+            <>
+              {papel && <a href={`/admin/leads/${leadId}/documento/solicitud_papel`} target="_blank" rel="noopener noreferrer" className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs hover:bg-neutral-50">Ver</a>}
+              <PapelUpload cardId={cardId} tiene={papel} onChanged={onChanged} onError={setError} />
+              {!papel && (
+                <button type="button" disabled={pending} onClick={generar} className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs hover:bg-neutral-50 disabled:opacity-50">
+                  <FileSignature className="size-3.5" aria-hidden /> {link ? "Generar otra" : "Generarla online"}
+                </button>
+              )}
+            </>
           )}
         </span>
       </div>
+      {papel && !firmadaOnline && <p className="mt-1 pl-6 text-xs text-neutral-500">Cargada la hoja firmada en papel (cubre la solicitud y la declaración jurada).</p>}
       {!firmada && !link && <p className="mt-1 pl-6 text-xs text-neutral-400">La persona la lee y la firma desde un enlace privado. Obligatoria para el legajo.</p>}
       {error && <p role="alert" className="mt-1.5 pl-6 text-xs text-red-700">{error}</p>}
       {link && !firmada && (
