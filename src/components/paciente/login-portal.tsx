@@ -13,6 +13,7 @@ import { ingresar, ingresarSoloDni, solicitarCodigo } from "@/app/paciente/actio
 
 const ERRORS: Record<string, string> = {
   dni_invalido: "Revisá el DNI: tiene 7 u 8 números.",
+  en_tramite: "Tu alta sigue en trámite. Cuando esté lista vas a poder ingresar. Si tenés dudas, consultá con la asociación.",
   limite: "Hiciste muchos intentos. Esperá un rato y probá de nuevo.",
   invalido: "Ese código no es correcto o venció. Pedí uno nuevo.",
   bloqueado: "Demasiados intentos con ese código. Pedí uno nuevo.",

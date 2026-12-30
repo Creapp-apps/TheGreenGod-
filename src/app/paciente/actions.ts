@@ -12,7 +12,7 @@ import { endPatientSession, startPatientSession } from "@/lib/paciente/session";
 
 // Ingreso del paciente. Las respuestas son iguales exista o no el DNI: no se revela quién es socio.
 
-export type CodeRequestResult = { ok: true; canales: CodeChannel[] } | { ok: false; error: "dni_invalido" | "limite" | "error"; /** Segundos hasta poder reintentar (error "limite"). */ retryAfter?: number };
+export type CodeRequestResult = { ok: true; canales: CodeChannel[] } | { ok: false; error: "dni_invalido" | "limite" | "en_tramite" | "error"; /** Segundos hasta poder reintentar (error "limite"). */ retryAfter?: number };
 export type LoginResult = { ok: true } | { ok: false; error: "invalido" | "bloqueado" | "limite" | "error"; /** Segundos hasta poder reintentar (error "limite"). */ retryAfter?: number };
 
 const dniKey = (tenantId: string, dni: string) => createHash("sha256").update(`${tenantId}|dni|${dni}|${tenantHeaderSecret()}`).digest("hex");
@@ -35,8 +35,13 @@ export async function solicitarCodigo(rawDni: string): Promise<CodeRequestResult
     }
     const { data } = await db.from("members").select("id,status,contact:contacts(phone,email)").eq("dni", dni).eq("status", "activo").maybeSingle();
     const m = data as unknown as { id: string; contact: { phone: string | null; email: string | null } | null } | null;
-    // Si no es socio activo, se responde igual que si el código hubiera salido.
-    if (!m) return { ok: true, canales: codeChannels() };
+    if (!m) {
+      // Alta en curso (Incorporación): se avisa en vez de simular el envío. Ya pasó el límite de intentos por IP y DNI.
+      const { data: pending } = await db.from("members").select("id").eq("dni", dni).in("status", ["en_alta", "en_legajo"]).limit(1);
+      if (pending?.length) return { ok: false, error: "en_tramite" };
+      // Cualquier otro caso (no es socio o está inactivo): se responde igual que si el código hubiera salido.
+      return { ok: true, canales: codeChannels() };
+    }
     const { data: last } = await db.from("patient_login_codes").select("created_at").eq("member_id", m.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (last && Date.now() - Date.parse((last as { created_at: string }).created_at) < CODE_RESEND_MS) return { ok: true, canales: codeChannels() };
     const code = generateCode();
