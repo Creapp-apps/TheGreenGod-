@@ -298,6 +298,27 @@ describe("matchTopics (preguntas dobles)", () => {
   });
 });
 
+describe("matchAyudaDato (para qué se piden los datos)", () => {
+  it.each([
+    ["los datos para que serian?"],
+    ["para qué son los datos que piden"],
+    ["¿Para qué me solicitan mis datos?"],
+    ["por que me piden el dni?"],
+    ["¿qué hacen con mi información?"],
+    ["para que necesitan tantos datos"],
+    ["con qué fin piden mis datos personales"],
+    ["cual es el motivo de pedir los datos"],
+    ["y esos datos para que son"],
+  ])("«%s» pregunta el motivo", (t) => {
+    expect(matchAyudaDato(t, "a_datos")).toBe("a_porque");
+    expect(matchAyudaDato(t, "a_nombre")).toBe("a_porque");
+  });
+  it("no confunde datos reales ni otras dudas", () => {
+    expect(matchAyudaDato("Nombre y apellido: Ana", "a_datos")).toBeNull();
+    expect(matchAyudaDato("donde encuentro el codigo de vinculacion?", "a_datos")).toBe("a_codigo");
+  });
+});
+
 describe("matchAyudaDato (duda sobre el código de vinculación)", () => {
   it.each([
     ["Cual seria los 13 caracteres"],

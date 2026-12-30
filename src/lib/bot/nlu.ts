@@ -255,12 +255,31 @@ export function splitQuestion(text: string): { datos: string; topic: TopicId } |
 }
 
 /**
+ * «¿Los datos para qué serían?», «¿para qué piden mis datos?», «¿por qué necesitan el DNI?», «¿qué hacen con mi información?»:
+ * pregunta por el motivo de pedir los datos. Exige un motivo (para qué / por qué / qué hacen con / finalidad…) Y un dato (datos, DNI, información…),
+ * en cualquier orden. «Código de vinculación» solo cuenta si además dice «datos» (si no, es la duda del código). `n` ya viene normalizado.
+ */
+export function preguntaPorQueDatos(n: string): boolean {
+  const motivo =
+    /\b(para que|pa que|por que|porque|xq|x que|con que (fin|motivo|objetivo|proposito|razon)|(el |cual es el |cual es la )?(fin|finalidad|motivo|objetivo|proposito|razon|necesidad)|que (hacen|hacemos|haran|van a hacer|hace|se hace|usan|usaran|uso|destino|necesidad|sentido|razon)|a que (se debe|viene|vienen)|es necesari\w+|hace falta|tanta informacion|tantos datos|tanto dato|sirven|sirve)\b/;
+  const dato =
+    /\b(datos?|informacion|info|dni|documento|documentos|documentacion|papeles|nombre|apellido|email|mail|correo|telefono|celular|fecha de nacimiento|nacimiento|domicilio|direccion|legajo)\b/;
+  if (!motivo.test(n) || !dato.test(n)) return false;
+  if (/\b(codigo|vinculacion)\b/.test(n) && !/\bdatos\b/.test(n)) return false;
+  // «para que sirve el reprocann / la cuota» y similares no son esta duda: sin dato propio ya cayeron arriba; acá solo se cuelan «por que» de otro tema.
+  if (/\b(por que|porque)\b/.test(n) && !/\b(piden|piden|pide|piedn|solicitan|solicitas|solicita|necesitan|necesitas|requieren|quieren|pedis|tengo que|hay que|debo|deben|tanto|tanta|tantos|mis|mi|el|los)\b/.test(n)) return false;
+  return true;
+}
+
+/**
  * Duda sobre un DATO que se está pidiendo («¿Cuáles son los 13 caracteres?», «Código de vinculación, ¿qué sería?», «no encuentro el código»).
  * Hoy solo el código de vinculación: es el dato que la gente no sabe de dónde sacar. Se responde la duda y se repite lo pendiente.
  * Sin rótulos «Campo: valor» (eso es un dato, no una duda); el que llama ya lo descartó.
  */
-export function matchAyudaDato(text: string, state?: string): "a_codigo" | "a_docs" | null {
+export function matchAyudaDato(text: string, state?: string): "a_codigo" | "a_docs" | "a_porque" | null {
   const n = normalize(text);
+  // «¿Para qué son los datos?», «¿por qué me piden el DNI?»: la persona duda del motivo de la carga (privacidad / desconfianza).
+  if (preguntaPorQueDatos(n)) return "a_porque";
   // En un paso de dato suelto (p. ej. el domicilio) «código postal» no es una duda: exige forma de pregunta. En la lista de datos alcanza con tocar el tema.
   if (state !== "a_datos" && !(/[?¿]/.test(text) || QUESTION_START.test(n) || /^no /.test(n))) return null;
   // «¿Cómo subo el consentimiento / el DNI / la credencial?»: los documentos van en el enlace de firma, no por el chat.

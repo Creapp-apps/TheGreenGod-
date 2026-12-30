@@ -119,6 +119,8 @@ export const COPY = {
       a_codigo:
         "🔑 El *código de vinculación* es un código de 13 caracteres (letras y números) que te da el REPROCANN. Lo encontrás en tu constancia o en tu perfil de REPROCANN.\n\n" +
         "Si no lo encontrás o no lo tenés a mano, no pasa nada: seguí con el resto de los datos y escribí «persona» para que alguien del equipo te ayude con ese paso.",
+      a_porque:
+        "🔒 Los datos que te pedimos sirven para *armar tu legajo de socio paciente* de la asociación y poder darte de alta de forma transparente en la ONG. No se usan para otra cosa.\n\nSeguí con los datos que faltan; si tenés alguna duda, escribí «persona» y te ayuda alguien del equipo.",
       a_docs:
         "📎 Los documentos (consentimiento informado, DNI y credencial) *no se mandan por este chat*: los subís desde el enlace de firma que te enviamos cuando terminás de cargar tus datos. Ahí mismo firmás y adjuntás todo.\n\nSeguí con los datos que faltan; si tenés algún problema, escribí «persona» y te ayuda alguien del equipo.",
     },
