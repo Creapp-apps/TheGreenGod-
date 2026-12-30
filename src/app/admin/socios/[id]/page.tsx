@@ -15,6 +15,8 @@ import { ArrowLeft, FileDown, Mail, MapPin, MessageSquare, Phone, Plus } from "l
 import { NavVeil } from "@/components/admin/ui/nav-veil";
 import { MemberTabs } from "@/components/admin/socios/member-tabs";
 import { MemberFilesPanel } from "@/components/admin/socios/member-files-panel";
+import { RequiredDocs } from "@/components/admin/socios/required-docs";
+import { getFirmasStatus } from "@/lib/socios/firmas-status";
 import { MemberNotesPanel } from "@/components/admin/socios/member-notes-panel";
 import { getMemberExtras } from "../extras-actions";
 import { Bar } from "@/components/admin/ui/skeleton";
@@ -233,12 +235,15 @@ async function TabBody({
       : [];
 
   const extras = tab === "documentos" || tab === "notas" || tab === "editar" ? await getMemberExtras(id) : null;
+  const firmas = tab === "documentos" ? await getFirmasStatus(tenantId, m.source_lead_id ?? null) : null;
+  const required = tab === "documentos" && extras && firmas ? <RequiredDocs memberId={id} files={extras.files} firmas={firmas} /> : null;
 
   if (tab === "clinica" || (tab === "documentos" && canClinical)) {
     const file = await getClinicalFile(id);
     if (!file) {
       return (
         <div className="tgg-tab-in space-y-6">
+          {required}
           {tab === "documentos" && extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} />}
           <p className="text-sm italic text-neutral-500">Esta persona todavía no figura entre tus pacientes. Se vincula al asignarle un turno o un trámite con vos.</p>
         </div>
@@ -255,6 +260,7 @@ async function TabBody({
     const vars = file.canWrite ? await getDocumentVars(id) : null;
     return (
       <div className="tgg-tab-in space-y-8">
+        {required}
         {extras && <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} />}
         <DocumentsTab memberId={id} file={file} vars={vars} />
       </div>
@@ -263,7 +269,7 @@ async function TabBody({
 
   if (tab === "documentos") {
     return (
-      <div className="tgg-tab-in">{extras ? <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} /> : null}</div>
+      <div className="tgg-tab-in space-y-8">{required}{extras ? <MemberFilesPanel memberId={id} files={extras.files} canWrite={extras.canWrite} legajoHref={canEdit ? `/admin/socios/${id}?tab=editar` : undefined} /> : null}</div>
     );
   }
 

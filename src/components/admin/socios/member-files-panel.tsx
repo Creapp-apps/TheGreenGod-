@@ -90,8 +90,8 @@ export function MemberFilesPanel({ memberId, files, canWrite, legajoHref }: { me
           <p className="text-sm text-neutral-500">Estudios, constancias, fotos del DNI… Solo los ve el equipo con acceso a esta ficha.</p>
           {legajoHref ? (
             <p className="mt-1 text-sm text-neutral-500">
-              Lo que subís acá no se lee con IA ni cuenta para el legajo. DNI, credencial REPROCANN y consentimiento se cargan en{" "}
-              <Link href={legajoHref} className="font-medium text-neutral-900 underline">Editar</Link>.
+              Lo que subís acá no se lee con IA ni cuenta para el legajo. DNI, credencial REPROCANN y consentimiento se cargan arriba, en «Documentación obligatoria» (o en{" "}
+              <Link href={legajoHref} className="font-medium text-neutral-900 underline">Editar</Link>).
             </p>
           ) : null}
         </div>

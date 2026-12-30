@@ -20,7 +20,9 @@ export type QueuedDocs = Partial<Record<LegajoDocKind, File>>;
  * Documentos del legajo con «control» (agregado / falta). Con `memberId` sube al instante; sin él (alta) deja los archivos
  * en cola y el formulario los sube apenas se crea el socio.
  */
-export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: string; files: MemberFile[]; queued: QueuedDocs; onQueue: (kind: LegajoDocKind, file: File | null) => void }) {
+export type ExtraDocRow = { label: string; done: boolean; hint: string };
+
+export function LegajoDocs({ memberId, files, queued, onQueue, only, extra = [] }: { memberId?: string; files: MemberFile[]; queued: QueuedDocs; onQueue: (kind: LegajoDocKind, file: File | null) => void; /** Solo estos documentos (por defecto, todos). */ only?: readonly LegajoDocKind[]; /** Filas de solo lectura (firmas que no son archivos subidos), al final de la lista. */ extra?: ExtraDocRow[] }) {
   const router = useRouter();
   const up = useUploadItems();
   const preview = useDocPreview();
@@ -29,7 +31,9 @@ export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: st
   const [confirm, setConfirm] = useState<string | null>(null);
   const [owner, setOwner] = useState<Record<string, LegajoDocKind>>({});
   const done = (k: LegajoDocKind) => files.some((f) => f.kind === k) || Boolean(queued[k]);
-  const total = LEGAJO_DOCS.filter((d) => done(d.kind)).length;
+  const docs = LEGAJO_DOCS.filter((d) => !only || only.includes(d.kind));
+  const total = docs.filter((d) => done(d.kind)).length + extra.filter((e) => e.done).length;
+  const count = docs.length + extra.length;
   const check = legajoChecklist(files);
 
   function pick(kind: LegajoDocKind, picked: File[]) {
@@ -69,10 +73,10 @@ export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: st
   return (
     <div className="space-y-3">
       <p className="text-sm text-neutral-600">
-        Control del legajo: <strong>{total} de {LEGAJO_DOCS.length}</strong> documentos agregados. {memberId ? "" : "Se suben al crear el socio."}
+        Control del legajo: <strong>{total} de {count}</strong> documentos agregados. {memberId ? "" : "Se suben al crear el socio."}
       </p>
       <ul className="space-y-3">
-        {LEGAJO_DOCS.map((d) => {
+        {docs.map((d) => {
           const file = files.find((f) => f.kind === d.kind);
           const q = queued[d.kind];
           return (
@@ -118,6 +122,16 @@ export function LegajoDocs({ memberId, files, queued, onQueue }: { memberId?: st
             </li>
           );
         })}
+        {extra.map((e) => (
+          <li key={e.label} className="rounded-xl border border-neutral-200 p-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              {e.done ? <CheckCircle2 className="size-4 text-emerald-600" aria-hidden /> : <Circle className="size-4 text-neutral-300" aria-hidden />}
+              {e.label}
+              <span className={`ml-auto rounded-full px-2 py-0.5 text-xs ${e.done ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{e.done ? "Firmada" : "Falta"}</span>
+            </div>
+            {e.done ? null : <p className="mt-1 text-xs text-neutral-500">{e.hint}</p>}
+          </li>
+        ))}
       </ul>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       {preview.node}
