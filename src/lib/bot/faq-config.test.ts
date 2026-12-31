@@ -167,3 +167,39 @@ describe("validateBotFaqExtra", () => {
     expect(validateBotFaqExtra("x")).toEqual({ items: [], fieldErrors: {} });
   });
 });
+
+describe("planes mandan sobre la cuota cargada antes", () => {
+  const plan = { slug: "a", nombre: "Plantín", gramos: 10, cuota: 120000, tono: "bronce", beneficios: [], geneticas: [], arte: null } as never;
+  const viejo = { ...EMPTY_BOT_FAQ, consulta: "$60.000", cuota: "$40000", dispensa: "Dispensa mínima de 20 gramos, total $200.000." };
+
+  it("costo y cuota no mezclan el modelo viejo con los planes", () => {
+    const costo = costoAnswer(viejo, [], undefined, [plan])!.join("\n");
+    expect(costo).toContain("Membresía mensual: $120.000");
+    expect(costo).not.toContain("$40000");
+    expect(costo).not.toContain("$200.000");
+    const cuota = cuotaAnswer(viejo, undefined, costoAnswer(viejo, [], undefined, [plan]), [plan])!.join("\n");
+    expect(cuota).toContain("Plantín");
+    expect(cuota).not.toContain("20 gramos");
+  });
+
+  it("sin planes se mantiene el texto cargado", () => {
+    expect(costoAnswer(viejo, [], undefined, [])!.join("\n")).toContain("$40000");
+    expect(cuotaAnswer(viejo, undefined, undefined, [])!.join("\n")).toContain("20 gramos");
+  });
+});
+
+describe("temas propios de la ONG", () => {
+  it("solo ids permitidos y con largo válido", () => {
+    expect(parseBotFaq({ temas: { envio: " Vía Cargo ", costo: "x", ubicacion: "y".repeat(601) } }).temas).toEqual({ envio: "Vía Cargo" });
+    expect(parseBotFaq({ temas: "x" }).temas).toEqual({});
+  });
+
+  it("se resuelven en párrafos y pisan el genérico en temaMessage", async () => {
+    const { resolveFaq } = await import("./faq-config");
+    const { temaMessage } = await import("./flow");
+    const faq = resolveFaq(parseBotFaq({ temas: { envio: "Va por Vía Cargo.\n\nSe abona en destino." } }), []);
+    expect(faq.temas?.envio).toEqual(["Va por Vía Cargo.", "Se abona en destino."]);
+    expect(temaMessage("envio", null, faq).body).toContain("Se abona en destino.");
+    expect(temaMessage("envio", null, {}).body).not.toContain("Vía Cargo");
+  });
+});

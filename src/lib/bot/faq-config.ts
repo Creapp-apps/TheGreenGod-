@@ -36,9 +36,18 @@ export type BotFaqConfig = {
    * `{{cuota}}` se reemplaza por la cuota cargada arriba (o la del plan de incorporación).
    */
   dispensa?: string;
+  /**
+   * Opcional: texto propio de la ONG para algunos temas fijos (envío, ubicación, confianza…), que pisa el genérico.
+   * Párrafos separados por línea en blanco. Solo ids de `BOT_FAQ_TEMAS`.
+   */
+  temas?: Partial<Record<BotFaqTema, string>>;
 };
 
-export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "", plazo: "", dispensa: "" };
+/** Temas fijos que cada ONG puede redactar a su manera (los de precio van por su propia configuración). */
+export const BOT_FAQ_TEMAS = ["envio", "ubicacion", "confianza", "beneficios", "cultivo", "catalogo", "web"] as const;
+export type BotFaqTema = (typeof BOT_FAQ_TEMAS)[number];
+
+export const EMPTY_BOT_FAQ: BotFaqConfig = { consulta: "", gestion_cobra: true, gestion: "", cuota: "", valores: "", confianza: "", plazo: "", dispensa: "", temas: {} };
 
 /** Campos que la ONG tiene que completar (el resto es opcional). */
 export const BOT_FAQ_REQUIRED = ["consulta", "gestion", "cuota"] as const;
@@ -70,7 +79,7 @@ export type DoctorRow = {
 };
 
 /** Respuestas ya resueltas (una lista de párrafos por tema) que pisan las del chat web. */
-export type ResolvedFaq = { costo?: string[]; cuota?: string[]; extras?: BotFaqExtra[]; plazo?: string };
+export type ResolvedFaq = { costo?: string[]; cuota?: string[]; extras?: BotFaqExtra[]; plazo?: string; temas?: Partial<Record<BotFaqTema, string[]>> };
 
 const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ");
 
@@ -94,7 +103,19 @@ export function parseBotFaq(raw: unknown): BotFaqConfig {
     confianza: clean(o.confianza, BOT_FAQ_LIMITS.texto),
     plazo: oneLine(clean(o.plazo, BOT_FAQ_LIMITS.valor)),
     dispensa: clean(o.dispensa, BOT_FAQ_LIMITS.texto),
+    temas: parseTemas(o.temas),
   };
+}
+
+/** Lista blanca de temas; lo que no es texto o pasa del largo se ignora (el bot vuelve al genérico). */
+function parseTemas(raw: unknown): Partial<Record<BotFaqTema, string>> {
+  const out: Partial<Record<BotFaqTema, string>> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const id of BOT_FAQ_TEMAS) {
+    const t = clean((raw as Record<string, unknown>)[id], BOT_FAQ_LIMITS.texto);
+    if (t) out[id] = t;
+  }
+  return out;
 }
 
 const stripCtl = (v: unknown): string =>
@@ -164,8 +185,10 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
   let descuento = false;
   if (cfg.consulta) lines.push(`• Consulta médica: ${cfg.consulta}`);
   if (cfg.gestion_cobra && cfg.gestion) lines.push(`• Gestión del trámite: ${cfg.gestion}`);
-  if (cfg.cuota) lines.push(`• Cuota de socio: ${cfg.cuota}`);
-  else if (plan) {
+  const membresia = planesCosto(planes);
+  // Con membresías configuradas (Ajustes → Planes) mandan ellas: una cuota suelta cargada antes las contradiría.
+  if (cfg.cuota && !membresia) lines.push(`• Cuota de socio: ${cfg.cuota}`);
+  else if (plan && !membresia) {
     if (plan.expensa_monto !== null) {
       lines.push(`• Cuota de socio: ${formatArs(plan.expensa_monto)} por mes`);
     }
@@ -174,7 +197,6 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
       descuento = plan.alta_descontable;
     }
   }
-  const membresia = planesCosto(planes);
   if (membresia) lines.push(membresia);
   if (lines.length === 0 && cfg.valores === "" && !cfg.dispensa) {
     const fee = fallbackFee(doctors);
@@ -185,7 +207,7 @@ export function costoAnswer(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: Inco
   if (lines.length > 0) out.push(`Valores de {{ong.name}}:\n${lines.join("\n")}`);
   if (!cfg.gestion_cobra) out.push(gestionGratisText(cfg.consulta));
   if (descuento) out.push(DESCUENTO_TEXTO);
-  if (cfg.dispensa) out.push(...dispensaParagraphs(cfg, plan));
+  if (cfg.dispensa && !membresia) out.push(...dispensaParagraphs(cfg, plan));
   if (cfg.valores) out.push(...paragraphs(cfg.valores));
   return out;
 }
@@ -203,11 +225,13 @@ function dispensaParagraphs(cfg: BotFaqConfig, plan: IncorporacionPlan | undefin
 export function cuotaAnswer(cfg: BotFaqConfig, plan: IncorporacionPlan | undefined, costo: string[] | undefined, planes: readonly Plan[] = []): string[] | undefined {
   // Las membresías configuradas en Ajustes → Planes van primero; si la ONG además cargó su propio texto, sigue a continuación.
   const membresias = planesCuota(planes);
-  if (membresias) return cfg.dispensa ? [...membresias, ...dispensaParagraphs(cfg, plan)] : membresias;
+  // Con planes, el texto de dispensa cargado antes (otro modelo de cuota) no se suma: se contradirían.
+  if (membresias) return membresias;
   return cfg.dispensa ? dispensaParagraphs(cfg, plan) : costo;
 }
 
 export function resolveFaq(cfg: BotFaqConfig, doctors: DoctorRow[], plan?: IncorporacionPlan, extras?: BotFaqExtra[], planes: readonly Plan[] = []): ResolvedFaq {
   const costo = costoAnswer(cfg, doctors, plan, planes);
-  return { costo, cuota: cuotaAnswer(cfg, plan, costo, planes), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}) };
+  const temas = Object.fromEntries(Object.entries(cfg.temas ?? {}).map(([k, v]) => [k, paragraphs(v ?? "")]).filter(([, v]) => (v as string[]).length));
+  return { costo, cuota: cuotaAnswer(cfg, plan, costo, planes), ...(cfg.plazo ? { plazo: cfg.plazo } : {}), ...(extras?.length ? { extras } : {}), ...(Object.keys(temas).length ? { temas } : {}) };
 }
